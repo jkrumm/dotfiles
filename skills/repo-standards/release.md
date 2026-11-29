@@ -11,13 +11,15 @@ package, image or action that others pin is cut by `make release` or its workflo
 
 ## Notes are written with the change
 
+Copy these from rollhook (`master`): `scripts/check-fragment.sh` (the gate) with its test `scripts/check-fragment.test.sh`, `scripts/release-notes.mjs` (the notes step), `.changie.yaml` and `.releaserc.json`.
+
 A commit subject says what was done to the code. A release note says what changed for the person using the product. So no
 release text is derived from commit subjects, and the one who knows the effect writes it: the lead, in the same commit.
 
-`changie new --kind <Added|Changed|Fixed|Removed|Security> --body "<one sentence>" --interactive=false`
+`bunx changie new --kind <Added|Changed|Fixed|Removed|Security> --body "<one sentence>" --interactive=false`
 
 It writes `.changes/unreleased/<Kind>-<time>.yaml`. One file per change, so parallel leads never conflict on a shared notes
-file. `changie` is one binary for every language (`brew install changie`, or the npm package `changie` as a dev dependency).
+file. `changie` is the npm package, exact-pinned as a dev dependency with no postinstall script. `bunx changie` runs it in a shell; the notes step runs `node_modules/.bin/changie`. A brew install can be another version than the one a release runs.
 
 The sentence is for a user of the product, in present tense, without file names, Issue numbers or internal names:
 
@@ -30,16 +32,15 @@ No fragment for a refactor, a test, CI, internal docs or a dependency bump witho
 either for the fix of a bug that never shipped: a release note describes the difference between two releases, not the way
 there.
 
-The gate lives in the repo's `make check-fast`: a branch with a `feat` or `fix` commit under the product's paths and no new
-file in `.changes/unreleased/` fails, and names the command above.
+Such a commit says so with the trailer `Changelog: none`. A `feat` commit bumps the minor version whatever its effect, so infrastructure with no user-visible change is `chore` or `ci`.
+
+The gate (`scripts/check-fragment.sh`) fails a branch whose `feat` or `fix` commits change the product paths it lists and that adds no fragment; the message names the command above. It runs in the repo's local check: `make check`, or `make check-fast` where `checks:` tiers exist (`SKILL.md`). CI has no base branch to compare, so the release refusal in §Cutting a release backstops it.
 
 ## A release someone wants to read
 
 A reader decides in the first two lines whether a release matters to them. So a minor or major release opens with a lead:
 one to three sentences on what the release is about for its user, written by whoever cuts it, from the fragments and
-nothing else. A patch has none, and neither has an app's unattended release. The lead is a file in
-`.changes/unreleased/` given to `changie batch <version> --header-path <file>`, which puts it under the version heading and
-consumes it. The shape:
+nothing else. A patch has none, and neither has an app's unattended release. The lead is `.changes/unreleased/lead.md`. The notes step passes it as `--header-path lead.md`, relative to the unreleased directory: a path with `.changes/` in it prints nothing. `.changie.yaml` sets `afterVersion: 0`, so the lead sits under its heading as the example shows. The shape:
 
 ```
 ## 1.23.0 - 2026-12-04
@@ -58,8 +59,7 @@ version numbers or thanks. Within a kind, the change most users meet comes first
 
 1. **One version source.** The version stays with the repo's tool: semantic-release from the commits, or the build script's
    count for an app. Changie computes none where another tool does.
-2. `changie batch <version>` writes `.changes/<version>.md` and deletes the fragments; `changie merge` rebuilds
-   `CHANGELOG.md`. `--dry-run` on both for a dry release, because a real `batch` deletes the fragments.
+2. The notes step (`scripts/release-notes.mjs`) batches the fragments into `.changes/<version>.md` and rebuilds `CHANGELOG.md` in `prepare`. `generateNotes` runs twice in a real run, so it reads `.changes/<version>.md` when that exists. A dry run prints the notes and deletes nothing, because `prepare` is skipped. `.releaserc.json` commits `.changes` with `CHANGELOG.md`, so the consumed fragments land in the release commit as deletions.
 3. `.changes/<version>.md` is the one text for every surface, so the surfaces cannot drift:
 
 | Surface | How |
@@ -71,7 +71,7 @@ version numbers or thanks. Within a kind, the change most users meet comes first
 | A site's "what's new" page | reads `CHANGELOG.md` at build |
 
 4. **A release without fragments.** An app that updates itself may release without one (the build still carries fixes);
-   its notes are the one line "Maintenance release." A package, image or action does not release without one.
+   its notes are the one line "Maintenance release." A package, image or action does not release without one: the notes step refuses a real release with no fragment, since `changie batch` alone exits 0 with an empty file. So a release with commits since the last tag and no fragment is not cut; the merges still deploy.
 5. **A major or a first release** has a longer lead: what the version is and how to move to it. basalt-ui's
    `releases/next.md` and its `release-notes` skill are the pattern.
 6. The release commit carries `[skip ci]`. A product tag is `v<semver>`; an app in a repo with other parts is
@@ -79,6 +79,5 @@ version numbers or thanks. Within a kind, the change most users meet comes first
 
 ## Adopting it in a repo that has releases
 
-Keep the existing `CHANGELOG.md` entries below the new ones (`changie merge` rewrites the file from `.changes/*.md`, so move
-the old text into the header template or one legacy version file first). Add the fragment line to the repo's `AGENTS.md`
+Keep the existing `CHANGELOG.md` entries by splitting them into `.changes/<version>.md`, one file per version, text verbatim. Not the header template and not one legacy file: the header sits above the new entries, and a footer is per version. Rollhook's 39 files (`.changes/1.0.0.md` to `1.22.0.md`) reproduce its `CHANGELOG.md` through `changie merge` (`diff -B` identical). Add the fragment line to the repo's `AGENTS.md`
 where it tells a lead how to ship, since that is the line a lead reads on every Issue.
