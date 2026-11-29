@@ -140,15 +140,17 @@ on_exit() {
   # A closed terminal must not end the trap before the queue is restored: its writes fail, and that is fine.
   set +e
   trap '' PIPE
-  [ -z "$LOCK" ] || rm -f "$LOCK"
-  [ "$rc" -eq 0 ] && return 0
-  if [ "$DRAINED" = 1 ] && [ "$RESTARTING" = 0 ]; then
+  if [ "$rc" -eq 0 ]; then
+    :
+  elif [ "$DRAINED" = 1 ] && [ "$RESTARTING" = 0 ]; then
     say "failed before the restart started: putting the queue back"
     undrain || true
   elif [ "$DRAINED" = 1 ]; then
     echo "✗ the queue stays DRAINED (the restart started, so the host is not known to be healthy)." >&2
     echo "  Read: make recovery-check (on $HOST). When the leads are back: $STEP_RUN (on $HOST)" >&2
   fi
+  # Last: a second run that takes the lock before the queue is settled would record the drain as the state found.
+  [ -z "$LOCK" ] || rm -f "$LOCK"
 }
 trap on_exit EXIT
 
@@ -158,8 +160,10 @@ if [ "$ON_MINI" = 1 ]; then
   trap 'exit 143' HUP INT TERM
   sudo_listed /sbin/shutdown -r +0 || die "the passwordless root list is missing: sudo does not run '/sbin/shutdown -r +0' without a password here (the owner installs it: make sudoers-install). Nothing changed"
   mkdir -p "$(dirname "$RESTART_MARKER")" || die "cannot create $(dirname "$RESTART_MARKER"). Nothing changed"
-  /usr/bin/shlock -f "$RESTART_MARKER.lock" -p $$ || die "another planned restart is running (pid $(cat "$RESTART_MARKER.lock" 2>/dev/null), $RESTART_MARKER.lock). Nothing changed"
-  LOCK="$RESTART_MARKER.lock"
+  # Named after the boot: a run killed by a power loss leaves its file, and its pid may be somebody else's after the boot.
+  lock="$RESTART_MARKER.lock-$(boot_id)" || die "cannot read the boot id. Nothing changed"
+  /usr/bin/shlock -f "$lock" -p $$ || die "another planned restart is running (pid $(cat "$lock" 2>/dev/null), $lock). Nothing changed"
+  LOCK="$lock"
   [ ! -e "$RESTART_MARKER" ] || die "an earlier restart is not finished ($RESTART_MARKER): read make recovery-check and ~/Library/Logs/restart-resume.log. Nothing changed"
   "${LAUNCHCTL_BIN:-/bin/launchctl}" print "gui/$(id -u)/$RESUME_LABEL" >/dev/null 2>&1 \
     || die "$RESUME_LABEL is not loaded, so nothing would resume the queue after the boot: make restart-resume-setup. Nothing changed"
