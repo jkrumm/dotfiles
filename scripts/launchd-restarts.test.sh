@@ -81,6 +81,23 @@ case_ "exit 1 despite a marker (crashing new build)" 5 6 "" 1 "60" 1 "exit 1, ma
 case_ "Killed: 9 despite a marker"           5 6 "Killed: 9"      "" "60"   1 "Killed: 9, marker ignored"
 case_ "no bump, history shown"               6 6 ""               0 ""       0 "history: svc=6(exit 0)"
 
+echo "kill marks"
+# kill_case NAME RUNS SIG EXIT LINE_SUFFIX WANT_RC: one fresh marker line, bump from 5.
+kill_case() {
+  local rc out
+  rm -rf "$STATE_DIR" "$DEVHOST_DELIBERATE_RESTART_DIR"; mkdir -p "$STATE_DIR" "$DEVHOST_DELIBERATE_RESTART_DIR"
+  printf '%s 5\n' "$LABEL" > "$STATE_DIR/launchd-runs"
+  echo "$(date +%s)$5" > "$DEVHOST_DELIBERATE_RESTART_DIR/$LABEL"
+  fake_print "$2" "$3" "$4"
+  rc=0; out=$(check_launchd_restarts) || rc=$?
+  [ "$rc" = "$6" ] && ok "$1 → rc=$rc ($out)" || bad "$1 → got rc=$rc out='$out', want rc=$6"
+}
+kill_case "exit 137 with a kill mark"          6 ""          137 " kill" 0
+kill_case "Killed: 9 with a kill mark"         6 "Killed: 9" ""  " kill" 0
+kill_case "exit 137 with a plain mark"         6 ""          137 ""      1
+kill_case "kill mark, but two bumps"           7 ""          137 " kill" 1
+kill_case "kill mark excuses no other failure" 6 ""          1   " kill" 1
+
 echo "marker lifecycle"
 case_ "consumed by the bump it excused" 5 6 "" 0 "120" 0
 [ -e "$DEVHOST_DELIBERATE_RESTART_DIR/$LABEL" ] && bad "marker left behind after its bump" || ok "marker removed after its bump"

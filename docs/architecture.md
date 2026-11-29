@@ -320,7 +320,8 @@ the registry the pools come from: `docs/claude-accounts.md` §Platform.
 ## Watchers
 
 One table of everything that watches something. Alert paths and the "nothing auto-heals"
-rule: `docs/ops-signals.md`. Kuma alerts post to Slack today; job failures go to ntfy topic `alerts`.
+rule: `docs/ops-signals.md`. Its one exception: the heartbeat restarts a factory server that is alive but does not answer
+`GET /health` (`docs/ops-signals.md` §The one auto-heal). Kuma alerts post to Slack today; job failures go to ntfy topic `alerts`.
 
 | Watcher | Mechanism | Watches | Alerts to | Who acts | Owner repo | Verdict |
 |-|-|-|-|-|-|-|

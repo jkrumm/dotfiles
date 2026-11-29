@@ -31,7 +31,10 @@
 # service that crash-loops after a deploy still pages: the loop's extra bumps
 # outnumber the marker lines, and the next cycle finds none left. A marker
 # never excuses a kill, a crash signal or a non-zero exit — only exit 0 or
-# SIGTERM. A deploy that restarts into a crashing build therefore pages too. A marker is the only thing a crash
+# SIGTERM. The one exception is a line `<epoch> kill`, written by a path that
+# is about to SIGKILL the job's process (lib/factory-watchdog.sh): it also
+# excuses a single bump that ended in `Killed: 9` or exit 137.
+# A deploy that restarts into a crashing build therefore pages too. A marker is the only thing a crash
 # loop cannot leave behind — which is why this replaced "exit 0 means
 # deliberate": a KeepAlive daemon that bails cleanly on missing config also
 # exits 0, forever.
@@ -58,13 +61,23 @@ _consume_marks() {
   [[ -f "$file" ]] || return 0
   # shellcheck disable=SC2016
   "$AWK_BIN" -v now="$3" -v win="$DELIBERATE_RESTART_WINDOW" '
-    $1 ~ /^[0-9]+$/ && now - $1 <= win && $1 - now <= 60 { print $1 }' "$file" 2>/dev/null \
+    $1 ~ /^[0-9]+$/ && now - $1 <= win && $1 - now <= 60 { print }' "$file" 2>/dev/null \
     | /usr/bin/sort -n | /usr/bin/tail -n +"$(( $2 + 1 ))" > "$file.tmp" 2>/dev/null || true
   if [[ -s "$file.tmp" ]]; then
     /bin/mv -f "$file.tmp" "$file" 2>/dev/null || true
   else
     /bin/rm -f "$file.tmp" "$file" 2>/dev/null || true
   fi
+}
+
+# Fresh `<epoch> kill` lines for $1 (the header contract's exception).
+_kill_marks() {
+  local file="$DELIBERATE_RESTART_DIR/$1"
+  [[ -f "$file" ]] || { echo 0; return; }
+  # shellcheck disable=SC2016
+  "$AWK_BIN" -v now="$2" -v win="$DELIBERATE_RESTART_WINDOW" '
+    $1 ~ /^[0-9]+$/ && $2 == "kill" && now - $1 <= win && $1 - now <= 60 { n++ }
+    END { print n + 0 }' "$file" 2>/dev/null || echo 0
 }
 
 check_launchd_restarts() {
@@ -143,6 +156,10 @@ check_launchd_restarts() {
     if [[ -n "$prev" ]] && (( runs > prev )); then
       clean=0
       [[ "$sig" == "Terminated: 15" || ( -z "$sig" && "$exit_code" == "0" ) ]] && clean=1
+      if (( runs - prev == 1 )) && [[ "$sig" == "Killed: 9" || "$exit_code" == "137" ]] \
+        && (( $(_kill_marks "$label" "$now") > 0 )); then
+        clean=1
+      fi
       if (( marks >= runs - prev && clean )); then
         deliberate="${deliberate:+$deliberate, }${label} restarted (${prev}→${runs}${cause:+, ${cause}} — marked deliberate)"
       elif [[ "$sig" == "Terminated: 15" ]]; then

@@ -1,10 +1,10 @@
 ---
-description: How a background-job or service failure reaches a human today, on both Macs. Covers the three alert paths (Uptime Kuma, HyperDX, jobs-grade; jobs-grade ends in a factory signal on the owner repo, with ntfy only as the fallback; Kuma and HyperDX still in Slack until their own moves), the jobrun/jobs-grade tiers T0 and T1, the source of truth per question, dead-man's-switch vs failure semantics, and the MacBook. Nothing auto-heals. The warden-era design is archived in docs/archive/ops-signals-2026-10-warden-era.md.
+description: How a background-job or service failure reaches a human today, on both Macs. Covers the three alert paths (Uptime Kuma, HyperDX, jobs-grade; jobs-grade ends in a factory signal on the owner repo, with ntfy only as the fallback; Kuma and HyperDX still in Slack until their own moves), the jobrun/jobs-grade tiers T0 and T1, the source of truth per question, dead-man's-switch vs failure semantics, and the MacBook. Nothing auto-heals, with one exception, the restart of a factory server that does not answer. The warden-era design is archived in docs/archive/ops-signals-2026-10-warden-era.md.
 ---
 
 # Ops signals — from a failing job to a human
 
-> **Nothing auto-heals.** Every alert ends in a message a human reads and acts on: a factory signal on the owner repo for job failures, ntfy topic `alerts` (priority 3) only when the factory is unreachable (Kuma and HyperDX still post to Slack until they move too). The autonomous
+> **Nothing auto-heals**, with one exception (§The one auto-heal). Every alert ends in a message a human reads and acts on: a factory signal on the owner repo for job failures, ntfy topic `alerts` (priority 3) only when the factory is unreachable (Kuma and HyperDX still post to Slack until they move too). The autonomous
 > remediation loop (warden) was switched off 2026-10-27; its design is kept in
 > `docs/archive/ops-signals-2026-10-warden-era.md`. GitHub issues are no longer worked
 > automatically.
@@ -41,6 +41,20 @@ The heartbeat stays WARN-only for jobs: a job failure shows up as a **WARN** lin
 and never turns a monitor DOWN, so Kuma does not become a second reporting path for the same
 failure. `MacMini Dev Host - Push` pages only when the mini is unreachable or its core is dead (tailnet, sshd, core
 socket); the other components' verdict rides the detail monitor, which the factory door routes to a lead.
+
+## The one auto-heal
+
+The mini's heartbeat SIGKILLs a factory server that is alive but does not answer `GET /health` at all, and launchd starts it
+again. It is the exception because a blocked event loop fires no timer inside the server, handles no SIGTERM and never exits,
+so neither the server's own watchdog nor launchd can act. Code: `scripts/lib/factory-watchdog.sh`.
+
+- **Only silence.** Any HTTP answer, a 503 or `ok: false` included, restarts nothing: a restart cures no error.
+- **Two counted runs of the same pid.** A silent run counts only with no deploy lock held, no fresh deliberate-restart mark,
+  load at or under 8 per core and a server process that passes the pid check. An unreadable lock or load means no restart.
+- **Backoff.** The next restart waits 15 minutes, then 30, 60, at most 120; an hour of answered runs resets it.
+- **Report, no page.** The kill writes a `<epoch> kill` mark, so the launchd restart check does not report it as a crash. The
+  first answered run files one signal on software-factory, "The server did not answer and was restarted from outside".
+- **Trace.** Every run logs a `factory watchdog:` line to `~/Library/Logs/devhost-health.log`.
 
 ## 2. Kuma's role
 

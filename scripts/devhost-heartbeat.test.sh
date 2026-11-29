@@ -85,6 +85,8 @@ run_script() {
     SECRETS_FRESHNESS_PUSH_URL_FILE="$TMP/none-secrets-url" \
     CURL_BIN="$TMP/bin/curl" JQ_BIN=/usr/bin/jq \
     DEVHOST_DRIFT_CHECK_BIN="$TMP/none-drift.sh" \
+    DEVHOST_FACTORY_HOME="$TMP/factory-home" DEVHOST_FACTORY_BIN="$TMP/factory-cli" \
+    DEVHOST_DELIBERATE_RESTART_DIR="$TMP/restart-marks" \
     DEVHOST_DIAGNOSTIC_REPORTS_DIR="$TMP/diag" DEVHOST_SNAPSHOT_LOG="$TMP/snapshots.jsonl" DEVHOST_SWAP_DIR="$TMP/vm" \
     NTFY_URL="http://ntfy.invalid" NTFY_CONFIG="$TMP/none-ntfy.yml" SECRETS_RUN_BIN="$TMP/secrets-run-default" \
     OBSIDIAN_BIN="$TMP/obsidian" TAILSCALE_BIN=/usr/bin/false \
@@ -291,6 +293,91 @@ echo $(( $(date +%s) - 3600 )) > "$TMP/restart-marks/com.jkrumm.software-factory
 factory_run STUB_FACTORY_DOWN=1
 assert_contains "stale mark: pages" "status=down" "$factory_push"
 rm -f "$TMP/restart-marks/com.jkrumm.software-factory"
+
+echo "factory watchdog: only a silent server with nothing to explain it is killed, once, with a backoff"
+# The "server" is a sleeper of this test; every tool that finds and checks it is a stub.
+printf '#!/bin/sh\necho "pid = 4242"\n' > "$TMP/w-launchctl"
+printf '#!/bin/sh\ncat "%s/w-server.pid"\n' "$TMP" > "$TMP/w-pgrep"
+printf '#!/bin/sh\necho "bun apps/server/src/main.ts"\n' > "$TMP/w-ps"
+printf '#!/bin/sh\necho "p1"; echo "fcwd"; echo "n%s/factory-home/releases/abc"\n' "$TMP" > "$TMP/w-lsof"
+cat > "$TMP/w-sysctl" <<'STUB'
+#!/bin/sh
+case "$*" in *hw.ncpu*) echo 8 ;; *vm.loadavg*) echo "{ ${STUB_LOAD:-1.5} 1.0 1.0 }" ;; *) exit 1 ;; esac
+STUB
+cat > "$TMP/factory-cli" <<STUB
+#!/bin/sh
+echo "\$*" >> "$TMP/factory-cli.log"
+exit \${STUB_SIGNAL_RC:-0}
+STUB
+chmod +x "$TMP/w-launchctl" "$TMP/w-pgrep" "$TMP/w-ps" "$TMP/w-lsof" "$TMP/w-sysctl" "$TMP/factory-cli"
+mkdir -p "$TMP/factory-home/data"
+marks="$TMP/restart-marks/com.jkrumm.software-factory"
+server_start() { sleep 300 & server=$!; echo "$server" >> "$TMP/sleeper.pids"; echo "$server" > "$TMP/w-server.pid"; }
+server_alive() { kill -0 "$server" 2>/dev/null && [[ "$(/bin/ps -o stat= -p "$server")" != Z* ]]; }
+w_reset() {
+  [[ -z "${server:-}" ]] || { kill -KILL "$server" 2>/dev/null; wait "$server" 2>/dev/null; }
+  rm -rf "$TMP/state/factory-"* "$marks" "$TMP/factory-cli.log" "$TMP/factory-home/data/deploy.lock"
+  server_start
+}
+w_run() {
+  factory_run LAUNCHCTL_BIN="$TMP/w-launchctl" PGREP_BIN="$TMP/w-pgrep" PS_BIN="$TMP/w-ps" LSOF_BIN="$TMP/w-lsof" \
+    SYSCTL_BIN="$TMP/w-sysctl" DEVHOST_FACTORY_SILENT_MIN_SECS=0 "$@"
+}
+kills() { if [[ -f "$marks" ]]; then /usr/bin/grep -c ' kill$' "$marks"; else echo 0; fi; }
+signals() { if [[ -f "$TMP/factory-cli.log" ]]; then /usr/bin/grep -c 'signal file' "$TMP/factory-cli.log"; else echo 0; fi; }
+no_kill() { # $1 name, rest: env of both runs
+  local name="$1"; shift
+  w_run STUB_FACTORY_DOWN=1 "$@"; w_run STUB_FACTORY_DOWN=1 "$@"
+  if server_alive && [[ "$(kills)" == 0 ]]; then ok "$name: no kill"; else bad "$name: no kill" "$(/usr/bin/grep watchdog "$TMP/out.log")"; fi
+}
+
+w_reset
+w_run STUB_FACTORY_DOWN=1
+server_alive && ok "one silent run: no kill" || bad "one silent run: no kill"
+w_run STUB_FACTORY_DOWN=1
+server_alive && bad "two silent runs: killed" "$(/usr/bin/grep watchdog "$TMP/out.log")" || ok "two silent runs: killed"
+wait "$server" 2>/dev/null; assert_eq "by SIGKILL" 137 "$?"
+assert_eq "one kill mark" 1 "$(kills)"
+assert_contains "the log says it restarted" "factory watchdog: RESTARTED" "$(cat "$TMP/out.log")"
+assert_eq "no signal while it is silent" 0 "$(signals)"
+w_run STUB_SIGNAL_RC=1
+assert_eq "answered: files the signal" 1 "$(signals)"
+[[ -s "$TMP/state/factory-restart-unreported" ]] && ok "refused signal is kept" || bad "refused signal is kept"
+rm -f "$TMP/factory-cli.log"
+w_run
+w_run
+assert_eq "signal filed once" 1 "$(signals)"
+assert_contains "with the title" "--repo software-factory --title The server did not answer and was restarted from outside" "$(cat "$TMP/factory-cli.log")"
+assert_contains "from this repo" "--from agent:dotfiles" "$(cat "$TMP/factory-cli.log")"
+
+w_reset; ln -s "$$" "$TMP/factory-home/data/deploy.lock"; no_kill "live deploy lock"
+w_reset; ln -s "not-a-pid" "$TMP/factory-home/data/deploy.lock"; no_kill "unreadable deploy lock"
+w_reset; date +%s > "$marks"; no_kill "fresh deliberate-restart mark"
+w_reset; no_kill "load over the gate" STUB_LOAD=64.9 DEVHOST_FACTORY_LOAD_MAX=63
+w_reset; no_kill "load over 8 per core" STUB_LOAD=65.0
+w_reset; w_run STUB_FACTORY_ROUTES=',"ok":false'; w_run STUB_FACTORY_ROUTES=',"ok":false'
+assert_contains "ok false is a down push" "status=down" "$factory_push"
+server_alive && ok "an answer with ok false: no kill" || bad "an answer with ok false: no kill"
+w_reset; echo "$(date +%s) 1" > "$TMP/state/factory-restarts"; no_kill "silence inside the backoff"
+assert_contains "the log names the backoff" "backoff" "$(cat "$TMP/out.log")"
+w_reset; echo "$(( $(date +%s) - 1000 )) 2" > "$TMP/state/factory-restarts"; no_kill "second restart waits 30 minutes"
+w_reset; echo "$(( $(date +%s) - 7100 )) 9" > "$TMP/state/factory-restarts"; no_kill "the wait caps at 120 minutes, not under"
+w_reset; echo "$(( $(date +%s) - 7300 )) 9" > "$TMP/state/factory-restarts"
+w_run STUB_FACTORY_DOWN=1; w_run STUB_FACTORY_DOWN=1
+server_alive && bad "past 120 minutes: killed" || ok "past 120 minutes: killed"
+w_reset; w_run STUB_FACTORY_DOWN=1; echo 1 > "$TMP/w-server.pid.old"; server_old=$server; server_start
+w_run STUB_FACTORY_DOWN=1
+server_alive && ok "another pid between the runs: no kill" || bad "another pid between the runs: no kill"
+kill -KILL "$server_old" 2>/dev/null; wait "$server_old" 2>/dev/null
+w_reset; w_run STUB_FACTORY_DOWN=1 DEVHOST_FACTORY_SILENT_MIN_SECS=240; w_run STUB_FACTORY_DOWN=1 DEVHOST_FACTORY_SILENT_MIN_SECS=240
+server_alive && ok "two runs seconds apart count once" || bad "two runs seconds apart count once"
+w_reset; w_run STUB_FACTORY_DOWN=1 FACTORY_PUSH_URL_FILE="$TMP/none-url"; w_run STUB_FACTORY_DOWN=1 FACTORY_PUSH_URL_FILE="$TMP/none-url"
+server_alive && bad "no push URL file: still recorded and killed" || ok "no push URL file: still recorded and killed"
+w_reset; echo "$(date +%s) 3" > "$TMP/state/factory-restarts"; echo "$(( $(date +%s) - 3700 ))" > "$TMP/state/factory-answered-since"
+w_run
+[[ -f "$TMP/state/factory-restarts" ]] && bad "an hour answered resets the backoff" || ok "an hour answered resets the backoff"
+kill -KILL "$server" 2>/dev/null; wait "$server" 2>/dev/null
+rm -f "$marks" "$TMP/state/factory-"*
 
 echo "factory monitor: slow routes push down, unknown or thin evidence does not"
 factory_run STUB_FACTORY_ROUTES=',"routeP95Ms":3000,"routeSamples":25'

@@ -1418,12 +1418,25 @@ FACTORY_PROBE_TRIES="${FACTORY_PROBE_TRIES:-3}"
 FACTORY_PROBE_PAUSE="${FACTORY_PROBE_PAUSE:-4}"
 FACTORY_ROUTE_P95_MAX_MS="${FACTORY_ROUTE_P95_MAX_MS:-2000}"
 FACTORY_ROUTE_MIN_SAMPLES="${FACTORY_ROUTE_MIN_SAMPLES:-20}"
+# Whether this run got any answer at all, for factory_watchdog: a file, because the probe runs in a subshell.
+FACTORY_PROBE_FILE="$STATE_DIR/factory-probe"
+# shellcheck source=lib/factory-watchdog.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/factory-watchdog.sh"
 
 factory_health_detail() {
   # A 503 still carries a body; only a transport failure leaves it empty.
-  local body try=1 marks
+  local body try=1 marks curl_rc heard=""
   while :; do
-    if body=$("$CURL_BIN" -s -m 3 "$FACTORY_HEALTH_URL" 2>/dev/null) && [[ -n "$body" ]]; then
+    curl_rc=0
+    body=$("$CURL_BIN" -s -m 3 "$FACTORY_HEALTH_URL" 2>/dev/null) || curl_rc=$?
+    # Any HTTP answer is "answered". Silence is only a transport failure (refused, timeout, empty reply, reset);
+    # any other curl failure says nothing about the server and records nothing.
+    case "$curl_rc" in
+      0) heard=answered ;;
+      7|28|52|56) [[ "$heard" == answered ]] || heard=silent ;;
+    esac
+    [[ -z "$heard" ]] || echo "$heard" > "$FACTORY_PROBE_FILE" 2>/dev/null || true
+    if (( curl_rc == 0 )) && [[ -n "$body" ]]; then
       if [[ "$("$JQ_BIN" -r '.heartbeat.ok // false' <<<"$body" 2>/dev/null)" == "true" ]]; then
         # /health never queries the database, so ok can hold while every DB-backed route times out
         # (2026-11-14). Slow = p95 over FACTORY_ROUTE_P95_MAX_MS with at least FACTORY_ROUTE_MIN_SAMPLES
@@ -1620,8 +1633,14 @@ fi
 # --- Run --------------------------------------------------------------------
 
 side_monitor collie "$COLLIE_PUSH_URL_FILE" "${COLLIE_PUSH_URL:-}" check_collie
+rm -f "$FACTORY_PROBE_FILE"
 side_monitor factory "$FACTORY_PUSH_URL_FILE" "${FACTORY_PUSH_URL:-}" factory_health_detail
 side_monitor secrets "$SECRETS_FRESHNESS_PUSH_URL_FILE" "${SECRETS_FRESHNESS_PUSH_URL:-}" secrets_freshness_detail
+
+# The restart of a silent factory server (lib/factory-watchdog.sh). It probes by itself when no monitor did.
+[[ -f "$FACTORY_PROBE_FILE" ]] || run_bounded "$SIDE_MONITOR_TIMEOUT" factory_health_detail >/dev/null || true
+watchdog=$(run_bounded "$SIDE_MONITOR_TIMEOUT" factory_watchdog) || true
+echo "factory watchdog: $watchdog" >&2
 
 details=()
 failure=""

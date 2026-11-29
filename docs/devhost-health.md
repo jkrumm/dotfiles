@@ -295,7 +295,8 @@ the low `maxretries` exists to protect.
   `~/.local/state/devhost/deliberate-restart/<label>` first; one line excuses
   one bump within 10 min and is consumed by it. Writers: the
   deploy scripts of agent-workflows and iris.
-  `bootout`+`bootstrap` needs none (a fresh load restarts at `runs = 1`).
+  `bootout`+`bootstrap` needs none (a fresh load restarts at `runs = 1`). A line `<epoch> kill` also excuses one
+  `Killed: 9` or exit 137; its writer is the silent-factory restart (`ops-signals.md` §The one auto-heal).
   Contract and logic: `scripts/lib/launchd-restarts.sh`; proof:
   `make launchd-restarts-test`.
 - **Memory storm detection is the swapout RATE, not the pressure level or the
