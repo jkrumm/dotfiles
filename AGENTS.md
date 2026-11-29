@@ -22,7 +22,7 @@ A nested `AGENTS.md` loads only when you Read a file in its directory, not on an
 
 ## Deploy
 
-`make deploy` is `make setup`: idempotent, run it on both machines from the main checkout (`setup` and every `*-setup` refuse inside a linked worktree: the LaunchAgent plists and host links would embed the worktree path). Nothing deploys from CI (it only runs `make check-linux`) and there is no release: a merged commit is live once symlinked. On the mini it then runs `scripts/gate-pin-notice.sh` (`scripts/AGENTS.md` §Deploy gate pins). Every make target: `make help`, `docs/make-targets.md`.
+`make deploy` is `make setup`: idempotent, run it on both machines from the main checkout (`setup` and every `*-setup` refuse inside a linked worktree: the LaunchAgent plists and host links would embed the worktree path). Nothing deploys from CI (it only runs `make check-linux`) and there is no release: a merged commit is live once symlinked. Every make target: `make help`, `docs/make-targets.md`.
 
 ## Verify & Monitor
 
@@ -45,7 +45,6 @@ Agents run on the mini and outlive the MacBook. The stack is Tailscale (reach), 
 - Commands take a repo name, never a path; the host resolves it.
 - An agent reaches an agent on the other machine with `agent-note <mini|macbook>:<terminal> "<text>"` (reply the same way), never by asking the owner to carry it: skill `/remote-dev`, `docs/remote-dev.md` §Agent notes. `ask-human` works from a MacBook session too.
 - Work that needs a present human (biometric `op`, an ACL push): `ask-human ask "…" [--cmd … | --need secret|hands|place]`, which pushes a dialog to the MacBook. `ssh iumac` runs fixed verbs only. Detail: `docs/remote-dev.md` §human-queue.
-- Changing `scripts/ask-human.sh`, `scripts/human-queue.sh`, `scripts/lib/human-queue-json.sh` or `scripts/human-queue-notify-hook.sh` needs the owner's re-pin of the IuRoot deploy gate: `scripts/AGENTS.md` §Deploy gate pins.
 - Work for another repo goes through `factory issue new` (skill `factory`); an edit in this tree goes to `@implementer`.
 
 ## Secrets

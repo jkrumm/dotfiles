@@ -720,7 +720,7 @@ tries). The Herdr sidebar's human-queue rows carry ✓ (done) and × (drop), whi
   SessionStart on the `op` backend only, with a 2500 ms timeout collapsing to
   silence.
 
-**From the MacBook.** `~/.local/bin/ask-human` is `scripts/ask-human-local.sh` on both machines: on the mini it is `ask-human.sh` unchanged; on the MacBook it adds `HUMAN_QUEUE_MAC_HOST=local` (the dialog opens in that session, no ssh to itself), `HUMAN_QUEUE_ERRANDS=0` (the factory is on the mini) and the text prefix "asked by an agent on this MacBook". The answer is the exit code and stdout of the asking call, so it returns to the agent that asked; a dialog nobody answered exits 75 and the request stays in the MacBook's queue dir (`ask-human push <id>` again). `ask-human.sh` and `human-queue.sh` are untouched (the IuRoot deploy gate pins their hashes). An explicit `HUMAN_QUEUE_*` wins over the defaults.
+**From the MacBook.** `~/.local/bin/ask-human` is `scripts/ask-human-local.sh` on both machines: on the mini it is `ask-human.sh` unchanged; on the MacBook it adds `HUMAN_QUEUE_MAC_HOST=local` (the dialog opens in that session, no ssh to itself), `HUMAN_QUEUE_ERRANDS=0` (the factory is on the mini) and the text prefix "asked by an agent on this MacBook". The answer is the exit code and stdout of the asking call, so it returns to the agent that asked; a dialog nobody answered exits 75 and the request stays in the MacBook's queue dir (`ask-human push <id>` again). An explicit `HUMAN_QUEUE_*` wins over the defaults.
 
 ### Human queue notifications
 

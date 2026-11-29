@@ -170,8 +170,7 @@ cmd_request() {
   local key
   key="secrets-reseal-$(missing_set_id)"
 
-  # One request per set: still open under this key → say so and stop. (list --json is
-  # the same probe gate-pin-notice.sh uses.)
+  # One request per set: still open under this key → say so and stop.
   if "$ASK_HUMAN" list --json 2>/dev/null | grep -q "\"key\":\"$key\""; then
     echo "already requested (key $key): ${#MISSING[@]} missing ref(s)"
     print_missing

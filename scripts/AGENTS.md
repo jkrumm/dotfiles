@@ -83,17 +83,6 @@ resolves every ref through 1Password in one biometric pass, and reseals.
 
 The data half (`headless.refs`, the encrypted cache, `.sops.yaml`, the ACL and serve declarations) lives in `~/SourceRoot/dotfiles-private`; full model in its `docs/{design,runbook,security-review}.md`. Operations: `/secrets`.
 
-## Deploy gate pins
-
-**IuRoot deploy-gate pins.** The gate (`epos-tool-athena/deploy-gate`) pins by sha256 `scripts/ask-human.sh`, `scripts/human-queue.sh`,
-`scripts/lib/human-queue-json.sh` and `scripts/human-queue-notify-hook.sh` (the live list is `ask_human_pins` in
-`~/.local/libexec/prometheus-deploy-gate/config.json`). **Changing any of them needs the owner's re-pin** (`make deploy-gate-install`
-in his epos-tool-athena clone, owner-only): until then the gate's release dialog is silently off and `make verify` is red in every
-gated repo. After `make deploy`, `scripts/gate-pin-notice.sh` compares them with the pins and enqueues one human-queue item
-(key `gate-pin`, diff range + the re-pin command; a newer change replaces it, a re-pin clears it). It never runs the re-pin. Don't
-call such a commit "the owner's" or treat the red verify as unrelated.
-
-
 ## Restarts of script agents
 
 `make setup` also restarts a loaded `hc-events`/`hc-resume` whose script changed after the

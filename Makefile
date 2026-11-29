@@ -683,7 +683,6 @@ _setup-appearance-sync:
 # `^ssh-` anchor silently drops any key carrying options.
 authorized-keys:
 	@mkdir -p "$(HOME)/.ssh"; chmod 700 "$(HOME)/.ssh"
-	@BACKEND=$$(tr -d '[:space:]' < "$(HOME)/.config/secrets/backend" 2>/dev/null || echo ""); \
 	SOURCES="$(DOTFILES_DIR)/config/ssh/authorized_keys"; \
 	IUMAC=0; \
 	if [ "$$BACKEND" = "cache" ]; then \
@@ -882,7 +881,7 @@ _setup-git-headless:
 
 # The repo contract (docs/agents-md.md): check = all local validation, no side
 # effects; verify = probe the live system; logs = bounded tail; deploy = converge.
-check: check-slow-start mini-registry-lint context-load-check cli-refs-check architecture-check-test colima-mounts-test colima-dns-test colima-mounts-check-test secrets-lint hooks-test swapout-rate-test backup-1password-test opbackup-seed-test brain-backup-test brew-service-test pg-process-type-test launchd-restarts-test agent-refresh-test caddy-registry-test caddy-tailnet-test tailscale-serve-test rd-test log-rotate-test doctor-test fseventsd-watch-test sudoers-test spotlight-test disk-sweep-test disk-budget-test hc-reap-test browser-reap-test claude-project-mcp-test herdr-glance-sync-test claude-account-sync-test herdr-app-keys-test kuma-door-test lenses-test archify-test tcc-check-test herdr-core-test bun-bin-test planned-restart-test host-waste-test github-config-test secrets-rotate-test secrets-seed-test secrets-reseal-request-test op-service-account-test opbackup-auto-test agent-note-test paper-link-test macbook-sync-test authorized-keys-sync-test gate-pin-notice-test deploy-guard-test volume-gate-test cargo-target-seed-test ## All local validation: hermetic suites only (the live architecture-map probe runs in `make doctor` / `verify`)
+check: check-slow-start mini-registry-lint context-load-check cli-refs-check architecture-check-test colima-mounts-test colima-dns-test colima-mounts-check-test secrets-lint hooks-test swapout-rate-test backup-1password-test opbackup-seed-test brain-backup-test brew-service-test pg-process-type-test launchd-restarts-test agent-refresh-test caddy-registry-test caddy-tailnet-test tailscale-serve-test rd-test log-rotate-test doctor-test fseventsd-watch-test sudoers-test spotlight-test disk-sweep-test disk-budget-test hc-reap-test browser-reap-test claude-project-mcp-test herdr-glance-sync-test claude-account-sync-test herdr-app-keys-test kuma-door-test lenses-test archify-test tcc-check-test herdr-core-test bun-bin-test planned-restart-test host-waste-test github-config-test secrets-rotate-test secrets-seed-test secrets-reseal-request-test op-service-account-test opbackup-auto-test agent-note-test paper-link-test macbook-sync-test authorized-keys-sync-test deploy-guard-test volume-gate-test cargo-target-seed-test ## All local validation: hermetic suites only (the live architecture-map probe runs in `make doctor` / `verify`)
 
 # `make check` stops at the first failing prerequisite; `make -k check` runs every suite and lists all
 # the failures. Two lanes run side by side: `check-slow-start` (first prerequisite) launches the CHECK_SLOW suites in
@@ -946,13 +945,10 @@ logs: ## Bounded tail of the dotfiles-owned agent logs, then exit
 		[ -f "$$f" ] && { echo "== $$f"; tail -n 40 "$$f"; } || true; \
 	done
 
-deploy: ## Converge this machine onto the tracked config (wraps setup; nothing to ship); refuses inside a linked worktree; on the mini, then tell the owner if a file the IuRoot deploy gate pins changed
+deploy: ## Converge this machine onto the tracked config (wraps setup; nothing to ship); refuses inside a linked worktree; 
 	@bash $(DOTFILES_DIR)/scripts/deploy-guard.sh $(DOTFILES_DIR)
 	@$(MAKE) --no-print-directory setup
 	@BACKEND=$$(tr -d '[:space:]' < "$(HOME)/.config/secrets/backend" 2>/dev/null || echo ""); \
-	if [ "$$BACKEND" = "cache" ]; then \
-		DOTFILES_DIR="$(DOTFILES_DIR)" bash $(DOTFILES_DIR)/scripts/gate-pin-notice.sh || echo "    ! gate-pin-notice failed (non-fatal)"; \
-	fi
 
 .PHONY: host-ready
 host-ready: ## Read-only, sub-second: a launchd-born herdr-core answers (the one prerequisite of a lead; the factory's admission gate, project.yaml `doctor`)
@@ -2778,14 +2774,6 @@ deploy-guard-test:
 	@shellcheck -S warning $(DOTFILES_DIR)/scripts/deploy-guard.sh $(DOTFILES_DIR)/scripts/deploy-guard.test.sh
 	@chmod +x $(DOTFILES_DIR)/scripts/deploy-guard.test.sh
 	@$(DOTFILES_DIR)/scripts/deploy-guard.test.sh
-
-# gate-pin-notice regression suite: a pinned-file change enqueues one item, a
-# newer one replaces it, an unrelated change enqueues nothing. Hermetic.
-.PHONY: gate-pin-notice-test
-gate-pin-notice-test:
-	@shellcheck -S warning $(DOTFILES_DIR)/scripts/gate-pin-notice.sh $(DOTFILES_DIR)/scripts/gate-pin-notice.test.sh
-	@chmod +x $(DOTFILES_DIR)/scripts/gate-pin-notice.test.sh
-	@$(DOTFILES_DIR)/scripts/gate-pin-notice.test.sh
 
 # human-queue regression suite: gui-run's dialog outcomes (Run/Deny/timeout/
 # osascript failure), the AppleScript-injection and control-byte safety

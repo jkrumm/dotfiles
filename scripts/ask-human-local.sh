@@ -10,8 +10,8 @@
 #                                  a request nobody answered stays in this machine's queue dir (exit 75): push it
 #                                  again with `ask-human push <id>`
 #   - the text is prefixed         the pinned dialog says "agent on the mini"; the prefix says who really asked
-# ask-human.sh and human-queue.sh themselves stay untouched: the IuRoot deploy gate pins their hashes
-# (scripts/AGENTS.md §Deploy gate pins). An explicit HUMAN_QUEUE_* in the environment wins over these defaults.
+# ask-human.sh and human-queue.sh themselves stay untouched: this wrapper is the only MacBook-side difference.
+# An explicit HUMAN_QUEUE_* in the environment wins over these defaults.
 #
 # Bash 3.2.
 set -u
