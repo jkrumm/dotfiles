@@ -32,7 +32,7 @@ No fragment for a refactor, a test, CI, internal docs or a dependency bump witho
 either for the fix of a bug that never shipped: a release note describes the difference between two releases, not the way
 there.
 
-Such a commit says so with the trailer `Changelog: none`. A `feat` commit bumps the minor version whatever its effect, so infrastructure with no user-visible change is `chore` or `ci`.
+Such a commit says so with the trailer `Changelog: none`, and the gate exits 0 for it. A `feat` commit bumps the minor version whatever its effect, so infrastructure with no user-visible change is `chore` or `ci`.
 
 The gate (`scripts/check-fragment.sh`) fails a branch whose `feat` or `fix` commits change the product paths it lists and that adds no fragment; the message names the command above. It runs in the repo's local check: `make check`, or `make check-fast` where `checks:` tiers exist (`SKILL.md`). CI has no base branch to compare, so the release refusal in §Cutting a release backstops it.
 
