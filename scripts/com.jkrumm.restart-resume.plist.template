@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.jkrumm.restart-resume</string>
+  <!-- The second half of a planned restart started on the mini (REASON=maintenance make planned-restart): after the
+       boot it waits for a clean recovery and sets the factory queue back. Without the restart's marker it exits 0
+       at once. The interval is the retry while a recovery is not clean. See scripts/restart-resume.sh. -->
+  <key>ProgramArguments</key>
+  <array>
+    <string>__HOME__/.local/bin/jobrun</string>
+    <string>com.jkrumm.restart-resume</string>
+    <string>--owner</string><string>dotfiles</string>
+    <string>--every</string><string>900</string>
+    <string>--timeout</string><string>1800</string>
+    <string>--</string>
+    <string>__DOTFILES_DIR__/scripts/restart-resume.sh</string>
+  </array>
+  <!-- jobrun is a bun script; factory and hc live in ~/.local/bin and Homebrew. -->
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>__HOME__/.local/bin:__HOME__/.bun/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>StartInterval</key><integer>900</integer>
+  <key>StandardOutPath</key><string>__HOME__/Library/Logs/restart-resume.log</string>
+  <key>StandardErrorPath</key><string>__HOME__/Library/Logs/restart-resume.log</string>
+</dict>
+</plist>

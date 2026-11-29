@@ -129,7 +129,7 @@ ask the password); run one as `sudo -n <exactly that line>`.
 | Command | For |
 |-|-|
 | `/usr/bin/killall fseventsd` | the hourly restart of the leaking file-events daemon |
-| `/sbin/shutdown -r +0` | the maintenance reboot (agents stay denied by `herdr-core-guard`) |
+| `/sbin/shutdown -r +0` | the maintenance reboot, run by `REASON=maintenance make planned-restart` on the mini (an agent's direct call stays denied by `herdr-core-guard`) |
 | `/usr/local/libexec/factory-host/share add` or `remove` | the external volume's SMB share |
 | `/bin/launchctl bootout` or `bootstrap system /Library/LaunchDaemons/<plist>` | `com.colima.docker-socket`, `sh.brew.caddy`, `com.jkrumm.maxvnodes` |
 

@@ -8,6 +8,9 @@
 # restart leaves it drained; "0 waiting" is awaited, not assumed; nothing pending exits 0 without draining.
 # REASON=maintenance: the plain-reboot mode runs the same steps with no update pending and the reboot applier in step 4.
 # mini-reboot.sh (that applier) runs against the same stubs: snapshot, then the op-fed shutdown, then down, up, boot time moved.
+# On the mini (backend cache, REASON=maintenance): the same script with a stubbed local shell, sudo, launchctl and sysctl,
+# and restart-resume.sh (the after-boot half). SUDO_BIN is exported for the whole suite: the real sudo grants this reboot
+# without a password, so no case may ever run without the stub.
 set -u
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -41,6 +44,7 @@ case "$last" in
   *"python3 -"*) cat > /dev/null; echo 2 ;;
   *"RecommendedUpdates"*)
     [ -f "$ST/nopending" ] || printf '    "Display Name" = "macOS Tahoe 26.7.3";\n' ;;
+  *"queue get"*) [ -f "$ST/queue_forbidden" ] && exit 3; printf '{"global":"%s"}\n' "$(cat "$ST/queue_global" 2>/dev/null || echo run)" ;;
   *"queue set drain"*) [ -f "$ST/drain_fail" ] && exit 1 ;;
   *"queue set run"*) [ -f "$ST/run_fail" ] && exit 1 ;;
   *"read sessions"*) printf 'lead-1-1\nlead-2-1\n' ;;
@@ -74,7 +78,60 @@ cat > "$BIN/op" <<'EOF'
 [ "$1" = read ] && echo "the-password"
 exit 0
 EOF
+cat > "$BIN/localsh" <<'EOF'
+#!/bin/sh
+touch "$ST/local_used"
+exec "$(dirname "$0")/ssh" "$@"
+EOF
+cat > "$BIN/no-ssh" <<'EOF'
+#!/bin/sh
+touch "$ST/real_ssh_used"
+exit 255
+EOF
+cat > "$BIN/sudo" <<'EOF'
+#!/bin/sh
+if [ "$1 $2" = "-n -ll" ]; then
+  if [ -f "$ST/nogrant" ]; then printf 'Sudoers entry:\n    Options: authenticate\n'; else printf 'Sudoers entry:\n    Options: !authenticate\n'; fi
+  exit 0
+fi
+echo "sudo $*" >> "$ST/ssh.log"
+[ -f "$ST/sudo_fail" ] && exit 1
+exit 0
+EOF
+cat > "$BIN/launchctl" <<'EOF'
+#!/bin/sh
+[ -f "$ST/notloaded" ] && exit 1
+exit 0
+EOF
+cat > "$BIN/sysctl" <<'EOF'
+#!/bin/sh
+case "$2" in
+  kern.bootsessionuuid) cat "$ST/boot_id" 2>/dev/null || echo BOOT-A ;;
+  kern.boottime) printf '{ sec = %s, usec = 0 } Sun\n' "$(cat "$ST/boot_sec" 2>/dev/null || echo 100)" ;;
+esac
+EOF
+# restart-resume.sh's factory and recovery-check.
+cat > "$BIN/factory" <<'EOF'
+#!/bin/sh
+echo "factory $*" >> "$ST/ssh.log"
+case "$1 $2" in
+  "queue get") [ -f "$ST/factory_down" ] && exit 7; printf '{"global":"%s"}\n' "$(cat "$ST/queue_global" 2>/dev/null || echo drain)" ;;
+  "queue set") [ -f "$ST/set_fail" ] && exit 1 ;;
+esac
+exit 0
+EOF
+cat > "$BIN/recovery" <<'EOF'
+n=$(cat "$ST/rc_calls" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$ST/rc_calls"
+if [ -f "$ST/no_core" ]; then echo '{"measured":false,"why":"no core answers"}'; exit 1; fi
+if [ "$n" -le "$(cat "$ST/rc_waiting_calls" 2>/dev/null || echo 0)" ]; then
+  echo '{"resumable":2,"running":1,"waiting":1,"skipped":0,"terminals":[{"address":"t1","name":"lead-7-1","state":"waiting","verdict":"sent","reason":null}]}'
+else
+  echo '{"resumable":2,"running":2,"waiting":0,"skipped":0,"terminals":[]}'
+fi
+EOF
 chmod +x "$BIN"/*
+export SUDO_BIN="$BIN/sudo" LAUNCHCTL_BIN="$BIN/launchctl" SYSCTL_BIN="$BIN/sysctl"
+[ -x "$SUDO_BIN" ] || { echo "no sudo stub: refusing to run"; exit 1; }
 
 export SSH_BIN="$BIN/ssh" MACOS_UPDATE_BIN="$BIN/updater" BACKEND_FILE="$TMP/backend"
 export OP_BIN="$BIN/op" MINI_REBOOT_BIN="$BIN/rebooter" REBOOT_POLL=0 REBOOT_DOWN_WAIT=1 REBOOT_UP_WAIT=1
@@ -235,6 +292,128 @@ assert_eq "no TTY and no YES: refused" "$RC" 1
 assert_contains "says so" "$OUT" "re-run with YES=1"
 assert_not_contains "refused before draining" "$(log)" "queue set drain"
 export YES=1
+
+# --- on the mini --------------------------------------------------------------
+export LOCAL_SH_BIN="$BIN/localsh" PLANNED_RESTART_MARKER="$ST/marker"
+export SSH_BIN="$BIN/no-ssh"
+mini_reset() { reset; echo cache > "$BACKEND_FILE"; }
+mrun() { REASON=maintenance run; }
+marker() { cat "$ST/marker" 2>/dev/null; }
+absent() { if [ ! -e "$2" ]; then ok "$1"; else bad "$1 — $2 exists"; fi; }
+
+echo "on the mini: DRY_RUN"
+mini_reset; DRY_RUN=1 mrun
+assert_eq "exit 0" "$RC" 0
+for step in "0 preflight" "1 drain" "2 tell" "3 quiesce" "4 snapshot" "4 marker" "4 reboot" "5 recover" "6 resume"; do
+  assert_contains "prints step $step" "$OUT" "$step"
+done
+assert_contains "names the passwordless reboot" "$OUT" "sudo -n /sbin/shutdown -r +0"
+assert_contains "names the after-boot job" "$OUT" "com.jkrumm.restart-resume"
+assert_eq "runs nothing" "$(wc -l < "$ST/ssh.log" | tr -d ' ')" 0
+absent "writes no marker" "$ST/marker"
+
+echo "on the mini: full run"
+mini_reset; mrun
+assert_eq "exit 0" "$RC" 0
+absent "no ssh on the mini" "$ST/real_ssh_used"
+d=$(line_of "queue set drain"); n=$(line_of "session note"); l=$(line_of "merge-lock --project alpha"); s=$(line_of "resume-pre-reboot"); u=$(line_of "^sudo -n /sbin/shutdown -r +0")
+if [ -n "$d" ] && [ -n "$u" ] && [ "$d" -lt "$n" ] && [ "$n" -lt "$l" ] && [ "$l" -lt "$s" ] && [ "$s" -lt "$u" ]; then
+  ok "order: drain, notes, locks, snapshot, reboot"; else bad "order wrong: $d $n $l $s $u"; fi
+assert_contains "marker: reason" "$(marker)" "reason=maintenance"
+assert_contains "marker: queue state found" "$(marker)" "queue=run"
+assert_contains "marker: boot id" "$(marker)" "boot=BOOT-A"
+assert_contains "marker: time" "$(marker)" "at=20"
+assert_not_contains "the queue is not released before the reboot" "$(log)" "queue set run"
+
+echo "on the mini: refusals change nothing"
+mini_reset; touch "$ST/nogrant"; mrun
+assert_eq "no grant: exit 1" "$RC" 1
+assert_contains "says the list is missing" "$OUT" "passwordless root list is missing"
+assert_eq "no grant: nothing ran" "$(wc -l < "$ST/ssh.log" | tr -d ' ')" 0
+absent "no grant: no marker" "$ST/marker"
+mini_reset; touch "$ST/notloaded"; mrun
+assert_eq "job not loaded: exit 1" "$RC" 1
+assert_contains "says how to load it" "$OUT" "make restart-resume-setup"
+assert_not_contains "job not loaded: no drain" "$(log)" "queue set drain"
+mini_reset; printf 'queue=run\n' > "$ST/marker"; mrun
+assert_eq "unfinished marker: exit 1" "$RC" 1
+assert_eq "unfinished marker: left as it was" "$(marker)" "queue=run"
+assert_not_contains "unfinished marker: no drain" "$(log)" "queue set drain"
+mini_reset; touch "$ST/queue_forbidden"; mrun
+assert_eq "may not read the queue: exit 1" "$RC" 1
+assert_contains "says why" "$OUT" "cannot read the queue state"
+assert_not_contains "may not read the queue: no drain" "$(log)" "queue set drain"
+mini_reset; run # REASON unset: the macOS update
+assert_eq "update on the mini: refused" "$RC" 1
+assert_contains "update stays the MacBook's" "$OUT" "run this from the MacBook"
+
+echo "on the mini: failures before the reboot"
+mini_reset; echo pace > "$ST/queue_global"; touch "$ST/lock_fail"; mrun
+assert_eq "lock does not free: exit 1" "$RC" 1
+assert_contains "the queue goes back to the state found" "$(log)" "queue set pace"
+assert_not_contains "no reboot" "$(log)" "sudo -n"
+absent "no marker" "$ST/marker"
+mini_reset; touch "$ST/sudo_fail"; mrun
+assert_eq "sudo refuses: exit 1" "$RC" 1
+assert_contains "the queue goes back" "$(log)" "queue set run"
+absent "the marker is removed" "$ST/marker"
+# The guard itself, behind a refused drain so that a broken guard still cannot reach the reboot.
+mini_reset; touch "$ST/drain_fail"; SUDO_BIN="" mrun
+assert_eq "test override without a sudo stub: exit 1" "$RC" 1
+assert_contains "says why" "$OUT" "refusing to reach the real sudo"
+
+echo "restart-resume.sh"
+JOB="$HERE/restart-resume.sh"
+export FACTORY_BIN="$BIN/factory" RECOVERY_CHECK_BIN="$BIN/recovery" RESTART_RESUME_POLL=0 RESTART_RESUME_WAIT=1 RESTART_RESUME_MIN_UP=600
+job() { RC=0; OUT=$(/bin/bash "$JOB" 2>&1 </dev/null) || RC=$?; }
+# put_marker <queue found> [age in s]; the host then reports another boot unless boot_id says BOOT-A
+put_marker() { printf 'at=2026-01-01T00:00:00Z\nepoch=%s\nboot=BOOT-A\nreason=maintenance\nqueue=%s\n' "$(( $(date +%s) - ${2:-60} ))" "$1" > "$ST/marker"; }
+booted() { reset; put_marker "${1:-run}"; echo BOOT-B > "$ST/boot_id"; }
+
+reset; job
+assert_eq "no marker: exit 0" "$RC" 0
+assert_eq "no marker: asks nothing" "$(wc -l < "$ST/ssh.log" | tr -d ' ')" 0
+booted; RESTART_RESUME_WAIT=0 job
+assert_eq "clean recovery: exit 0, the confirming read even past the deadline" "$RC" 0
+assert_contains "sets the queue back" "$(log)" "factory queue set run"
+absent "removes the marker" "$ST/marker"
+assert_eq "clean is read twice" "$(cat "$ST/rc_calls")" 2
+booted pace; echo 2 > "$ST/rc_waiting_calls"; RESTART_RESUME_WAIT=60 job
+assert_eq "waiting, then clean: exit 0" "$RC" 0
+assert_contains "back to the state found" "$(log)" "factory queue set pace"
+booted; echo 999999 > "$ST/rc_waiting_calls"; job
+assert_eq "unclean: exit 1" "$RC" 1
+assert_contains "names what waits" "$OUT" "lead-7-1"
+assert_not_contains "unclean: the queue stays drained" "$(log)" "queue set"
+assert_contains "unclean: the marker stays" "$(marker)" "queue=run"
+booted; touch "$ST/no_core"; job
+assert_eq "no core: exit 1" "$RC" 1
+assert_contains "says why" "$OUT" "no core answers"
+assert_not_contains "no core: the queue stays drained" "$(log)" "queue set"
+booted; date +%s > "$ST/boot_sec"; job
+assert_eq "just booted, nothing waiting yet: exit 1" "$RC" 1
+assert_not_contains "too early: the queue stays drained" "$(log)" "queue set"
+booted; touch "$ST/factory_down"; job
+assert_eq "factory down: exit 1" "$RC" 1
+assert_contains "factory down: the marker stays" "$(marker)" "queue=run"
+booted; touch "$ST/set_fail"; job
+assert_eq "queue set fails: exit 1" "$RC" 1
+assert_contains "set fails: the marker stays" "$(marker)" "queue=run"
+booted; echo run > "$ST/queue_global"; job
+assert_eq "released by hand: exit 0" "$RC" 0
+assert_not_contains "released by hand: touches nothing" "$(log)" "queue set"
+absent "released by hand: marker removed" "$ST/marker"
+reset; put_marker run 60; job
+assert_eq "same boot, just asked: exit 0" "$RC" 0
+assert_not_contains "same boot: the queue stays drained" "$(log)" "queue set"
+assert_contains "same boot: the marker stays" "$(marker)" "queue=run"
+reset; put_marker run 7200; job
+assert_eq "the reboot never happened: exit 1" "$RC" 1
+assert_contains "queue back to the state found" "$(log)" "factory queue set run"
+absent "marker removed" "$ST/marker"
+reset; printf 'garbage\n' > "$ST/marker"; job
+assert_eq "unreadable marker: exit 1" "$RC" 1
+assert_not_contains "unreadable marker: no queue change" "$(log)" "queue set"
 
 echo
 if [ "$fails" -eq 0 ]; then echo "planned-restart: all passed"; else echo "planned-restart: $fails failed"; exit 1; fi

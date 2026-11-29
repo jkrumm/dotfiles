@@ -223,13 +223,13 @@ real shell.
 ## 4. A planned restart (macOS update or maintenance): `make planned-restart`
 
 Automatic macOS install is off (`docs/devhost-health.md` §Update policy), so a pending update waits for this, run by the owner
-from the MacBook in a quiet hour. On 2026-11-15 an unplanned install restarted the mini at 01:11 with 12 leads working and
+from the MacBook in a quiet hour. A maintenance restart also runs from the mini itself (below). On 2026-11-15 an unplanned install restarted the mini at 01:11 with 12 leads working and
 11 sessions stayed down for seven hours; this is the same restart with the leads told and the queue held.
 
 ```
 DRY_RUN=1 make planned-restart     # prints every step with its command and runs nothing
 make planned-restart               # TTY prompt, or YES=1
-REASON=maintenance make planned-restart   # a plain reboot with no macOS update pending
+REASON=maintenance make planned-restart   # a plain reboot with no macOS update pending (MacBook or mini)
 ```
 
 `REASON=maintenance` is the way to reboot the mini after brew, cask, Safari or Tailscale upgrades: steps 1-3 and 5-6 are unchanged, step 0 no longer needs a pending update, and step 4 is `scripts/mini-reboot.sh` in place of the macOS applier. Without it a run with nothing pending exits 0 at step 0 and reboots nothing.
@@ -245,9 +245,33 @@ REASON=maintenance make planned-restart   # a plain reboot with no macOS update 
 | 6 | `factory queue set run` | the line to run by hand is printed |
 
 A failure before step 4 undrains the queue (nothing happened); from step 4 on it never does, because a half-restarted host with
-leads running into it is worse than a held queue. Not run by an agent: it reboots the host every agent runs on, and a lead's
-own session is one of the terminals it ends. A pending update past 14 days stays a `waiting for a restart window` line in the drift report: no signal, no page, never a nightly install.
+leads running into it is worse than a held queue. From the MacBook it is the owner's. A pending update past 14 days stays a `waiting for a restart window` line in the drift report: no signal, no page, never a nightly install.
 
+
+### On the mini: a maintenance restart without the MacBook
+
+```
+DRY_RUN=1 REASON=maintenance make planned-restart   # the mini's steps; runs nothing
+YES=1 REASON=maintenance make planned-restart       # run it in the background: 5 min grace, then the locks
+```
+
+Who: an agent that upgraded something that needs a reboot (brew, cask, Safari, Tailscale), in a quiet hour picked from
+`factory read flow`. No schedule. Its session must be allowed to set the queue: the orchestrator or a shell without a
+`FACTORY_TOKEN`; a factory lead's token is refused at preflight. The starting terminal dies with the host and is resumed by
+hc-resume. A macOS update stays the MacBook's path (the mini refuses `REASON=update`).
+
+| Step | On the mini |
+|-|-|
+| 0 | refuses and changes nothing when: sudo does not run `/sbin/shutdown -r +0` without a password (`make sudoers-install`), `com.jkrumm.restart-resume` is not loaded (`make restart-resume-setup`), an earlier restart's marker is still there, the queue state cannot be read, or a macOS update prepare is running |
+| 1-3 | as above, run locally |
+| 4 | resume-label snapshot, then the marker `~/.local/state/planned-restart/marker` (time, reason, boot id, queue state found), then `sudo -n /sbin/shutdown -r +0` (the passwordless list, `docs/global-reference.md`) |
+| 5-6 | `scripts/restart-resume.sh` under jobrun (`com.jkrumm.restart-resume`: at login and every 15 min, a no-op without the marker): waits up to 20 min for `recovery-check` to read 0 waiting twice in a row, with the host up at least 10 min, then sets the queue back to the state found and removes the marker |
+
+A failure before the reboot sets the queue back to the state found. A recovery that is not clean exits 1 naming the waiting
+terminals and leaves the queue drained and the marker in place; the next run tries again, and jobrun records each one, so
+three in a row grade `failing`. A queue somebody set by hand since the restart is left alone and the marker dropped. A reboot
+that was asked for and never happened (same boot after 30 min) puts the queue back and exits 1. Log:
+`~/Library/Logs/restart-resume.log`.
 
 ## 5. Boot to userspace and userspace to settled
 

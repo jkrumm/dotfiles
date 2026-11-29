@@ -7,7 +7,7 @@
 # scripts/fseventsd-watch.sh (hourly com.jkrumm.fseventsd-watch): restarts the leaking file-events daemon; launchd respawns it.
 __USER__ ALL=(root) NOPASSWD: /usr/bin/killall fseventsd
 
-# scripts/mini-reboot.sh (REASON=maintenance make planned-restart): the maintenance reboot with no macOS update pending.
+# scripts/planned-restart.sh on the mini (REASON=maintenance make planned-restart): the maintenance reboot with no macOS update pending.
 __USER__ ALL=(root) NOPASSWD: /sbin/shutdown -r +0
 
 # scripts/external-volume-share.sh add, through its root-owned copy: serves the external volume over SMB.

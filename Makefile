@@ -159,6 +159,7 @@ setup:
 	@$(MAKE) --no-print-directory hc-events-setup
 	@$(MAKE) --no-print-directory hc-resume-setup
 	@$(MAKE) --no-print-directory hc-reap-setup
+	@$(MAKE) --no-print-directory restart-resume-setup
 	@$(MAKE) --no-print-directory drift-check-setup
 	@$(MAKE) --no-print-directory _setup-colima
 	@$(MAKE) --no-print-directory _setup-external-volume
@@ -3918,14 +3919,32 @@ mini-macos-update:
 
 # The restart as a procedure, not a command: drains the factory queue, tells the leads, waits for merge windows
 # and deploys to end, runs mini-macos-update, waits for `make recovery-check` to read 0 waiting, sets the queue
-# back to run. MacBook-only, TTY or YES=1; DRY_RUN=1 prints each step and runs nothing. docs/recovery-drill.md §4.
+# back to run. TTY or YES=1; DRY_RUN=1 prints each step and runs nothing. From the MacBook; REASON=maintenance also on the
+# mini itself, where com.jkrumm.restart-resume (below) does the recovery wait after the boot. docs/recovery-drill.md §4.
 .PHONY: planned-restart planned-restart-test
 planned-restart:
 	@bash $(DOTFILES_DIR)/scripts/planned-restart.sh
 
 planned-restart-test:
-	@shellcheck -S warning $(DOTFILES_DIR)/scripts/planned-restart.sh $(DOTFILES_DIR)/scripts/mini-reboot.sh $(DOTFILES_DIR)/scripts/lib/resume-snapshot.sh $(DOTFILES_DIR)/scripts/planned-restart.test.sh
+	@shellcheck -S warning $(DOTFILES_DIR)/scripts/planned-restart.sh $(DOTFILES_DIR)/scripts/mini-reboot.sh $(DOTFILES_DIR)/scripts/lib/resume-snapshot.sh $(DOTFILES_DIR)/scripts/lib/restart-marker.sh $(DOTFILES_DIR)/scripts/lib/local-sh.sh $(DOTFILES_DIR)/scripts/restart-resume.sh $(DOTFILES_DIR)/scripts/planned-restart.test.sh
 	@/bin/bash $(DOTFILES_DIR)/scripts/planned-restart.test.sh
+
+# The after-boot half of a planned restart started on the mini: at login and every 15 min, a no-op without the
+# restart's marker. Dev host only. Teardown removes the jobrun state file too.
+.PHONY: restart-resume-setup restart-resume-teardown
+restart-resume-setup:
+	@BACKEND=$$(tr -d '[:space:]' < "$(HOME)/.config/secrets/backend" 2>/dev/null || echo ""); \
+	if [ "$$BACKEND" != "cache" ]; then \
+		echo "    · not the dev host (backend=$${BACKEND:-unset}) — restart-resume skipped"; exit 0; fi; \
+	chmod +x "$(DOTFILES_DIR)/scripts/restart-resume.sh"; \
+	mkdir -p "$(LAUNCHAGENTS)" "$(HOME)/Library/Logs"; \
+	$(MAKE) --no-print-directory _render-plists PLISTS="com.jkrumm.restart-resume" PLIST_DIR="$(DOTFILES_DIR)/scripts" || exit 1; \
+	echo "    ↳ at login and every 15 min; log: ~/Library/Logs/restart-resume.log"
+restart-resume-teardown:
+	@PLIST="$(LAUNCHAGENTS)/com.jkrumm.restart-resume.plist"; \
+	launchctl unload "$$PLIST" 2>/dev/null || true; \
+	rm -f "$$PLIST" "$(JOBRUN_STATE_DIR)/com.jkrumm.restart-resume.json"; \
+	echo "  ✓ restart-resume torn down (unloaded, plist and jobrun state removed)"
 
 drift-check-setup:
 	@BACKEND=$$(tr -d '[:space:]' < "$(HOME)/.config/secrets/backend" 2>/dev/null || echo ""); \
@@ -4291,7 +4310,8 @@ help:
 	@echo "  make mini-up|mini-down NAME=<service>   Start/stop a registered service (core needs FORCE=1)"
 	@echo "  make mini-profile NAME=<work|dev-db> UP=1|0   Start/stop a manual profile"
 	@echo "  make mini-macos-update      MacBook-only: apply the mini's pending macOS update, then assert the version moved (YES=1 skips the prompt)"
-	@echo "  make planned-restart        MacBook-only: the restart window — drain, tell the leads, wait for merges/deploys, update, recover, run (REASON=maintenance = plain reboot, no update pending; DRY_RUN=1 prints the steps)"
+	@echo "  make planned-restart        MacBook: the restart window — drain, tell the leads, wait for merges/deploys, update, recover, run (REASON=maintenance = plain reboot, no update pending, also from the mini; DRY_RUN=1 prints the steps)"
+	@echo "  make restart-resume-setup       Dev-host only: load the after-boot half of a restart started on the mini (-teardown)"
 	@echo ""
 	@echo "  usage-tracker (token/cost telemetry) is installed by make setup."
 	@echo "  Manage it in ~/SourceRoot/usage-tracker — make stats / sources / logs."

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # planned-restart.sh — restart the mini in a window, without stranding the leads: for a pending macOS update, or (REASON=maintenance) a plain reboot.
 #
-#   make planned-restart                      MacBook-only, TTY or YES=1 (it reboots the host every agent runs on)
-#   REASON=maintenance make planned-restart   a plain reboot, no macOS update pending (after brew/cask/Safari/Tailscale upgrades)
+#   make planned-restart                      MacBook, TTY or YES=1 (it reboots the host every agent runs on)
+#   REASON=maintenance make planned-restart   a plain reboot, no macOS update pending (after brew/cask/Safari/Tailscale upgrades);
+#                                             from the MacBook, or ON THE MINI itself (see "On the mini" below)
 #   DRY_RUN=1 make planned-restart            prints every step with its command and runs NOTHING (no ssh, no factory call)
 #
 # WHY. 2026-11-15 01:09 softwareupdated ran its "tonight" install and restarted the mini at 01:11 with 12 leads
@@ -20,10 +21,18 @@
 #   5 recover   make recovery-check              polls until 0 waiting (hc-resume is paced, minutes)
 #   6 resume    factory queue set run            only after a clean recovery; an unclean one leaves the queue drained and says so
 #
+# On the mini (backend cache, REASON=maintenance only): the same steps 1-3, run here. Step 4 snapshots the resume labels,
+# writes a marker (lib/restart-marker.sh: time, reason, queue state found) and runs `sudo -n /sbin/shutdown -r +0` off the
+# passwordless root list (make sudoers-install). This script dies with the host, so steps 5 and 6 are restart-resume.sh,
+# run after boot by com.jkrumm.restart-resume. Preflight refuses, changing nothing: no grant, job not loaded, an
+# unfinished marker, or a session that may not read the queue (a factory lead's token). A failure before the reboot puts
+# the queue back to the state found.
+#
 # A failure before step 4 starts puts the queue back to run (nothing happened). From step 4 on it never silently
 # undrains: a half-restarted host with leads running into it is worse than a drained queue.
 #
 # Overrides (tests): SSH_BIN, MACOS_UPDATE_BIN, MINI_REBOOT_BIN, MINI_HOST, PLANNED_RESTART_{GRACE,LOCK_WAIT,RECOVER_WAIT,POLL}, BACKEND_FILE.
+# On the mini: LOCAL_SH_BIN, SUDO_BIN, LAUNCHCTL_BIN, PLANNED_RESTART_MARKER, SYSCTL_BIN.
 # bash 3.2 (the MacBook's /bin/bash).
 set -euo pipefail
 
@@ -50,6 +59,26 @@ case "$REASON" in
   maintenance) APPLIER="$REBOOTER"; WHAT="maintenance reboot" ;;
   *) die "unknown REASON '$REASON': use REASON=maintenance for a plain reboot, or leave it unset for a pending macOS update" ;;
 esac
+backend="$( [ -f "$BACKEND_FILE" ] && cat "$BACKEND_FILE" || echo op )"
+ON_MINI=0
+[ "$backend" = cache ] && [ "$REASON" = maintenance ] && ON_MINI=1
+RESTORE_STATE=run # what a failure before the reboot sets the queue to; on the mini the state found
+SUDO="${SUDO_BIN:-/usr/bin/sudo}"
+RESUME_LABEL=com.jkrumm.restart-resume
+if [ "$ON_MINI" = 1 ]; then
+  # A test seam with the real sudo would reboot the machine the test runs on: the grant needs no password.
+  if [ -n "${LOCAL_SH_BIN:-}${PLANNED_RESTART_MARKER:-}" ] && [ -z "${SUDO_BIN:-}" ]; then
+    die "a test override is set without SUDO_BIN: refusing to reach the real sudo"
+  fi
+  HOST="this mini"
+  SSH_BIN="${LOCAL_SH_BIN:-$HERE/lib/local-sh.sh}"
+  # shellcheck source=lib/sudo-listed.sh
+  . "$HERE/lib/sudo-listed.sh"
+  # shellcheck source=lib/restart-marker.sh
+  . "$HERE/lib/restart-marker.sh"
+  # shellcheck source=lib/resume-snapshot.sh
+  . "$HERE/lib/resume-snapshot.sh"
+fi
 mini() { "$SSH_BIN" -o ConnectTimeout=6 -o BatchMode=yes "$HOST" "$MINI_PATH; $*"; }
 
 NOTE_TEXT="Planned restart of the mini ($WHAT) in about $((GRACE / 60)) min. The queue is draining: start no merge window and no deploy. Commit and push your branch and report or ship what is done; whatever is not done waits. Your terminal is resumed by hc-resume afterwards: re-read git, the pull request and production before you repeat anything."
@@ -64,7 +93,9 @@ STEP_RUN='factory queue set run'
 
 if [ "$DRY_RUN" = 1 ]; then
   echo "planned-restart (DRY_RUN=1: nothing below is run)"
-  if [ "$REASON" = maintenance ]; then
+  if [ "$ON_MINI" = 1 ]; then
+    say "0 preflight   on this mini: sudo runs /sbin/shutdown -r +0 without a password; $RESUME_LABEL loaded; no unfinished marker; queue state readable; no macOS update prepare running"
+  elif [ "$REASON" = maintenance ]; then
     say "0 preflight   backend must be op (MacBook); $HOST reachable; no macOS update needed (REASON=maintenance)"
   else
     say "0 preflight   backend must be op (MacBook); $HOST reachable; a macOS update pending ($SU_DOMAIN RecommendedUpdates)"
@@ -75,7 +106,15 @@ if [ "$DRY_RUN" = 1 ]; then
   say "              note: $NOTE_TEXT"
   say "              then ${GRACE}s for the leads to wrap up"
   say "3 quiesce     on $HOST: $STEP_LOCKS   (${LOCK_WAIT}s per lock)"
-  if [ "$REASON" = maintenance ]; then
+  if [ "$ON_MINI" = 1 ]; then
+    say "4 snapshot    resume labels of every Claude terminal to ~/Library/Logs/herdr-core-resume-pre-reboot-<stamp>.tsv (lib/resume-snapshot.sh)"
+    say "4 marker      write $RESTART_MARKER (time, reason, queue state found)"
+    say "4 reboot      sudo -n /sbin/shutdown -r +0   (this script ends with the host)"
+    say "5 recover     after boot, $RESUME_LABEL (jobrun): $STEP_RECOVER"
+    say "6 resume      after boot, the same job: factory queue set <state found>, marker removed (only after 0 waiting)"
+    say "failure before the reboot: the queue is set back to the state found; after it, it stays drained until the recovery is clean"
+    exit 0
+  elif [ "$REASON" = maintenance ]; then
     say "4 snapshot    on $HOST: resume labels of every Claude terminal to ~/Library/Logs/herdr-core-resume-pre-reboot-<stamp>.tsv (lib/resume-snapshot.sh)"
     say "4 reboot      here: $STEP_RESTART   (op-fed sudo -S shutdown -r +0, waits down and up, boot time must move)"
   else
@@ -90,9 +129,10 @@ fi
 DRAINED=0
 RESTARTING=0
 undrain() {
-  mini "$STEP_RUN" >/dev/null 2>&1 || { echo "✗ could not set the queue back to run: run '$STEP_RUN' on $HOST" >&2; return 1; }
+  local cmd="factory queue set $RESTORE_STATE"
+  mini "$cmd" >/dev/null 2>&1 || { echo "✗ could not set the queue back to $RESTORE_STATE: run '$cmd' on $HOST" >&2; return 1; }
   DRAINED=0
-  say "queue: run"
+  say "queue: $RESTORE_STATE"
 }
 on_exit() {
   local rc=$?
@@ -108,10 +148,23 @@ on_exit() {
 trap on_exit EXIT
 
 # --- 0 preflight -------------------------------------------------------------
-backend="$( [ -f "$BACKEND_FILE" ] && cat "$BACKEND_FILE" || echo op )"
-[ "$backend" = "op" ] || die "backend is '$backend': run this from the MacBook (the applier needs biometric 1Password)"
-[ -f "$APPLIER" ] || die "applier not found: $APPLIER"
-mini true >/dev/null 2>&1 || die "$HOST is not reachable over ssh"
+if [ "$ON_MINI" = 1 ]; then
+  # A killed run (a tool call's timeout, a closed terminal) must read as a failure, so on_exit puts the queue back.
+  trap 'exit 143' HUP INT TERM
+  sudo_listed /sbin/shutdown -r +0 || die "the passwordless root list is missing: sudo does not run '/sbin/shutdown -r +0' without a password here (the owner installs it: make sudoers-install). Nothing changed"
+  [ ! -e "$RESTART_MARKER" ] || die "an earlier restart is not finished ($RESTART_MARKER): read make recovery-check and ~/Library/Logs/restart-resume.log. Nothing changed"
+  "${LAUNCHCTL_BIN:-/bin/launchctl}" print "gui/$(id -u)/$RESUME_LABEL" >/dev/null 2>&1 \
+    || die "$RESUME_LABEL is not loaded, so nothing would resume the queue after the boot: make restart-resume-setup. Nothing changed"
+  RESTORE_STATE="$(mini "factory queue get --format json" 2>/dev/null | jq -r '.global // empty' 2>/dev/null || true)"
+  case "$RESTORE_STATE" in
+    run|pace|drain) ;;
+    *) die "cannot read the queue state: a factory lead's token may not, so start this from a session that may set the queue. Nothing changed" ;;
+  esac
+else
+  [ "$backend" = "op" ] || die "backend is '$backend': run this from the MacBook (the applier needs biometric 1Password)"
+  [ -f "$APPLIER" ] || die "applier not found: $APPLIER"
+  mini true >/dev/null 2>&1 || die "$HOST is not reachable over ssh"
+fi
 if [ "$REASON" = maintenance ]; then
   # A pending update is fine (it stays pending); a RUNNING prepare is not: a forced reboot aborts it and boots the old OS.
   # The brackets keep pgrep from matching its own ssh command line.
@@ -163,6 +216,20 @@ done
 say "· every merge window and deploy lock is free"
 
 # --- 4 restart ---------------------------------------------------------------
+if [ "$ON_MINI" = 1 ]; then
+  say "4 restart this mini"
+  resume_snapshot "$HOST" "$(date +%Y%m%d-%H%M)"
+  restart_marker_write "$REASON" "$RESTORE_STATE" || die "could not write $RESTART_MARKER: nothing would resume the queue"
+  # Set before the call: the shutdown's own TERM must not read as a failure that releases the queue.
+  RESTARTING=1
+  if ! "$SUDO" -n /sbin/shutdown -r +0; then
+    RESTARTING=0
+    rm -f "$RESTART_MARKER"
+    die "sudo did not run the shutdown"
+  fi
+  say "reboot requested. $RESUME_LABEL sets the queue back to $RESTORE_STATE after a clean recovery (~/Library/Logs/restart-resume.log)"
+  exit 0
+fi
 say "4 restart $HOST ($(basename "$APPLIER" .sh))"
 RESTARTING=1
 YES=1 bash "$APPLIER"
