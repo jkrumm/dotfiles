@@ -231,11 +231,13 @@ function runDir(body: string, dir: string, env: Record<string, string | undefine
   for (let k = 1; k < program.length; k++) {
     const t = program[k];
     // `-C` may be bundled with other short flags (`-sC dir`, `-sCdir`); its value is the rest of the word or the next token.
-    const bundled = /^-[A-Za-z]*C(.*)$/.exec(t);
+    // A letter before the C that takes an argument (`-fCustom.mk`) means the C is that argument's text, not a flag.
+    const bundled = /^-([A-Za-z]*)C(.*)$/.exec(t);
+    const bundledC = bundled !== null && !/[fIjloWE]/.test(bundled[1]);
     let value: string | undefined;
     if (t === "--directory") value = program[++k] ?? "";
     else if (t.startsWith("--directory=")) value = t.slice("--directory=".length);
-    else if (bundled) value = bundled[1] || (program[++k] ?? "");
+    else if (bundledC) value = bundled[2] || (program[++k] ?? "");
     if (value === undefined) continue;
     // \0 is the tokenizer's stand-in for `$(…)`: a value the shell expands at run time names no path here.
     if (/[$`\0]/.test(value)) return dir;

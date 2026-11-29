@@ -158,6 +158,12 @@ describe("make -C names the directory the run is booked to", () => {
     expect(run(`make -s -C${other} check`, { cwd: root })!.command).toContain("--name 'other make check'");
   });
 
+  test("a C inside another short flag's argument is not -C", () => {
+    const { root } = tree();
+    writeFileSync(`${root}/Makefile`, "check:\n\tfactory slot run -- bun test\n");
+    left("make -fCustom.mk check", { cwd: root });
+  });
+
   test("a -C value the shell expands is judged from the segment's own directory", () => {
     const { root } = tree();
     writeFileSync(`${root}/Makefile`, "check:\n\tfactory slot run -- bun test\n");
