@@ -695,7 +695,8 @@ STUB
 cat >"$FLSOF" <<'STUB'
 #!/bin/bash
 case " $* " in
-  *" -a "*) [ "${STUB_LSOF_UP:-1}" = 1 ] ;;
+  # up only once the ssh stub has written its record: the `open` stub's would otherwise interleave with it
+  *" -a "*) [ "${STUB_LSOF_UP:-1}" = 1 ] && [ -s "$(dirname "$0")/../fwd-ssh.pid" ] ;;
   *) [ "${STUB_LSOF_BUSY:-0}" = 1 ] ;;
 esac
 STUB
