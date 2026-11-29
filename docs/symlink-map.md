@@ -36,6 +36,7 @@ What links where, and what is rendered or copied instead. Edit at either end of 
 | `scripts/secrets-run` | `~/.local/bin/secrets-run` | Drop-in `op` shim (`AGENTS.md` §Secrets, `scripts/AGENTS.md` §Secrets) |
 | `scripts/remote-dev.sh` | `~/.local/bin/rd` | Place work on the mini — `rd work\|agents\|read\|say` (`AGENTS.md` §Machines & remote dev) |
 | `scripts/ask-human-local.sh` | `~/.local/bin/ask-human` | Queue / push a request that needs a present human; `ask-human.sh` on the mini, the dialog local on the MacBook (`docs/remote-dev.md` §human-queue) |
+| `scripts/macbook-file.sh` | `~/.local/bin/macbook-file` | List, fetch and drop files on the MacBook from the mini (`docs/remote-dev.md` §Files) |
 | `scripts/agent-note.sh` | `~/.local/bin/agent-note` | Agent to agent across the mini and the MacBook (`docs/remote-dev.md` §Agent notes) |
 | `~/SourceRoot/paper/bin/paper` (checkout of the `paper` repo, cloned or fast-forwarded by `scripts/paper-link.sh`) | `~/.local/bin/paper` | The scanner, printer and document-inbox CLI on both Macs (`make paper-link`, the repo's own `make install`); on the MacBook `~/.config/paper/config.json` sets `host` to the mini. Retires the old `~/.local/bin/print` link (`rules/clis.md`, skill `documents`) |
 | `scripts/astra.sh` | `~/.local/bin/astra` | One-shot Responses call at `reasoning.mode="pro"` — `docs/codex.md` |

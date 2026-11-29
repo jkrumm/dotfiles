@@ -1194,6 +1194,8 @@ Usage:
                               exits 0 while the request is still needed; the
                               factory runs it hourly and closes the request when
                               it exits 1..125.
+                              A file on the MacBook needs no request:
+                              macbook-file ls|get|put.
                               --cmd proposes a shell command for the human to
                               review and run on the MacBook. It runs with no
                               dialog when it is a granted auto-run form (below);

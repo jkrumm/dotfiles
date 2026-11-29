@@ -402,10 +402,13 @@ macOS ships no Tailscale SSH server.
   | `hc-version` | `hc --version` |
   | `dotfiles-sync` | `scripts/macbook-sync.sh`: fast-forward `~/SourceRoot/dotfiles` from the public repo over https (no identity), then run the `make` targets of `config/macbook-sync.tsv` whose path prefix the pulled range touched (rows: `herdr-app-setup`, `claude-account-link` for `scripts/claude-account-sync`). Refuses a dirty tree, a branch other than master and a diverged master; exit 1 on a refusal or a failed target |
   | `report <name>` | one fixed read-only command from `config/macbook-reports.tsv` (`name<TAB>command`; first rows `smb-mounts`, `ntfy-mac-update-check`, `iumac-gate-log`), run with `bash -c`, stderr merged into stdout, 60 s, output cut to 64 KB, the last line `[exit N]`. Exit 0 whenever the command ran, whatever it exited with; an unknown name is `refused: report`, 126. A row needs no secret, no write and no network beyond the command's own; the factory mirrors the names in `apps/server/src/domains/errands/triage.ts` in software-factory (`MACBOOK_REPORTS`), so a row is added in both, and reaches the MacBook with the next `dotfiles-sync` |
+  | `file-ls` | stdin: path (empty: the roots), `depth=<1-5>`, `newer=<minutes>`; lists a granted folder (*Files*, below). No arguments, like both below |
+  | `file-get` | stdin: path; a tar of that file or folder on stdout (*Files*, below) |
+  | `file-put` | stdin: target folder below the inbox (may be empty), then a tar; adds the files to `~/Inbox/mini`, never replaces one (*Files*, below) |
   | `repo-pull <name>` | `git -C ~/SourceRoot/<name> pull --ff-only` over https with no ssh identity and no agent (an ssh remote of github.com is read as https), stderr merged into stdout, 5 min. `<name>` is `^[a-z0-9][a-z0-9._-]*$`, never `dotfiles` (that is `dotfiles-sync`) and never contains `..`; the checkout must exist and hold a `.git`, else `refused: repo-pull`, 126. Exit is git's: 0 level or fast-forwarded, non-zero on a dirty tree, a diverged branch or an auth failure, 124 on the time limit. Runs no make target and no hook beyond git's own |
 
-  The gate serves `rsync` pulls of the four usage-tracker stats dirs and `~/.local/share/macbook-proof/` only; the
-  forced command overrides `sftp` and `scp`, so no other path is readable.
+  The gate serves `rsync` pulls of the four usage-tracker stats dirs and `~/.local/share/macbook-proof/` only, and the
+  forced command overrides `sftp` and `scp`; every other file goes through the three file verbs (*Files*, below).
   `dotfiles-sync` means whatever the mini pushes to dotfiles master runs on the MacBook on the next call, with no human pull between; the fixed verb, ff-only and the closed target list stop an accident, not a compromised mini that can push dotfiles. A new target is a row in `config/macbook-sync.tsv`, and it must need no 1Password, sudo or SSH identity. The first call needs the MacBook to have pulled once by hand (the verb lives in the pulled gate). The factory's `place` Errands (a MacBook command with no secret) are the caller. Anything else MacBook-side goes through `ask-human.sh ask '…' --cmd '…'`: the human
   sees the exact string and approves it. Installers that write to the MacBook
   (ntfy-mac's `make install-macbook` push of a development build, usage-tracker's
@@ -432,9 +435,9 @@ macOS ships no Tailscale SSH server.
   it, and the command runs in their own session (Touch ID for `op`).
 - **TCC: stage files out, do not grant Full Disk Access.** The door reads home
   root, `~/SourceRoot`, `~/.claude`, `/tmp` and is blocked from `~/Downloads`,
-  `~/Desktop`, `~/Documents` and cloud folders — stage the file and ask via
-  `ask-human.sh ask --cmd`, or pull it from the MacBook side (the mini cannot
-  pull arbitrary paths). FDA on `/usr/sbin/sshd` is the most EDR-flagged TCC grant
+  `~/Desktop`, `~/Documents` and cloud folders — the file verbs read those through
+  the MacBook's core and stage the copy (*Files*, below); a cloud folder is no
+  listed root. FDA on `/usr/sbin/sshd` is the most EDR-flagged TCC grant
   there is, cannot be scoped to this door (same binary as the system sshd), and
   undoes the low profile it exists for.
 - **Renaming a device: verify `DNSName`, not `HostName`** —
@@ -448,6 +451,28 @@ macOS ships no Tailscale SSH server.
   it sends the `gui-run` verb, which shows the exact string in a human dialog
   and runs it only on a click.
 
+
+### Files — list, fetch and drop with no dialog
+
+A file on the MacBook is never a request to the owner. On the mini:
+
+```bash
+macbook-file ls [<path>] [--depth 1-5] [--newer <minutes>]   # no path: the roots and their grant
+macbook-file get <path> [<local-dir>]                         # one file or folder; an existing local name is refused
+macbook-file put <local>... [--into <folder>]                 # into the MacBook's ~/Inbox/mini[/<folder>]
+```
+
+A MacBook path is written from its home (`Documents/Offenbach`; a `~` the mini's shell expanded is read the same) or absolute (`/Volumes/…`). Spaces, umlauts and quotes need nothing special: the path travels on stdin. Exit 69 MacBook unreachable, 99 its core down (open the Herdr app), 126 refused with a `reason:` line.
+
+- **Roots** `config/macbook-read-roots.tsv`: `<folder>\t<read|inbox>`, relative to the home directory or below `/Volumes`, exactly one inbox (`Inbox/mini`, also readable). Never the home directory (a root that resolves to it or above serves nothing). There is no delete.
+- **Grant**: `human-queue.sh consent grant file-roots [--dialog]` shows every row and stores exactly those in `~/.config/jk/file-roots.consent` (mode 600, written by nothing else). A row added later is refused until a second grant; a removed row is refused at once; `consent revoke file-roots` ends it, and the `consent off` kill switch stops files too. Without a grant the gate refuses all three verbs.
+- **Containment** (`scripts/lib/macbook-file-serve.py`): a path with `..` is refused; the path is resolved and must lie below a granted root by file identity (device and inode), so neither a symlink, letter case nor an umlaut's form gets out. A path outside answers the same whether it exists. Links and special files inside a fetched folder are skipped and counted. A put takes files and folders only, merges into existing folders, refuses whole when any file exists (each file is placed by a hard link, which cannot replace), and refuses a link anywhere on the way, the inbox itself included.
+- **TCC**: sshd cannot open Documents, Desktop or Downloads, so `file-ls` and `file-get` run the helper through the MacBook's core (`hc exec`, covered by the Full Disk Access of `Herdr Core.app`; no further grant, `docs/tcc.md`). `hc exec` carries at most 8 MB each way, so `get` copies into `~/.local/share/macbook-file/stage/` and sshd streams that folder as a tar, then removes it. `file-put` writes only below the inbox, which sshd reaches, and needs no core. The core is checked with `lib/core-up.sh` first: a bare `hc` call over ssh would start a stray one.
+- **Not rsync**: its receiving side cannot confine a sender that is the adversary, and its paths travel in argv. The `rsync` verb stays what it was.
+- **Limits** per transfer: 4 GiB and 20000 files; a listing is cut at 5000 lines.
+- **Log**: `<verb> allow|refuse:<word>|fail:<word> dir=out|in root=<root|->`, never a path or a file name.
+
+Tests: `scripts/iumac-gate.test.sh` (§files, with `macbook-file` against the gate), `scripts/human-queue.test.sh` (consent).
 
 ### Auto-run — a granted command class runs with no dialog
 
@@ -1037,7 +1062,7 @@ Facts to hold:
   (`~/.local/share/herdr-core/active/`, official installer); on the mini `com.jkrumm.herdr-core` is only a one-shot
   starter, the MacBook's Herdr app starts its own. No wrapper at `~/.local/bin`, no Homebrew core: `docs/herdr-core.md`
   §How the core runs now.
-- **`ssh iumac` runs fixed verbs only** (forced-command gate `scripts/iumac-gate.sh`; list in `docs/remote-dev.md` §mini → iumac) and carries no SSH identity. A dotfiles pull and its link targets: `ssh iumac dotfiles-sync` (ff-only, `config/macbook-sync.tsv`). Another checkout: `ssh iumac repo-pull <name>`; a read-only fact: `ssh iumac report <name>` (`config/macbook-reports.tsv`). File pulls: `rsync … iumac:<path>`; anything else MacBook-side: `ask-human.sh ask … --cmd`. Installers that write to the MacBook run from its own terminal.
+- **`ssh iumac` runs fixed verbs only** (forced-command gate `scripts/iumac-gate.sh`; list in `docs/remote-dev.md` §mini → iumac) and carries no SSH identity. A dotfiles pull and its link targets: `ssh iumac dotfiles-sync` (ff-only, `config/macbook-sync.tsv`). Another checkout: `ssh iumac repo-pull <name>`; a read-only fact: `ssh iumac report <name>` (`config/macbook-reports.tsv`). A file, either direction: `macbook-file ls|get|put` (§Files); anything else MacBook-side: `ask-human.sh ask … --cmd`. Installers that write to the MacBook run from its own terminal.
 - **Never `ssh mini 'claude …'`**, and never start a core from ssh. The Max credential lives in the login
   keychain, unreachable from an ssh session: the daemon comes up `Not logged in`, silently falls back to API
   billing, and still looks healthy in `claude agents`. `rd work` spawns *through* the launchd core (a GUI-session

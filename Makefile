@@ -1421,6 +1421,11 @@ _setup-scripts:
 	@$(MAKE) --no-print-directory _link \
 		SRC="$(DOTFILES_DIR)/scripts/ask-human-local.sh" \
 		DST="$(HOME)/.local/bin/ask-human"
+	@# macbook-file: list, fetch and drop files on the MacBook from the mini (docs/remote-dev.md §Files)
+	@chmod +x $(DOTFILES_DIR)/scripts/macbook-file.sh
+	@$(MAKE) --no-print-directory _link \
+		SRC="$(DOTFILES_DIR)/scripts/macbook-file.sh" \
+		DST="$(HOME)/.local/bin/macbook-file"
 	@# agent-note: agent to agent across the machines (docs/remote-dev.md §Agent notes)
 	@$(MAKE) --no-print-directory _link \
 		SRC="$(DOTFILES_DIR)/scripts/agent-note.sh" \
@@ -2811,7 +2816,7 @@ agent-note-test: ## agent-note (mini <-> MacBook notes) and the MacBook ask-huma
 
 .PHONY: iumac-gate-test macbook-sync-test authorized-keys-sync-test
 iumac-gate-test:
-	@shellcheck -S warning $(DOTFILES_DIR)/scripts/iumac-gate.sh $(DOTFILES_DIR)/scripts/claude-account-snapshot.sh $(DOTFILES_DIR)/scripts/iumac-gate.test.sh
+	@shellcheck -S warning $(DOTFILES_DIR)/scripts/iumac-gate.sh $(DOTFILES_DIR)/scripts/claude-account-snapshot.sh $(DOTFILES_DIR)/scripts/iumac-gate.test.sh $(DOTFILES_DIR)/scripts/macbook-file.sh
 	@chmod +x $(DOTFILES_DIR)/scripts/iumac-gate.test.sh
 	@$(DOTFILES_DIR)/scripts/iumac-gate.test.sh
 macbook-sync-test:

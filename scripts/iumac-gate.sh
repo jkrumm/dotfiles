@@ -6,7 +6,7 @@
 # $SSH_ORIGINAL_COMMAND. The key's job is a short list of named operations
 # (reachability probe, human-queue dialogs, notifications, claude re-login (with its callback-port forward and its code dialog),
 # account snapshots, a granted catalogue command with no dialog (auto-run), a dotfiles pull with its link targets, the Herdr glance and claude-account pulls, agent notes (term-ls, term-note), a read-only report, a repo fast-forward,
-# usage-tracker and macbook-proof pulls); this gate maps each verb to its one
+# usage-tracker and macbook-proof pulls, listing, fetching and dropping files in granted folders); this gate maps each verb to its one
 # fixed action and refuses everything else. Least privilege: the mini's
 # outbound credential can do what the mini needs and no more.
 #
@@ -18,14 +18,15 @@
 #   - unknown verb or unexpected arity -> "refused: <verb>" on stderr, exit 126;
 #   - the 1Password agent socket is never inherited (unset first);
 #   - one log line per decision (verb + allow/refuse only, never arguments or
-#     stdin) in ~/Library/Logs/iumac-gate.log.
+#     stdin; a file transfer adds direction and root, never a file name) in
+#     ~/Library/Logs/iumac-gate.log.
 #
 # Test seams (tests only; sshd never sets them): IUMAC_GATE_HOME replaces $HOME
 # for every path below so a temp tree of stub scripts can stand in for the real
 # repo; IUMAC_GATE_RSYNC / IUMAC_GATE_GIT replace the rsync and git binaries; IUMAC_GATE_IOREG replaces ioreg (the auto-run lock probe); IUMAC_GATE_REPORT_TIMEOUT /
 # IUMAC_GATE_PULL_TIMEOUT replace the `report` (60 s) and `repo-pull` (300 s) limits; IUMAC_GATE_SSH / IUMAC_GATE_MINI_HOST /
 # IUMAC_GATE_LSOF stand in for the ssh binary, its mini alias and lsof of `login-forward`, IUMAC_GATE_FORWARD_MAX (3600 s) is its
-# helper timeout, IUMAC_GATE_DIALOG_SECONDS (900) the one of `login-code`, IUMAC_GATE_ACTIVE_MAX (300 s) the input idle time
+# helper timeout, IUMAC_GATE_HC / IUMAC_GATE_PYTHON stand in for hc and /usr/bin/python3 of the file verbs, IUMAC_GATE_DIALOG_SECONDS (900) the one of `login-code`, IUMAC_GATE_ACTIVE_MAX (300 s) the input idle time
 # under which the MacBook counts as in use.
 #
 # Runs on the MacBook under /bin/bash 3.2: no associative arrays, no mapfile.
@@ -150,6 +151,13 @@ auto_refuse() { # <exit> <reason word>
   log auto-run "refuse:$2"
   printf 'auto-run refused: %s\n' "$2" >&2
   exit "$1"
+}
+
+# A consent file counts only when it is owned by this user and writable by nobody else.
+consent_file_ok() {
+  local mode
+  mode="$(stat -f %Lp "$1" 2>/dev/null)"
+  [ -f "$1" ] && [ -O "$1" ] && ! case "$mode" in ?[2367]? | ??[2367]) true ;; *) false ;; esac
 }
 
 # 0 = the screen is locked, or cannot be read (a biometric prompt would only time out).
@@ -320,7 +328,7 @@ https_only_git_env() {
 }
 
 auto_run() {
-  local req id text cmd class needs limit consent mode st
+  local req id text cmd class needs limit consent st
   [ -e "$AUTO_DIR/auto-run.off" ] && auto_refuse 77 killswitch
   req="$(head -c 20000)"
   die() { auto_refuse 77 input; }
@@ -342,9 +350,8 @@ auto_run() {
   fi
   class="$M_CLASS" needs="$M_NEEDS" limit="$M_LIMIT"
   consent="$AUTO_DIR/auto-run.consent"
-  mode="$(stat -f %Lp "$consent" 2>/dev/null)"
-  # Granted: listed, owned by this user, and writable by nobody else.
-  { [ -f "$consent" ] && [ -O "$consent" ] && ! case "$mode" in ?[2367]? | ??[2367]) true ;; *) false ;; esac && grep -qxF -- "$class" "$consent"; } || auto_refuse 77 notgranted
+  # Granted: listed in a consent file consent_file_ok accepts.
+  { consent_file_ok "$consent" && grep -qxF -- "$class" "$consent"; } || auto_refuse 77 notgranted
   if [ "$needs" = biometric ] && auto_screen_locked; then auto_refuse 75 locked; fi
   if [ "$needs" = active ]; then
     st="$(in_use_state)"
@@ -383,6 +390,72 @@ end run' | osascript - "iumac auto-run" "ran $class for ${text:-a request}" >/de
     [ "$rc" -eq 0 ] || st=failed
     build_result_json "$id" "$st" "$rc" "$ran_at" "$output_tail" "" auto-run "$class"
   fi
+  exit 0
+}
+
+# --- files ---------------------------------------------------------------------------------------------------------
+# `file-ls`, `file-get`, `file-put`: the mini lists and copies from the folders of config/macbook-read-roots.tsv and adds
+# files to its inbox, with no dialog, once the owner granted the list (`human-queue.sh consent grant file-roots`). Path and
+# data travel on stdin, so a name may hold anything; scripts/lib/macbook-file-serve.py holds all containment. ssh cannot
+# open Documents, Desktop or Downloads (TCC, and sshd gets no Full Disk Access), so ls and get run through the MacBook's
+# core (`hc exec`, covered by Herdr Core.app's grant). `hc exec` carries at most 8 MB each way, so get has the helper copy
+# into a staging folder outside the protected ones and streams that as a tar from here; the staging folder is removed on
+# exit. put writes only into the inbox, which ssh reaches, and needs no core. Exit 126 refused, 99 core not up, 1 failed.
+# The log gets verb, result, direction and root, never a path or a name.
+
+meta_field() { # <key> — from the helper's meta file
+  sed -n "s/^$1=//p" "$FILE_STAGE/meta" 2>/dev/null | head -n 1
+}
+
+file_stop() { # <exit> <result word> <direction> <root> [detail]
+  log "$verb" "$2 dir=$3 root=${4:--}"
+  case "$1" in 126) printf 'refused: %s\n' "$verb" >&2 ;; *) printf 'failed: %s\n' "$verb" >&2 ;; esac
+  printf 'reason: %s%s\n' "${2#*:}" "${5:+: $5}" >&2
+  exit "$1"
+}
+
+file_verb() {
+  local op="${verb#file-}" dir=out helper stage_root rc root reason skipped name py
+  [ "$op" != put ] || dir=in
+  AUTO_DIR="$H/.config/jk"
+  [ -e "$AUTO_DIR/auto-run.off" ] && file_stop 126 refuse:killswitch "$dir" ""
+  consent_file_ok "$AUTO_DIR/file-roots.consent" || file_stop 126 refuse:notgranted "$dir" "" "the owner has not granted the file roots"
+  helper="$H/SourceRoot/dotfiles/scripts/lib/macbook-file-serve.py"
+  py="${IUMAC_GATE_PYTHON:-/usr/bin/python3}"
+  [ -r "$helper" ] || file_stop 1 fail:nohelper "$dir" ""
+  stage_root="$H/.local/share/macbook-file/stage"
+  (umask 077 && mkdir -p "$stage_root") || file_stop 1 fail:stage "$dir" ""
+  # What a killed transfer left behind.
+  find "$stage_root" -mindepth 1 -maxdepth 1 -type d -mmin +1440 -exec rm -rf {} + 2>/dev/null
+  FILE_STAGE="$(mktemp -d "$stage_root/XXXXXXXX")" || file_stop 1 fail:stage "$dir" ""
+  trap 'rm -rf "$FILE_STAGE"' EXIT
+  trap 'exit 143' TERM HUP INT
+  if [ "$op" = put ]; then
+    "$py" -I "$helper" put --home "$H" --stage "$FILE_STAGE" >"$FILE_STAGE/out"
+    rc=$?
+  else
+    # Never start a core from ssh: any hc call would, so the check comes first.
+    bash "$H/SourceRoot/dotfiles/scripts/lib/core-up.sh" >/dev/null 2>&1 </dev/null || file_stop 99 fail:core-down "$dir" "" "open the Herdr app on the MacBook"
+    "${IUMAC_GATE_HC:-$H/.local/bin/hc}" exec -i --timeout 600 -- "$py" -I "$helper" "$op" --home "$H" --stage "$FILE_STAGE" >"$FILE_STAGE/out"
+    rc=$?
+  fi
+  root="$(meta_field root)"
+  if [ "$rc" -ne 0 ]; then
+    reason="$(meta_field reason)"
+    case "$reason" in '' | *[!a-z]*) file_stop 1 fail:error "$dir" "$root" "exit $rc" ;; esac
+    if [ "$rc" -eq 126 ]; then file_stop 126 "refuse:$reason" "$dir" "$root" "$(meta_field detail)"; fi
+    file_stop 1 "fail:$reason" "$dir" "$root" "$(meta_field detail)"
+  fi
+  if [ "$op" = get ]; then
+    name="$(meta_field name)"
+    [ -n "$name" ] || file_stop 1 fail:error "$dir" "$root" "no name"
+    skipped="$(meta_field skipped)"
+    case "$skipped" in '' | 0) ;; *) printf 'note: %s links or special files skipped\n' "$skipped" >&2 ;; esac
+    COPYFILE_DISABLE=1 /usr/bin/tar --no-xattrs -C "$FILE_STAGE/payload" -cf - "./$name" || file_stop 1 fail:stream "$dir" "$root"
+  else
+    cat "$FILE_STAGE/out"
+  fi
+  log "$verb" "allow dir=$dir root=${root:--}"
   exit 0
 }
 
@@ -648,6 +721,12 @@ end run' | osascript - "Claude login $acct: paste the code from the page" "Appro
     exit "$LIMITED_RC"
     ;;
 
+  file-ls | file-get | file-put)
+    # See file_verb above. No arguments: everything is on stdin.
+    [ "$argc" -eq 1 ] || refuse "$verb"
+    file_verb
+    ;;
+
   rsync)
     # usage-tracker's pull: `rsync --server --sender <opts> . <source>`. Seen
     # from openrsync (macOS /usr/bin/rsync, protocol 29):
@@ -689,7 +768,8 @@ end run' | osascript - "Claude login $acct: paste the code from the page" "Appro
     if [ -z "$bin" ]; then
       if [ -x /usr/bin/rsync ]; then bin=/usr/bin/rsync; else bin=rsync; fi
     fi
-    log "$verb" allow
+    case "$src" in .codex/sessions/*) root=.codex/sessions ;; *) root="${src%/}" ;; esac
+    log "$verb" "allow dir=out root=$root"
     cd "$H" || exit 1
     exec "$bin" "${words[@]:1}"
     ;;

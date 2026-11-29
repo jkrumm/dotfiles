@@ -992,6 +992,41 @@ assert_contains "consent list: the shipped catalogue has secrets-seed, inert" "s
 no_tty env HUMAN_QUEUE_TEST_BUTTON=Cancel HUMAN_QUEUE_AUTO_RUN_DIR="$TMP/jk-none" bash "$HQ" consent grant secrets-seed </dev/null >/dev/null 2>&1
 assert_eq "consent: a refused grant on the shipped catalogue writes nothing" "no" "$([[ -e "$TMP/jk-none/auto-run.consent" ]] && echo yes || echo no)"
 
+echo "human-queue.sh consent file-roots — the folders behind the gate's file verbs"
+FJK="$TMP/jk-files"
+FROOTS="$TMP/read-roots.tsv"
+printf '# comment\n\nDocuments\tread\n/Volumes/SSD/Dokumente\tread\nInbox/mini\tinbox\n' >"$FROOTS"
+fcons() { HUMAN_QUEUE_AUTO_RUN_DIR="$FJK" HUMAN_QUEUE_AUTO_CATALOGUE="$CATA" HUMAN_QUEUE_FILE_ROOTS="$FROOTS" bash "$HQ" consent "$@"; }
+assert_contains "file-roots: inert before a grant" "file-roots           inert" "$(fcons list)"
+printf 'no\n' >"$TMP/answer"
+HUMAN_QUEUE_CONSENT_INPUT="$TMP/answer" fcons grant file-roots >/dev/null 2>&1; assert_eq "file-roots: anything but yes is refused" "1" "$?"
+assert_eq "file-roots: nothing written on a refusal" "no" "$([[ -e "$FJK/file-roots.consent" ]] && echo yes || echo no)"
+printf 'yes\n' >"$TMP/answer"
+out="$(HUMAN_QUEUE_CONSENT_INPUT="$TMP/answer" fcons grant file-roots 2>&1)"; assert_eq "file-roots: typed yes grants" "0" "$?"
+# shellcheck disable=SC2088 # the dialog's literal text
+assert_contains "file-roots: the prompt shows a home folder" "~/Documents" "$out"
+assert_contains "file-roots: the prompt shows a volume folder as it is" "  /Volumes/SSD/Dokumente" "$out"
+# shellcheck disable=SC2088
+assert_contains "file-roots: the prompt marks the inbox" "~/Inbox/mini   (inbox: may also add new files)" "$out"
+assert_eq "file-roots: the consent holds the rows shown, mode 600" "$(grep -v -e '^#' -e '^$' "$FROOTS") 600" "$(cat "$FJK/file-roots.consent") $(stat -f %Lp "$FJK/file-roots.consent")"
+assert_contains "file-roots: listed as granted" "file-roots           granted" "$(fcons list)"
+assert_contains "file-roots: twice is a no-op" "already granted" "$(fcons grant file-roots 2>&1)"
+assert_eq "file-roots: the class consent is untouched" "no" "$([[ -e "$FJK/auto-run.consent" ]] && echo yes || echo no)"
+printf 'Private\tread\n' >>"$FROOTS"
+assert_contains "file-roots: a new row needs a second grant" "granted, 1 of 4 rows not yet" "$(fcons list)"
+no_tty env HUMAN_QUEUE_TEST_BUTTON=Cancel HUMAN_QUEUE_AUTO_RUN_DIR="$FJK" HUMAN_QUEUE_FILE_ROOTS="$FROOTS" bash "$HQ" consent grant file-roots </dev/null >/dev/null 2>&1
+assert_eq "file-roots: the second grant's Cancel refuses" "1" "$?"
+assert_not_contains "file-roots: the new row stays out" "Private" "$(cat "$FJK/file-roots.consent")"
+out="$(HUMAN_QUEUE_CONSENT_INPUT="$TMP/answer" fcons grant file-roots 2>&1)"
+assert_contains "file-roots: the second prompt names what is new" "New since your last grant:" "$out"
+assert_contains "file-roots: the second grant takes the new row" "Private" "$(cat "$FJK/file-roots.consent")"
+fcons revoke file-roots >/dev/null 2>&1
+assert_eq "file-roots: revoke removes the consent" "no" "$([[ -e "$FJK/file-roots.consent" ]] && echo yes || echo no)"
+assert_contains "file-roots: revoke again is said, not an error" "was not granted" "$(fcons revoke file-roots 2>&1)"
+no_tty env HUMAN_QUEUE_TEST_BUTTON=Grant HUMAN_QUEUE_AUTO_RUN_DIR="$FJK" bash "$HQ" consent grant file-roots --dialog </dev/null >/dev/null 2>&1
+assert_eq "file-roots: one dialog click grants the shipped list" "0" "$?"
+assert_eq "file-roots: the shipped list has one inbox, Inbox/mini" "Inbox/mini" "$(awk -F'\t' '$2 == "inbox" { print $1 }' "$FJK/file-roots.consent")"
+
 echo "ask-human.sh push — auto-run first, the dialog on 75/77 only where no biometric is pending"
 AUTOBIN="$TMP/autobin"; mkdir -p "$AUTOBIN"
 SSH_CALLS="$TMP/ssh-calls"; export SSH_CALLS

@@ -12,6 +12,7 @@ Before using a CLI for something this table or a skill does not spell out, run i
 | `factory` | issues, plans and the queue, signals, merge and deploy locks | `factory --help` | factory |
 | `hc` | terminals and agents in herdr-core: run, read, send, wait | `hc --help` | herdr |
 | `rd` | place work on the mini, read and steer its agents, repos | `rd --help` | remote-dev |
+| `macbook-file` | list, fetch, drop MacBook files | `macbook-file --help` | remote-dev |
 | `agent-note` | message an agent terminal on the other machine (mini / MacBook) and get the reply; list who takes notes | `agent-note --help` | remote-dev |
 | `claude-account` | Claude Max accounts (the factory's accounts package): pick, quota, mode, expiry | `claude-account --help` | none |
 | `secrets-run` | read secrets on the mini | `secrets-run --help` | secrets |

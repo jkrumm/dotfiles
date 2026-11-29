@@ -805,6 +805,216 @@ case "$(cat "$H/Library/Logs/iumac-gate.log")" in *secretcode12345*) bad "log: n
 assert_contains "log: the verb is recorded" "login-code allow" "$(cat "$H/Library/Logs/iumac-gate.log")"
 mkstub "$BIN/osascript" osascript
 
+echo "== files: file-ls, file-get, file-put, and macbook-file against this gate"
+FH="$TMP/filehome"
+FSC="$FH/SourceRoot/dotfiles/scripts"
+mkdir -p "$FSC/lib" "$FH/SourceRoot/dotfiles/config" "$FH/.config/jk" "$FH/Documents/Ordner mit Platz" "$FH/Downloads" "$FH/.ssh" "$FH/Private"
+cp "$HERE/lib/macbook-file-serve.py" "$FSC/lib/"
+mkstub "$FSC/lib/core-up.sh" core-up
+ROOTS="$FH/SourceRoot/dotfiles/config/macbook-read-roots.tsv"
+printf '# comment\nDocuments\tread\nDownloads\tread\nInbox/mini\tinbox\n' >"$ROOTS"
+# hc stand-in: records its flags and runs what follows "--", as `hc exec -i` does.
+FHC="$BIN/hc-pass"
+cat >"$FHC" <<STUB
+#!/bin/bash
+printf 'hc|%s|%s|%s|%s\n' "\$1" "\$2" "\$3" "\$4" >>"$REC/calls"
+while [ "\$1" != "--" ]; do shift; done
+shift
+exec "\$@"
+STUB
+chmod +x "$FHC"
+printf 'hallo\n' >"$FH/Documents/Ordner mit Platz/Übersicht für März.txt"
+printf 'old\n' >"$FH/Documents/old.pdf"
+touch -t 202001010000 "$FH/Documents/old.pdf"
+printf 'secret\n' >"$FH/.ssh/id"
+printf 'secret\n' >"$FH/Private/note.txt"
+ln -s ../.ssh "$FH/Documents/way-out"
+ln -s ../../Private/note.txt "$FH/Documents/Ordner mit Platz/link-out"
+
+# fgate <verb> <stdin> [VAR=value…] — FRC, FERR, stdout in $TMP/fout
+fgate() {
+  local verb="$1" in="$2"
+  shift 2
+  reset
+  printf '%s' "$in" | env "$@" SSH_ORIGINAL_COMMAND="$verb" IUMAC_GATE_HOME="$FH" IUMAC_GATE_HC="$FHC" PATH="$BIN:$PATH" /bin/bash "$GATE" >"$TMP/fout" 2>"$TMP/ferr"
+  FRC=$?
+  FERR="$(cat "$TMP/ferr")"
+}
+frefused() { # <label> <verb> <stdin> <reason word>
+  fgate "$2" "$3"
+  assert_eq "$1: rc 126" "126" "$FRC"
+  assert_contains "$1: reason" "reason: $4" "$FERR"
+  assert_eq "$1: nothing on stdout" "0" "$(wc -c <"$TMP/fout" | tr -d ' ')"
+}
+stage_left() { find "$FH/.local/share/macbook-file/stage" -mindepth 1 2>/dev/null | head -n 1; }
+
+for v in file-ls file-get file-put; do
+  frefused "before the grant, $v of a listed root" "$v" $'Documents/old.pdf\n' notgranted
+  assert_contains "before the grant, $v: refused as today" "refused: $v" "$FERR"
+  assert_eq "before the grant, $v: the core is not touched" "" "$(calls)"
+done
+cp "$ROOTS" "$FH/.config/jk/file-roots.consent"
+chmod 666 "$FH/.config/jk/file-roots.consent"
+frefused "a world-writable consent counts for nothing" file-get $'Documents/old.pdf\n' notgranted
+chmod 600 "$FH/.config/jk/file-roots.consent"
+
+fgate file-ls ""
+assert_eq "ls without a path: rc" "0" "$FRC"
+assert_contains "ls without a path: the roots and their grant" "$(printf 'Inbox/mini\tinbox\tgranted')" "$(cat "$TMP/fout")"
+fgate file-ls $'Documents\ndepth=2\n'
+assert_eq "ls a listed root: rc" "0" "$FRC"
+assert_contains "ls: a name with a space and an umlaut, depth 2" "Documents/Ordner mit Platz/Übersicht für März.txt" "$(cat "$TMP/fout")"
+assert_contains "ls: a link is marked" "Documents/way-out@" "$(cat "$TMP/fout")"
+case "$(cat "$TMP/fout")" in *way-out/id*) bad "ls: a link is not descended" ;; *) ok "ls: a link is not descended" ;; esac
+assert_eq "ls: through the core, with stdin and a limit" "core-up
+hc|exec|-i|--timeout|600" "$(calls)"
+fgate file-ls $'~/Documents\ndepth=1\nnewer=60\n'
+case "$(cat "$TMP/fout")" in *old.pdf*) bad "ls newer: an old file is left out" ;; *) ok "ls newer: an old file is left out" ;; esac
+
+fgate file-get $'Documents/Ordner mit Platz\n'
+assert_eq "get a folder: rc" "0" "$FRC"
+mkdir -p "$TMP/x" && tar -xf "$TMP/fout" -C "$TMP/x"
+assert_eq "get: the umlaut file arrives" "hallo" "$(cat "$TMP/x/Ordner mit Platz/Übersicht für März.txt" 2>/dev/null)"
+assert_eq "get: a link inside is not sent" "no" "$([ -e "$TMP/x/Ordner mit Platz/link-out" ] || [ -L "$TMP/x/Ordner mit Platz/link-out" ] && echo yes || echo no)"
+assert_contains "get: says what it skipped" "note: 1 links or special files skipped" "$FERR"
+assert_eq "get: the staging folder is gone" "" "$(stage_left)"
+
+frefused "a path outside the roots" file-get $'Private/note.txt\n' outside
+frefused "an absolute path outside" file-get $'/etc/hosts\n' outside
+frefused "a path outside that does not exist answers the same" file-get $'Private/nope\n' outside
+frefused "the home directory itself" file-ls $'~\n' outside
+frefused "the home directory as a path" file-ls "$FH"$'\n' outside
+frefused "a symlink out of a root, get" file-get $'Documents/way-out/id\n' outside
+frefused "a symlink out of a root, ls" file-ls $'Documents/way-out\n' outside
+frefused ".. out of a root" file-get $'Documents/../.ssh/id\n' dotdot
+frefused ".. that stays inside is refused too" file-get $'Documents/../Documents/old.pdf\n' dotdot
+frefused "a control character" file-get $'Documents/a\tb\n' badpath
+expect_refused_arg() { fgate "$1" ""; assert_eq "'$1' with an argument is refused" "126" "$FRC"; }
+expect_refused_arg "file-get Documents/old.pdf"
+expect_refused_arg "file-put x"
+
+printf 'Private\tread\n' >>"$ROOTS"
+frefused "a root added after the grant" file-get $'Private/note.txt\n' notgranted
+fgate file-get $'Documents/old.pdf\n'; assert_eq "...the granted roots still work" "0" "$FRC"
+sed -i '' '/^Downloads/d;/^Private/d' "$ROOTS"
+frefused "a root removed from the list is refused at once" file-ls $'Downloads\n' outside
+ln -s . "$FH/everything"
+printf 'everything\tread\n' >>"$ROOTS"; cp "$ROOTS" "$FH/.config/jk/file-roots.consent"
+frefused "a granted root that resolves to the home directory serves nothing" file-get $'everything/.ssh/id\n' outside
+sed -i '' '/^everything/d' "$ROOTS"
+
+: >"$FH/.config/jk/auto-run.off"
+frefused "the kill switch stops files too" file-get $'Documents/old.pdf\n' killswitch
+rm -f "$FH/.config/jk/auto-run.off"
+fgate file-get $'Documents/old.pdf\n' STUB_RC=1
+assert_eq "core down: rc 99" "99" "$FRC"
+assert_eq "core down: no hc call (it would start a core)" "core-up" "$(calls)"
+fgate file-get $'Documents\n' MACBOOK_FILE_MAX_FILES=2
+assert_eq "over the limit: refused" "126" "$FRC"
+assert_contains "over the limit: reason" "reason: toobig" "$FERR"
+assert_eq "over the limit: the staging folder is gone" "" "$(stage_left)"
+
+# macbook-file on the mini, over a fake ssh that is this gate.
+FSSHF="$BIN/ssh-gate"
+cat >"$FSSHF" <<STUB
+#!/bin/bash
+for last in "\$@"; do :; done
+exec env SSH_ORIGINAL_COMMAND="\$last" IUMAC_GATE_HOME="$FH" IUMAC_GATE_HC="$FHC" /bin/bash "$GATE"
+STUB
+chmod +x "$FSSHF"
+MINI="$TMP/mini home"
+mkdir -p "$MINI/send/Mappe ä" "$MINI/got"
+printf 'eins\n' >"$MINI/send/Prüfung 1.txt"
+printf 'zwei\n' >"$MINI/send/Mappe ä/zwei.txt"
+mf() { MOUT="$(cd "$MINI" && HOME="$MINI" MACBOOK_FILE_SSH="$FSSHF" bash "$HERE/macbook-file.sh" "$@" 2>"$TMP/merr")"; MRC=$?; MERR="$(cat "$TMP/merr")"; }
+
+mf ls Documents --depth 2
+assert_eq "macbook-file ls: rc" "0" "$MRC"
+assert_contains "macbook-file ls: lists" "Übersicht für März.txt" "$MOUT"
+mf ls "$MINI/Documents"
+assert_eq "macbook-file ls: a ~ the mini's shell expanded is the MacBook's home" "0" "$MRC"
+mf get "Documents/Ordner mit Platz/Übersicht für März.txt" got
+assert_eq "macbook-file get: rc" "0" "$MRC"
+assert_eq "macbook-file get: prints the path" "got/Übersicht für März.txt" "$MOUT"
+assert_eq "macbook-file get: the content" "hallo" "$(cat "$MINI/got/Übersicht für März.txt")"
+mf get "Documents/Ordner mit Platz/Übersicht für März.txt" got
+assert_eq "macbook-file get: an existing local name is refused" "1" "$MRC"
+assert_eq "macbook-file get: nothing left behind" "Übersicht für März.txt" "$(ls -A "$MINI/got")"
+mf get Private/note.txt got
+assert_eq "macbook-file get outside: rc 126" "126" "$MRC"
+
+mf put "send/Prüfung 1.txt" "send/Mappe ä"
+assert_eq "macbook-file put: rc" "0" "$MRC"
+assert_eq "put: a name with a space and an umlaut lands" "eins" "$(cat "$FH/Inbox/mini/Prüfung 1.txt" 2>/dev/null)"
+assert_eq "put: a folder lands" "zwei" "$(cat "$FH/Inbox/mini/Mappe ä/zwei.txt" 2>/dev/null)"
+assert_contains "put: prints what landed" "Inbox/mini/Mappe ä/zwei.txt" "$MOUT"
+printf 'neu\n' >"$MINI/send/Prüfung 1.txt"
+printf 'drei\n' >"$MINI/send/aaa-first.txt"
+mf put send/aaa-first.txt "send/Prüfung 1.txt"
+assert_eq "put never replaces: rc 126" "126" "$MRC"
+assert_contains "put never replaces: says which" "a put never replaces: Prüfung 1.txt" "$MERR"
+assert_eq "put never replaces: the old content stays" "eins" "$(cat "$FH/Inbox/mini/Prüfung 1.txt")"
+assert_eq "put refused whole: the other file did not land" "no" "$([ -e "$FH/Inbox/mini/aaa-first.txt" ] && echo yes || echo no)"
+printf 'drei\n' >"$MINI/send/Mappe ä/drei.txt"
+rm "$MINI/send/Mappe ä/zwei.txt"
+mf put "send/Mappe ä"
+assert_eq "put: a folder merges into an existing one" "0/drei/zwei" "$MRC/$(cat "$FH/Inbox/mini/Mappe ä/drei.txt")/$(cat "$FH/Inbox/mini/Mappe ä/zwei.txt")"
+mf put send/aaa-first.txt --into "Neu er/tief"
+assert_eq "put --into: lands below the inbox" "drei" "$(cat "$FH/Inbox/mini/Neu er/tief/aaa-first.txt" 2>/dev/null)"
+for into in "../x" "/tmp/x" "a/../../x"; do
+  mf put send/aaa-first.txt --into "$into"
+  assert_eq "put --into $into is refused" "126" "$MRC"
+done
+assert_eq "...nothing was written outside the inbox" "no" "$([ -e "$FH/Inbox/x" ] || [ -e "$FH/x" ] && echo yes || echo no)"
+mf ls Inbox/mini
+assert_contains "the inbox is readable" "Inbox/mini/Prüfung 1.txt" "$MOUT"
+
+# A hostile sender: a tar built by hand.
+evil() { # <member name> <file|link>
+  python3 -I -c '
+import io, sys, tarfile
+out = io.BytesIO()
+with tarfile.open(fileobj=out, mode="w") as tar:
+    info = tarfile.TarInfo(sys.argv[1])
+    if sys.argv[2] == "link":
+        info.type, info.linkname = tarfile.SYMTYPE, "../../.ssh"
+        tar.addfile(info)
+    else:
+        info.size = 4
+        tar.addfile(info, io.BytesIO(b"evil"))
+sys.stdout.buffer.write(b"\n" + out.getvalue())
+' "$1" "$2" >"$TMP/evil.tar"
+  reset
+  env SSH_ORIGINAL_COMMAND=file-put IUMAC_GATE_HOME="$FH" PATH="$BIN:$PATH" /bin/bash "$GATE" <"$TMP/evil.tar" >"$TMP/fout" 2>"$TMP/ferr"
+  FRC=$?
+}
+for name in "../escape" "a/../../escape" "$TMP/escape"; do
+  evil "$name" file
+  assert_eq "a write outside the inbox is refused: $name" "126" "$FRC"
+done
+evil "alink" link
+assert_eq "a link in a put is refused" "126" "$FRC"
+assert_eq "...nothing escaped" "no" "$([ -e "$TMP/escape" ] || [ -e "$FH/Inbox/escape" ] || [ -e "$FH/escape" ] || [ -L "$FH/Inbox/mini/alink" ] && echo yes || echo no)"
+ln -s "$FH/Private" "$FH/Inbox/mini/trap"
+evil "trap/planted" file
+assert_eq "a link already in the inbox is not written through" "126/no" "$FRC/$([ -e "$FH/Private/planted" ] && echo yes || echo no)"
+mv "$FH/Inbox" "$FH/Inbox.real" && ln -s "$FH/Private" "$FH/Inbox"
+evil "planted" file
+assert_eq "an inbox that is a link takes nothing" "126/no" "$FRC/$([ -e "$FH/Private/mini/planted" ] && echo yes || echo no)"
+rm "$FH/Inbox" && mv "$FH/Inbox.real" "$FH/Inbox"
+printf '\nnot a tar' >"$TMP/evil.tar"
+env SSH_ORIGINAL_COMMAND=file-put IUMAC_GATE_HOME="$FH" /bin/bash "$GATE" <"$TMP/evil.tar" >/dev/null 2>&1
+assert_eq "a broken stream fails" "1" "$?"
+assert_eq "put: the staging folder is gone" "" "$(stage_left)"
+
+FLOG="$(cat "$FH/Library/Logs/iumac-gate.log")"
+assert_contains "log: a fetch has direction and root" "file-get allow dir=out root=Documents" "$FLOG"
+assert_contains "log: a put has direction and root" "file-put allow dir=in root=Inbox/mini" "$FLOG"
+assert_contains "log: a listing" "file-ls allow dir=out root=Documents" "$FLOG"
+assert_contains "log: a refusal has its reason word" "file-get refuse:outside dir=out root=-" "$FLOG"
+case "$FLOG" in *Übersicht*|*März*|*old.pdf*|*Prüfung*|*aaa-first*|*Mappe*|*escape*|*planted*) bad "log: never a file name" "$FLOG" ;; *) ok "log: never a file name" ;; esac
+assert_contains "log: the usage pull has direction and root" "rsync allow dir=out root=.codex/sessions" "$(run_gate "rsync --server --sender -vlogDtpr . .codex/sessions/2026/11/"; tail -n 1 "$H/Library/Logs/iumac-gate.log")"
+
 echo "== ssh-agent.zsh: incoming ssh session gets no 1Password socket"
 if ! command -v zsh >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1; then
   echo "  skip: zsh or python3 missing"
