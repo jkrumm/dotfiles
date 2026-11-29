@@ -66,7 +66,7 @@ run() {
   local self="$1"
   shift
   OUT="$(printf '%s' "$STDIN" | env FIX="$FIX" REC="$REC" PATH="$BIN:$PATH" AGENT_NOTE_HOME="$H" AGENT_NOTE_SELF="$self" \
-    AGENT_NOTE_SSH="$BIN/ssh" HC_TERMINAL_ID="${TID-t31z}" bash "$NOTE" "$@" 2>&1)"
+    AGENT_NOTE_SSH="$BIN/ssh" HC_TERMINAL_ID="${TID-t31z}" HC_SESSION="${SESSION-scratch}" NC_BIN="${NC-true}" bash "$NOTE" "$@" 2>&1)"
   RC=$?
 }
 
@@ -77,6 +77,13 @@ term t9 working accept
 term t3 idle accept
 term mini/t5 "done" accept
 term mini/t6 "done" none
+
+echo "== no core up: nothing is asked of hc"
+reset
+STDIN=$'t7\nmini:t31z lead-1741-1\nhello there'
+SESSION='' NC=false run macbook deliver
+assert_eq "no core: rc 69" "69" "$RC"
+assert_eq "no core: no hc call" "" "$(calls)"
 
 echo "== deliver (the MacBook side of the gate verb)"
 reset

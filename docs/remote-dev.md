@@ -464,7 +464,7 @@ Most MacBook commands from an Errand or `ask-human.sh` are one-offs a lead wrote
    | `secrets-seed` | biometric | `cd ~/SourceRoot/dotfiles && hc run --timeout <N> 'make secrets-seed'`, optionally after `git -C ~/SourceRoot/dotfiles-private pull --ff-only && ` or `pull -q --ff-only; ` |
    | `claude-relogin` | active | `bash "$HOME/SourceRoot/dotfiles/scripts/claude-relogin.sh" <ID> --machine mini\|macbook` (docs/claude-accounts.md §Re-login) |
 
-   Slots (patterns in `auto_template_regex`; none holds a shell metacharacter, and a command holding `..` matches nothing): `<N>` 1 to 4 digits · `<ID>` account id · `<REPO>` a checkout name under `~/SourceRoot` · `<PATH>` a path written from `~`, no spaces · `<LOG>` a file below `~/Library/Logs` · `<TOOL>` a program on the gate's PATH that is no builtin, no privilege, power or delete verb, and does not resolve into `~/SourceRoot` · `<URL>` https only.
+   Slots (patterns in `auto_template_regex`; none holds a shell metacharacter, and a command holding `..` matches nothing): `<N>` 1 to 4 digits · `<ID>` account id · `<REPO>` a checkout name under `~/SourceRoot` · `<PATH>` a path written from `~`, no spaces · `<LOG>` a file below `~/Library/Logs` · `<TOOL>` an installed program (Homebrew, `/usr/local/bin`, `~/.local/bin`, `~/.bun/bin`, or one of the system developer tools `auto_tool_ok` names) that is no builtin, no privilege, power, delete or clipboard verb, and does not resolve into `~/SourceRoot` · `<URL>` https only.
 
    **The two repo classes run code from the repo.** A repo opts in by having the `macbook-sync` or `macbook-proof` target. They run directly under sshd (no `hc` terminal, no Full Disk Access) and git reads over https with no ssh identity, as `repo-pull` does, so no Touch ID prompt appears; a target that needs a TTY, 1Password or ssh fails and says so. A `macbook-proof` target writes its report under `~/.local/share/macbook-proof/`, which the mini pulls with `rsync -a iumac:.local/share/macbook-proof/ <dir>/`. A `collect` result carries its output whole (up to 32000 bytes); log lines may hold secrets, and the mini's sessions read them.
 2. **Consent** `~/.config/jk/auto-run.consent` (mode 600, never in git): one class name per line, written only by `human-queue.sh consent grant <class> [--dialog]` (a typed `yes` on a terminal, else one click in a dialog that shows the templates; `--dialog` always the dialog, for a command that runs in a terminal nobody watches, such as an Errand's) and `consent revoke <class>`. `consent list` shows each class granted or inert and whether the switch is on; `consent off` creates `~/.config/jk/auto-run.off` (the kill switch, checked on every call: every class falls back to the dialog), `consent on` removes it. No gate verb and no factory route writes either file; the gate also ignores a consent file that is not owned by the user or is group/world-writable.
@@ -669,7 +669,7 @@ tries). The Herdr sidebar's human-queue rows carry ✓ (done) and × (drop), whi
   the mini's own **`ssh iumac`** reach (see *mini → iumac*, below) for `--push` —
   neither is a new credential, and no inbound door opens on either machine. Both
   scripts refuse to run on the `cache` backend (the mini).
-- **There is still no path that skips a present human.** The mini only ever
+- **Outside a granted auto-run class (above), no path skips a present human.** The mini only ever
   *proposes* a command string. `run <id>` (manual drain) prints it verbatim and
   requires a typed `yes` on a real TTY; `gui-run` (the `--push` target) shows it
   in a native macOS dialog (`osascript display dialog`, buttons "Deny"/"Run",
@@ -710,9 +710,9 @@ tries). The Herdr sidebar's human-queue rows carry ✓ (done) and × (drop), whi
   id, not `failed`: `push` exits **76**, writes no `.res`, leaves an Errand open, and
   prints the terminal id (`hc read <id>` / `hc wait <id>` on the MacBook); a second
   push would run the command again. `output_tail` is the first 20 and last 20 lines
-  (each cut at 400 chars, `... (N lines omitted) ...` between). No `hc` on the MacBook
+  (each cut at 400 chars, `... (N lines omitted) ...` between; a `collect` auto-run returns up to 32000 bytes whole). No `hc` on the MacBook
   is a `failed` result that says so.
-- **The result returns to the asker.** The command's output is printed after the request id. A lead that did not wait gets a `factory session note`; any other session asking from an hc terminal (`HC_TERMINAL_ID`, recorded as `terminal`) gets one `hc send` line there, marked as data, only while that terminal carries `jk.notes=accept` and an agent session. For an Errand the factory holds, a `<errand>.watch` file in the queue dir stands in. Both are sent by the next `ask`/`list`/`push`/`resolve`/`reap` on the mini.
+- **The result returns to the asker.** The command's output is printed after the request id. A lead that did not wait gets a `factory session note`; any other session asking from an hc terminal (`HC_TERMINAL_ID`, recorded as `terminal`) gets one line there through `agent-note` (only a terminal that takes notes, spooled while it works). For an Errand the factory holds, a `<errand>.watch` file in the queue dir stands in. Both are sent by the next `ask`/`list`/`push`/`resolve`/`reap` on the mini.
 - **No LaunchAgent drains it, deliberately** — a manual drain sits behind the
   per-use biometric 1Password agent, so a poller means an unattended Touch ID
   prompt on a schedule forever, and `--push` needs an actual click, which is the
@@ -1002,7 +1002,7 @@ pointed at a read-only token, and only the dry-run saw it.
 - **`ssh iumac` carries no SSH identity, by design.** The MacBook-side shell
   does not export the 1Password agent for incoming ssh sessions, and the key
   runs fixed verbs only, so nothing there reads `git@github.com:` remotes. Git
-  pulls of a checkout under `~/SourceRoot` run over https as `ssh iumac repo-pull <name>` (dotfiles: `dotfiles-sync`); any other git command goes through `ask-human.sh ask '…' --cmd '…'`
+  pulls of a checkout under `~/SourceRoot` run over https as `ssh iumac repo-pull <name>` (dotfiles: `dotfiles-sync`); any other git command goes through `ask-human.sh ask '…' --cmd '…'` (the `repo-sync` form runs with no dialog once granted)
   (the human approves, the command runs in their own session with their agent).
   `ssh-agent.zsh` (loaded from `~/.zshenv`) is gated on the `op` backend, not on
   the socket's existence, because the same socket path exists on the mini, where
@@ -1058,7 +1058,7 @@ push, a person-only call) is enqueued on the mini with `ask-human ask "…" [--c
 `--no-push` / `HUMAN_QUEUE_PUSH=0` enqueues only); `make human-queue` **walks** each one on the MacBook
 (r/already-done/deny/skip; `-run`, `-resolve`, `-deny ID=` one-shot; no TTY → a list). The mini only *proposes* a string;
 `run` needs a typed `yes` on a real TTY, and a push shows the exact string in a native dialog that executes only on a click.
-No poller, no path without a present human. `ask` posts each request to the factory as an Errand (`--check <sh>` = exits 0 while
+No poller; the one path with no present human is a granted auto-run class (above). `ask` posts each request to the factory as an Errand (`--check <sh>` = exits 0 while
 it is still needed; the factory runs it hourly) and prints its `errand_…` id; the queue file is only the offline fallback, posted
 once the factory answers (`docs/remote-dev.md`). An unreachable MacBook or unanswered dialog leaves it open (and fires the
 ntfy notify). `--key K` replaces older pending requests with that key, a producer's success path calls

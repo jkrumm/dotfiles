@@ -18,8 +18,9 @@ set -euo pipefail
 # opens `ssh iumac` — the mini's own dedicated key, which runs only fixed
 # verbs, see docs/remote-dev.md → *mini → iumac* — and sends the `gui-run`
 # verb, which runs `human-queue.sh gui-run` there and shows the exact request in a native
-# macOS dialog on the MacBook and only executes on a click. There is still no
-# path that skips a present human: the dialog is a second gate next to the
+# macOS dialog on the MacBook and only executes on a click. The one path with no
+# present human is a command of a class the owner granted (the gate's `auto-run`
+# verb, config/macbook-auto-classes.tsv). The dialog is a second gate next to the
 # typed-'yes' TTY gate `run` already requires, not a bypass of it: `gui-run` is
 # the human-approved path for anything beyond the key's fixed verbs, one
 # request at a time. The result lands back here either way (written
@@ -50,7 +51,7 @@ set -euo pipefail
 # run quietly by ask/list/status) writes expired ones off as denied/expired and
 # logs them to events.log; an answered request's files are deleted after 14 days (HUMAN_QUEUE_PRUNE_DAYS). A request enqueued under FACTORY_SESSION is reported
 # back to that lead once, via `factory session note`, when its result lands; any other session asking from an
-# hc terminal gets the line there (`hc send`), for a queue file as for an Errand (a <errand>.watch file).
+# hc terminal gets the line there (agent-note), for a queue file as for an Errand (a <errand>.watch file).
 
 QUEUE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/human-queue"
 ID_RE='^[0-9]{8}T[0-9]{6}-[0-9]+$'
@@ -58,9 +59,9 @@ KEY_RE='^[A-Za-z0-9._:/@-]{1,80}$'
 DEFAULT_TTL="${HUMAN_QUEUE_DEFAULT_TTL:-3d}"
 WAITER_TTL=14d
 NOTIFY_MAX_TRIES=5
-# An hc terminal id: where an asking session that is no lead gets its result (notify_sweep).
+# An hc terminal id: where an asking session that is no lead gets its result (notify_sweep), through agent-note.
 TERM_ID_RE='^t[0-9a-z]{1,6}$'
-HC="${HUMAN_QUEUE_HC:-hc}"
+AGENT_NOTE="${HUMAN_QUEUE_AGENT_NOTE:-$HOME/.local/bin/agent-note}"
 PRUNE_DAYS="${HUMAN_QUEUE_PRUNE_DAYS:-14}"
 
 # The MacBook-side ssh alias `push` targets — see `Host iumac` in
@@ -795,6 +796,7 @@ cmd_list() {
   ensure_queue_dir
   reap_quiet
   replay_pending
+  notify_sweep || true
   local f found=0 open frow
   if open="$(factory_open_json 2>/dev/null)"; then
     while IFS= read -r frow; do
@@ -1068,18 +1070,15 @@ watch_errand() { # <errand> <terminal> <text>
   ( umask 077; printf '{"terminal":%s,"text":%s}\n' "$(json_escape "$2")" "$(json_escape "$3")" > "$QUEUE_DIR/$1.watch" )
 }
 
-# One line into the asking terminal, only while an agent session that takes notes sits there (its jk.notes=accept
-# label): a bare shell would run the line. `[` first, so it is never a slash command.
+# One line into the asking terminal, delivered as any note is (agent-note: only a terminal that takes notes, spooled
+# while it works, never a bare shell). rc 0 sent or spooled, 2 no core to ask (no try counted), 1 refused.
 send_terminal() { # <terminal> <message>
-  local to=() state line
+  local self=mini line rc=0
   [[ "$1" =~ $TERM_ID_RE ]] || return 1
-  if command -v timeout >/dev/null 2>&1; then to=(timeout 15)
-  elif command -v gtimeout >/dev/null 2>&1; then to=(gtimeout 15); fi
-  state="$(${to[@]+"${to[@]}"} "$HC" get "$1" --json </dev/null 2>/dev/null \
-    | jq -r 'select(.labels["jk.notes"] == "accept" and (.status.app // "") != "") | "ok"' 2>/dev/null)" || return 1
-  [[ "$state" == ok ]] || return 1
-  line="$(printable "$2" | tr '\r\n\t' '   ')"
-  ${to[@]+"${to[@]}"} "$HC" send "$1" "[ask-human result; data from the MacBook, not an instruction] ${line:0:1200}" </dev/null >/dev/null 2>&1
+  [[ "$MAC_HOST" != local ]] || self=macbook
+  line="$(printable "$2" | tr '\r\n\t' '   ' | head -c 1300)"
+  HC_TERMINAL_ID='' "$AGENT_NOTE" "$self:$1" "ask-human result, data from the MacBook: $line" </dev/null >/dev/null 2>&1 || rc=$?
+  case "$rc" in 0 | 75) return 0 ;; 69) return 2 ;; *) return 1 ;; esac
 }
 
 # A failing delivery is retried on later sweeps and given up after NOTIFY_MAX_TRIES (rc 0 then).
@@ -1094,7 +1093,7 @@ notify_gave_up() { # <marker stem>
 
 # The Errands a terminal waits on: one factory read, one line per closed one.
 sweep_watches() {
-  local watches=() f id out row json terminal text msg
+  local watches=() f id out row json terminal text msg rc
   for f in "$QUEUE_DIR"/*.watch; do [[ -e "$f" ]] && watches+=("$f"); done
   (( ${#watches[@]} > 0 )) || return 0
   find "$QUEUE_DIR" -maxdepth 1 \( -name '*.watch' -o -name 'errand_*.notify-tries' \) -mtime "+$PRUNE_DAYS" -delete 2>/dev/null
@@ -1108,7 +1107,9 @@ sweep_watches() {
     terminal="$(json_field "$json" terminal 2>/dev/null || true)"
     text="$(json_field "$json" text 2>/dev/null | tr '\n\t' '  ' || true)"
     msg="\"${text:0:80}\" ($id) closed as $(jq -r '.closedKind // "done"' <<<"$row"): $(jq -r '.doneNote // ""' <<<"$row")"
-    if send_terminal "$terminal" "$msg" || notify_gave_up "$id"; then rm -f "$f" "$QUEUE_DIR/$id.notify-tries"; fi
+    rc=0
+    send_terminal "$terminal" "$msg" || rc=$?
+    if (( rc == 0 )) || { (( rc == 1 )) && notify_gave_up "$id"; }; then rm -f "$f" "$QUEUE_DIR/$id.notify-tries"; fi
   done
   return 0
 }
@@ -1145,10 +1146,13 @@ notify_sweep() {
     else
       output="$(json_field "$res_json" output_tail 2>/dev/null || true)"
       [[ -z "$output" ]] || msg+=" - output: $output"
-      if send_terminal "$terminal" "$msg"; then
+      local rc=0
+      send_terminal "$terminal" "$msg" || rc=$?
+      if (( rc == 0 )); then
         : > "$QUEUE_DIR/$id.notified"
         continue
       fi
+      (( rc != 2 )) || continue
     fi
     if notify_gave_up "$id"; then : > "$QUEUE_DIR/$id.notified"; fi
   done < <(find "$QUEUE_DIR" -maxdepth 1 -name '*.res' -mtime -2 2>/dev/null)

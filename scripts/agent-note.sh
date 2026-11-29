@@ -7,7 +7,7 @@
 #
 # <machine> is `mini` or `macbook`; <terminal> is an hc terminal id (t7). Exit: 0 delivered, 75 queued (the
 # receiver is working: spooled, sent once it is idle), 64 refused (not accepting, rate limit, too long, bad
-# address), 69 the other machine is unreachable.
+# address), 69 the other machine is unreachable or this one has no core up (nothing is sent: a call would start a stray).
 #
 # Paths (docs/remote-dev.md §Agent notes):
 #   mini -> MacBook  `ssh iumac term-note` (gate verb, payload on stdin); the MacBook side runs `deliver` below
@@ -143,9 +143,23 @@ cmd_drain() { # <addr>  (detached) send the spool in order once the terminal is 
   done
 }
 
-# deliver_local <addr> <sender> <name> <body>: checks, then send or spool. Prints one JSON line, exits 0/75/64.
+# Any hc call auto-starts a core when none answers, and a client-started one has no keychain: ask first
+# (scripts/lib/core-up.sh). A named session (HC_SESSION) is the caller's own scratch core.
+require_core() {
+  [ -z "${HC_SESSION:-}" ] || [ "$HC_SESSION" = default ] || return 0
+  local self
+  self="$(readlink -f "${BASH_SOURCE[0]}" 2>/dev/null || printf '%s' "${BASH_SOURCE[0]}")"
+  # shellcheck source=lib/core-up.sh
+  . "$(dirname "$self")/lib/core-up.sh" || return 0
+  core_up && return 0
+  RC=69
+  die "no core up on this machine: $CORE_UP_WHY"
+}
+
+# deliver_local <addr> <sender> <name> <body>: checks, then send or spool. Prints one JSON line, exits 0/75/64, 69 with no core.
 deliver_local() {
   local addr="$1" sender="$2" name="$3" body="$4" bytes text state
+  require_core
   bytes=$(printf '%s' "$body" | wc -c | tr -d ' ')
   if [ "$bytes" -eq 0 ]; then log "$sender" "$addr" 0 refused-empty; refusal "empty note"; fi
   if [ "$bytes" -gt "$MAX_BYTES" ]; then log "$sender" "$addr" "$bytes" refused-length; refusal "too long ($bytes bytes, max $MAX_BYTES)"; fi

@@ -203,19 +203,24 @@ auto_template_regex() {
   printf '^%s$' "${esc//<URL>/$url}"
 }
 
-# `<TOOL> --version` starts a program nobody listed, so only one expected to answer the flag and exit: never a
-# privilege, power, delete or endless verb, and nothing that resolves into ~/SourceRoot (a script of ours may ignore
-# the flag and act). Resolved on the PATH the command will run with.
+# `<TOOL> --version` starts a program nobody listed, so only one expected to answer the flag and exit: an installed one
+# (Homebrew, /usr/local, ~/.local/bin, ~/.bun/bin) or one of a few system developer tools, since macOS's own programs
+# ignore an unknown flag and act (pbpaste prints the clipboard). Never a privilege, power, delete or endless verb, and
+# nothing that resolves into ~/SourceRoot (a script of ours may ignore the flag too). Resolved on the command's PATH.
 auto_tool_ok() {
   local p real
   # The shell would run a builtin or a keyword of that name, not the program resolved below.
   case "$(type -t -- "$1")" in builtin | keyword) return 1 ;; esac
   p="$(type -P -- "$1")" || return 1
-  case "$p" in /*) ;; *) return 1 ;; esac
+  case "$p" in
+    /opt/homebrew/bin/* | /opt/homebrew/sbin/* | /usr/local/bin/* | "$H/.local/bin/"* | "$H/.bun/bin/"*) ;;
+    /bin/bash | /bin/zsh | /usr/bin/clang | /usr/bin/curl | /usr/bin/git | /usr/bin/make | /usr/bin/python3 | /usr/bin/rsync | /usr/bin/ruby | /usr/bin/sqlite3 | /usr/bin/swift) ;;
+    *) return 1 ;;
+  esac
   real="$(readlink -f "$p" 2>/dev/null)" || return 1
   case "$real" in "$H/SourceRoot/"*) return 1 ;; esac
   for p in "$1" "${real##*/}"; do
-    case "$p" in sudo | su | doas | reboot | shutdown | halt | rm | srm | yes | login | logout) return 1 ;; esac
+    case "$p" in sudo | su | doas | reboot | shutdown | halt | rm | srm | yes | login | logout | pbpaste | pbcopy) return 1 ;; esac
   done
 }
 

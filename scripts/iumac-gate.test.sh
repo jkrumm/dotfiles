@@ -626,6 +626,8 @@ check_form collect 'ls -la ~/facts' "fresh.txt"
 check_form collect 'find ~/facts -maxdepth 2 -type f -mtime -1' "$H/facts/fresh.txt"
 check_form collect 'mytool --version' "" "mytool|--version"
 check_form collect 'tail -n 2 ~/Library/Logs/app/a.log' "three"
+run_auto 'curl --version'
+assert_eq "collect: a system developer tool answers --version" "0/done" "$RC/$(jq -r .status <<<"$AUTO_OUT")"
 run_auto 'tail -n 60 ~/Library/Logs/app/long.log'
 assert_eq "collect: the output comes back whole, not head and tail" "60" "$(out_tail | wc -l | tr -d ' ')"
 run_auto 'ls -la ~/facts; mytool --version; tail -n 1 ~/Library/Logs/app/a.log'
@@ -638,7 +640,8 @@ for bad in 'ls -la ~/facts; id' 'ls -la ~/facts;' '; ls -la ~/facts' 'ls -la ~/f
   'ls -la ~/facts | cat' 'ls -la ~/$HOME' 'ls -la ~/a$(id)' 'ls -la ~/..' 'ls -la ~/facts/../.ssh' 'ls -la /etc' 'ls -la ~/a b' \
   'tail -n 2 ~/Library/Logs/../x' 'tail -n 2 ~/.ssh/config' 'tail -n 2 ~/Library/Logs/a|id' \
   'find ~/facts -maxdepth 2 -type f -mtime -1 -delete' 'mytool --version extra' '/usr/bin/true --version' 'own-script --version' \
-  'sudo --version' 'reboot --version' 'shutdown --version' 'rm --version' 'nosuchtool --version' 'cd --version'; do
+  'sudo --version' 'reboot --version' 'shutdown --version' 'rm --version' 'nosuchtool --version' 'cd --version' \
+  'pbpaste --version' 'pbcopy --version' 'caffeinate --version' 'uptime --version'; do
   run_auto "$bad"
   assert_eq "collect refuses: $bad" "77/no" "$RC/$(ran_something)"
 done

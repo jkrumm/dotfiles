@@ -19,8 +19,8 @@ set -euo pipefail
 # differ from what would run) — and requires an explicit human act before
 # anything executes: a typed 'yes' on a real TTY for `run`, or a clicked "Run"
 # button in that dialog for `gui-run`. Only then does it execute the UNMODIFIED
-# string locally with the human's full privileges. There is no path that skips
-# the human: a compromised or misbehaving mini can put a string in front of a
+# string locally with the human's full privileges. Neither path skips the human
+# (only a command of a class they granted runs with no dialog, iumac-gate.sh auto-run): a compromised or misbehaving mini can put a string in front of a
 # human, never open a shell on its own. The dialog is a second gate next to the
 # typed-yes TTY gate, not a bypass of it — `gui-run` is the one verb of the mini's
 # key (`~/.ssh/id_ed25519_iumac`, see docs/remote-dev.md → *mini → iumac*) that

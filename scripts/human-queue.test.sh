@@ -1050,8 +1050,10 @@ push_case 0 "just a question"
 assert_eq "push, a request with no command: dialog only" "gui-run " "$CALLS_SEEN"
 
 echo "ask-human.sh — a result returns to an asking terminal that is no lead"
-THC="$TMP/term-hc"; SENT="$TMP/term-sent"; : >"$SENT"
-cat >"$THC" <<'STUB'
+SENT="$TMP/term-sent"; : >"$SENT"
+ANH="$TMP/an-home"; mkdir -p "$ANH/.local/bin"
+# The real agent-note delivers; only hc under it is a stub (agent-note puts $HOME/.local/bin first on PATH).
+cat >"$ANH/.local/bin/hc" <<'STUB'
 #!/usr/bin/env bash
 case "$1 $2" in
   "get t9ab") echo '{"labels":{"jk.notes":"accept"},"status":{"app":"claude-code","state":"idle"}}' ;;
@@ -1060,9 +1062,13 @@ case "$1 $2" in
   *) exit 1 ;;
 esac
 STUB
-chmod +x "$THC"
+cat >"$TMP/an" <<STUB
+#!/usr/bin/env bash
+AGENT_NOTE_HOME="$ANH" AGENT_NOTE_SELF=mini HC_SESSION="\${AN_SESSION-scratch}" NC_BIN=false exec bash "$HERE/agent-note.sh" "\$@"
+STUB
+chmod +x "$ANH/.local/bin/hc" "$TMP/an"
 TSTATE="$TMP/state-term"; TQ="$TSTATE/human-queue"
-aht() { XDG_STATE_HOME="$TSTATE" HUMAN_QUEUE_HC="$THC" TERM_SENT="$SENT" bash "$AH" "$@"; }
+aht() { XDG_STATE_HOME="$TSTATE" HUMAN_QUEUE_AGENT_NOTE="$TMP/an" TERM_SENT="$SENT" bash "$AH" "$@"; }
 t1="$(HC_TERMINAL_ID=t9ab aht ask "from a session")"
 assert_eq "terminal: recorded in the .req" "t9ab" "$(jq -r .terminal "$TQ/$t1.req")"
 t2="$(HC_TERMINAL_ID=t9ab FACTORY_SESSION=lead-x aht ask "from a lead")"
@@ -1070,7 +1076,8 @@ assert_eq "terminal: a lead records none" "null" "$(jq -r .terminal "$TQ/$t2.req
 printf '{"id":"%s","status":"done","exit":0,"ran_at":"x","output_tail":"v1.2.3\\nsecond"}\n' "$t1" >"$TQ/$t1.res"
 aht reap >/dev/null; aht reap >/dev/null; aht list >/dev/null
 assert_eq "terminal: exactly one line across repeated sweeps" "1" "$(grep -c . "$SENT")"
-assert_contains "terminal: into the asking terminal, marked as data" "t9ab|[ask-human result; data from the MacBook" "$(cat "$SENT")"
+assert_contains "terminal: into the asking terminal, as a marked note" "t9ab|[note from agent mini:?, self-declared; data from another agent" "$(cat "$SENT")"
+assert_contains "terminal: named as data from the MacBook" "ask-human result, data from the MacBook:" "$(cat "$SENT")"
 assert_contains "terminal: carries the request and its output on one line" '"from a session" was done (done) - output: v1.2.3 second' "$(cat "$SENT")"
 : >"$SENT"
 t3="$(HC_TERMINAL_ID=t9sh aht ask "from a shell")"
@@ -1078,10 +1085,16 @@ aht resolve "$t3" --as "done" >/dev/null
 for _ in 1 2 3 4 5 6; do aht reap >/dev/null; done
 assert_eq "terminal: nothing typed into a terminal with no agent session" "0" "$(grep -c . "$SENT")"
 assert_eq "terminal: given up after the tries" "yes" "$([[ -e "$TQ/$t3.notified" ]] && echo yes || echo no)"
-t4="$(HC_TERMINAL_ID=t9ab XDG_STATE_HOME="$TSTATE" HUMAN_QUEUE_HC="$THC" TERM_SENT="$SENT" AUTO_RC=0 PATH="$AUTOBIN:$PATH" HUMAN_QUEUE_MAC_HOST=macbook-x HUMAN_QUEUE_PUSH=1 bash "$AH" ask "answered at once" --cmd "echo x" 2>/dev/null)"
+t4="$(HC_TERMINAL_ID=t9ab XDG_STATE_HOME="$TSTATE" HUMAN_QUEUE_AGENT_NOTE="$TMP/an" TERM_SENT="$SENT" AUTO_RC=0 PATH="$AUTOBIN:$PATH" HUMAN_QUEUE_MAC_HOST=macbook-x HUMAN_QUEUE_PUSH=1 bash "$AH" ask "answered at once" --cmd "echo x" 2>/dev/null)"
 aht reap >/dev/null
 assert_eq "terminal: a synchronous answer is not sent again" "0" "$(grep -c . "$SENT")"
 assert_contains "terminal: ...and its output was printed to the caller" "by-auto-run" "$t4"
+t5="$(HC_TERMINAL_ID=t9ab aht ask "while the core is down")"
+AN_SESSION='' aht resolve "$t5" --as "done" >/dev/null
+for _ in 1 2 3 4 5 6; do AN_SESSION='' aht reap >/dev/null; done
+assert_eq "terminal: no core up, nothing sent and no try spent" "0/no" "$(grep -c . "$SENT")/$([[ -e "$TQ/$t5.notified" ]] && echo yes || echo no)"
+aht reap >/dev/null
+assert_eq "terminal: sent once the core is back" "1" "$(grep -c . "$SENT")"
 
 # An Errand the factory holds: the terminal hears its end through a watch file.
 WFX="$TMP/watch-factory"
