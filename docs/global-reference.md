@@ -119,6 +119,40 @@ op read "op://Private/<REF>/password" --account tkrumm | ssh <HOST> 'sudo -S <cm
 The mini's password is `op://Private/*` and deliberately MacBook-only: the seed
 refuses it unconditionally. Do not "fix" that refusal.
 
+### Root commands without a password (mini)
+
+Look here before raising an Errand for a root step. The list is
+`dotfiles/scripts/sudoers.d/factory-host`, one exact command per line with who
+runs it and why; run one as `sudo -n <exactly that line>`.
+
+| Command | For |
+|-|-|
+| `/usr/bin/killall fseventsd` | the hourly restart of the leaking file-events daemon |
+| `/sbin/shutdown -r +0` | the maintenance reboot (agents stay denied by `herdr-core-guard`) |
+| `/usr/local/libexec/factory-host/share add` or `remove` | the external volume's SMB share |
+| `/bin/launchctl bootout` or `bootstrap system /Library/LaunchDaemons/<plist>` | `com.colima.docker-socket`, `sh.brew.caddy`, `com.jkrumm.maxvnodes` |
+
+- **Adding a command:** only one a script in dotfiles already runs as root. Add
+  its line and comment to the list (and a row above), land it, then the owner
+  installs once, from the MacBook:
+  `op read "op://Private/mac-mini-server/password" --account tkrumm | ssh mini 'cd ~/SourceRoot/dotfiles && SUDO="sudo -S" make sudoers-install'`.
+  A changed `external-volume-share.sh`, `lib/volume-gate.sh`,
+  `config/external-volume.json` or share wrapper needs the same install: root
+  runs the copies in `/usr/local/libexec/factory-host/`, never the checkout.
+- **Rules** (`scripts/sudoers.sh lint`): no wildcard, no bare command. A command
+  whose argument varies goes through a root-owned wrapper that checks it.
+- **Check:** `make sudoers-check` names every line; `make doctor` WARNs when the
+  host differs. Test a line with `sudo -n -ll`, not `sudo -n -l`, which exits 0
+  for every command the admin entry allows with a password.
+- **Never on the list:** `cp`, `install`, `sh -c` or a plist write (each is full
+  root), and `softwareupdate` (Apple asks for the account's password itself).
+- **What it grants:** any process of the login user can reboot the mini or stop
+  caddy. caddy runs as root from a Homebrew binary that user owns, so a caddy
+  restart runs whatever is there; the same user can already drive that root caddy
+  through its admin API. Add no further line that starts a user-writable program
+  as root without saying so to the owner.
+- **Rollback:** `sudo rm /etc/sudoers.d/factory-host && sudo rm -r /usr/local/libexec/factory-host`.
+
 ## Local dev proxy
 
 Caddy + dnsmasq serve `*.test` over HTTPS; `config/Caddyfile` is both the port

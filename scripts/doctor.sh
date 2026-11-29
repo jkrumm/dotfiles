@@ -631,6 +631,18 @@ section_service_account() {
   esac
 }
 
+# --- Passwordless root commands (the mini) -------------------------------------
+# scripts/sudoers.sh check (make sudoers-check): the host grants exactly scripts/sudoers.d/factory-host. A warning in both
+# grades: the install needs the owner's password, and a job without its line says so and does nothing.
+section_sudoers() {
+  hdr "Root commands without a password (make sudoers-check)"
+  local out rc=0
+  out=$(bash "$DOTFILES_DIR/scripts/sudoers.sh" check 2>&1) || rc=$?
+  if [ "$rc" -eq 0 ]; then ok "sudoers list" "$(printf '%s\n' "$out" | grep -c '✓ listed: ') commands, nothing extra"; return; fi
+  printf '%s\n' "$out" | grep -v '✓ listed: ' | sed 's/^/    /'
+  warn "sudoers list" "the host differs from scripts/sudoers.d/factory-host — the owner runs make sudoers-install"
+}
+
 # --- Agent notes (both machines) ------------------------------------------------
 # `agent-note` (docs/remote-dev.md §Agent notes): the command is on PATH, and the path to the other machine
 # answers. Mini: the gate verb `term-ls` over ssh iumac. MacBook: the mini is linked in this machine's core.
@@ -680,6 +692,7 @@ if [ "$BACKEND" = "cache" ]; then
   want external_volume && section_external_volume   # the mini's drive: never on the MacBook
   want registry && section_registry
   want host_waste && section_host_waste
+  want sudoers && section_sudoers
   want drift && section_drift
   want service_account && section_service_account
   want claude_accounts && section_claude_accounts

@@ -10,7 +10,8 @@
 # locked volume leaves nothing behind it (smbd has no directory to serve, the internal disk is never exposed).
 # `add` therefore must only ever name the real mount point, which it reads from the gate, never a typed path.
 # `sharing -a` needs root and there is no root-free route (the share points live in the local directory
-# node, /var/db/dslocal, owned by root), so the owner runs this once: `sudo scripts/external-volume-share.sh add`.
+# node, /var/db/dslocal, owned by root): `sudo -n /usr/local/libexec/factory-host/share add|remove` runs a root-owned copy of
+# this script without a password (scripts/sudoers.d/factory-host); from the checkout it is `sudo scripts/external-volume-share.sh add`.
 #
 # Access is what a macOS share point gives: the SMB-enabled users of the Mac, guest access off. The volume
 # is mounted noowners, so file permissions do not narrow it further.

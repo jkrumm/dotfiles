@@ -4,8 +4,8 @@
 <dict>
   <key>Label</key><string>com.jkrumm.fseventsd-watch</string>
   <!-- Hourly restart of a leaking fseventsd (memory past 1.5 GB, or CPU at 150 % for 10 min). The restart is
-       `sudo -n killall fseventsd` through ONE sudoers rule (`make fseventsd-sudoers`, run once through
-       ask-human); without the rule the job logs that and exits 0. See scripts/fseventsd-watch.sh. -->
+       `sudo -n killall fseventsd`, one line of the sudoers list (`make sudoers-install`, the owner's step);
+       without the rule the job logs that and exits 0. See scripts/fseventsd-watch.sh. -->
   <key>ProgramArguments</key>
   <array>
     <string>__HOME__/.local/bin/jobrun</string>

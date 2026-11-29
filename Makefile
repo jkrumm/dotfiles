@@ -881,7 +881,7 @@ _setup-git-headless:
 
 # The repo contract (docs/agents-md.md): check = all local validation, no side
 # effects; verify = probe the live system; logs = bounded tail; deploy = converge.
-check: check-slow-start mini-registry-lint context-load-check cli-refs-check architecture-check-test colima-mounts-test colima-dns-test colima-mounts-check-test secrets-lint hooks-test swapout-rate-test backup-1password-test opbackup-seed-test brain-backup-test brew-service-test pg-process-type-test launchd-restarts-test agent-refresh-test caddy-registry-test caddy-tailnet-test tailscale-serve-test rd-test log-rotate-test doctor-test fseventsd-watch-test spotlight-test disk-sweep-test disk-budget-test hc-reap-test browser-reap-test claude-project-mcp-test herdr-glance-sync-test claude-account-sync-test herdr-app-keys-test kuma-door-test lenses-test archify-test tcc-check-test herdr-core-test bun-bin-test planned-restart-test host-waste-test github-config-test secrets-rotate-test secrets-seed-test secrets-reseal-request-test op-service-account-test opbackup-auto-test agent-note-test paper-link-test macbook-sync-test authorized-keys-sync-test gate-pin-notice-test deploy-guard-test volume-gate-test cargo-target-seed-test ## All local validation: hermetic suites only (the live architecture-map probe runs in `make doctor` / `verify`)
+check: check-slow-start mini-registry-lint context-load-check cli-refs-check architecture-check-test colima-mounts-test colima-dns-test colima-mounts-check-test secrets-lint hooks-test swapout-rate-test backup-1password-test opbackup-seed-test brain-backup-test brew-service-test pg-process-type-test launchd-restarts-test agent-refresh-test caddy-registry-test caddy-tailnet-test tailscale-serve-test rd-test log-rotate-test doctor-test fseventsd-watch-test sudoers-test spotlight-test disk-sweep-test disk-budget-test hc-reap-test browser-reap-test claude-project-mcp-test herdr-glance-sync-test claude-account-sync-test herdr-app-keys-test kuma-door-test lenses-test archify-test tcc-check-test herdr-core-test bun-bin-test planned-restart-test host-waste-test github-config-test secrets-rotate-test secrets-seed-test secrets-reseal-request-test op-service-account-test opbackup-auto-test agent-note-test paper-link-test macbook-sync-test authorized-keys-sync-test gate-pin-notice-test deploy-guard-test volume-gate-test cargo-target-seed-test ## All local validation: hermetic suites only (the live architecture-map probe runs in `make doctor` / `verify`)
 
 # `make check` stops at the first failing prerequisite; `make -k check` runs every suite and lists all
 # the failures. Two lanes run side by side: `check-slow-start` (first prerequisite) launches the CHECK_SLOW suites in
@@ -3043,11 +3043,10 @@ colima-mounts-check-test: ## The running VM's mounts against colima/mounts.mini.
 	@/bin/bash $(DOTFILES_DIR)/colima/mounts-check.test.sh
 
 # Hourly restart of a leaking fseventsd (memory > 1.5 GB, or CPU >= 150 % for 10 min): 2.1 GB at 260 % CPU after 5 days
-# put the dev host into swap thrash on 2026-11-12 (issue 870). The restart is `sudo -n killall fseventsd`, allowed by ONE
-# sudoers rule that the OWNER installs once: `ask-human.sh ask 'install the fseventsd restart rule' --cmd 'cd
-# ~/SourceRoot/dotfiles && make fseventsd-sudoers'` (the mini's sudo password is MacBook-only). Until then the job logs
-# "sudoers rule not installed" and exits 0. Dev host only; converged by `make setup`. Teardown removes the jobrun state file too.
-.PHONY: fseventsd-watch-setup fseventsd-watch-teardown fseventsd-watch-dry fseventsd-sudoers fseventsd-watch-test
+# put the dev host into swap thrash on 2026-11-12 (issue 870). The restart is `sudo -n killall fseventsd`, one line of the
+# sudoers list below (make sudoers-install). Until it is installed the job logs "sudoers rule is not installed" and exits 0.
+# Dev host only; converged by `make setup`. Teardown removes the jobrun state file too.
+.PHONY: fseventsd-watch-setup fseventsd-watch-teardown fseventsd-watch-dry fseventsd-watch-test
 fseventsd-watch-setup:
 	@mkdir -p "$(LAUNCHAGENTS)" "$(HOME)/Library/Logs"
 	@$(MAKE) --no-print-directory _render-plists PLISTS="com.jkrumm.fseventsd-watch" PLIST_DIR="$(DOTFILES_DIR)/scripts"
@@ -3059,17 +3058,22 @@ fseventsd-watch-teardown:
 	echo "  ✓ fseventsd-watch torn down (unloaded, plist and jobrun state removed)"
 fseventsd-watch-dry: ## Decide now and print what the fseventsd job would do (never restarts anything)
 	@bash $(DOTFILES_DIR)/scripts/fseventsd-watch.sh --dry-run
-fseventsd-sudoers: ## Install the one NOPASSWD rule (`killall fseventsd`) into /etc/sudoers.d (needs sudo: run through ask-human)
-	@SRC="$(DOTFILES_DIR)/scripts/sudoers.d/fseventsd-restart"; TMP=$$(mktemp); trap 'rm -f "$$TMP"' EXIT; \
-	sed "s/__USER__/$$(id -un)/" "$$SRC" > "$$TMP"; \
-	sudo /usr/sbin/visudo -cf "$$TMP" >/dev/null || { echo "  ✗ sudoers syntax check failed — nothing installed"; exit 1; }; \
-	sudo /usr/bin/install -m 0440 -o root -g wheel "$$TMP" /etc/sudoers.d/fseventsd-restart; \
-	sudo -n -l /usr/bin/killall fseventsd >/dev/null 2>&1 \
-		&& echo "  ✓ /etc/sudoers.d/fseventsd-restart installed; fseventsd-watch can now restart the daemon" \
-		|| { echo "  ✗ installed but sudo -n -l does not list the rule"; exit 1; }
 fseventsd-watch-test:
-	@shellcheck -S warning $(DOTFILES_DIR)/scripts/fseventsd-watch.sh $(DOTFILES_DIR)/scripts/fseventsd-watch.test.sh $(DOTFILES_DIR)/scripts/lib/fseventsd-mem.sh
+	@shellcheck -S warning $(DOTFILES_DIR)/scripts/fseventsd-watch.sh $(DOTFILES_DIR)/scripts/fseventsd-watch.test.sh $(DOTFILES_DIR)/scripts/lib/fseventsd-mem.sh $(DOTFILES_DIR)/scripts/lib/sudo-listed.sh
 	@/bin/bash $(DOTFILES_DIR)/scripts/fseventsd-watch.test.sh
+
+# The mini's root commands that need no password (scripts/sudoers.d/factory-host, docs/global-reference.md). The install is
+# the owner's: the mini's sudo password is MacBook-only, so it runs as ONE root invocation fed from there:
+#   op read "op://Private/mac-mini-server/password" --account tkrumm | ssh mini 'cd ~/SourceRoot/dotfiles && SUDO="sudo -S" make sudoers-install'
+# NOT in `make setup`: a converge never needs sudo for it. `make doctor` WARNs when the host differs from the list.
+.PHONY: sudoers-install sudoers-check sudoers-test
+sudoers-install: ## Install the passwordless root list into /etc/sudoers.d (the dev host; needs sudo once: the owner runs it)
+	@bash $(DOTFILES_DIR)/scripts/sudoers.sh install
+sudoers-check: ## Read-only: every line of the list runs without a password, nothing extra; exit 1 names what is missing
+	@bash $(DOTFILES_DIR)/scripts/sudoers.sh check
+sudoers-test:
+	@shellcheck -S warning $(DOTFILES_DIR)/scripts/sudoers.sh $(DOTFILES_DIR)/scripts/sudoers.test.sh $(DOTFILES_DIR)/scripts/lib/sudo-listed.sh $(DOTFILES_DIR)/scripts/sudoers.d/factory-host-share
+	@/bin/bash $(DOTFILES_DIR)/scripts/sudoers.test.sh
 
 # Spotlight is off on the mini altogether (issue 1273, docs/spotlight.md; the owner ran `sudo mdutil -a -i off`).
 # `spotlight-check` is the heartbeat's component: FAIL when indexing is on again on any volume (a macOS update can do it).
@@ -4245,7 +4249,8 @@ help:
 	@echo "  make external-volume-check      Read-only state of the external volume (mini; silent while attached=false)"
 	@echo "  make external-volume-unlock-setup / -teardown  Load or remove the unlock agent (installed when the volume is adopted)"
 	@echo "  make fseventsd-watch-dry        Decide now what the fseventsd job would do (never restarts)"
-	@echo "  make fseventsd-sudoers          Install the one NOPASSWD rule for killall fseventsd (sudo: through ask-human)"
+	@echo "  make sudoers-check              Read-only: the passwordless root list is what the host grants (mini)"
+	@echo "  make sudoers-install            Install the passwordless root list (mini; sudo once: the owner runs it)"
 	@echo "  make maxvnodes-status           Read-only: kern.num_vnodes vs kern.maxvnodes (the issue 1059 trial)"
 	@echo "  make maxvnodes-install          Raise kern.maxvnodes to 2x now and at boot (sudo: through ask-human)"
 	@echo "  make maxvnodes-teardown         Roll the trial back: stock ceiling, daemon removed (sudo: through ask-human)"

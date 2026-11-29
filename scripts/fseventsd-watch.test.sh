@@ -22,10 +22,14 @@ case "\$*" in
   *) echo MEM; echo "\${STUB_MEM:-4544K}" ;;
 esac
 STUB
-# sudo: -l succeeds only when STUB_RULE=1; the real call is recorded
+# sudo: -ll answers a NOPASSWD entry only when STUB_RULE=1, the admin's password entry otherwise (exit 0, as real sudo
+# does once any NOPASSWD rule exists); the real call is recorded
 cat > "$TMP/sudo" <<STUB
 #!/bin/sh
-if [ "\$1" = "-n" ] && [ "\$2" = "-l" ]; then [ "\${STUB_RULE:-0}" = 1 ]; exit \$?; fi
+if [ "\$1" = "-n" ] && [ "\$2" = "-ll" ]; then
+  if [ "\${STUB_RULE:-0}" = 1 ]; then echo "    Options: !authenticate"; else echo "    Commands: ALL"; fi
+  exit 0
+fi
 echo "\$*" >> "$TMP/sudo.calls"
 exit \${STUB_KILL_RC:-0}
 STUB
@@ -65,7 +69,7 @@ echo "the sudoers rule"
 run STUB_MEM=2200M STUB_CPU=3 STUB_RULE=0
 check "no rule: nothing is killed" test ! -f "$TMP/sudo.calls"
 check "no rule: exits 0 and says how to install it" sh -c '[ "$1" -eq 0 ]' _ "$rc"
-check "...names the make target" has "make fseventsd-sudoers"
+check "...names the make target" has "make sudoers-install"
 run STUB_MEM=2200M STUB_CPU=3 STUB_RULE=1 STUB_KILL_RC=1
 check "a failing killall exits 1" sh -c '[ "$1" -eq 1 ]' _ "$rc"
 

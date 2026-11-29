@@ -109,6 +109,9 @@ there. Plan row `smb-ssd-share`.
   share point without one and smbd answers the client "the share does not exist", measured 2026-11-15), and adds the invoking
   admin to it. A re-run repairs a share point that lacks the group. `remove` drops the share point and leaves the data
   alone (the rollback). `status` needs no root.
+- **Without a password**, once `make sudoers-install` has run: `sudo -n /usr/local/libexec/factory-host/share add` or `remove`
+  (root-owned copies of the script, `docs/global-reference.md` §Root commands without a password). The sentinel read still needs
+  the caller's Full Disk Access, so run it from a Herdr terminal.
 - **It needs root and there is no root-free route** (checked 2026-11-14: `sharing -a` answers `must run as root`, `dscl` on the share
   point records `eDSPermissionError`, `sudo -n` asks for a password). So it is one owner step, from a Herdr terminal on the mini (that
   terminal holds the Full Disk Access the gate's sentinel read needs): `sudo ~/SourceRoot/dotfiles/scripts/external-volume-share.sh add`.

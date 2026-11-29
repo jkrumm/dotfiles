@@ -1,0 +1,14 @@
+#!/bin/bash -p
+# Installed root-owned as /usr/local/libexec/factory-host/share by `make sudoers-install`; the sudoers list allows exactly
+# `share add` and `share remove`. It runs the root-owned copy of external-volume-share.sh beside it with an empty
+# environment, so no override variable, PATH, HOME (jq reads ~/.jq) or shell function of the caller reaches root.
+set -eu
+
+[ "$#" -eq 1 ] || { echo "usage: share add|remove" >&2; exit 2; }
+case "$1" in
+  add | remove) ;;
+  *) echo "usage: share add|remove" >&2; exit 2 ;;
+esac
+
+exec /usr/bin/env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin HOME=/var/root SUDO_USER="${SUDO_USER:-}" \
+  /bin/bash "${BASH_SOURCE[0]%/*}/scripts/external-volume-share.sh" "$1"

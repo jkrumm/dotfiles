@@ -1,0 +1,35 @@
+# Root commands the mini runs without a password. Installed by `make sudoers-install` (the owner, once per change) as
+# /etc/sudoers.d/factory-host, root:wheel 0440; `make sudoers-check` proves it. __USER__ is filled in at install.
+# How a command gets on this list: docs/global-reference.md, "Root commands without a password".
+# One exact command per rule, each under a comment saying who runs it and why. No wildcard, no bare command (sudoers
+# reads a command with no argument as "any arguments"). A command whose argument varies goes through a root-owned wrapper.
+
+# scripts/fseventsd-watch.sh (hourly com.jkrumm.fseventsd-watch): restarts the leaking file-events daemon; launchd respawns it.
+__USER__ ALL=(root) NOPASSWD: /usr/bin/killall fseventsd
+
+# scripts/mini-reboot.sh (REASON=maintenance make planned-restart): the maintenance reboot with no macOS update pending.
+__USER__ ALL=(root) NOPASSWD: /sbin/shutdown -r +0
+
+# scripts/external-volume-share.sh add, through its root-owned copy: serves the external volume over SMB.
+__USER__ ALL=(root) NOPASSWD: /usr/local/libexec/factory-host/share add
+
+# scripts/external-volume-share.sh remove, through its root-owned copy: drops that share point; the data is untouched.
+__USER__ ALL=(root) NOPASSWD: /usr/local/libexec/factory-host/share remove
+
+# Makefile _setup-colima (make setup): unloads the docker-socket daemon before a changed plist is loaded.
+__USER__ ALL=(root) NOPASSWD: /bin/launchctl bootout system /Library/LaunchDaemons/com.colima.docker-socket.plist
+
+# Makefile _setup-colima (make setup): loads the daemon that links /var/run/docker.sock to Colima.
+__USER__ ALL=(root) NOPASSWD: /bin/launchctl bootstrap system /Library/LaunchDaemons/com.colima.docker-socket.plist
+
+# Makefile caddy-boot-order: unloads caddy before the rewritten daemon plist is loaded.
+__USER__ ALL=(root) NOPASSWD: /bin/launchctl bootout system /Library/LaunchDaemons/sh.brew.caddy.plist
+
+# Makefile caddy-boot-order: loads caddy again. It runs a Homebrew binary as root (see the doc before adding more like it).
+__USER__ ALL=(root) NOPASSWD: /bin/launchctl bootstrap system /Library/LaunchDaemons/sh.brew.caddy.plist
+
+# Makefile maxvnodes-install / maxvnodes-teardown: unloads the boot daemon that raises kern.maxvnodes.
+__USER__ ALL=(root) NOPASSWD: /bin/launchctl bootout system /Library/LaunchDaemons/com.jkrumm.maxvnodes.plist
+
+# Makefile maxvnodes-install: loads that daemon again.
+__USER__ ALL=(root) NOPASSWD: /bin/launchctl bootstrap system /Library/LaunchDaemons/com.jkrumm.maxvnodes.plist

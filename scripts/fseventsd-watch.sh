@@ -11,8 +11,8 @@
 # FSEVENTSD_CPU_WINDOW_S (default 600 = 10 min). The CPU rule samples `top` sample every FSEVENTSD_SAMPLE_S (30 s) and only
 # starts sampling when the first sample is already over the line, so a healthy day costs one second.
 #
-# HOW. `sudo -n /usr/bin/killall fseventsd`, allowed by exactly one sudoers rule (scripts/sudoers.d/fseventsd-restart,
-# installed ONCE by `make fseventsd-sudoers`, which the owner runs through ask-human: the root password is MacBook-only).
+# HOW. `sudo -n /usr/bin/killall fseventsd`, one line of the sudoers list (scripts/sudoers.d/factory-host, installed by
+# `make sudoers-install`, which the owner runs: the root password is MacBook-only; docs/global-reference.md).
 # Without the rule the job says so and exits 0 (the leak is a WARN in the heartbeat's memory component anyway).
 #
 # Usage: fseventsd-watch.sh [--dry-run]   --dry-run decides and names what it WOULD do; it never calls sudo.
@@ -24,6 +24,8 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/fseventsd-mem.sh
 source "$HERE/lib/fseventsd-mem.sh"
+# shellcheck source=lib/sudo-listed.sh
+source "$HERE/lib/sudo-listed.sh"
 
 DRY_RUN=0
 [ "${1:-}" = "--dry-run" ] && DRY_RUN=1
@@ -76,16 +78,16 @@ fi
 
 if [ "$DRY_RUN" -eq 1 ]; then
   log "DRY RUN: pid $pid — $reason — would run: sudo -n $KILLALL_BIN fseventsd (launchd respawns it at a few MiB)"
-  if "$SUDO_BIN" -n -l "$KILLALL_BIN" fseventsd >/dev/null 2>&1; then
+  if sudo_listed "$KILLALL_BIN" fseventsd; then
     log "DRY RUN: the sudoers rule is installed"
   else
-    log "DRY RUN: the sudoers rule is NOT installed yet (make fseventsd-sudoers, through ask-human)"
+    log "DRY RUN: the sudoers rule is NOT installed yet (the owner runs: make sudoers-install)"
   fi
   exit 0
 fi
 
-if ! "$SUDO_BIN" -n -l "$KILLALL_BIN" fseventsd >/dev/null 2>&1; then
-  log "pid $pid — $reason — but the sudoers rule is not installed, so no restart (run: make fseventsd-sudoers through ask-human)"
+if ! sudo_listed "$KILLALL_BIN" fseventsd; then
+  log "pid $pid — $reason — but the sudoers rule is not installed, so no restart (the owner runs: make sudoers-install)"
   exit 0
 fi
 log "pid $pid — $reason — restarting"
