@@ -1,7 +1,7 @@
 ---
 name: secrets
 allowed-tools: Bash(secrets-run --help *)
-description: 1Password secrets management — vault structure, op:// references, .env.tpl patterns, adding/rotating secrets, cron setup, troubleshooting; on the headless mini, reading and injecting secrets through the secrets-run shim (read, run, export)
+description: 1Password secrets management — vault structure, op:// references, .env.tpl patterns, adding/rotating secrets, cron setup, troubleshooting; on the headless mini, reading and injecting secrets through the secrets-run shim (read, run, export, put)
 ---
 
 # Secrets Management — 1Password
@@ -54,6 +54,12 @@ the tiering boundary: only **T0/T1** refs belong there; the seed **refuses `op:/
   lacks, in a vault of `headless.refs`, through the mini's service account and add it to the cache (the next read is
   offline). A miss it cannot serve exits 1 naming the case: the work account, a vault not served, the rate limit
   (1,000 reads an hour per token), no token (`make secrets-service-account` on the MacBook).
+- **A secret that does not exist yet → `secrets-run put op://vault/item/field`.** On the mini it writes through the service
+  account (creates the item, or adds or fills the field) and keeps the value in the cache, so the next read is offline.
+  The value comes from stdin or `--generate [--length N]` (random, never printed), never argv. A field that already holds a
+  value is left alone and put exits 3 unless `--replace`. The work account, a vault outside `headless.refs` and the
+  service account's own item are refused with the Errand named (`factory errand raise <issue> --need secret`). There is
+  no delete verb. On the MacBook the same verb runs `op` as the signed-in user.
 - **A work ref the cache lacks → `make secrets-reseal-request`** (mini). It reads the missing personal refs through
   the service account first and asks for none of them. For the rest it lists the missing refs, raises
   ONE request per missing-ref set (nothing when none are missing), names the refs and accounts, and

@@ -760,7 +760,7 @@ fi
 # === help: every dispatched verb is documented, and help has no side effect ================
 # The verbs main() dispatches: the `case "$verb"` arm labels of its first alternation.
 dispatched=$(sed -n '/^main() {/,/^}/p' "$SHIM" | sed -n 's/^    \([a-z | ]*\))$/\1/p' | tr -d ' ' | tr '|' ' ')
-assert_eq "help: the dispatch was found (not a vacuous parse)" "run read export" "$dispatched"
+assert_eq "help: the dispatch was found (not a vacuous parse)" "run read export put" "$dispatched"
 help_all_out=$(HOME="$TESTREPO/nohome" "$SHIM" --help 2>/dev/null); help_rc=$?
 assert_eq "help: --help exits 0" "0" "$help_rc"
 for v in $dispatched; do
@@ -891,6 +891,176 @@ kept=0
 for n in 1 2 3 4; do sa_has "op://mini/par/p$n" && kept=$((kept + 1)); done
 assert_eq "sa: four parallel writers are all kept (the lock serializes them)" "4" "$kept"
 assert_eq "sa: … and the cache still decrypts" "parallel-p3-value" "$(sarun read op://mini/par/p3 2>/dev/null)"
+
+# === put: create an item or field, never from argv, kept in the cache ===========================
+# Same throwaway repo as above. The op stub keeps items as JSON files, logs its ARGV (never stdin)
+# and fails on anything put has no business calling (a read, a delete, an archive).
+PUTBIN="$TESTREPO/put-bin"; PUTDIR="$TESTREPO/put-state"; PUT_OP_LOG="$TESTREPO/put-op.log"
+mkdir -p "$PUTBIN" "$PUTDIR"
+cat > "$PUTBIN/op" <<'STUB'
+#!/usr/bin/env bash
+printf '%s|token=%s|desktop=%s\n' "$*" "${OP_SERVICE_ACCOUNT_TOKEN:-}" "${OP_LOAD_DESKTOP_APP_SETTINGS:-}" >> "$PUT_OP_LOG"
+# the real op prints this notice first under a service account (its own OP_CONFIG_DIR), before any [ERROR] line
+[[ -n "${OP_CONFIG_DIR:-}" ]] && echo "Using configuration at non-standard location \"$OP_CONFIG_DIR\"" >&2
+[[ "${PUT_OP_MODE:-}" == fail ]] && { echo '[ERROR] 2026/11/29 09:00:00 vault is read-only' >&2; exit 1; }
+[[ "$1" == --account ]] && shift 2
+verb="$1 $2"; shift 2
+item=""; vault=""
+[[ "$verb" == "item get" || "$verb" == "item edit" ]] && { item="$1"; shift; }
+while [[ $# -gt 0 ]]; do case "$1" in --vault) vault="$2"; shift 2 ;; *) shift ;; esac; done
+f="$PUTDIR/$vault/$item.json"
+case "$verb" in
+  "item get")
+    [[ -f "$f" ]] || { echo "[ERROR] 2026/11/29 09:00:00 \"$item\" isn't an item in the \"$vault\" vault." >&2; exit 1; }
+    cat "$f" ;;
+  "item create")
+    json=$(cat); item=$(printf '%s' "$json" | jq -r .title); mkdir -p "$PUTDIR/$vault"
+    printf '%s' "$json" > "$PUTDIR/$vault/$item.json" ;;
+  "item edit")
+    [[ -f "$f" ]] || { echo "[ERROR] \"$item\" isn't an item" >&2; exit 1; }
+    cat > "$f" ;;
+  *) echo "[ERROR] stub: put must not call: $verb" >&2; exit 1 ;;
+esac
+STUB
+chmod +x "$PUTBIN/op"
+putrun() { PATH="$PUTBIN:$PATH" PUT_OP_LOG="$PUT_OP_LOG" PUTDIR="$PUTDIR" SECRETS_PRIVATE_REPO="$SAREPO" \
+  SOPS_AGE_KEY_FILE="$AGE_KEY_FILE" SECRETS_RUN_STATE_DIR="$TESTREPO/sa-state" "$SHIM" "$@"; }
+putcalls() { local n=0; [[ -f "$PUT_OP_LOG" ]] && n=$(grep -c . "$PUT_OP_LOG"); echo "$n"; }
+putfield() { jq -r --arg f "$3" '.fields[] | select(.label == $f) | .value' "$PUTDIR/$1/$2.json" 2>/dev/null; }
+PV='put-value-0123456789abc'
+
+# a new item: created from stdin, readable at once, no op read, the value never on argv
+out=$(printf '%s\n' "$PV" | putrun put op://mini/put-new/token 2>&1); rc=$?
+assert_eq "put: a new item is created (exit 0)" "0" "$rc"
+assert_contains "put: … and says it created the item" "created the item" "$out"
+assert_not_contains "put: … without printing the value" "$PV" "$out"
+assert_eq "put: the item holds the value" "$PV" "$(putfield mini put-new token)"
+assert_eq "put: … as a concealed field of the ref's name" "CONCEALED" "$(jq -r '.fields[0].type' "$PUTDIR/mini/put-new.json")"
+assert_eq "put: the cache holds it" "$PV" "$(sarun read op://mini/put-new/token 2>/dev/null)"
+assert_eq "put: … so the read called op zero times (the probe and the create are the only calls)" "2" "$(putcalls)"
+assert_not_contains "put: the value is on no op argv" "$PV" "$(cat "$PUT_OP_LOG")"
+assert_contains "put: op ran under the newest service-account token" "token=$SA_TOKEN|" "$(cat "$PUT_OP_LOG")"
+assert_contains "put: … with the desktop app off" "desktop=false" "$(cat "$PUT_OP_LOG")"
+assert_eq "put: the cache keeps its mtime" "$SA_MTIME" "$(stat -f '%m' "$SAREPO/cache/secrets.enc.json")"
+
+# a second put leaves the value alone
+before=$(putcalls)
+out=$(printf '%s\n' 'second-value-should-not-land' | putrun put op://mini/put-new/token 2>&1); rc=$?
+assert_eq "put: a second put without --replace exits 3" "3" "$rc"
+assert_contains "put: … says the value is left alone" "left alone" "$out"
+assert_eq "put: … the item still holds the first value" "$PV" "$(putfield mini put-new token)"
+assert_eq "put: … and so does the cache" "$PV" "$(sarun read op://mini/put-new/token 2>/dev/null)"
+assert_eq "put: … after the probe only (no write)" "$((before + 1))" "$(putcalls)"
+
+# --replace
+out=$(printf '%s\n' 'replaced-value-9876543210' | putrun put op://mini/put-new/token --replace 2>&1); rc=$?
+assert_eq "put: --replace exits 0" "0" "$rc"
+assert_contains "put: … and says it replaced the value" "replaced the value" "$out"
+assert_eq "put: … the item holds the new value" "replaced-value-9876543210" "$(putfield mini put-new token)"
+assert_eq "put: … and so does the cache" "replaced-value-9876543210" "$(sarun read op://mini/put-new/token 2>/dev/null)"
+
+# a field into an existing item, and an empty field filled
+mkdir -p "$PUTDIR/mini"
+printf '%s' '{"title":"put-old","fields":[{"id":"username","label":"username","type":"STRING","value":"svc"},{"id":"e1","label":"slot","type":"CONCEALED"}]}' > "$PUTDIR/mini/put-old.json"
+out=$(printf '%s\n' 'added-field-value-123' | putrun put op://mini/put-old/apikey 2>&1); rc=$?
+assert_eq "put: a field is added to an existing item" "0" "$rc"
+assert_contains "put: … and says it added the field" "added the field" "$out"
+assert_eq "put: … with the value" "added-field-value-123" "$(putfield mini put-old apikey)"
+assert_eq "put: … and the other field kept" "svc" "$(putfield mini put-old username)"
+out=$(printf '%s\n' 'filled-slot-value-456' | putrun put op://mini/put-old/slot 2>&1); rc=$?
+assert_eq "put: an empty field is filled without --replace" "0" "$rc"
+assert_contains "put: … and says so" "filled the empty field" "$out"
+assert_eq "put: … with the value" "filled-slot-value-456" "$(putfield mini put-old slot)"
+assert_eq "put: … and the field is still the one field (no duplicate)" "1" "$(jq '[.fields[] | select(.label == "slot")] | length' "$PUTDIR/mini/put-old.json")"
+printf '%s\n' 'by-id-value-789012' | putrun put op://mini/put-old/e1 --replace >/dev/null 2>&1
+assert_eq "put: a field is found by its id too" "by-id-value-789012" "$(putfield mini put-old slot)"
+
+# --generate: random, printed nowhere, length as asked, different each time
+out=$(putrun put op://mini/put-gen/token --generate 2>&1); rc=$?
+assert_eq "put: --generate exits 0" "0" "$rc"
+gen=$(sarun read op://mini/put-gen/token 2>/dev/null)
+assert_eq "put: … a 32-character value" "32" "${#gen}"
+assert_eq "put: … of letters and digits" "$gen" "$(printf '%s' "$gen" | tr -dc 'A-Za-z0-9')"
+assert_eq "put: … stored in the item" "$gen" "$(putfield mini put-gen token)"
+assert_not_contains "put: … no part of it in the output (first 8)" "${gen:0:8}" "$out"
+assert_not_contains "put: … no part of it in the output (last 8)" "${gen:24:8}" "$out"
+assert_not_contains "put: … nor on any op argv" "${gen:0:8}" "$(cat "$PUT_OP_LOG")"
+putrun put op://mini/put-gen/second --generate --length 20 >/dev/null 2>&1
+gen2=$(sarun read op://mini/put-gen/second 2>/dev/null)
+assert_eq "put: --length sets it" "20" "${#gen2}"
+putrun put op://mini/put-gen/third --generate >/dev/null 2>&1
+if [[ "$(sarun read op://mini/put-gen/third 2>/dev/null)" != "$gen" ]]; then ok "put: two generated values differ"; else bad "put: two generated values differ"; fi
+putrun put op://mini/put-gen/token --generate >/dev/null 2>&1; rc=$?
+assert_eq "put: --generate on a field that holds a value exits 3" "3" "$rc"
+assert_eq "put: … and leaves it" "$gen" "$(putfield mini put-gen token)"
+
+# refused before op is called: the work account, a vault not served, Private, the token item
+before=$(putcalls)
+err=$(printf 'x-value-abcdef\n' | OP_ACCOUNT=careerpartner putrun put op://mini/put-work/token 2>&1); rc=$?
+assert_eq "put: the work account is refused (exit 1)" "1" "$rc"
+assert_contains "put: … naming the work account" "careerpartner is the work account" "$err"
+assert_contains "put: … and the Errand" "Errand for the owner" "$err"
+err=$(printf 'x-value-abcdef\n' | putrun put op://elsewhere/a/b 2>&1); rc=$?
+assert_eq "put: a vault the service account does not serve is refused" "1" "$rc"
+assert_contains "put: … naming the vault" "vault 'elsewhere' is not served" "$err"
+assert_contains "put: … and the Errand" "Errand for the owner" "$err"
+err=$(printf 'x-value-abcdef\n' | putrun put op://Private/a/b 2>&1)
+assert_contains "put: the Private vault is never written" "vault 'Private' is not served" "$err"
+err=$(printf 'x-value-abcdef\n' | putrun put op://mini/mini-service-account-20261129000000/credential --replace 2>&1); rc=$?
+assert_eq "put: the service account's own item is refused" "1" "$rc"
+assert_contains "put: … saying so" "service account token" "$err"
+
+# malformed calls call nothing either
+for bad_ref in op://mini/only-two op://mini/a/b/c 'op://mini/a/b?attribute=otp' op://mini//b not-a-ref; do
+  printf 'x-value-abcdef\n' | putrun put "$bad_ref" >/dev/null 2>&1; rc=$?
+  assert_eq "put: refuses the ref '$bad_ref'" "1" "$rc"
+done
+err=$(putrun put op://mini/put-empty/x </dev/null 2>&1); rc=$?
+assert_eq "put: an empty stdin is refused" "1" "$rc"
+assert_contains "put: … saying there is no value" "no value" "$err"
+printf 'line-one\nline-two\n' | putrun put op://mini/put-multi/x >/dev/null 2>&1; rc=$?
+assert_eq "put: a multi-line value is refused" "1" "$rc"
+putrun put op://mini/put-len/x --length 20 </dev/null >/dev/null 2>&1; rc=$?
+assert_eq "put: --length without --generate is refused" "1" "$rc"
+putrun put op://mini/put-len/x --generate --length 4 >/dev/null 2>&1; rc=$?
+assert_eq "put: a --length below 16 is refused" "1" "$rc"
+putrun put >/dev/null 2>&1; rc=$?
+assert_eq "put: no ref is refused" "1" "$rc"
+assert_eq "put: the refused and malformed calls called op zero times" "$before" "$(putcalls)"
+for k in op://mini/put-empty/x op://mini/put-multi/x op://mini/put-len/x op://mini/put-work/token; do
+  if sa_has "$k"; then bad "put: a refused put keeps nothing ($k)"; else ok "put: a refused put keeps nothing ($k)"; fi
+done
+
+# op fails: nothing kept, op's reason passed on, no token or value in the message
+err=$(printf '%s\n' 'doomed-value-abcdef' | PUT_OP_MODE=fail putrun put op://mini/put-fail/x 2>&1); rc=$?
+assert_eq "put: a failing op exits 1" "1" "$rc"
+assert_contains "put: … and passes op's reason on" "vault is read-only" "$err"
+assert_not_contains "put: … without the value" "doomed-value-abcdef" "$err"
+assert_not_contains "put: … or the token" "$SA_TOKEN" "$err"
+if sa_has op://mini/put-fail/x; then bad "put: a failed write keeps nothing"; else ok "put: a failed write keeps nothing"; fi
+
+# a remembered miss does not outlive a put
+sarun read op://mini/put-miss/x >/dev/null 2>&1
+printf '%s\n' 'after-miss-value-abc' | putrun put op://mini/put-miss/x >/dev/null 2>&1
+assert_eq "put: a put clears a remembered miss for the ref" "after-miss-value-abc" "$(sarun read op://mini/put-miss/x 2>/dev/null)"
+
+# the MacBook backend: op as the signed-in user, the account passed, no cache touched
+MACHOME="$TESTREPO/machome"; mkdir -p "$MACHOME/.config/secrets"; printf 'op\n' > "$MACHOME/.config/secrets/backend"
+machrun() { HOME="$MACHOME" PATH="$PUTBIN:$PATH" PUT_OP_LOG="$PUT_OP_LOG" PUTDIR="$PUTDIR" "$SHIM" "$@"; }
+: > "$PUT_OP_LOG"
+printf '%s\n' 'mac-value-0123456789' | machrun put op://laptop/put-mac/token >/dev/null 2>&1; rc=$?
+assert_eq "put: the op backend writes any vault of the personal account" "0" "$rc"
+assert_eq "put: … the value is in the item" "mac-value-0123456789" "$(putfield laptop put-mac token)"
+assert_contains "put: … op ran with the personal account" "--account tkrumm item" "$(cat "$PUT_OP_LOG")"
+assert_not_contains "put: … and no token" "token=ops_" "$(cat "$PUT_OP_LOG")"
+assert_not_contains "put: … nor the value on any argv" "mac-value-0123456789" "$(cat "$PUT_OP_LOG")"
+printf '%s\n' 'other-value-0123456789' | machrun put op://laptop/put-mac/token >/dev/null 2>&1; rc=$?
+assert_eq "put: the op backend leaves a held value alone too" "3" "$rc"
+: > "$PUT_OP_LOG"
+err=$(printf 'x-value-abcdef\n' | OP_ACCOUNT=careerpartner machrun put op://laptop/put-mac/work 2>&1); rc=$?
+assert_eq "put: the op backend refuses the work account" "1" "$rc"
+assert_contains "put: … naming the Errand" "Errand for the owner" "$err"
+assert_eq "put: … without calling op" "0" "$(putcalls)"
 
 # --- summary -----------------------------------------------------------------
 echo

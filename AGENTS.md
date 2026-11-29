@@ -55,9 +55,11 @@ Two 1Password accounts: `tkrumm` (personal, `~/SourceRoot/`) and `careerpartner`
 ```bash
 secrets-run read op://vault/item/field
 secrets-run run [--env-file=<tpl>]... -- <cmd>
+printf '%s\n' "$value" | secrets-run put op://vault/item/field    # or --generate; --replace overwrites
 ```
 
 - Never export `ANTHROPIC_API_KEY`: Claude Code then bills API credits instead of the Max subscription.
+- A secret that does not exist yet: `secrets-run put` creates the item or field (stdin or `--generate`, never argv, exit 3 when a value is already there); the work account and a vault outside `headless.refs` stay an Errand for the owner.
 - A ref the cache lacks: a personal one needs nothing (the first `secrets-run read` fetches and keeps it); a work-account ref, or one the service account cannot read: `make secrets-reseal-request`, never a hand-written ask. The seed, reseal rules and 1Password traps: `scripts/AGENTS.md` §Secrets.
 - Any edit to `scripts/secrets-run` is the sole secret path on the mini, so it takes `make secrets-test`, `make secrets-lint` (shellcheck), `design.md` and `security-review.md` updated in the same change, and an adversarial `/review`.
 - The data half (`headless.refs`, the encrypted cache, `.sops.yaml`, ACL and serve declarations) lives in `~/SourceRoot/dotfiles-private`. Operations: skill `/secrets`.
