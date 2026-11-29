@@ -1,0 +1,50 @@
+# CI workflows
+
+Read before writing or changing a workflow, a check tier or a test step. Each rule names the repo where it is proven; read
+that file instead of inventing a variant.
+
+## Measure first
+
+`factory read throughput --format json`, `.project[]`: per repo the CI p50 and p90, red runs, the merge window's wait and the
+split of a lead's time into turn, step, slot wait, merge lock and CI. Work on the largest share. A workflow that looks slow
+is often not what the Issues wait for: in most repos the merge window or the host's memory binds first.
+
+## Rules
+
+1. **One gate, one command.** The check workflow runs `make check` or its shards. A step CI runs that `make check` lacks is
+   a gate a lead cannot reproduce on its branch.
+2. **Triggers.** `pull_request` and `push: branches: [master]`. A repo that ships by push needs the push trigger: with
+   `pull_request` alone the gate never sees what ships.
+3. **Runner.** A public repo runs hosted; a macOS job pins its image (`macos-26`), because `macos-latest` moves to a new
+   Xcode without a commit. A private repo runs on `runs-on: [self-hosted, vps]`, because hosted minutes run out. Never the
+   self-hosted runner for a public repo: a fork's pull request would run on it.
+4. **Concurrency.** A check workflow: one group per ref and `cancel-in-progress: ${{ github.event_name == 'pull_request' }}`,
+   so a new push to a pull request cancels its stale run and every master commit keeps its verdict. A deploy or release
+   workflow: one group and `cancel-in-progress: false`, since a cancelled rollout leaves the host between two versions.
+5. **`timeout-minutes` on every job**, about twice its p90. Without one a hung job holds its runner, and the merge window
+   behind it, for GitHub's six hours.
+6. **Actions pinned** to a commit sha with the version in a comment. The hygiene `ci` probe checks pins, the private-repo
+   runner and that a `checks.ci: true` repo's workflow runs the named target.
+7. **No `paths:` on a workflow whose check a merge waits for.** A workflow a path filter skips leaves that check pending.
+   Decide inside the workflow which jobs a change needs (free-planning-poker `.github/workflows/ci.yml`). `paths:` is right
+   on a deploy workflow and on a check nothing waits for.
+8. **Shards prove their sum.** Split a suite over a matrix only with a last job that proves the shards together ran every
+   test (basalt-ui `ci.yml`, job `ci`, and `scripts/check-layout-shards.ts`). Plan shards by measured seconds when files
+   differ in length (software-factory `scripts/shard.ts`). That last job, named `ci`, `needs` every other job and is the
+   one check a merge waits for.
+9. **Caches.** Key a dependency or build cache on the lockfile. A pull request run reads master's cache and saves none; a
+   master run saves (iris `.github/actions/apple`).
+10. **Tiers.** When the gate takes minutes or needs a browser or Xcode, split it: `checks: { fast: make check-fast, full:
+    make check, ci: true }`. The fast tier picks tests by the files the branch changed (agent-workflows
+    `packages/testing/src/fast-tier.ts`).
+11. **Steps off the mini.** A step that needs no Mac, secret or mini service gets `steps.<name>.remote: true`; the schema
+    page "steps" says what the step image holds. Green on `ubuntu-latest` is not the proof, the step image is.
+12. **JUnit.** A check target writes JUnit files into `$FACTORY_JUNIT_DIR` when that variable is set (schema page, "Test
+    results"). Without them the factory cannot measure a repo's flake rate or its failed-run minutes.
+13. **A release commit carries `[skip ci]`**, or the release triggers the gate it just passed.
+14. **Apple.** Every xcodebuild, archive or simulator run goes through the shared Apple slot (skill `apple-signing`).
+
+## A new repo's check workflow
+
+Copy the smallest proven one and change the commands: iris `.github/workflows/check.yml` for a Bun service,
+walkingpad-mac `.github/workflows/ci.yml` for a Mac app, free-planning-poker `ci.yml` for a monorepo with lanes and shards.
