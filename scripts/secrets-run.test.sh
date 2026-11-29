@@ -1005,7 +1005,7 @@ assert_eq "put: a vault the service account does not serve is refused" "1" "$rc"
 assert_contains "put: … naming the vault" "vault 'elsewhere' is not served" "$err"
 assert_contains "put: … and the Errand" "Errand for the owner" "$err"
 err=$(printf 'x-value-abcdef\n' | putrun put op://Private/a/b 2>&1)
-assert_contains "put: the Private vault is never written" "vault 'Private' is not served" "$err"
+assert_contains "put: the Private vault is never written" "vault 'Private' is a built-in vault" "$err"
 err=$(printf 'x-value-abcdef\n' | putrun put op://mini/mini-service-account-20261129000000/credential --replace 2>&1); rc=$?
 assert_eq "put: the service account's own item is refused" "1" "$rc"
 assert_contains "put: … saying so" "service account token" "$err"
@@ -1060,6 +1060,10 @@ assert_eq "put: the op backend leaves a held value alone too" "3" "$rc"
 err=$(printf 'x-value-abcdef\n' | OP_ACCOUNT=careerpartner machrun put op://laptop/put-mac/work 2>&1); rc=$?
 assert_eq "put: the op backend refuses the work account" "1" "$rc"
 assert_contains "put: … naming the Errand" "Errand for the owner" "$err"
+assert_eq "put: … without calling op" "0" "$(putcalls)"
+err=$(printf 'x-value-abcdef\n' | machrun put op://Private/put-mac/x 2>&1); rc=$?
+assert_eq "put: the op backend refuses a built-in vault" "1" "$rc"
+assert_contains "put: … saying so and naming the Errand" "built-in vault" "$err"
 assert_eq "put: … without calling op" "0" "$(putcalls)"
 
 # --- summary -----------------------------------------------------------------
