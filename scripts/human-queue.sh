@@ -663,18 +663,20 @@ consent_confirm() {
 }
 
 consent_grant() {
-  local class="${1:-}" rows body dialog=""
+  local class="${1:-}" rows body dialog="" warn=""
   [[ "${2:-}" == --dialog ]] && dialog=1
   [[ "$class" =~ $AUTO_CLASS_RE ]] || die "usage: human-queue.sh consent grant <class> [--dialog]"
   class_in_catalogue "$class" || die "not a catalogue class: $class (see: human-queue.sh consent list)"
   if class_granted "$class"; then echo "  $class is already granted"; return 0; fi
   rows="$(catalogue_rows | awk -F'\t' -v c="$class" '$1 == c { printf "  %s\n", $2 }')"
+  case "$rows" in *'make -C '*SourceRoot/'<REPO>'*) warn=$'\nThese run code from the repo, which the mini can push to.\n' ;; esac
   body="Class: $class
 Needs: $(catalogue_rows | awk -F'\t' -v c="$class" '$1 == c { print $3; exit }')
 
-The mini may then start exactly these command lines here, with no dialog (<N> = a number):
+The mini may then start exactly these command lines here, with no dialog (<N> = a number, <REPO> = a repo under
+~/SourceRoot, <PATH> = a path in your home, <LOG> = a file in ~/Library/Logs, <TOOL> = a program, <URL> = https):
 $rows
-
+$warn
 Revoke with: human-queue.sh consent revoke $class"
   consent_confirm "$class" "$body" "$dialog" || die "not granted"
   { [[ -f "$AUTO_CONSENT" ]] && cat "$AUTO_CONSENT"; printf '%s\n' "$class"; } | write_consent

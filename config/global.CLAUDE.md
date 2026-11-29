@@ -123,6 +123,7 @@ The mini is the dev host; the MacBook and iPhone are clients — agents run on t
 mini and outlive the MacBook. Map: `docs/architecture.md`; reach table, traps
 (core restart, never `ssh mini 'claude …'`), human-queue: dotfiles `AGENTS.md` §Machines &
 remote dev and `docs/remote-dev.md`. The Herdr app (MacBook) shows the mini's terminals; `rd` puts work on it.
+A MacBook command goes through `ask-human ask … --cmd` in an auto-run form (no dialog once granted): `ls -la ~/…`, `find ~/… -maxdepth N -type f -mtime -N`, `<tool> --version`, `tail -n N ~/Library/Logs/…` (joined by `;`), `git -C ~/SourceRoot/<repo> pull --ff-only && make -C ~/SourceRoot/<repo> macbook-sync`, `make -C ~/SourceRoot/<repo> macbook-proof`, `open 'https://…'`.
 `/remote-dev` for this stack, `make doctor` when it's broken.
 
 ## Secrets

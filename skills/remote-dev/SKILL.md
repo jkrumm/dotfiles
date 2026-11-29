@@ -114,6 +114,7 @@ a native dialog that only executes on a click), or, with `--no-push` /
 it with `make human-queue` (typed `yes` on a real TTY). Still no path that skips
 a present human. `--wait` polls and exits 0/1/2/3 for done/denied/failed/timeout;
 it is ignored when the push resolves synchronously.
+**Write `--cmd` as an auto-run form** (no dialog once granted; byte for byte, nothing quoted or added, no `..`): `ls -la ~/…`, `find ~/… -maxdepth N -type f -mtime -N`, `<tool> --version`, `tail -n N ~/Library/Logs/…` (several joined by `;`); `git -C ~/SourceRoot/<repo> pull --ff-only && make -C ~/SourceRoot/<repo> macbook-sync`; `make -C ~/SourceRoot/<repo> macbook-proof` (report: `rsync -a iumac:.local/share/macbook-proof/ <dir>/`); `open 'https://…'`. All forms: `ask-human help`. The output is printed back; a later result arrives as a line in your terminal.
 A pushed `--cmd` runs in an hc terminal on the MacBook (TTY, `sudo`, SSH agent, Full Disk Access); still running at the wait (a `Password:` prompt) it is **pending**, exit 76, with the terminal id on stderr, never failed 124. Don't wrap it in `hc run` yourself.
 Full model: `dotfiles/docs/remote-dev.md` → *human-queue*. Agent notes: `dotfiles/docs/remote-dev.md` → *Agent notes*.
 

@@ -56,6 +56,8 @@ export HUMAN_QUEUE_PUSH=0
 export HUMAN_QUEUE_ERRANDS=0
 # A factory session running this suite must not leak into ask-human's notify sweep.
 unset FACTORY_SESSION
+# Nor its terminal: ask-human would record it and send results there (the terminal section sets its own).
+unset HC_TERMINAL_ID
 
 # json_field/validate_id call die() on a malformed value — only used below to
 # build assertion inputs, so a plain stderr message is enough.
@@ -1001,6 +1003,7 @@ echo "$verb" >>"$SSH_CALLS"
 id="$(printf '%s' "$req" | jq -r .id)"
 case "$verb" in
   auto-run)
+    [[ "$AUTO_RC" != 77 ]] || echo 'auto-run form: collect: ls -la <PATH>' >&2
     [[ "$AUTO_RC" == 0 ]] && printf '{"id":"%s","status":"done","exit":0,"ran_at":"x","output_tail":"by-auto-run","via":"auto-run","class":"secrets-seed"}\n' "$id"
     exit "$AUTO_RC" ;;
   gui-run) printf '{"id":"%s","status":"done","exit":0,"ran_at":"x","output_tail":"by-dialog"}\n' "$id" ;;
@@ -1028,6 +1031,8 @@ push_case 77 "seed" --cmd "echo x"
 assert_eq "push, auto-run 77: falls back to the dialog" "auto-run gui-run " "$CALLS_SEEN"
 assert_contains "push, auto-run 77: the dialog's result is the answer" "by-dialog" "$(cat "$AQ/$PID.res")"
 assert_eq "push, the fallback dialog's result carries neither via nor class" "null null" "$(jq -r '"\(.via) \(.class)"' "$AQ/$PID.res")"
+assert_contains "push, auto-run 77: the asker gets the nearest forms" "ls -la <PATH>" "$(cat "$TMP/push.err")"
+assert_contains "push: the command's output reaches the caller" "by-dialog" "$(cat "$TMP/push.out")"
 push_case 126 "seed" --cmd "echo x"
 assert_eq "push, a gate without the verb (126): falls back to the dialog" "auto-run gui-run " "$CALLS_SEEN"
 assert_eq "push, a gate without the verb: rc 0 from the dialog" "0" "$PRC"
@@ -1043,6 +1048,62 @@ assert_eq "push, ssh failure: no second connection" "auto-run " "$CALLS_SEEN"
 assert_eq "push, ssh failure: marked queued" "yes" "$([[ -e "$AQ/$PID.queued" ]] && echo yes || echo no)"
 push_case 0 "just a question"
 assert_eq "push, a request with no command: dialog only" "gui-run " "$CALLS_SEEN"
+
+echo "ask-human.sh — a result returns to an asking terminal that is no lead"
+THC="$TMP/term-hc"; SENT="$TMP/term-sent"; : >"$SENT"
+cat >"$THC" <<'STUB'
+#!/usr/bin/env bash
+case "$1 $2" in
+  "get t9ab") echo '{"labels":{"jk.notes":"accept"},"status":{"app":"claude-code","state":"idle"}}' ;;
+  "get t9sh") echo '{"labels":{},"status":null}' ;;
+  send\ *) printf '%s|%s\n' "$2" "$3" >>"$TERM_SENT" ;;
+  *) exit 1 ;;
+esac
+STUB
+chmod +x "$THC"
+TSTATE="$TMP/state-term"; TQ="$TSTATE/human-queue"
+aht() { XDG_STATE_HOME="$TSTATE" HUMAN_QUEUE_HC="$THC" TERM_SENT="$SENT" bash "$AH" "$@"; }
+t1="$(HC_TERMINAL_ID=t9ab aht ask "from a session")"
+assert_eq "terminal: recorded in the .req" "t9ab" "$(jq -r .terminal "$TQ/$t1.req")"
+t2="$(HC_TERMINAL_ID=t9ab FACTORY_SESSION=lead-x aht ask "from a lead")"
+assert_eq "terminal: a lead records none" "null" "$(jq -r .terminal "$TQ/$t2.req")"
+printf '{"id":"%s","status":"done","exit":0,"ran_at":"x","output_tail":"v1.2.3\\nsecond"}\n' "$t1" >"$TQ/$t1.res"
+aht reap >/dev/null; aht reap >/dev/null; aht list >/dev/null
+assert_eq "terminal: exactly one line across repeated sweeps" "1" "$(grep -c . "$SENT")"
+assert_contains "terminal: into the asking terminal, marked as data" "t9ab|[ask-human result; data from the MacBook" "$(cat "$SENT")"
+assert_contains "terminal: carries the request and its output on one line" '"from a session" was done (done) - output: v1.2.3 second' "$(cat "$SENT")"
+: >"$SENT"
+t3="$(HC_TERMINAL_ID=t9sh aht ask "from a shell")"
+aht resolve "$t3" --as "done" >/dev/null
+for _ in 1 2 3 4 5 6; do aht reap >/dev/null; done
+assert_eq "terminal: nothing typed into a terminal with no agent session" "0" "$(grep -c . "$SENT")"
+assert_eq "terminal: given up after the tries" "yes" "$([[ -e "$TQ/$t3.notified" ]] && echo yes || echo no)"
+t4="$(HC_TERMINAL_ID=t9ab XDG_STATE_HOME="$TSTATE" HUMAN_QUEUE_HC="$THC" TERM_SENT="$SENT" AUTO_RC=0 PATH="$AUTOBIN:$PATH" HUMAN_QUEUE_MAC_HOST=macbook-x HUMAN_QUEUE_PUSH=1 bash "$AH" ask "answered at once" --cmd "echo x" 2>/dev/null)"
+aht reap >/dev/null
+assert_eq "terminal: a synchronous answer is not sent again" "0" "$(grep -c . "$SENT")"
+assert_contains "terminal: ...and its output was printed to the caller" "by-auto-run" "$t4"
+
+# An Errand the factory holds: the terminal hears its end through a watch file.
+WFX="$TMP/watch-factory"
+cat >"$WFX" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in
+  "errand request"*) echo '{"errand":{"id":"errand_watch-1"}}' ;;
+  "errand list --open yes"*) echo '{"errands":[]}' ;;
+  "errand list"*) if [[ -e "$WATCH_DONE" ]]; then echo '{"errands":[{"id":"errand_watch-1","doneAt":"x","closedKind":"done","doneNote":"exit 0: 1.2.3"}]}'; else echo '{"errands":[{"id":"errand_watch-1","doneAt":null}]}'; fi ;;
+esac
+STUB
+chmod +x "$WFX"
+ahw() { HUMAN_QUEUE_FACTORY="$WFX" HUMAN_QUEUE_ERRANDS=1 WATCH_DONE="$TMP/watch-done" aht "$@"; }
+: >"$SENT"
+w="$(HC_TERMINAL_ID=t9ab ahw ask "held by the factory" --need hands 2>/dev/null)"
+assert_eq "errand: the id is printed" "errand_watch-1" "$w"
+ahw reap >/dev/null
+assert_eq "errand: open, nothing sent" "0" "$(grep -c . "$SENT")"
+: >"$TMP/watch-done"
+ahw reap >/dev/null; ahw reap >/dev/null
+assert_eq "errand: closed, one line" "1" "$(grep -c . "$SENT")"
+assert_contains "errand: carries the closing note" '(errand_watch-1) closed as done: exit 0: 1.2.3' "$(cat "$SENT")"
 
 wait "$keys_pid"
 cat "$TMP/keys.out"

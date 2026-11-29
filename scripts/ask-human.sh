@@ -49,7 +49,8 @@ set -euo pipefail
 # without a waiter, 14d when FACTORY_SESSION is set; `--expires`). `reap` (also
 # run quietly by ask/list/status) writes expired ones off as denied/expired and
 # logs them to events.log; an answered request's files are deleted after 14 days (HUMAN_QUEUE_PRUNE_DAYS). A request enqueued under FACTORY_SESSION is reported
-# back to that lead once, via `factory session note`, when its result lands.
+# back to that lead once, via `factory session note`, when its result lands; any other session asking from an
+# hc terminal gets the line there (`hc send`), for a queue file as for an Errand (a <errand>.watch file).
 
 QUEUE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/human-queue"
 ID_RE='^[0-9]{8}T[0-9]{6}-[0-9]+$'
@@ -57,6 +58,9 @@ KEY_RE='^[A-Za-z0-9._:/@-]{1,80}$'
 DEFAULT_TTL="${HUMAN_QUEUE_DEFAULT_TTL:-3d}"
 WAITER_TTL=14d
 NOTIFY_MAX_TRIES=5
+# An hc terminal id: where an asking session that is no lead gets its result (notify_sweep).
+TERM_ID_RE='^t[0-9a-z]{1,6}$'
+HC="${HUMAN_QUEUE_HC:-hc}"
 PRUNE_DAYS="${HUMAN_QUEUE_PRUNE_DAYS:-14}"
 
 # The MacBook-side ssh alias `push` targets — see `Host iumac` in
@@ -228,6 +232,8 @@ replay_pending() {
     need="$(json_field "$json" need 2>/dev/null || true)"
     [[ -n "$expires" ]] || expires=never
     prc=0
+    local terminal
+    terminal="$(json_field "$json" terminal 2>/dev/null || true)"
     eid="$(post_errand "$text" "$cmd" "$key" "$check" "$expires" "$need" 2>/dev/null)" || prc=$?
     # The factory refused it for good: write it off here instead of asking it again on every call.
     if (( prc == 8 )); then
@@ -235,15 +241,21 @@ replay_pending() {
       continue
     fi
     (( prc == 0 )) || return 0
+    # The asking terminal hears the Errand's end, not this file's.
+    if [[ -n "$terminal" ]]; then
+      watch_errand "$eid" "$terminal" "$text"
+      : > "$QUEUE_DIR/$id.notified"
+    fi
     resolve_one "$id" superseded "moved to the factory as $eid" 1 || true
   done
   return 0
 }
 
 # One request object, the shape of a <id>.req file.
-# $1 id $2 text $3 cmd $4 key $5 expires_json $6 session_json $7 check $8 need
+# $1 id $2 text $3 cmd $4 key $5 expires_json $6 session_json $7 check $8 need $9 terminal
 req_json() {
-  local cmd_json="null" key_json="null" check_json="null" need_json="null"
+  local cmd_json="null" key_json="null" check_json="null" need_json="null" terminal_json="null"
+  [[ -n "${9:-}" ]] && terminal_json="$(json_escape "$9")"
   [[ -n "${8:-}" ]] && need_json="$(json_escape "$8")"
   [[ -n "$3" ]] && cmd_json="$(json_escape "$3")"
   [[ -n "$4" ]] && key_json="$(json_escape "$4")"
@@ -259,7 +271,8 @@ req_json() {
   printf '"check":%s,' "$check_json"
   printf '"need":%s,' "$need_json"
   printf '"expires":%s,' "$5"
-  printf '"session":%s' "$6"
+  printf '"session":%s,' "$6"
+  printf '"terminal":%s' "$terminal_json"
   printf '}\n'
 }
 
@@ -413,6 +426,12 @@ cmd_ask() {
     session="$FACTORY_SESSION"
   fi
 
+  # Any other session in an hc terminal that does not wait: notify_sweep sends the result there.
+  local terminal=""
+  if [[ -z "${FACTORY_SESSION:-}" && "${HC_TERMINAL_ID:-}" =~ $TERM_ID_RE ]] && (( wait_seconds <= 0 )); then
+    terminal="$HC_TERMINAL_ID"
+  fi
+
   # The factory refuses a request with no command whose words name no secret and no physical step unless it states
   # its need: say so here, before anything is written.
   if [[ -z "$cmd" && -z "$need" && -z "$session" ]] && factory_enabled; then
@@ -458,14 +477,17 @@ cmd_ask() {
     if (( push_after )); then
       local fx_tmp frc=0
       fx_tmp="$(mktemp "$QUEUE_DIR/.${id}.fx.XXXXXX")"
-      req_json "$id" "$text" "$cmd" "$key" "$expires_json" "$session_json" "$check" "$need" > "$fx_tmp"
+      req_json "$id" "$text" "$cmd" "$key" "$expires_json" "$session_json" "$check" "$need" "$terminal" > "$fx_tmp"
       chmod 600 "$fx_tmp"
       push_request "$id" "$fx_tmp" "$errand" || frc=$?
       rm -f "$fx_tmp"
+      # Still open (unanswered, unreachable, running there): the caller has no result yet.
+      case "$frc" in 69 | 75 | 76) [[ -z "$terminal" ]] || watch_errand "$errand" "$terminal" "$text" ;; esac
       # 75 unanswered / 69 unreachable: the Errand stays open, nudge the phone.
       (( frc == 75 || frc == 69 )) && fire_notify_hook "$errand" "$text"
       return "$frc"
     fi
+    [[ -z "$terminal" ]] || watch_errand "$errand" "$terminal" "$text"
     fire_notify_hook "$errand" "$text"
     (( wait_seconds > 0 )) && { poll_errand "$errand" "$wait_seconds"; return $?; }
     return 0
@@ -476,7 +498,7 @@ cmd_ask() {
   # world-readable, even for an instant.
   local req_file="$QUEUE_DIR/$id.req" tmp_file
   tmp_file="$(mktemp "$QUEUE_DIR/.${id}.req.XXXXXX")"
-  req_json "$id" "$text" "$cmd" "$key" "$expires_json" "$session_json" "$check" "$need" > "$tmp_file"
+  req_json "$id" "$text" "$cmd" "$key" "$expires_json" "$session_json" "$check" "$need" "$terminal" > "$tmp_file"
   chmod 600 "$tmp_file"
   mv "$tmp_file" "$req_file"
 
@@ -494,11 +516,13 @@ cmd_ask() {
     # A synchronous answer reaches the caller as the exit code, so the lead needs
     # no note: mark it notified up front (the push's own result write sweeps),
     # and take the marker off again when the request stays pending.
-    [[ -n "$session" ]] && : > "$QUEUE_DIR/$id.notified"
+    [[ -n "$session$terminal" ]] && : > "$QUEUE_DIR/$id.notified"
     push_request "$id" || rc=$?
     # 76 (running in a MacBook terminal) keeps the marker on purpose: the owner just
     # clicked Run and the caller has the exit code and the terminal id, so no hook.
     # 75 unanswered / 69 unreachable: still pending, so fall back to the hook.
+    # A terminal that is no lead has no result at 76 either.
+    (( rc == 76 )) && [[ -n "$terminal" ]] && rm -f "$QUEUE_DIR/$id.notified"
     if (( rc == 75 || rc == 69 )); then
       rm -f "$QUEUE_DIR/$id.notified"
       fire_notify_hook "$id" "$text"
@@ -576,16 +600,24 @@ push_request() {
     # answers with the same result line. 77 = not a class, not granted or switched off: the dialog below, as before.
     # 75 = a biometric class on a locked screen: no dialog, the request stays pending for the next desk pass.
     # shellcheck disable=SC2029
-    out="$(ssh "${PUSH_SSH_OPTS[@]}" "$MAC_HOST" auto-run < "$req_file" 2>/dev/null | tail -n 1)" || rc=$?
+    local gate_err forms
+    gate_err="$(mktemp "${TMPDIR:-/tmp}/ask-human-gate.XXXXXX")" || gate_err=/dev/null
+    out="$(ssh "${PUSH_SSH_OPTS[@]}" "$MAC_HOST" auto-run < "$req_file" 2>"$gate_err" | tail -n 1)" || rc=$?
+    # A command no class matches: the gate names the nearest forms, so the next one can be written as one.
+    forms="$(grep '^auto-run form: ' "$gate_err" 2>/dev/null | sed 's/^auto-run form: /  /' || true)"
+    [[ "$gate_err" == /dev/null ]] || rm -f "$gate_err"
     case "$rc" in
       0) [[ -z "$out" ]] || auto=1 ;;
       75)
         rm -f "$QUEUE_DIR/$id.queued"
-        note "push $id: the MacBook screen is locked and this class needs 1Password — request stays pending, the next desk pass runs it ($(pending_where "$errand"))"
+        note "push $id: the MacBook screen is locked or idle (a biometric class needs it unlocked, an active one in use) — request stays pending, the next desk pass runs it ($(pending_where "$errand"))"
         return 75
         ;;
       255) ;; # unreachable: the handling below reports it, no second connect attempt
-      *) rc=0 ;;
+      *)
+        [[ -z "$forms" ]] || note "push $id: no auto-run class matches this command, so it takes the dialog. Nearest forms (ask-human.sh help lists all):"$'\n'"$(printable "$forms")"
+        rc=0
+        ;;
     esac
   fi
 
@@ -623,7 +655,16 @@ push_request() {
 
   case "$resp_status" in
     done|failed|denied)
-      if [[ -n "$errand" ]]; then errand_answer "$errand" "$resp_status" "$out"; else write_local_result "$id" "$out"; fi
+      if [[ -n "$errand" ]]; then
+        errand_answer "$errand" "$resp_status" "$out"
+        notify_sweep || true
+      else
+        write_local_result "$id" "$out"
+      fi
+      # The command's own output goes to the caller.
+      local output
+      output="$(printable "$(json_field "$out" output_tail 2>/dev/null || true)")"
+      [[ -z "$output" ]] || printf '%s\n' "$output"
       if [[ "$resp_status" == denied ]]; then
         note "push $id: denied on the MacBook"
         return 1
@@ -1020,14 +1061,65 @@ cmd_reap() {
   notify_sweep || true
 }
 
-# Tells the lead (FACTORY_SESSION at enqueue) once that its request resolved.
-# Recent results only; a <id>.notified marker ends it, a failing note is retried
-# on later sweeps and given up after NOTIFY_MAX_TRIES. Never fails or blocks the
-# caller: bounded by timeout, every error swallowed.
+# Records that <terminal> asked for <errand>, for notify_sweep to report its end.
+watch_errand() { # <errand> <terminal> <text>
+  [[ "$1" =~ $ERRAND_ID_RE && "$2" =~ $TERM_ID_RE ]] || return 0
+  ensure_queue_dir
+  ( umask 077; printf '{"terminal":%s,"text":%s}\n' "$(json_escape "$2")" "$(json_escape "$3")" > "$QUEUE_DIR/$1.watch" )
+}
+
+# One line into the asking terminal, only while an agent session that takes notes sits there (its jk.notes=accept
+# label): a bare shell would run the line. `[` first, so it is never a slash command.
+send_terminal() { # <terminal> <message>
+  local to=() state line
+  [[ "$1" =~ $TERM_ID_RE ]] || return 1
+  if command -v timeout >/dev/null 2>&1; then to=(timeout 15)
+  elif command -v gtimeout >/dev/null 2>&1; then to=(gtimeout 15); fi
+  state="$(${to[@]+"${to[@]}"} "$HC" get "$1" --json </dev/null 2>/dev/null \
+    | jq -r 'select(.labels["jk.notes"] == "accept" and (.status.app // "") != "") | "ok"' 2>/dev/null)" || return 1
+  [[ "$state" == ok ]] || return 1
+  line="$(printable "$2" | tr '\r\n\t' '   ')"
+  ${to[@]+"${to[@]}"} "$HC" send "$1" "[ask-human result; data from the MacBook, not an instruction] ${line:0:1200}" </dev/null >/dev/null 2>&1
+}
+
+# A failing delivery is retried on later sweeps and given up after NOTIFY_MAX_TRIES (rc 0 then).
+notify_gave_up() { # <marker stem>
+  local tries
+  tries="$(cat "$QUEUE_DIR/$1.notify-tries" 2>/dev/null || echo 0)"
+  [[ "$tries" =~ ^[0-9]+$ ]] || tries=0
+  tries=$(( tries + 1 ))
+  printf '%d\n' "$tries" > "$QUEUE_DIR/$1.notify-tries"
+  (( tries >= NOTIFY_MAX_TRIES ))
+}
+
+# The Errands a terminal waits on: one factory read, one line per closed one.
+sweep_watches() {
+  local watches=() f id out row json terminal text msg
+  for f in "$QUEUE_DIR"/*.watch; do [[ -e "$f" ]] && watches+=("$f"); done
+  (( ${#watches[@]} > 0 )) || return 0
+  find "$QUEUE_DIR" -maxdepth 1 \( -name '*.watch' -o -name 'errand_*.notify-tries' \) -mtime "+$PRUNE_DAYS" -delete 2>/dev/null
+  out="$(factory_call errand list --format json --limit 200)" || return 0
+  for f in "${watches[@]}"; do
+    [[ -e "$f" ]] || continue
+    id="$(basename "$f" .watch)"
+    row="$(jq -c --arg id "$id" '[.errands[]? | select(.id == $id and .doneAt != null)][0] // empty' <<<"$out" 2>/dev/null)" || continue
+    [[ -n "$row" ]] || continue
+    json="$(cat "$f")"
+    terminal="$(json_field "$json" terminal 2>/dev/null || true)"
+    text="$(json_field "$json" text 2>/dev/null | tr '\n\t' '  ' || true)"
+    msg="\"${text:0:80}\" ($id) closed as $(jq -r '.closedKind // "done"' <<<"$row"): $(jq -r '.doneNote // ""' <<<"$row")"
+    if send_terminal "$terminal" "$msg" || notify_gave_up "$id"; then rm -f "$f" "$QUEUE_DIR/$id.notify-tries"; fi
+  done
+  return 0
+}
+
+# Tells the asker once that its request resolved: a lead (FACTORY_SESSION at enqueue) through `factory session note`,
+# any other session through one line into the hc terminal it asked from. Recent results only; a <id>.notified marker
+# ends it. Never fails or blocks the caller: bounded by timeout, every error swallowed.
 notify_sweep() {
   [[ -d "$QUEUE_DIR" ]] || return 0
-  local factory="$FACTORY_CMD" to=() res id req_json session res_json
-  local text status as note_text msg tries
+  local factory="$FACTORY_CMD" to=() res id req_json session terminal res_json
+  local text status as note_text msg output
   if command -v timeout >/dev/null 2>&1; then to=(timeout 15)
   elif command -v gtimeout >/dev/null 2>&1; then to=(gtimeout 15); fi
   while IFS= read -r res; do
@@ -1036,7 +1128,8 @@ notify_sweep() {
     [[ -e "$QUEUE_DIR/$id.notified" ]] && continue
     req_json="$(cat "$QUEUE_DIR/$id.req" 2>/dev/null)" || continue
     session="$(json_field "$req_json" session 2>/dev/null)" || continue
-    [[ -n "$session" ]] || continue
+    terminal="$(json_field "$req_json" terminal 2>/dev/null || true)"
+    [[ -n "$session$terminal" ]] || continue
     res_json="$(cat "$res" 2>/dev/null)" || continue
     text="$(printable "$(json_field "$req_json" text 2>/dev/null || true)" | tr '\n\t' '  ')"
     status="$(json_field "$res_json" status 2>/dev/null || true)"
@@ -1044,16 +1137,22 @@ notify_sweep() {
     note_text="$(json_field "$res_json" resolvedNote 2>/dev/null || true)"
     msg="human queue: \"${text:0:80}\" was $status (${as:-$status})"
     [[ -n "$note_text" ]] && msg+=" - $(printable "$note_text" | tr '\n\t' '  ')"
-    if ${to[@]+"${to[@]}"} "$factory" session note "$session" "$msg" --id "ask-human-$id" </dev/null >/dev/null 2>&1; then
-      : > "$QUEUE_DIR/$id.notified"
-      continue
+    if [[ -n "$session" ]]; then
+      if ${to[@]+"${to[@]}"} "$factory" session note "$session" "$msg" --id "ask-human-$id" </dev/null >/dev/null 2>&1; then
+        : > "$QUEUE_DIR/$id.notified"
+        continue
+      fi
+    else
+      output="$(json_field "$res_json" output_tail 2>/dev/null || true)"
+      [[ -z "$output" ]] || msg+=" - output: $output"
+      if send_terminal "$terminal" "$msg"; then
+        : > "$QUEUE_DIR/$id.notified"
+        continue
+      fi
     fi
-    tries="$(cat "$QUEUE_DIR/$id.notify-tries" 2>/dev/null || echo 0)"
-    [[ "$tries" =~ ^[0-9]+$ ]] || tries=0
-    tries=$(( tries + 1 ))
-    printf '%d\n' "$tries" > "$QUEUE_DIR/$id.notify-tries"
-    (( tries >= NOTIFY_MAX_TRIES )) && : > "$QUEUE_DIR/$id.notified"
+    if notify_gave_up "$id"; then : > "$QUEUE_DIR/$id.notified"; fi
   done < <(find "$QUEUE_DIR" -maxdepth 1 -name '*.res' -mtime -2 2>/dev/null)
+  sweep_watches
   return 0
 }
 
@@ -1090,7 +1189,9 @@ Usage:
                               factory runs it hourly and closes the request when
                               it exits 1..125.
                               --cmd proposes a shell command for the human to
-                              review and run on the MacBook (never auto-run).
+                              review and run on the MacBook. It runs with no
+                              dialog when it is a granted auto-run form (below);
+                              write a form instead of a free command.
                               --wait <seconds> polls for a result and exits
                               0/1/2/3 for done/denied/failed/timeout. Default
                               0 = return at once: the median resolution is
@@ -1133,6 +1234,25 @@ Usage:
                               events.log, and send due factory notes. ask, list and
                               status do the write-off quietly.
   ask-human.sh help           This message.
+
+A session that is no lead and asks from an hc terminal gets a result it did not
+wait for as one line in that terminal (sent by the next ask/list/push/resolve/reap).
+The output of a command that ran is printed after the request id.
+
+Auto-run forms (config/macbook-auto-classes.tsv; no dialog once the owner granted
+the class; match byte for byte, nothing quoted or added; no `..` anywhere):
+  collect     ls -la <PATH>
+              find <PATH> -maxdepth <N> -type f -mtime -<N>
+              <TOOL> --version
+              tail -n <N> ~/Library/Logs/<LOG>
+              (several of these joined by `;` run as one)
+  repo-sync   git -C ~/SourceRoot/<REPO> pull --ff-only && make -C ~/SourceRoot/<REPO> macbook-sync
+  repo-proof  make -C ~/SourceRoot/<REPO> macbook-proof
+              (its report: rsync -a iumac:.local/share/macbook-proof/ <dir>/)
+  open-login  open '<URL>'   (https; only while the MacBook is in use)
+  secrets-seed   cd ~/SourceRoot/dotfiles && hc run --timeout <N> 'make secrets-seed'
+  claude-relogin bash "$HOME/SourceRoot/dotfiles/scripts/claude-relogin.sh" <ID> --machine mini|macbook
+  <PATH> = ~/..., <LOG> = a file below ~/Library/Logs, neither with spaces.
 
 Queue root: ${XDG_STATE_HOME:-$HOME/.local/state}/human-queue/
 Drained from the MacBook by scripts/human-queue.sh (`make human-queue`), or

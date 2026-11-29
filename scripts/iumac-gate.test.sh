@@ -146,6 +146,9 @@ expect_allowed "rsync openrsync with -z" "rsync --server --sender --numeric-ids 
   "rsync|--server|--sender|--numeric-ids|-g|-l|-o|-p|-D|-r|-t|-z|--dirs|--ignore-errors|.|.claude/logs/"
 expect_allowed "rsync 3.x bundle" "rsync --server --sender -logDtpre.iLsfxCIvu --delete --timeout=60 . .codex/sessions/2026/11/" \
   "rsync|--server|--sender|-logDtpre.iLsfxCIvu|--delete|--timeout=60|.|.codex/sessions/2026/11/"
+expect_allowed "rsync: the macbook-proof reports" "rsync --server --sender -vlogDtpre.iLsfxCIvu . .local/share/macbook-proof/" \
+  "rsync|--server|--sender|-vlogDtpre.iLsfxCIvu|.|.local/share/macbook-proof/"
+expect_refused "rsync: beside the macbook-proof root" "rsync --server --sender -vlogDtpre.iLsfxCIvu . .local/share/macbook-proof/../"
 expect_allowed "rsync 3.x bundle with -z" "rsync --server --sender -vlogDtprze.iLsfxCIvu . .local/share/usage-tracker/" \
   "rsync|--server|--sender|-vlogDtprze.iLsfxCIvu|.|.local/share/usage-tracker/"
 expect_allowed "rsync codex sessions root" "rsync --server --sender -vlogDtpr . .codex/sessions/" "rsync|--server|--sender|-vlogDtpr|.|.codex/sessions/"
@@ -592,6 +595,93 @@ done
 grant echo-active
 run_auto "$RELOGIN_CMD me --machine mini" "$IOREG_ACTIVE"
 assert_eq "claude-relogin not granted: 77 (the dialog)" "77" "$RC"
+
+echo "== auto-run: collect, repo-sync, repo-proof, open-login"
+mkstub "$H/.local/bin/mytool" mytool
+cat >"$H/.local/bin/make" <<STUB
+#!/bin/bash
+{ printf 'make'; for a in "\$@"; do printf '|%s' "\$a"; done; printf '\n'; } >>"$REC/calls"
+echo "ssh=\${GIT_SSH_COMMAND-unset}"
+STUB
+chmod +x "$H/.local/bin/make"
+mkstub "$H/SourceRoot/dotfiles/scripts/own-script.sh" own-script
+ln -sf "$H/SourceRoot/dotfiles/scripts/own-script.sh" "$H/.local/bin/own-script"
+mkdir -p "$H/Library/Logs/app" "$H/facts"
+printf 'one\ntwo\nthree\n' >"$H/Library/Logs/app/a.log"
+seq 1 60 >"$H/Library/Logs/app/long.log"
+: >"$H/facts/fresh.txt"
+ran_something() { [[ -e "$REC/calls" ]] && echo yes || echo no; }
+out_tail() { jq -r .output_tail <<<"$AUTO_OUT"; }
+check_form() { # <class> <command> <expected output substring or ''> [expected calls, osascript aside]
+  grant echo-active
+  run_auto "$2"
+  assert_eq "$1 not granted: 77, nothing runs: $2" "77/no" "$RC/$(ran_something)"
+  grant "$1"
+  run_auto "$2"
+  assert_eq "$1 granted: done: $2" "0/done $1" "$RC/$(jq -r '.status + " " + .class' <<<"$AUTO_OUT" 2>/dev/null)"
+  [[ -z "$3" ]] || assert_contains "$1: output: $2" "$3" "$(out_tail)"
+  [[ -z "${4:-}" ]] || assert_eq "$1: calls: $2" "$4" "$(calls | grep -v '^osascript')"
+}
+check_form collect 'ls -la ~/facts' "fresh.txt"
+check_form collect 'find ~/facts -maxdepth 2 -type f -mtime -1' "$H/facts/fresh.txt"
+check_form collect 'mytool --version' "" "mytool|--version"
+check_form collect 'tail -n 2 ~/Library/Logs/app/a.log' "three"
+run_auto 'tail -n 60 ~/Library/Logs/app/long.log'
+assert_eq "collect: the output comes back whole, not head and tail" "60" "$(out_tail | wc -l | tr -d ' ')"
+run_auto 'ls -la ~/facts; mytool --version; tail -n 1 ~/Library/Logs/app/a.log'
+assert_eq "three collect forms joined by ; run as one" "0/done collect" "$RC/$(jq -r '.status + " " + .class' <<<"$AUTO_OUT")"
+assert_contains "...the first one's output" "fresh.txt" "$(out_tail)"
+assert_contains "...the last one's output" "three" "$(out_tail)"
+assert_eq "...the second one ran" "mytool|--version" "$(calls | grep '^mytool')"
+for bad in 'ls -la ~/facts; id' 'ls -la ~/facts;' '; ls -la ~/facts' 'ls -la ~/facts;; mytool --version' \
+  'ls -la ~/facts && mytool --version' 'mytool --version; make -C ~/SourceRoot/rollhook macbook-proof' \
+  'ls -la ~/facts | cat' 'ls -la ~/$HOME' 'ls -la ~/a$(id)' 'ls -la ~/..' 'ls -la ~/facts/../.ssh' 'ls -la /etc' 'ls -la ~/a b' \
+  'tail -n 2 ~/Library/Logs/../x' 'tail -n 2 ~/.ssh/config' 'tail -n 2 ~/Library/Logs/a|id' \
+  'find ~/facts -maxdepth 2 -type f -mtime -1 -delete' 'mytool --version extra' '/usr/bin/true --version' 'own-script --version' \
+  'sudo --version' 'reboot --version' 'shutdown --version' 'rm --version' 'nosuchtool --version' 'cd --version'; do
+  run_auto "$bad"
+  assert_eq "collect refuses: $bad" "77/no" "$RC/$(ran_something)"
+done
+
+SYNC='git -C ~/SourceRoot/rollhook pull --ff-only && make -C ~/SourceRoot/rollhook macbook-sync'
+check_form repo-sync "$SYNC" "ssh=/usr/bin/false" "git|-C|$H/SourceRoot/rollhook|pull|--ff-only
+make|-C|$H/SourceRoot/rollhook|macbook-sync"
+check_form repo-proof 'make -C ~/SourceRoot/basalt-ui.dev macbook-proof' "ssh=/usr/bin/false" "make|-C|$H/SourceRoot/basalt-ui.dev|macbook-proof"
+grant repo-sync repo-proof
+for bad in "${SYNC/make -C ~\/SourceRoot\/rollhook/make -C ~\/SourceRoot\/other}" "${SYNC/macbook-sync/deploy}" "${SYNC//rollhook/a|b}" \
+  "${SYNC//rollhook/\$x}" "${SYNC//rollhook/..}" 'make -C ~/SourceRoot/a/b macbook-proof' 'make -C ~/SourceRoot/-x macbook-proof' \
+  'make -C ~/SourceRoot/x macbook-proof; id'; do
+  run_auto "$bad"
+  assert_eq "repo classes refuse: $bad" "77/no" "$RC/$(ran_something)"
+done
+
+LOGIN="open 'https://example.com/login?next=%2Fa&x=1'"
+check_form open-login "$LOGIN" "" "open|https://example.com/login?next=%2Fa&x=1"
+run_auto "$LOGIN" "$IOREG_IDLE"
+assert_eq "open-login with the MacBook idle: 75, nothing runs" "75/no" "$RC/$(ran_something)"
+for bad in "open 'http://example.com'" "open 'https://example.com/a|b'" "open 'https://example.com/\$HOME'" "open 'https://example.com/..'" \
+  "open 'https://example.com'; id" "open 'https://example.com' -a Terminal" "open https://example.com" "open 'file:///etc/hosts'" "open 'https://a'b'"; do
+  run_auto "$bad"
+  assert_eq "open-login refuses: $bad" "77/no" "$RC/$(ran_something)"
+done
+
+echo "== auto-run: the nearest forms, the words no class holds"
+run_auto 'git -C ~/SourceRoot/rollhook pull && make -C ~/SourceRoot/rollhook install'
+assert_eq "a free command: 77" "77" "$RC"
+assert_contains "a free command: the nearest form comes with the answer" 'auto-run form: repo-sync: git -C ~/SourceRoot/<REPO> pull --ff-only && make -C ~/SourceRoot/<REPO> macbook-sync' "$(cat "$TMP/auto.err")"
+assert_eq "a free command: at most three forms" "1" "$([[ "$(grep -c '^auto-run form: ' "$TMP/auto.err")" -le 3 ]] && echo 1 || echo 0)"
+run_auto 'uname -a'
+assert_contains "nothing alike: one form of each class" 'auto-run form: open-login: ' "$(cat "$TMP/auto.err")"
+forbidden_templates() { # <catalogue> — templates that hold a word no class may hold
+  awk -F'\t' '!/^#/ && NF >= 2 { print $2 }' "$1" |
+    grep -E '(^|[^A-Za-z0-9_.-])(sudo|doas|shutdown|reboot|halt|restart|kickstart|rm|srm|unlink)([^A-Za-z0-9_.-]|$)|-delete|deploy-gate|herdr-core-update|hc (server|update|stop)'
+}
+assert_eq "forbidden words: no shipped template holds one" "" "$(forbidden_templates "$HERE/../config/macbook-auto-classes.tsv")"
+for bad in 'sudo ls <PATH>' 'shutdown -h now' 'rm -rf <PATH>' 'find <PATH> -delete' 'make deploy-gate-install' 'hc server restart'; do
+  printf 'x\t%s\tnone\t5\n' "$bad" >"$TMP/bad.tsv"
+  assert_eq "forbidden words: a template with '$bad' is named" "$bad" "$(forbidden_templates "$TMP/bad.tsv")"
+done
+rm -f "$H/.local/bin/make" "$H/.local/bin/own-script" "$H/.local/bin/mytool"
 rm -rf "$H/.config" "$CAT"
 
 echo "== login-forward: one loopback port of one login"

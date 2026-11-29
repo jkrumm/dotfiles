@@ -6,7 +6,7 @@
 # $SSH_ORIGINAL_COMMAND. The key's job is a short list of named operations
 # (reachability probe, human-queue dialogs, notifications, claude re-login (with its callback-port forward and its code dialog),
 # account snapshots, a granted catalogue command with no dialog (auto-run), a dotfiles pull with its link targets, the Herdr glance and claude-account pulls, agent notes (term-ls, term-note), a read-only report, a repo fast-forward,
-# usage-tracker pulls); this gate maps each verb to its one
+# usage-tracker and macbook-proof pulls); this gate maps each verb to its one
 # fixed action and refuses everything else. Least privilege: the mini's
 # outbound credential can do what the mini needs and no more.
 #
@@ -137,7 +137,7 @@ argc=${#words[@]}
 [ -n "$verb" ] || refuse ""
 
 # --- auto-run ----------------------------------------------------------------------------------------------
-# `auto-run`: one request JSON on stdin (the same file `gui-run` gets); when its command is byte-equal to a template of
+# `auto-run`: one request JSON on stdin (the same file `gui-run` gets); when its command matches a template (byte for byte outside its slots) of
 # config/macbook-auto-classes.tsv, the template's class is granted on THIS MacBook (~/.config/jk/auto-run.consent, written
 # only by `human-queue.sh consent grant`, never by a gate verb) and the kill switch (~/.config/jk/auto-run.off) is absent,
 # the command runs with no dialog. Stdout carries exactly one result JSON line, like gui-run, plus "via":"auto-run" and
@@ -178,20 +178,144 @@ in_use_state() {
   if [ "$idle" -lt "${IUMAC_GATE_ACTIVE_MAX:-300}" ]; then echo active; else echo idle; fi
 }
 
-# A template as an anchored ERE: the literal text escaped, the slots <N> = 1 to 4 digits and <ID> = an account id
-# ([a-z0-9][a-z0-9_-]{0,31}); rc 1 on any other <slot>.
+# A template as an anchored ERE: the literal text escaped, the slots replaced by fixed patterns, none of which can hold a
+# shell metacharacter (a <URL> holds & and ?, but its only template quotes it); rc 1 on any other <slot>.
+#   <N>    1 to 4 digits                          <ID>   an account id
+#   <REPO> a checkout name under ~/SourceRoot     <PATH> a path under the home directory, written from ~
+#   <LOG>  a path below ~/Library/Logs            <TOOL> a program name (auto_tool_ok decides which)
+#   <URL>  an https address
+# A command holding `..` matches no template (auto_match), so no slot can climb out of its directory.
 auto_template_regex() {
-  local t="$1" esc rest slot='[0-9]{1,4}' id='[a-z0-9][a-z0-9_-]{0,31}'
-  rest="${t//<N>/}"
-  rest="${rest//<ID>/}"
+  local t="$1" esc rest s
+  local n='[0-9]{1,4}' id='[a-z0-9][a-z0-9_-]{0,31}' repo='[A-Za-z0-9][A-Za-z0-9._-]{0,63}' tool='[A-Za-z][A-Za-z0-9._+-]{0,40}'
+  local path='~(/[A-Za-z0-9._@+=,-]+)*/?' logf='[A-Za-z0-9._@+=,-]+(/[A-Za-z0-9._@+=,-]+)*'
+  local url='https://[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]{1,5})?([/?#][A-Za-z0-9._~/?#&=%:@,+-]*)?'
+  rest="$t"
+  for s in '<N>' '<ID>' '<REPO>' '<PATH>' '<LOG>' '<TOOL>' '<URL>'; do rest="${rest//$s/}"; done
   case "$rest" in *'<'* | *'>'*) return 1 ;; esac
   esc="$(printf '%s' "$t" | sed 's/[][\\.*^$+?(){}|]/\\&/g')"
-  esc="${esc//<N>/$slot}"
-  printf '^%s$' "${esc//<ID>/$id}"
+  esc="${esc//<N>/$n}"
+  esc="${esc//<ID>/$id}"
+  esc="${esc//<REPO>/$repo}"
+  esc="${esc//<PATH>/$path}"
+  esc="${esc//<LOG>/$logf}"
+  esc="${esc//<TOOL>/$tool}"
+  printf '^%s$' "${esc//<URL>/$url}"
+}
+
+# `<TOOL> --version` starts a program nobody listed, so only one expected to answer the flag and exit: never a
+# privilege, power, delete or endless verb, and nothing that resolves into ~/SourceRoot (a script of ours may ignore
+# the flag and act). Resolved on the PATH the command will run with.
+auto_tool_ok() {
+  local p real
+  # The shell would run a builtin or a keyword of that name, not the program resolved below.
+  case "$(type -t -- "$1")" in builtin | keyword) return 1 ;; esac
+  p="$(type -P -- "$1")" || return 1
+  case "$p" in /*) ;; *) return 1 ;; esac
+  real="$(readlink -f "$p" 2>/dev/null)" || return 1
+  case "$real" in "$H/SourceRoot/"*) return 1 ;; esac
+  for p in "$1" "${real##*/}"; do
+    case "$p" in sudo | su | doas | reboot | shutdown | halt | rm | srm | yes | login | logout) return 1 ;; esac
+  done
+}
+
+# Calls `<fn> <class> <template> <needs> <limit>` for every usable catalogue row, until one returns 0.
+auto_each_row() {
+  local fn="$1" c t n l
+  while IFS=$'\t' read -r c t n l _; do
+    case "$c" in '' | '#'*) continue ;; esac
+    [[ "$c" =~ ^[a-z0-9][a-z0-9-]*$ ]] || continue
+    case "$n" in none | biometric | active) ;; *) continue ;; esac
+    [[ "$l" =~ ^[0-9]{1,4}$ ]] || continue
+    auto_template_regex "$t" >/dev/null || continue
+    if "$fn" "$c" "$t" "$n" "$l"; then return 0; fi
+  done <"$AUTO_CATALOGUE"
+  return 1
+}
+
+auto_row_matches() { # <class> <template> <needs> <limit>; the command is M_CMD
+  local re repo tool
+  re="$(auto_template_regex "$2")"
+  [[ "$M_CMD" =~ $re ]] || return 1
+  case "$2" in
+    *'<REPO>'*)
+      # Every <REPO> of one template names the same repo.
+      repo="${M_CMD#"${2%%<REPO>*}"}"
+      repo="${repo%% *}"
+      re="$(auto_template_regex "${2//<REPO>/$repo}")" || return 1
+      [[ "$M_CMD" =~ $re ]] || return 1
+      ;;
+    '<TOOL>'*)
+      tool="${M_CMD%% *}"
+      auto_tool_ok "$tool" || return 1
+      ;;
+  esac
+  M_CLASS="$1" M_NEEDS="$3" M_LIMIT="$4"
+}
+
+# auto_match <command>: the first row the whole command equals sets M_CLASS, M_NEEDS, M_LIMIT.
+auto_match() {
+  M_CMD="$1" M_CLASS="" M_NEEDS="" M_LIMIT=""
+  case "$M_CMD" in '' | *..*) return 1 ;; esac
+  auto_each_row auto_row_matches
+}
+
+# Several `collect` forms joined by `;` run as one line when every part matches by itself (at most 8; the longest time
+# limit holds; the exit is the last part's).
+auto_match_joined() {
+  local rest="$1;" part count=0 limit=0
+  case "$1" in *';'*) ;; *) return 1 ;; esac
+  while [ -n "$rest" ]; do
+    part="${rest%%;*}"
+    rest="${rest#*;}"
+    part="${part# }"
+    part="${part% }"
+    auto_match "$part" && [ "$M_CLASS" = collect ] || return 1
+    [ "$M_LIMIT" -le "$limit" ] || limit="$M_LIMIT"
+    count=$((count + 1))
+    [ "$count" -le 8 ] || return 1
+  done
+  M_CLASS=collect M_NEEDS=none M_LIMIT="$limit"
+}
+
+# For a command no row matches: the forms nearest to it (most literal words in common), else one of each class. They go
+# to stderr as `auto-run form: <class>: <template>`; ask-human.sh hands them to the asker.
+auto_score_row() { # <class> <template> ...
+  local w x score=0
+  local tw=()
+  read -ra tw <<<"$2"
+  for w in "${tw[@]}"; do
+    case "$w" in *'<'*) continue ;; esac
+    for x in "${CMD_WORDS[@]}"; do
+      if [ "$x" = "$w" ]; then score=$((score + 1)); break; fi
+    done
+  done
+  [ "${tw[0]}" != "${CMD_WORDS[0]:-}" ] || score=$((score + 2))
+  printf '%s\t%s: %s\n' "$score" "$1" "$2"
+  return 1
+}
+
+auto_nearest() {
+  local scored near
+  CMD_WORDS=()
+  read -ra CMD_WORDS <<<"$1"
+  [ "${#CMD_WORDS[@]}" -gt 0 ] || return 0
+  scored="$(auto_each_row auto_score_row)"
+  near="$(printf '%s\n' "$scored" | awk -F'\t' '$1 > 0' | sort -s -t$'\t' -k1,1nr | head -n 3 | cut -f2)"
+  [ -n "$near" ] || near="$(printf '%s\n' "$scored" | cut -f2 | awk -F': ' '!seen[$1]++')"
+  printf '%s\n' "$near" | sed 's/^/auto-run form: /' >&2
+}
+
+# git over https with no ssh identity, no agent and no prompt: an ssh remote of github.com is read over https instead.
+https_only_git_env() {
+  export GIT_SSH_COMMAND=/usr/bin/false GIT_TERMINAL_PROMPT=0
+  export GIT_CONFIG_COUNT=2
+  export GIT_CONFIG_KEY_0="url.https://github.com/.insteadOf" GIT_CONFIG_VALUE_0="git@github.com:"
+  export GIT_CONFIG_KEY_1="url.https://github.com/.insteadOf" GIT_CONFIG_VALUE_1="ssh://git@github.com/"
 }
 
 auto_run() {
-  local req id text cmd tsv class="" needs="" limit="" c t n l re consent mode st
+  local req id text cmd class needs limit consent mode st
   [ -e "$AUTO_DIR/auto-run.off" ] && auto_refuse 77 killswitch
   req="$(head -c 20000)"
   die() { auto_refuse 77 input; }
@@ -203,17 +327,15 @@ auto_run() {
   cmd="$(json_field "$req" cmd)"
   [ -n "$cmd" ] || auto_refuse 77 nocmd
   [ "$(printf '%s' "$cmd" | LC_ALL=C tr -d '\000-\037\177')" = "$cmd" ] || auto_refuse 77 control
-  tsv="$H/SourceRoot/dotfiles/config/macbook-auto-classes.tsv"
-  [ -r "$tsv" ] || auto_refuse 77 nocatalogue
-  while IFS=$'\t' read -r c t n l _; do
-    case "$c" in '' | '#'*) continue ;; esac
-    [[ "$c" =~ ^[a-z0-9][a-z0-9-]*$ ]] || continue
-    case "$n" in none | biometric | active) ;; *) continue ;; esac
-    [[ "$l" =~ ^[0-9]{1,4}$ ]] || continue
-    re="$(auto_template_regex "$t")" || continue
-    if [[ "$cmd" =~ $re ]]; then class="$c" needs="$n" limit="$l"; break; fi
-  done <"$tsv"
-  [ -n "$class" ] || auto_refuse 77 nomatch
+  AUTO_CATALOGUE="$H/SourceRoot/dotfiles/config/macbook-auto-classes.tsv"
+  [ -r "$AUTO_CATALOGUE" ] || auto_refuse 77 nocatalogue
+  # The PATH the command runs with, also what `<TOOL>` is resolved on.
+  export PATH="$H/.local/bin:/opt/homebrew/bin:/usr/local/bin:$H/.bun/bin:$PATH"
+  if ! auto_match "$cmd" && ! auto_match_joined "$cmd"; then
+    auto_nearest "$cmd"
+    auto_refuse 77 nomatch
+  fi
+  class="$M_CLASS" needs="$M_NEEDS" limit="$M_LIMIT"
   consent="$AUTO_DIR/auto-run.consent"
   mode="$(stat -f %Lp "$consent" 2>/dev/null)"
   # Granted: listed, owned by this user, and writable by nobody else.
@@ -227,7 +349,8 @@ auto_run() {
   local tmp tmp2 rc terminal="" ran_at output_tail
   ran_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   text="$(json_field "$req" text)"
-  export PATH="$H/.local/bin:/opt/homebrew/bin:/usr/local/bin:$H/.bun/bin:$PATH"
+  # A repo class raises no prompt: its git reads over https with no ssh identity, as the `repo-pull` verb does.
+  case "$class" in repo-sync | repo-proof) https_only_git_env ;; esac
   tmp="$(mktemp "${TMPDIR:-/tmp}/iumac-auto.XXXXXX")" || auto_refuse 77 tmp
   tmp2="$tmp.f"
   run_limited "$limit" env HOME="$H" /bin/bash -c "$cmd" >"$tmp"
@@ -236,7 +359,13 @@ auto_run() {
   # hc leaves a command running past its --timeout (exit 124, "still running as <id>"): pending, not failed.
   if [ "$rc" -eq 124 ] && [[ "$(cat "$tmp")" =~ still\ running\ as\ (t[0-9a-z]+) ]]; then terminal="${BASH_REMATCH[1]}"; fi
   grep -v '^\[hc\] ' "$tmp" >"$tmp2" || true
-  output_tail="$(head_tail_lines "$tmp2")"
+  if [ "$class" = collect ]; then
+    # Collected facts come back whole, not as the first and last 20 lines.
+    output_tail="$(head -c 32000 "$tmp2")"
+    [ "$(wc -c <"$tmp2" | tr -d ' ')" -le 32000 ] || output_tail="$output_tail"$'\n''... (cut at 32000 bytes: ask for less)'
+  else
+    output_tail="$(head_tail_lines "$tmp2")"
+  fi
   rm -f "$tmp" "$tmp2"
   text="$(printable "$text" | tr '\n' ' ' | cut -c1-120)"
   printf '%s\n' 'on run argv
@@ -509,11 +638,7 @@ end run' | osascript - "Claude login $acct: paste the code from the page" "Appro
     [ -e "$H/SourceRoot/$repo/.git" ] || refuse "$verb"
     log "$verb" allow
     export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
-    # No ssh identity, no agent, no prompt: an ssh remote of github.com is read over https instead.
-    export GIT_SSH_COMMAND=/usr/bin/false GIT_TERMINAL_PROMPT=0
-    export GIT_CONFIG_COUNT=2
-    export GIT_CONFIG_KEY_0="url.https://github.com/.insteadOf" GIT_CONFIG_VALUE_0="git@github.com:"
-    export GIT_CONFIG_KEY_1="url.https://github.com/.insteadOf" GIT_CONFIG_VALUE_1="ssh://git@github.com/"
+    https_only_git_env
     run_limited "${IUMAC_GATE_PULL_TIMEOUT:-300}" "${IUMAC_GATE_GIT:-git}" -C "$H/SourceRoot/$repo" pull --ff-only
     exit "$LIMITED_RC"
     ;;
@@ -553,7 +678,7 @@ end run' | osascript - "Claude login $acct: paste the code from the page" "Appro
     # exactly: "." then one source path, nothing after
     [ "$((i + 2))" -eq "$argc" ] || refuse "$verb"
     src="${words[$((i + 1))]}"
-    SRC_RE='^(\.claude/projects|\.claude/logs|\.codex/sessions(/[0-9]{4}/[0-9]{2})?|\.local/share/usage-tracker)/$'
+    SRC_RE='^(\.claude/projects|\.claude/logs|\.codex/sessions(/[0-9]{4}/[0-9]{2})?|\.local/share/usage-tracker|\.local/share/macbook-proof)/$'
     [[ "$src" =~ $SRC_RE ]] || refuse "$verb"
     bin="${IUMAC_GATE_RSYNC:-}"
     if [ -z "$bin" ]; then
