@@ -207,8 +207,9 @@ export function rewrite(
     body = cd[2];
     dir = resolveDir(cd[1], opts.cwd, opts.env);
   }
-  if (existsSync(dir) && projectHasSlot(dir)) return null;
-  return { command: prefix + slotWrap(body, dir, runner, opts.cores), runner };
+  const target = runDir(body, dir, opts.env);
+  if (existsSync(target) && projectHasSlot(target)) return null;
+  return { command: prefix + slotWrap(body, target, runner, opts.cores), runner };
 }
 
 /** Where `cd <word>` leads from `base`; `cd -` is unknown, so the directory stays. */
@@ -216,6 +217,24 @@ function resolveDir(word: string, base: string, env: Record<string, string | und
   const target = word.replace(/^["']|["']$/g, "");
   if (target === "-") return base;
   return resolve(base, target.startsWith("~") ? (env.HOME ?? "") + target.slice(1) : target);
+}
+
+/**
+ * The directory a test run executes in and is booked to: make's `-C` / `--directory` moves it from `dir`,
+ * each one relative to the last (GNU make's order). Other runners run where the segment's directory says.
+ */
+function runDir(body: string, dir: string, env: Record<string, string | undefined>): string {
+  const tokens = splitIntoCommands(body).find((simple) => testRunner(simple) !== null) ?? [];
+  const program = peel(tokens);
+  if (!["make", "gmake"].includes(basename(program[0] ?? ""))) return dir;
+  let out = dir;
+  for (let k = 1; k < program.length; k++) {
+    const t = program[k];
+    if (t === "-C" || t === "--directory") out = resolveDir(program[++k] ?? "", out, env);
+    else if (t.startsWith("-C")) out = resolveDir(t.slice(2), out, env);
+    else if (t.startsWith("--directory=")) out = resolveDir(t.slice("--directory=".length), out, env);
+  }
+  return out;
 }
 
 function slotWrap(body: string, dir: string, runner: string, cores: number): string {
@@ -363,12 +382,13 @@ function rewriteSegments(
     const runner = splitIntoCommands(body)
       .map(testRunner)
       .find((r): r is string => r !== null);
-    if (!runner || (existsSync(dir) && projectHasSlot(dir))) {
+    const target = runDir(body, dir, opts.env);
+    if (!runner || (existsSync(target) && projectHasSlot(target))) {
       parts.push(text + sep);
       continue;
     }
     first ??= runner;
-    parts.push(lead + slotWrap(body, dir, runner, opts.cores) + trail + sep);
+    parts.push(lead + slotWrap(body, target, runner, opts.cores) + trail + sep);
   }
   return first ? { command: parts.join(""), runner: first } : null;
 }

@@ -123,6 +123,47 @@ describe("the rewrite", () => {
   });
 });
 
+describe("make -C names the directory the run is booked to", () => {
+  const tree = () => {
+    const root = mkdtempSync(`${tmpdir()}/slot-`);
+    mkdirSync(`${root}/other`);
+    return { root, other: `${root}/other` };
+  };
+
+  test("the slot is named after the -C directory, not the cwd", () => {
+    const { root, other } = tree();
+    writeFileSync(`${other}/Makefile`, "check:\n\tbun test\n");
+    const out = run(`make -C ${other} check`, { cwd: root })!;
+    expect(out.command).toContain("--name 'other make check'");
+  });
+
+  test("a relative -C is resolved from the cwd", () => {
+    const { root } = tree();
+    expect(run("make -C other check", { cwd: root })!.command).toContain("--name 'other make check'");
+  });
+
+  test("--directory=, -C with the value attached, and a leading cd all apply", () => {
+    const { root } = tree();
+    expect(run(`cd ${root} && make --directory=other check`)!.command).toStartWith(
+      `cd ${root} && factory slot run --name 'other make check'`,
+    );
+    expect(run(`make -Cother check`, { cwd: root })!.command).toContain("--name 'other make check'");
+  });
+
+  test("a target that takes its own slot is left alone, even from a cwd without one", () => {
+    const { root, other } = tree();
+    writeFileSync(`${other}/Makefile`, "check:\n\tfactory slot run -- bun test\n");
+    left(`make -C ${other} check`, { cwd: root });
+  });
+
+  test("a cwd that takes its slot does not leave an unslotted target running free", () => {
+    const { root, other } = tree();
+    writeFileSync(`${root}/Makefile`, "check:\n\tfactory slot run -- bun test\n");
+    writeFileSync(`${other}/Makefile`, "check:\n\tbun test\n");
+    expect(run(`make -C ${other} check`, { cwd: root })!.command).toContain("--name 'other make check'");
+  });
+});
+
 describe("a chain wraps only its test segment", () => {
   const parts = (command: string, over: Partial<typeof base> = {}) => run(command, over)!.command;
 
