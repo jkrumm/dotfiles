@@ -25,6 +25,8 @@ brew "sqlcipher"
 brew "poppler"
 # Schema-validated .env loader — resolver plugins (1Password, etc.) + secret redaction
 brew "varlock"
+# 1Password CLI; service accounts need 2.18.0 or later (scripts/op-service-account.sh)
+cask "1password-cli"
 # Shell script static analysis — gates the secrets-run shim (make secrets-lint)
 brew "shellcheck"
 # Codec library for encoding and decoding AV1 video streams

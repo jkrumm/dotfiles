@@ -881,7 +881,7 @@ _setup-git-headless:
 
 # The repo contract (docs/agents-md.md): check = all local validation, no side
 # effects; verify = probe the live system; logs = bounded tail; deploy = converge.
-check: check-slow-start mini-registry-lint context-load-check cli-refs-check architecture-check-test colima-mounts-test colima-dns-test colima-mounts-check-test secrets-lint hooks-test swapout-rate-test backup-1password-test opbackup-seed-test brain-backup-test brew-service-test pg-process-type-test launchd-restarts-test agent-refresh-test caddy-registry-test caddy-tailnet-test tailscale-serve-test rd-test log-rotate-test doctor-test fseventsd-watch-test spotlight-test disk-sweep-test disk-budget-test hc-reap-test browser-reap-test claude-project-mcp-test herdr-glance-sync-test claude-account-sync-test herdr-app-keys-test kuma-door-test lenses-test archify-test tcc-check-test herdr-core-test bun-bin-test planned-restart-test host-waste-test github-config-test secrets-rotate-test secrets-seed-test secrets-reseal-request-test opbackup-auto-test agent-note-test paper-link-test macbook-sync-test authorized-keys-sync-test gate-pin-notice-test deploy-guard-test volume-gate-test cargo-target-seed-test ## All local validation: hermetic suites only (the live architecture-map probe runs in `make doctor` / `verify`)
+check: check-slow-start mini-registry-lint context-load-check cli-refs-check architecture-check-test colima-mounts-test colima-dns-test colima-mounts-check-test secrets-lint hooks-test swapout-rate-test backup-1password-test opbackup-seed-test brain-backup-test brew-service-test pg-process-type-test launchd-restarts-test agent-refresh-test caddy-registry-test caddy-tailnet-test tailscale-serve-test rd-test log-rotate-test doctor-test fseventsd-watch-test spotlight-test disk-sweep-test disk-budget-test hc-reap-test browser-reap-test claude-project-mcp-test herdr-glance-sync-test claude-account-sync-test herdr-app-keys-test kuma-door-test lenses-test archify-test tcc-check-test herdr-core-test bun-bin-test planned-restart-test host-waste-test github-config-test secrets-rotate-test secrets-seed-test secrets-reseal-request-test op-service-account-test opbackup-auto-test agent-note-test paper-link-test macbook-sync-test authorized-keys-sync-test gate-pin-notice-test deploy-guard-test volume-gate-test cargo-target-seed-test ## All local validation: hermetic suites only (the live architecture-map probe runs in `make doctor` / `verify`)
 
 # `make check` stops at the first failing prerequisite; `make -k check` runs every suite and lists all
 # the failures. Two lanes run side by side: `check-slow-start` (first prerequisite) launches the CHECK_SLOW suites in
@@ -2530,6 +2530,17 @@ secrets-reseal-request:
 	@bash $(DOTFILES_DIR)/scripts/secrets-reseal-request.sh request
 secrets-reseal-status:
 	@bash $(DOTFILES_DIR)/scripts/secrets-reseal-request.sh status
+
+# The mini's own 1Password service account (read + write on headless.refs' vaults), once, from the
+# MacBook with the owner present; again after the list gains a vault (access is immutable).
+.PHONY: secrets-service-account
+secrets-service-account:
+	@SECRETS_PRIVATE_REPO="$(SECRETS_PRIVATE_REPO)" bash $(DOTFILES_DIR)/scripts/op-service-account.sh create
+
+.PHONY: op-service-account-test
+op-service-account-test:
+	@shellcheck -S warning $(DOTFILES_DIR)/scripts/op-service-account.sh $(DOTFILES_DIR)/scripts/op-service-account.test.sh
+	@/bin/bash $(DOTFILES_DIR)/scripts/op-service-account.test.sh
 
 # Rotate the mini age key + re-seal the cache under a fresh recipient (use if the
 # private key may be exposed). Never prints the key; reseeds atomically. MINI-only.

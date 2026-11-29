@@ -32,6 +32,13 @@ resolves every ref through 1Password in one biometric pass, and reseals.
   again is a no-op and a changed set replaces the old request), names the exact refs
   and the accounts to sign in, and carries a `--check` (`needed`) that closes the
   request once the cache has them. `make secrets-reseal-status` lists the set.
+- **The mini's 1Password service account** (`scripts/op-service-account.sh`): `make secrets-service-account`
+  on the MacBook, owner present, creates it with read + write on every vault of `headless.refs` (it
+  reaches every item there, cached or not; never the work account), saves the token as a
+  `mini-service-account-<stamp>` item, lists its ref and runs the incremental seal. The token rests only
+  in 1Password and the sealed cache; no expiry. Vault access is immutable: a new vault means the target
+  again, then revoking the old account. `make doctor` on the mini proves `op user get --me` under it.
+  `secrets-run` still reads the cache, never this token.
 - **One unreachable account does not stop the other.** If an account cannot sign in,
   or none of its vaults exist on the machine sealing (careerpartner on
   the MacBook), the seed seals the reachable account's refs plus the unreachable

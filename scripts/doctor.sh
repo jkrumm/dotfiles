@@ -622,6 +622,18 @@ section_host_waste() {
 # `agent-note` (docs/remote-dev.md §Agent notes): the command is on PATH, and the path to the other machine
 # answers. Mini: the gate verb `term-ls` over ssh iumac. MacBook: the mini is linked in this machine's core.
 # A MacBook that is off or has not pulled the new gate is a host condition (WARN), never a failure.
+# The mini's 1Password service account: op under the cached token reports SERVICE_ACCOUNT (scripts/op-service-account.sh).
+section_service_account() {
+  hdr "1Password service account"
+  local out rc=0
+  out=$(bash "$DOTFILES_DIR/scripts/op-service-account.sh" check 2>&1) || rc=$?
+  case "$rc" in
+    0) ok "service account" "$out" ;;
+    3) warn "service account" "$out" ;;
+    *) host_bad "service account" "$out" ;;
+  esac
+}
+
 section_agent_notes() {
   hdr "Agent notes (agent-note)"
   if command -v agent-note >/dev/null 2>&1; then
@@ -668,6 +680,7 @@ if [ "$BACKEND" = "cache" ]; then
   want registry && section_registry
   want host_waste && section_host_waste
   want drift && section_drift
+  want service_account && section_service_account
   want claude_accounts && section_claude_accounts
   want claude_account_version && section_claude_account_version
   want claude_account_snapshot && section_claude_account_snapshot
