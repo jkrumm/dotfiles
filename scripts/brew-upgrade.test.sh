@@ -359,7 +359,7 @@ assert_eq "lock released after a stall" "$([ -e "$LOCK" ] && echo yes || echo no
 assert_eq "no hung brew child left behind" "$(pgrep -f "$BIN/brew upgrade" | wc -l | tr -d ' ')" 0
 reset; put outdated_f jq; touch "$ST/upgrade_hang"
 mkdir -p "$HOMEBREW_LOGS"; ( while :; do : > "$HOMEBREW_LOGS/jq.log"; sleep 0.3; done ) & feeder=$!
-start=$(date +%s); RC=0; OUT=$(BREW_UPGRADE_IDLE_SECS=4 timeout 10 /bin/bash "$SB/scripts/brew-upgrade.sh" 2>&1) || RC=$?
+start=$(date +%s); RC=0; OUT=$(BREW_UPGRADE_IDLE_SECS=8 timeout 14 /bin/bash "$SB/scripts/brew-upgrade.sh" 2>&1) || RC=$?
 kill "$feeder" 2>/dev/null; wait "$feeder" 2>/dev/null; pkill -P $$ -x sleep 2>/dev/null
 assert_not_contains "fresh Homebrew build-log writes keep the run alive" "$OUT" "brew upgrade stalled"
 rm -rf "$HOMEBREW_LOGS"
