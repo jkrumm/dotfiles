@@ -184,6 +184,19 @@ sleep 1
 assert_eq "spool emptied" "0" "$(ls "$H/.local/state/agent-notes/spool/t9" 2>/dev/null | wc -l | tr -d ' ')"
 term t9 working accept
 
+echo "== a drainer waits out a core that is down, then sends"
+reset
+mkdir -p "$H/.local/state/agent-notes/spool/t3" "$H/.local/state/agent-notes/spool/lock-t3"
+printf 'after the restart' >"$H/.local/state/agent-notes/spool/t3/1-1-1.note"
+printf '#!/bin/sh\n[ -e "%s" ] && exit 0\n: >"%s"\nexit 1\n' "$TMP/core-back" "$TMP/core-back" >"$BIN/nc-late"
+printf '#!/bin/sh\necho "    1 /x/herdr-core --hc-launchd --x"\n' >"$BIN/ps-up"
+chmod +x "$BIN/nc-late" "$BIN/ps-up"
+export PS_BIN="$BIN/ps-up" AGENT_NOTE_CORE_WAIT=1
+SESSION='' NC="$BIN/nc-late" run macbook drain t3
+unset PS_BIN AGENT_NOTE_CORE_WAIT
+assert_eq "the core was down at the first look" "yes" "$([ -e "$TMP/core-back" ] && echo yes || echo no)"
+assert_eq "sent once the core answered" "after the restart" "$(calls | sed -n 's/^send|t3|//p')"
+
 echo "== an old spooled note is dropped"
 reset
 mkdir -p "$H/.local/state/agent-notes/spool/t9" "$H/.local/state/agent-notes/spool/lock-t9"

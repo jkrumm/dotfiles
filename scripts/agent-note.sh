@@ -131,7 +131,8 @@ cmd_drain() { # <addr>  (detached) send the spool in order once the terminal is 
       rm -f "$d/$f"
       continue
     fi
-    core_ready || return 0 # the spool stays for the next note's drainer
+    # No hc call without a core; nothing else would re-arm this drainer, so it waits here until the TTL.
+    core_ready || { sleep "${AGENT_NOTE_CORE_WAIT:-10}"; continue; }
     state="$(term_state "$addr")"
     if state_ready "$state" && send_now "$addr" "$(cat "$d/$f")"; then
       rm -f "$d/$f"
