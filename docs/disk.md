@@ -25,7 +25,6 @@ Caps are ceilings set above what each path measures today. `system_gib` (45) is 
 | `~/.hermes` | hermes-agent | 10 | data | the app |
 | `~/.local/share/factory` | software-factory | 7 | history | the factory (archive, spikes) |
 | `~/.local/share/teamchat` | dotfiles | 9 | history | the owner: retired Teamchat backups (2026-11-24), delete when nothing needs them |
-| `~/.local/state/prometheus-scripts/backups` | prometheus-scripts | 16 | history | its backup job; retention is the owner's call (338 hourly, 212 daily dirs) |
 | `~/.npm` | dotfiles | 5 | cache | sweep: pkg-caches (_cacache over 3 GB; _npx installs over 7 days old) |
 | `~/tmp` | dotfiles | 8 | cache | the owner's scratch |
 | `~/IuRoot` | dotfiles | 46 | data | the owner (.archive, clones) |
@@ -35,7 +34,7 @@ Caps are ceilings set above what each path measures today. `system_gib` (45) is 
 | `/Applications` | dotfiles | 18 | data | the owner |
 | `/Library` | dotfiles | 10 | data | macOS |
 
-Caps 670.0 + system 45.0 = 715.0 GiB; the limit is 80 % of 894 GiB = 715.2 GiB.
+Caps 654.0 + system 45.0 = 699.0 GiB; the limit is 80 % of 894 GiB = 715.2 GiB.
 <!-- /disk-budget:table -->
 
 Classes: `data` is state to keep, `cache` regenerates, `build` is build output and worktrees, `history` is logs, backups and transcripts. The external SSD is not on this volume and has no row: `docs/external-ssd.md`, `docs/storage.md`.
@@ -83,4 +82,4 @@ The alert is ClickStack's `Infra mini filesystem >= 93% (15m)` and the heartbeat
 - **Android SDK and emulator** (weatherorb `apps/mobile`) were removed; reinstall steps are in its README.
 - **Agents cannot see `~/.Trash`, `~/Library/{Mail,Messages,Biome}` or `MobileSync`** (no Full Disk Access; `du` skips them silently, and the Trash once held 246 GiB). Measure through `ask-human ask '…' --cmd "ssh mini 'du -xhd1 ~/.Trash'"`.
 - `docker system df` overstates reclaimable image space; the host only gets space back after `fstrim`.
-- **Open:** the IU `prometheus-scripts` backup retention (stated 48 h + 30 d, 338 hourly and 212 daily dirs on disk) is that repo's and waits for the owner; its row is capped at the measured size. The mini's Photos library is gone and the nightly export is retired (`docs/storage.md`).
+- The mini's Photos library is gone and the nightly export is retired (`docs/storage.md`).

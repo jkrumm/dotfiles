@@ -30,7 +30,7 @@ and `mem_limit` is required.
   other. Start from `.git`, `node_modules`, `.env*`; **build output is a
   judgement call, not a default** — ignoring `dist/` is right when the image
   rebuilds it, and breaks the build when the Dockerfile `COPY`s a prebuilt
-  artifact in. `~/IuRoot/prometheus-scripts` is the reference: two files, each
+  artifact in. `~/IuRoot/epos-tool-athena` is the reference: two files, each
   with a header comment naming the context it governs.
 - **Secrets via `RUN --mount=type=secret`.** Never `ARG` (lands in image
   history), never `ENV` (lands in the running image). This is an invariant, not

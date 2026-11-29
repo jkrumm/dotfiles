@@ -15,7 +15,7 @@ paths: ["Makefile", "**/Makefile"]
 
 ## Lifecycle targets
 
-Worked reference for everything below: `prometheus-scripts/analysis/Makefile` (`dashboard-up`).
+Worked reference for everything below: `epos-tool-athena/analysis/Makefile` (`dashboard-up`).
 
 - **One canonical target per lifecycle verb.** Never ship a second target that is "the same thing but more thorough" (`dashboard-up` vs `dashboard-rebuild`, `deploy` vs `deploy-clean`). It forces a decision on every run — "which one do I need?" — and that decision is the uncertainty the Makefile exists to remove. A `dashboard-rebuild` existed for "when the cache misbehaves"; its premise was false (Docker layer-cache keys *are* content checksums), and when a real staleness bug appeared the escape hatch got pulled three times, failed mysteriously each time, and delayed the actual diagnosis.
 - **Overrides express policy, not doubt.** `FORCE=1` to override "refuse while a job is in flight" is legitimate — an operational judgement the human is entitled to make. `CLEAN=1` / `--no-cache` to override "I'm not sure the build is fresh" is not — it lets you skip a diagnosis. Policies get overrides; doubts get assertions.

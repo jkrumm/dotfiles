@@ -406,10 +406,10 @@ athena.test {
 	reverse_proxy localhost:8800
 }
 
-# ─── VPN-only AWS web UIs (via prometheus-scripts/vpn sidecar) ───────────────
+# ─── VPN-only AWS web UIs (via epos-tool-athena/vpn sidecar) ───────────────
 # Caddy fronts the public hostname on 127.0.0.1:443; the sidecar binds a
 # non-443 port and forwards over the AWS Client VPN tunnel. /etc/hosts pin
-# (managed by `make vpn-web-install` in ~/IuRoot/prometheus-scripts/vpn)
+# (managed by `make vpn-web-install` in ~/IuRoot/epos-tool-athena/vpn)
 # routes the hostname to 127.0.0.1 so Caddy gets the request first.
 # Browser sees Caddy's local-CA cert; Caddy verifies the real upstream cert.
 

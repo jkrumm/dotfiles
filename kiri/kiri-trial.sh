@@ -197,8 +197,10 @@ step_c_restart() {
 
 step_d() {
   echo "# d: bind-mount speed (python:3.13-alpine, bindbench.py; 512 MiB sequential, 2000 x 4 KiB files)"
-  local kdir="$HOME/.local/state/kiri-trial/bench" cdir="$HOME/.local/state/prometheus-scripts/kiri-bench"
-  mkdir -p "$kdir/bench" "$cdir"
+  local kdir="$HOME/.local/state/kiri-trial/bench" cdir
+  mkdir -p "$HOME/.local/state/import-dashboard-shared"
+  cdir="$(mktemp -d "$HOME/.local/state/import-dashboard-shared/kiri-bench.XXXXXX")"
+  mkdir -p "$kdir/bench"
   cp "$T/bindbench.py" "$kdir/" && cp "$T/bindbench.py" "$cdir/"
   local i
   for i in 1 2; do

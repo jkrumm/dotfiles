@@ -23,7 +23,6 @@ services:
   - { name: prometheus-conduktor-token, repo: epos-tool-athena, kind: launchd, tier: core, label: com.iu.prometheus-conduktor-token, memory_mib: 50 }
   - { name: prometheus-dashboard-autodeploy, repo: epos-tool-athena, kind: launchd, tier: core, label: com.iu.prometheus-dashboard-autodeploy, memory_mib: 50 }
   - { name: prometheus-epos-token, repo: epos-tool-athena, kind: launchd, tier: core, label: com.iu.prometheus-epos-token, memory_mib: 50 }
-  - { name: prometheus-state-backup, repo: epos-tool-athena, kind: launchd, tier: core, label: com.iu.prometheus-state-backup, memory_mib: 50 }
   - { name: prometheus-vpn-watcher, repo: epos-tool-athena, kind: launchd, tier: core, label: com.iu.prometheus-vpn-watcher, memory_mib: 50 }
   - { name: tool-checkout-follow, repo: epos-tool-athena, kind: launchd, tier: core, label: com.iu.tool-checkout-follow, memory_mib: 50, note: "every 300s keeps ~/IuRoot/worktrees/prometheus-dashboard at origin/main" }
   - { name: argo, repo: argo, kind: launchd, tier: core, label: com.jkrumm.argo, door: argo-live, memory_mib: 160 }

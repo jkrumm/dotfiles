@@ -25,8 +25,8 @@ zed() { /opt/homebrew/bin/zed "${1:-.}" }                 # open dir (or cwd) in
 alias opbackup="~/SourceRoot/dotfiles/scripts/backup-1password.py"
 
 # IU (work)
-alias start-iu-fe="~/IuRoot/prometheus-scripts/bash/start-frontends.sh"
-alias sync-iu-db="~/IuRoot/prometheus-scripts/bash/sync-dev-db.sh"
+alias start-iu-fe="~/IuRoot/epos-tool-athena/bash/start-frontends.sh"
+alias sync-iu-db="~/IuRoot/epos-tool-athena/bash/sync-dev-db.sh"
 
 # AWS SSO (IU IDSS) — aws-login [Dev|Non-Prod|Prod|Shared], default Non-Prod; exports AWS_PROFILE
 aws-login() {
