@@ -232,14 +232,14 @@ The plugin checks only the minisign signature, like Sparkle only the EdDSA one. 
 
 ## Packaging a Mac app for Homebrew: formula or cask
 
-| | Formula (ntfy-mac today) | Cask (planned) |
+| | Formula (ntfy-mac until 2026-11-29) | Cask (ntfy-mac since 2026-11-29) |
 |-|-|-|
 | Works with | an ad-hoc or a Developer ID build (proven) | per the research: a notarized build only, because brew quarantines cask downloads and Gatekeeper must accept the app |
 | App lives | under `opt_prefix`; the CLI is a symlink | in `/Applications` or `~/Applications`, `binary` stanza for the CLI |
 | Updates | brew owns them: the app turns Sparkle off for a Cellar or `opt` copy (`InstallChannel`) | `auto_updates true`; `brew upgrade` skips a self-updating cask whose app is the same or newer |
-| Trap | brew strips a lone top-level `.app` from a tarball: ship a sibling file next to it (ntfy-mac `LICENSE`) | a formula-to-cask migration needs a tested plan from a real formula install |
+| Trap | brew strips a lone top-level `.app` from a tarball: ship a sibling file next to it (ntfy-mac `LICENSE`) | the cask's `preflight_steps` removes the old `~/Applications` link; a migration on a machine still holding the formula is untested |
 
-Proven (Wave 1 spike): a formula with `opt_prefix` works, and the notification permission survived `brew upgrade` to a new cdhash and a new Cellar path. The cask rows come from the Wave 7 research, not from a run: verify with `/research` before building one.
+Proven (Wave 1 spike): a formula with `opt_prefix` works, and the notification permission survived `brew upgrade` to a new cdhash and a new Cellar path. The cask rows come from the Wave 7 research; the ntfy-mac cask is verified only by `brew bundle check` (Issue 3513), not by a run on a machine that held the formula.
 
 ## Notifications: permission and the time-sensitive entitlement
 
