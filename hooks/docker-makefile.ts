@@ -1003,6 +1003,47 @@ export const realWorktreeProbe: WorktreeProbe = {
   },
 };
 
+/** make's short flags that take an argument: the rest of the word, or the next word when nothing is attached. */
+const MAKE_VALUE_FLAGS = "CfIoWE";
+/** make's short flags whose optional argument may be attached: the rest of the word is theirs (`-j8`, `-Otarget`). */
+const MAKE_ATTACHED_FLAGS = "jlO";
+/** make's long options that take an argument, given as the next word or after `=`. */
+const MAKE_LONG_VALUE_FLAGS = new Set(["--directory", "--file", "--makefile", "--include-dir", "--old-file", "--assume-old", "--new-file", "--assume-new", "--what-if"]);
+
+/**
+ * The `-C` / `--directory` values and the targets among make's arguments. Directories are in order; each
+ * one is relative to the last (GNU make's order). Words after `--` are all targets.
+ */
+export function makeInvocation(args: string[]): { directories: string[]; targets: string[] } {
+  const directories: string[] = [];
+  const targets: string[] = [];
+  for (let k = 0; k < args.length; k++) {
+    const word = args[k];
+    if (word === "--") {
+      targets.push(...args.slice(k + 1));
+      break;
+    }
+    if (word.startsWith("--")) {
+      const eq = word.indexOf("=");
+      const name = eq < 0 ? word : word.slice(0, eq);
+      if (!MAKE_LONG_VALUE_FLAGS.has(name)) continue;
+      const value = eq < 0 ? (args[++k] ?? "") : word.slice(eq + 1);
+      if (name === "--directory") directories.push(value);
+    } else if (word.startsWith("-") && word.length > 1) {
+      // A cluster (`-sC dir`): read letter by letter until one claims what follows.
+      for (let c = 1; c < word.length && !MAKE_ATTACHED_FLAGS.includes(word[c]); c++) {
+        if (!MAKE_VALUE_FLAGS.includes(word[c])) continue;
+        const value = word.slice(c + 1) || (args[++k] ?? "");
+        if (word[c] === "C") directories.push(value);
+        break;
+      }
+    } else if (!word.includes("=")) {
+      targets.push(word);
+    }
+  }
+  return { directories, targets };
+}
+
 /** The reason to deny, or null. Only a factory session is judged: pass `factorySession` from FACTORY_SESSION. */
 export function longRunningInWorktree(command: string, sessionCwd: string, factorySession: boolean, probe: WorktreeProbe = realWorktreeProbe): string | null {
   if (!factorySession) return null;
@@ -1011,15 +1052,8 @@ export function longRunningInWorktree(command: string, sessionCwd: string, facto
     const tokens = unwrapWrappers(raw);
     if (tokens[0] === "factory" && tokens[1] === "slot") continue;
     if (tokens[0] === "make") {
-      let dir = cwd;
-      const targets: string[] = [];
-      for (let i = 1; i < tokens.length; i++) {
-        const t = tokens[i];
-        if (t === "-C" || t === "--directory") dir = expandPath(tokens[++i] ?? ".", cwd);
-        else if (t.startsWith("-C") && t.length > 2) dir = expandPath(t.slice(2), cwd);
-        else if (t.startsWith("--directory=")) dir = expandPath(t.slice(12), cwd);
-        else if (!t.startsWith("-") && !t.includes("=")) targets.push(t);
-      }
+      const { directories, targets } = makeInvocation(tokens.slice(1));
+      const dir = directories.reduce((from, value) => expandPath(value, from), cwd);
       const file = probe.isWorktree(dir) ? probe.readMakefile(dir) : null;
       const hit = file && targets.find((t) => targetStartsLongRunning(file, t));
       if (hit) return `make ${hit} starts a long-running container project from a worktree (${dir}).`;

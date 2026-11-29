@@ -40,7 +40,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { cpus } from "node:os";
 import { resolve } from "node:path";
-import { splitIntoCommands } from "./docker-makefile.ts";
+import { makeInvocation, splitIntoCommands } from "./docker-makefile.ts";
 
 interface HookInput {
   tool_name: string;
@@ -219,33 +219,6 @@ function resolveDir(word: string, base: string, env: Record<string, string | und
   return resolve(base, target.startsWith("~") ? (env.HOME ?? "") + target.slice(1) : target);
 }
 
-/** make's short flags that take an argument: the rest of the word, or the next word when nothing is attached. */
-const MAKE_VALUE_FLAGS = "CfIoWE";
-/** make's short flags whose optional argument may be attached: the rest of the word is theirs (`-j8`, `-Otarget`). */
-const MAKE_ATTACHED_FLAGS = "jlO";
-
-/** The values of `-C` / `--directory` among make's arguments, in order. */
-function makeDirectories(args: string[]): string[] {
-  const directories: string[] = [];
-  for (let k = 0; k < args.length; k++) {
-    const word = args[k];
-    if (word === "--") break;
-    if (word.startsWith("--")) {
-      if (word === "--directory") directories.push(args[++k] ?? "");
-      else if (word.startsWith("--directory=")) directories.push(word.slice("--directory=".length));
-    } else if (word.startsWith("-")) {
-      // A cluster (`-sC dir`): read letter by letter until one claims what follows.
-      for (let c = 1; c < word.length && !MAKE_ATTACHED_FLAGS.includes(word[c]); c++) {
-        if (!MAKE_VALUE_FLAGS.includes(word[c])) continue;
-        const value = word.slice(c + 1) || (args[++k] ?? "");
-        if (word[c] === "C") directories.push(value);
-        break;
-      }
-    }
-  }
-  return directories;
-}
-
 /**
  * The directory one test run executes in: make's `-C` / `--directory` moves it from `dir`, each one relative
  * to the last (GNU make's order). Other runners run where the segment's directory says.
@@ -253,7 +226,7 @@ function makeDirectories(args: string[]): string[] {
 function runDir(simple: string[], dir: string, env: Record<string, string | undefined>): string {
   const [program = "", ...args] = peel(simple);
   if (!["make", "gmake"].includes(basename(program))) return dir;
-  const directories = makeDirectories(args);
+  const directories = makeInvocation(args).directories;
   // A value the shell expands at run time names no path here (\0 is the tokenizer's stand-in for `$(…)`).
   if (directories.some((value) => /[$`\0]/.test(value))) return dir;
   return directories.reduce((from, value) => resolveDir(value, from, env), dir);

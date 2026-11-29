@@ -17,6 +17,7 @@ import {
   effectiveCwd,
   inspectDockerCommand,
   longRunningInWorktree,
+  makeInvocation,
   realWorktreeProbe,
   recipeOf,
   startsLongRunning,
@@ -536,6 +537,32 @@ describe("long-running containers from a worktree", () => {
     expect(judge("make up")).toContain("make up starts a long-running container project");
     expect(judge("make -C /wt e2e")).toContain("e2e");
     expect(judge("cd /wt && make wrapper")).not.toBeNull();
+  });
+
+  test("make -C is read where it is bundled, attached, repeated or long, and the chain is followed", () => {
+    const other: WorktreeProbe = {
+      isWorktree: (dir) => dir === "/wt/other",
+      readMakefile: (dir) => (dir === "/wt/other" ? MAKEFILE : null),
+    };
+    const denied = (command: string) => longRunningInWorktree(command, "/wt", true, other);
+    expect(denied("make -sC other up")).toContain("make up starts a long-running container project from a worktree (/wt/other)");
+    expect(denied("make -Cother up")).toContain("make up");
+    expect(denied("make --directory=other up")).toContain("make up");
+    expect(denied("make --directory other up")).toContain("make up");
+    expect(denied("make -C /wt -C other up")).toContain("make up");
+    expect(denied("make -j8 -C other -- up")).toContain("make up");
+    expect(denied("make -f Makefile.dev -C other up")).toContain("make up");
+    expect(denied("make -C other -C /wt up")).toBeNull();
+    expect(denied("make -sC other check")).toBeNull();
+    expect(denied("make -sC /wt up")).toBeNull();
+  });
+
+  test("makeInvocation names the -C directories in order and the targets, whatever the flags", () => {
+    expect(makeInvocation(["-sC", "../other", "up"])).toEqual({ directories: ["../other"], targets: ["up"] });
+    expect(makeInvocation(["-C", "a", "-C", "b", "t"])).toEqual({ directories: ["a", "b"], targets: ["t"] });
+    expect(makeInvocation(["--directory=a", "--file", "x.mk", "t", "VAR=1"])).toEqual({ directories: ["a"], targets: ["t"] });
+    expect(makeInvocation(["-j8", "-Cx", "t", "--", "u"])).toEqual({ directories: ["x"], targets: ["t", "u"] });
+    expect(makeInvocation(["-n", "-CCore", "check"])).toEqual({ directories: ["Core"], targets: ["check"] });
   });
 
   test("passes: a plain checkout, a session outside the factory, a run-and-exit target, a slot", () => {
