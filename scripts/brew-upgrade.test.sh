@@ -118,7 +118,10 @@ export PATH="$BIN:/usr/bin:/bin:/usr/sbin:/sbin"
 export HOME="$TMP/home"
 export BREW_SERVICE_PLISTBUDDY="$BIN/PlistBuddy"
 export BREW_UPGRADE_STAMP="$TMP/stamp/last-success"
-export BREW_UPGRADE_IDLE_SECS=2 BREW_UPGRADE_POLL_SECS=1 HOMEBREW_LOGS="$TMP/hblogs"
+# The idle window is generous: a clean run's stub writes nothing, so a 2 s window
+# fired as "stalled" whenever a loaded host was slow to schedule it. The stall
+# tests below set their own short window.
+export BREW_UPGRADE_IDLE_SECS=30 BREW_UPGRADE_POLL_SECS=1 HOMEBREW_LOGS="$TMP/hblogs"
 LOCK="$HOME/.local/state/brew-upgrade/lock"
 
 # reset: a quiet machine — nothing installed, nothing outdated, no tailscale, no
@@ -343,7 +346,9 @@ assert_eq "lock released after a failed upgrade" "$([ -e "$LOCK" ] && echo yes |
 
 echo "stalled brew upgrade"
 reset; put outdated_f jq; touch "$ST/upgrade_hang"
+export BREW_UPGRADE_IDLE_SECS=5
 start=$(date +%s); run; took=$(( $(date +%s) - start ))
+export BREW_UPGRADE_IDLE_SECS=30
 assert_eq "stalled upgrade exits 1" "$RC" 1
 assert_contains "stall is reported" "$OUT" "brew upgrade stalled"
 assert_contains "pending CLT update is named" "$OUT" "Command Line Tools update"
@@ -354,7 +359,7 @@ assert_eq "lock released after a stall" "$([ -e "$LOCK" ] && echo yes || echo no
 assert_eq "no hung brew child left behind" "$(pgrep -f "$BIN/brew upgrade" | wc -l | tr -d ' ')" 0
 reset; put outdated_f jq; touch "$ST/upgrade_hang"
 mkdir -p "$HOMEBREW_LOGS"; ( while :; do : > "$HOMEBREW_LOGS/jq.log"; sleep 0.3; done ) & feeder=$!
-start=$(date +%s); RC=0; OUT=$(BREW_UPGRADE_IDLE_SECS=3 timeout 8 /bin/bash "$SB/scripts/brew-upgrade.sh" 2>&1) || RC=$?
+start=$(date +%s); RC=0; OUT=$(BREW_UPGRADE_IDLE_SECS=4 timeout 10 /bin/bash "$SB/scripts/brew-upgrade.sh" 2>&1) || RC=$?
 kill "$feeder" 2>/dev/null; wait "$feeder" 2>/dev/null; pkill -P $$ -x sleep 2>/dev/null
 assert_not_contains "fresh Homebrew build-log writes keep the run alive" "$OUT" "brew upgrade stalled"
 rm -rf "$HOMEBREW_LOGS"
