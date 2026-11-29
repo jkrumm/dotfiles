@@ -803,7 +803,11 @@ cat > "$SABIN/op" <<'STUB'
 #!/usr/bin/env bash
 printf '%s|token=%s|account=%s|desktop=%s\n' "$*" "${OP_SERVICE_ACCOUNT_TOKEN:-}" "${OP_ACCOUNT:-}" \
   "${OP_LOAD_DESKTOP_APP_SETTINGS:-}" >> "$SA_OP_LOG"
-[[ "${SA_OP_MODE:-}" == rate ]] && { echo '[ERROR] 2026/11/29 09:00:00 Too many requests' >&2; exit 1; }
+[[ "${SA_OP_MODE:-}" == rate ]] && {
+  echo 'Using configuration at non-standard location "/tmp/op"' >&2
+  echo '[ERROR] 2026/11/29 09:00:00 Too many requests' >&2
+  exit 1
+}
 [[ "${SA_OP_MODE:-}" == hang ]] && exec sleep 30
 case "$2" in
   op://mini/new/ref) echo 'fetched-through-sa-0123' ;;
