@@ -339,6 +339,13 @@ mini_reset; printf 'queue=run\n' > "$ST/marker"; mrun
 assert_eq "unfinished marker: exit 1" "$RC" 1
 assert_eq "unfinished marker: left as it was" "$(marker)" "queue=run"
 assert_not_contains "unfinished marker: no drain" "$(log)" "queue set drain"
+mini_reset; echo $$ > "$ST/marker.lock"; mrun # a live pid: this suite's own
+assert_eq "another run holds the lock: exit 1" "$RC" 1
+assert_contains "says so" "$OUT" "another planned restart is running"
+assert_not_contains "locked: no drain" "$(log)" "queue set drain"
+assert_eq "locked: the other run's lock stays" "$(cat "$ST/marker.lock")" "$$"
+mini_reset; mrun
+absent "a finished run releases its lock" "$ST/marker.lock"
 mini_reset; touch "$ST/queue_forbidden"; mrun
 assert_eq "may not read the queue: exit 1" "$RC" 1
 assert_contains "says why" "$OUT" "cannot read the queue state"

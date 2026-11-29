@@ -262,7 +262,7 @@ hc-resume. A macOS update stays the MacBook's path (the mini refuses `REASON=upd
 
 | Step | On the mini |
 |-|-|
-| 0 | refuses and changes nothing when: sudo does not run `/sbin/shutdown -r +0` without a password (`make sudoers-install`), `com.jkrumm.restart-resume` is not loaded (`make restart-resume-setup`), an earlier restart's marker is still there, the queue state cannot be read, or a macOS update prepare is running |
+| 0 | refuses and changes nothing when: sudo does not run `/sbin/shutdown -r +0` without a password (`make sudoers-install`), `com.jkrumm.restart-resume` is not loaded (`make restart-resume-setup`), another run holds the lock, an earlier restart's marker is still there, the queue state cannot be read, or a macOS update prepare is running |
 | 1-3 | as above, run locally |
 | 4 | resume-label snapshot, then the marker `~/.local/state/planned-restart/marker` (time, reason, boot id, queue state found), then `sudo -n /sbin/shutdown -r +0` (the passwordless list, `docs/global-reference.md`) |
 | 5-6 | `scripts/restart-resume.sh` under jobrun (`com.jkrumm.restart-resume`: at login and every 15 min, a no-op without the marker): waits up to 20 min for `recovery-check` to read 0 waiting twice in a row, with the host up at least 10 min, then sets the queue back to the state found and removes the marker |

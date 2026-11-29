@@ -134,8 +134,13 @@ undrain() {
   DRAINED=0
   say "queue: $RESTORE_STATE"
 }
+LOCK="" # on the mini: held from preflight to exit, so two runs never share a drain
 on_exit() {
   local rc=$?
+  # A closed terminal must not end the trap before the queue is restored: its writes fail, and that is fine.
+  set +e
+  trap '' PIPE
+  [ -z "$LOCK" ] || rm -f "$LOCK"
   [ "$rc" -eq 0 ] && return 0
   if [ "$DRAINED" = 1 ] && [ "$RESTARTING" = 0 ]; then
     say "failed before the restart started: putting the queue back"
@@ -152,6 +157,9 @@ if [ "$ON_MINI" = 1 ]; then
   # A killed run (a tool call's timeout, a closed terminal) must read as a failure, so on_exit puts the queue back.
   trap 'exit 143' HUP INT TERM
   sudo_listed /sbin/shutdown -r +0 || die "the passwordless root list is missing: sudo does not run '/sbin/shutdown -r +0' without a password here (the owner installs it: make sudoers-install). Nothing changed"
+  mkdir -p "$(dirname "$RESTART_MARKER")" || die "cannot create $(dirname "$RESTART_MARKER"). Nothing changed"
+  /usr/bin/shlock -f "$RESTART_MARKER.lock" -p $$ || die "another planned restart is running (pid $(cat "$RESTART_MARKER.lock" 2>/dev/null), $RESTART_MARKER.lock). Nothing changed"
+  LOCK="$RESTART_MARKER.lock"
   [ ! -e "$RESTART_MARKER" ] || die "an earlier restart is not finished ($RESTART_MARKER): read make recovery-check and ~/Library/Logs/restart-resume.log. Nothing changed"
   "${LAUNCHCTL_BIN:-/bin/launchctl}" print "gui/$(id -u)/$RESUME_LABEL" >/dev/null 2>&1 \
     || die "$RESUME_LABEL is not loaded, so nothing would resume the queue after the boot: make restart-resume-setup. Nothing changed"
