@@ -33,6 +33,27 @@ there.
 The gate lives in the repo's `make check-fast`: a branch with a `feat` or `fix` commit under the product's paths and no new
 file in `.changes/unreleased/` fails, and names the command above.
 
+## A release someone wants to read
+
+A reader decides in the first two lines whether a release matters to them. So a minor or major release opens with a lead:
+one to three sentences on what the release is about for its user, written by whoever cuts it, from the fragments and
+nothing else. A patch has none, and neither has an app's unattended release. The lead is a file in
+`.changes/unreleased/` given to `changie batch <version> --header-path <file>`, which puts it under the version heading and
+consumes it. The shape:
+
+```
+## 1.23.0 - 2026-12-04
+Deploys now wait for the new container to be healthy, and a failed one says which check failed.
+
+### Added
+* `deploy --wait` returns only after the new container is healthy.
+### Fixed
+* A failed deploy names the health check that failed instead of "timeout".
+```
+
+The lead names the one or two changes most users will meet, in the product's own words, without "this release" boilerplate,
+version numbers or thanks. Within a kind, the change most users meet comes first. Run a lead through `/prose`.
+
 ## Cutting a release
 
 1. **One version source.** The version stays with the repo's tool: semantic-release from the commits, or the build script's
@@ -51,9 +72,8 @@ file in `.changes/unreleased/` fails, and names the command above.
 
 4. **A release without fragments.** An app that updates itself may release without one (the build still carries fixes);
    its notes are the one line "Maintenance release." A package, image or action does not release without one.
-5. **A major or a first release** opens with a paragraph written for it, above the fragments: what the version is and how
-   to move to it. basalt-ui's `releases/next.md` and its `release-notes` skill are the pattern; run the paragraph through
-   `/prose`.
+5. **A major or a first release** has a longer lead: what the version is and how to move to it. basalt-ui's
+   `releases/next.md` and its `release-notes` skill are the pattern.
 6. The release commit carries `[skip ci]`. A product tag is `v<semver>`; an app in a repo with other parts is
    `<app>-v<version>-<build>`.
 

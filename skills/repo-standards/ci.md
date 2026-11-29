@@ -39,12 +39,18 @@ that carries the tree of a green pull request head) and jobs a change cannot aff
    differ in length (software-factory `scripts/shard.ts`). That last job, named `ci`, `needs` every other job and is the
    one check a merge waits for.
 9. **Caches.** Key a dependency or build cache on the lockfile. A pull request run reads master's cache and saves none; a
-   master run saves (iris `.github/actions/apple`).
-10. **Tiers.** When the gate takes minutes or needs a browser or Xcode, split it: `checks: { fast: make check-fast, full:
-    make check, ci: true }`. The fast tier picks tests by the files the branch changed (agent-workflows
-    `packages/testing/src/fast-tier.ts`).
-11. **Steps off the mini.** A step that needs no Mac, secret or mini service gets `steps.<name>.remote: true`; the schema
-    page "steps" says what the step image holds. Green on `ubuntu-latest` is not the proof, the step image is.
+   master run saves (iris `.github/actions/apple`). An image build reads and writes the layer cache (rollhook `ci.yml`,
+   `cache-from: type=gha`). Before adding a cache, sum the checkout, install and cache steps of a run: under a tenth of
+   its runner-minutes, leave it, since restoring and saving a cache costs time too.
+10. **Tiers: the local tier selects, CI proves.** When the gate takes minutes or needs a browser or Xcode, split it:
+    `checks: { fast: make check-fast, full: make check, ci: true }`. The fast tier runs only what the branch's changes
+    reach (agent-workflows `packages/testing/src/fast-tier.ts`, basalt-ui `scripts/matrix-select.ts` over the import graph,
+    shutterflow `make check-changed`). CI stays the full gate, because it is the one run behind that selection; in CI skip
+    whole areas a change cannot touch (rule 7), not single tests. A docs-only lane saves little: such changes were 5 to 15
+    percent of merged pull requests where counted.
+11. **Steps off the mini.** The mini is the host Issues queue for, so every step that needs no Mac, secret or mini service
+    gets `steps.<name>.remote: true`; the schema page "steps" says what the step image holds. Green on `ubuntu-latest` is
+    not the proof, the step image is. Whether a project's steps may leave the mini is the owner's admission.
 12. **JUnit.** A check target writes JUnit files into `$FACTORY_JUNIT_DIR` when that variable is set (schema page, "Test
     results"). Without them the factory cannot measure a repo's flake rate or its failed-run minutes.
 13. **A release commit carries `[skip ci]`**, or the release triggers the gate it just passed.
