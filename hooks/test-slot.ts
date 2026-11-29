@@ -230,9 +230,14 @@ function runDir(body: string, dir: string, env: Record<string, string | undefine
   let out = dir;
   for (let k = 1; k < program.length; k++) {
     const t = program[k];
-    if (t === "-C" || t === "--directory") out = resolveDir(program[++k] ?? "", out, env);
-    else if (t.startsWith("-C")) out = resolveDir(t.slice(2), out, env);
-    else if (t.startsWith("--directory=")) out = resolveDir(t.slice("--directory=".length), out, env);
+    let value: string | undefined;
+    if (t === "-C" || t === "--directory") value = program[++k] ?? "";
+    else if (t.startsWith("-C")) value = t.slice(2);
+    else if (t.startsWith("--directory=")) value = t.slice("--directory=".length);
+    if (value === undefined) continue;
+    // \0 is the tokenizer's stand-in for `$(…)`: a value the shell expands at run time names no path here.
+    if (/[$`\0]/.test(value)) return dir;
+    out = resolveDir(value, out, env);
   }
   return out;
 }

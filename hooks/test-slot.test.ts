@@ -150,6 +150,13 @@ describe("make -C names the directory the run is booked to", () => {
     expect(run(`make -Cother check`, { cwd: root })!.command).toContain("--name 'other make check'");
   });
 
+  test("a -C value the shell expands is judged from the segment's own directory", () => {
+    const { root } = tree();
+    writeFileSync(`${root}/Makefile`, "check:\n\tfactory slot run -- bun test\n");
+    left("make -C $PWD check", { cwd: root });
+    left("make -C $(pwd) check", { cwd: root });
+  });
+
   test("a target that takes its own slot is left alone, even from a cwd without one", () => {
     const { root, other } = tree();
     writeFileSync(`${other}/Makefile`, "check:\n\tfactory slot run -- bun test\n");
