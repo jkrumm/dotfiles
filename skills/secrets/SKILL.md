@@ -137,15 +137,17 @@ op_run read "op://vault/item/field"
 - **Per-server vaults** hold server-specific secrets (DB passwords, tunnel tokens, service accounts)
 - **Common vault** holds cross-server secrets (shared API tokens, notification credentials, backup keys)
 - **Config items** (named `config`) in per-server vaults hold non-secret but sensitive values (Tailscale IPs, internal URLs, push URLs with tokens in the path)
-- **Service account items** (named `service-account`) hold the `OP_SERVICE_ACCOUNT_TOKEN` for each server
+- **Service account items** (named `service-account`) hold the `OP_SERVICE_ACCOUNT_TOKEN` for each server (the mini: §Service Accounts)
 - Field names are short (`PASSWORD`, `TOKEN`) — the item name provides context
 - Only actual secrets go in vaults. Truly public config (emails, feature flags) can be plain values in `.env.tpl`
 
 ## Service Accounts
 
 Each server has a dedicated service account with least-privilege vault access:
-- SA tokens stored in `<vault>/service-account/TOKEN`
-- On servers: `OP_SERVICE_ACCOUNT_TOKEN` in `~/.bashrc` and `~/.profile`
+- Servers: SA tokens stored in `<vault>/service-account/TOKEN`, exported as `OP_SERVICE_ACCOUNT_TOKEN` in
+  `~/.bashrc` and `~/.profile`
+- The mini differs: `make secrets-service-account` (MacBook) keeps its token as
+  `<vault>/mini-service-account-<stamp>/credential` and in the sealed cache, never in a shell profile
 - `op vault list` shows which vaults a SA can access — use this to verify
 
 ## Adding a New Secret

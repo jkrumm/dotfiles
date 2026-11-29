@@ -618,11 +618,8 @@ section_host_waste() {
   done
 }
 
-# --- Agent notes (both machines) ------------------------------------------------
-# `agent-note` (docs/remote-dev.md §Agent notes): the command is on PATH, and the path to the other machine
-# answers. Mini: the gate verb `term-ls` over ssh iumac. MacBook: the mini is linked in this machine's core.
-# A MacBook that is off or has not pulled the new gate is a host condition (WARN), never a failure.
-# The mini's 1Password service account: op under the cached token reports SERVICE_ACCOUNT (scripts/op-service-account.sh).
+# --- 1Password service account (the mini) --------------------------------------
+# op under the cached token reports SERVICE_ACCOUNT (scripts/op-service-account.sh).
 section_service_account() {
   hdr "1Password service account"
   local out rc=0
@@ -634,6 +631,10 @@ section_service_account() {
   esac
 }
 
+# --- Agent notes (both machines) ------------------------------------------------
+# `agent-note` (docs/remote-dev.md §Agent notes): the command is on PATH, and the path to the other machine
+# answers. Mini: the gate verb `term-ls` over ssh iumac. MacBook: the mini is linked in this machine's core.
+# A MacBook that is off or has not pulled the new gate is a host condition (WARN), never a failure.
 section_agent_notes() {
   hdr "Agent notes (agent-note)"
   if command -v agent-note >/dev/null 2>&1; then

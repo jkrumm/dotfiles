@@ -4185,6 +4185,7 @@ help:
 	@echo "  make secrets-seed-new       Incremental seal: read only the refs the cache lacks, keep every other value"
 	@echo "  make secrets-reseal-request Mini: raise the ONE reseal request for the refs the cache lacks (once per set; secrets-reseal-status lists them)"
 	@echo "  make secrets-backend-cache  One-time: mark this machine as the headless cache backend (mini only)"
+	@echo "  make secrets-service-account MacBook: create the mini's 1Password service account for the ref list's vaults, then seal its token"
 	@echo "  make secrets-rotate         Rotate a cached secret end to end (biometric; refuses on a detached mini)"
 	@echo "  make secrets-freshness-check    Push the secrets-cache staleness monitor once (the 300 s heartbeat does it otherwise)"
 	@echo "  make opbackup-setup             Auto-trigger the 1Password vault backup (MacBook; hourly, guarded)"
