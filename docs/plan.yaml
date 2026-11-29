@@ -277,3 +277,209 @@ rows:
         Spec first: this adds a dependency, a TCC grant and a choice with a disk cost. Research the options against their current documentation before choosing (the /research skill; nothing from memory): (a) osxphotos on the mini with the library set to Download Originals, about 94 GiB more on the internal disk, which has paged at 90 percent three times this month (docs/disk.md); (b) osxphotos with its download-missing mode, which keeps the library optimized and fetches through Photos during the export; (c) a downloader that talks to iCloud itself, on the mini or the HomeLab, which needs the Apple ID session renewed by hand and puts an Apple credential in reach of a job: a security question for the owner. State the default with the reason. Whatever is chosen: incremental (a second run copies only new and changed assets), originals plus edited versions, Live Photo pairs kept together, capture date in the path, a deleted asset is kept in the export (the export is an archive, not a mirror), bounded and off the boot path, graded by jobs-grade, a status file with counts next to the export. Write to the share with hl (S3), not through the SMB mount: a launchd job cannot read an SMB mount without a Network Volumes grant keyed on a versioned binary path (docs/storage.md "Mounts", measured 2026-11-14). Skip with exit 0 when the HomeLab is away. The toggle in Photos and the Photos permission prompt are the owner's hands: one Errand each, with what to click. Do not move, repair or delete the library, and do not sign in or out of iCloud.
       acceptance: |-
         After the first complete run the number of exported assets equals the library's count of non-trashed assets (both numbers in the ship, differences named); a second run exports zero unchanged assets; a photo taken on the phone appears in Bilder/iCloud after the next run; the export shows up in the next restic snapshot (restic ls); the mini's free space after the run is in the ship and docs/disk.md; jobs-grade lists the job; /review is clean; make check passes.
+
+  # Release notes written with the change (skills/repo-standards/release.md): a pilot, its learnings, then the other product repos.
+  - key: std-release-notes-pilot
+    repo: rollhook
+    title: "Release notes from changie fragments instead of commit subjects: the pilot of the repo-standards release flow"
+    facts:
+      why: |-
+        The owner on 2026-11-29: "we should go towards the more readable and nice and concise ... release messages. Also because ... we ... have all these AI-generated commits and commit messages that are kind of meaningless." Today every product repo builds its release text from commit subjects: rollhook's CHANGELOG.md entry 1.22.0 lists "factory: settle project.yaml findings" as a bug fix for its users. The standard that replaces this is the skill repo-standards (read ~/.claude/skills/repo-standards/SKILL.md and release.md beside it first): the lead that makes a user-visible change writes one sentence for the user as a changie fragment in the same commit, and the release publishes those sentences. rollhook adopts it first, and what does not fit here changes the standard before five more repos follow (plan rows std-release-notes-* in dotfiles).
+      what: |-
+        .changie.yaml and .changes/ (new), .releaserc.json, .github/workflows/release.yml, the Makefile's check targets with one script for the fragment gate, CHANGELOG.md, and the release section of AGENTS.md (lines 33 to 41 today). Nothing in the Go server, the action or apps/marketing.
+      change: |-
+        1. Add changie with the kinds Added, Changed, Fixed, Removed, Security.
+        2. The release keeps its trigger (workflow_dispatch with dry_run) and its version: semantic-release still reads the commits and publishes. Only the notes change source. Drop the notes generator and the changelog plugin from the plugin list (they are pinned in release.yml's npx line, not in package.json) and supply the notes from changie: batch the fragments for the resolved version, publish .changes/<version>.md as the GitHub Release body, rebuild CHANGELOG.md with changie merge, and commit .changes/ and CHANGELOG.md in the release commit, which keeps [skip ci].
+        3. The gate, in make check: a branch whose commits against origin/master include a feat or fix under the product's paths and that adds no file under .changes/unreleased/ fails, and the message names the changie command. You decide the product paths (what a user of the server image or the CLI can notice; not apps/marketing, e2e or docs).
+        4. AGENTS.md: one line where it tells a lead how to ship, with the command, and the release section rewritten for the new flow.
+        5. Write the fragments for what users can notice in the commits since v1.22.0, so the next release has notes.
+        6. After the merge run the workflow with dry_run true and read the notes it prints. If AGENTS.md does not reserve releases for the owner and at least one fragment exists, cut the release and compare the GitHub Release body with .changes/<version>.md; otherwise stop at the dry run and say so.
+      decided: |-
+        Decided: changie 1.26.0, because it is one binary for the Go, Swift, Rust and TypeScript repos that follow. Verified by running it on 2026-11-29: "changie new --kind Fixed --body '<sentence>' --interactive=false" writes .changes/unreleased/Fixed-<time>.yaml (keys kind, body, time); "changie batch 1.2.3" writes .changes/1.2.3.md ("## 1.2.3 - <date>", "### Fixed", "* <sentence>") and deletes the fragments; "changie merge" rewrites CHANGELOG.md from .changes/header.tpl.md and the version files; "changie batch --dry-run" prints and deletes nothing. Install paths: the npm package changie, Homebrew, or the action miniscruff/changie-action.
+        Decided: one version source. semantic-release computes the version; changie is always given it and never asked for "auto".
+        Decided: semantic-release concatenates the output of every generateNotes plugin (its plugin guide), so a step that prints the batched file supplies the notes. basalt-ui scripts/release-plugin.ts is a working plugin in this estate that replaces the stock notes generator; read it before writing one.
+        Decided: the sentence rules and the cases without a fragment are those of release.md; do not restate them in this repo beyond the one AGENTS.md line.
+        Yours to settle from the code: how a dry run avoids deleting fragments; how the entries up to 1.22.0 stay in CHANGELOG.md when changie merge rewrites it; how changie reaches the workflow and a lead's shell at the same pinned version; whether a release with no fragment is refused (release.md says it is, for an image).
+      not: |-
+        No change to how the version is computed, to image tags or to the release trigger. No rewriting of published entries. Do not file the signal that the skill's section "When it does not fit" asks for: plan row std-release-notes-learnings reads your ship note instead.
+      acceptance: |-
+        - A branch with a fix commit under a product path and no fragment fails make check with the changie command in the message; with a fragment it passes; a chore commit passes without one (a test of the gate script).
+        - The dry run of release.yml prints as notes the fragments' sentences grouped by kind and leaves .changes/unreleased/ as it was; the run is linked in the pull request.
+        - CHANGELOG.md still holds every entry up to 1.22.0.
+        - If a release was cut: gh release view shows a body equal to .changes/<version>.md, and make verify passes once the VPS runs the new image.
+        - The ship note has a section "Standard feedback": every line of release.md that did not fit, was wrong or was missing, each with what you did instead, and the paths of the gate script and the notes step so other repos can copy them.
+        - factory project check prints no warning and make check passes.
+
+  - key: std-release-notes-learnings
+    kind: docs
+    after: [std-release-notes-pilot]
+    after_needs: shipped
+    title: "repo-standards: fold the release-notes pilot's learnings into release.md and name rollhook's files as the reference"
+    facts:
+      why: |-
+        skills/repo-standards/release.md was written on 2026-11-29 from an audit and one local run of changie, before any repo had adopted it. rollhook was the pilot (plan row std-release-notes-pilot; find its Issue with "factory project plan dotfiles"). Four more repos adopt the flow after this row, and they read the skill as it stands then.
+      what: |-
+        skills/repo-standards/release.md, and SKILL.md or ci.md only where the pilot contradicts them.
+      change: |-
+        Read the pilot Issue's ship note, section "Standard feedback" ("factory issue show <id>"), and its merged pull request in rollhook. For each item either change release.md or say in your ship note why not. Replace the lines that describe a mechanism in general words with a pointer to rollhook's file that implements it (the fragment gate, the notes step, how old CHANGELOG entries are kept, how a dry run keeps the fragments). Keep the file under 8,000 bytes: a pointer replaces prose, it is not added to it. rules/writing-for-agents.md applies.
+      acceptance: |-
+        - Every item of the pilot's "Standard feedback" is in release.md or named as rejected with its reason in the ship note.
+        - release.md names the rollhook paths of the gate script and the notes step, and those files exist on rollhook's master.
+        - wc -c of the three files before and after is in the ship note, each at most 8,000.
+        - make check passes.
+
+  - key: std-release-notes-ntfy-mac
+    repo: ntfy-mac
+    after: [std-release-notes-learnings]
+    title: "Release notes from changie fragments, shown in the Sparkle update dialog"
+    facts:
+      why: |-
+        The owner on 2026-11-29: "we should go towards the more readable and nice and concise ... release messages. Also because ... we ... have all these AI-generated commits and commit messages that are kind of meaningless." ntfy-mac's CHANGELOG.md and GitHub Releases are commit subjects ("signing: refuse a notarized build with no provisioning profile before submitting" is not a sentence for someone who uses the app), and the update dialog very likely shows no notes at all: scripts/appcast.sh (lines 41 to 42) calls generate_appcast with --ed-key-file and --download-url-prefix and nothing for notes. That is read from the script, not observed: download the latest release's appcast.xml first and look for a description. The standard is the skill repo-standards (read ~/.claude/skills/repo-standards/SKILL.md and release.md beside it first); rollhook's merged adoption is the reference it names.
+      what: |-
+        .changie.yaml and .changes/ (new), .releaserc.json, .github/workflows/release.yml, scripts/appcast.sh and scripts/package.sh, the Makefile's check-fast with the fragment gate, CHANGELOG.md, AGENTS.md (release process, lines 63 to 76). Not the tap job's cask logic and not the app's code.
+      change: |-
+        1. Adopt the flow of release.md as rollhook did: fragments, the gate in make check-fast (product paths are yours to name: the app, the CLI and install.sh), notes from changie with semantic-release keeping the version, CHANGELOG.md from changie merge.
+        2. The same .changes/<version>.md reaches the Sparkle dialog, embedded in the appcast item. iris scripts/mac-release.sh (line 254, generate_appcast --embed-release-notes with the notes beside the archive, and the check for a description at line 260) is the working example; confirm the flag with generate_appcast -h of the Sparkle version this repo builds with.
+        3. The release commit's message in .releaserc.json (line 28) gets [skip ci], or the release starts a macOS CI run on the commit it just made.
+        4. Write the fragments for what users can notice since the last release.
+      decided: |-
+        Decided: releases stay the owner's call here (project.yaml and AGENTS.md "Release process"), so this row cuts none. Proof is a dry run and a locally generated appcast.
+        Verified on 2026-11-29 from Sparkle's documentation: an appcast item carries notes either as sparkle:releaseNotesLink or inline in its description (HTML; plain text since 2.4; markdown through sparkle:format since 2.9), and embedded notes need no separate signature under SURequireSignedFeed. Not verified: the markdown dialect, so check what the dialog renders from the version file's headings and bullets and convert to HTML if it shows them raw.
+      acceptance: |-
+        - generate_appcast run on a test archive with a notes file writes an item whose description holds the fragments' sentences; the command and the item are in the ship note.
+        - The dry run of the release workflow prints notes built from .changes/unreleased/ and leaves the fragments in place.
+        - A fix commit under a product path with no fragment fails make check-fast with the changie command in the message.
+        - CHANGELOG.md keeps its published entries; AGENTS.md describes the new flow and tells a lead to add a fragment.
+        - make check passes; the ship note says what, if anything, of release.md did not fit.
+
+  - key: std-release-notes-fpp
+    repo: free-planning-poker
+    after: [std-release-notes-learnings]
+    title: "Release notes from changie fragments: release-it keeps the version, /roadmap and the GitHub Release read the fragments' text"
+    facts:
+      why: |-
+        The owner on 2026-11-29: "we should go towards the more readable and nice and concise ... release messages. Also because ... we ... have all these AI-generated commits and commit messages that are kind of meaningless." Release 9.0.0 is coming (plan row v9-release-9) and CHANGELOG.md feeds a public page (/roadmap, apps/site/src/pages/roadmap.astro lines 4 to 11, plan row v9-site-roadmap). Today both are commit subjects through @release-it/conventional-changelog (.release-it.json lines 26 to 43), and the skill release-fpp prepends an AI summary with gh release edit to make up for it. The standard is the skill repo-standards (read ~/.claude/skills/repo-standards/SKILL.md and release.md beside it first); rollhook's merged adoption is the reference it names.
+      what: |-
+        .changie.yaml and .changes/ (new), .release-it.json, .github/workflows/release.yml, the Makefile's check-fast with the fragment gate, CHANGELOG.md, apps/site/src/pages/roadmap.astro where it parses the changelog, .claude/skills/release-fpp/SKILL.md, docs/shipping.md (section Releases), AGENTS.md (line 100), and in docs/plan.yaml the text of rows v9-release-9 and v9-site-roadmap where they describe the old flow.
+      change: |-
+        1. Adopt the flow of release.md: fragments, the gate in make check-fast (this repo's own budget for it is a 60-second median, budgets.fast in project.yaml, tighter than the standard's 90, so the gate reads git only), notes and CHANGELOG.md from changie. release-it keeps computing the version from the commits and keeps release.yml's refusals (no bump-eligible commit, a major without allow_major); it stops writing the changelog.
+        2. /roadmap keeps working on the CHANGELOG.md that changie merge writes; the entries up to 8.5.0 stay.
+        3. The skill release-fpp loses its AI summary step: the notes are already written for users. It keeps what is specific to cutting a release here.
+        4. In docs/plan.yaml, row v9-release-9: step 8 and its acceptance line "CHANGELOG.md starts with 9.0.0 as release-it wrote it" name the new flow, and its facts gain that 9.0.0, a major, opens with a paragraph written for it (release.md, "A major or a first release"). Row v9-site-roadmap: correct what it says about the changelog's shape if it is not built yet.
+      decided: |-
+        Decided: no fragments for the rewrite's past commits. Between 8.5.0 and 9.0.0 the product was rebuilt, and 9.0.0's notes are the opening paragraph that row v9-release-9 writes; fragments start with the changes after this row.
+        Decided: this row cuts no release; v9-release-9 does.
+      acceptance: |-
+        - The dry run of release.yml (dry_run true) completes, prints notes built from .changes/unreleased/ and leaves the fragments in place; the run is linked in the pull request.
+        - A fix commit under a product path with no fragment fails make check-fast with the changie command in the message, and check-fast stays inside its budget.
+        - The site build renders /roadmap from the new CHANGELOG.md with the entries up to 8.5.0 (a screenshot in the pull request).
+        - factory plan check docs/plan.yaml passes with the two rows changed.
+        - make check passes; the ship note says what, if anything, of release.md did not fit.
+
+  - key: std-release-notes-iris
+    repo: iris
+    after: [std-release-notes-learnings]
+    title: "Mac release notes from changie fragments instead of apple/ commit subjects"
+    facts:
+      why: |-
+        The owner on 2026-11-29: "we should go towards the more readable and nice and concise ... release messages. Also because ... we ... have all these AI-generated commits and commit messages that are kind of meaningless." A Mac release of Iris shows its users the subjects of the apple/ commits since the previous release: scripts/mac-release.sh (lines 226 to 243) builds them with "bun scripts/version.ts notes" and puts them into the Sparkle item (line 254, already embedded) and the GitHub Release body (lines 267 to 269). The standard is the skill repo-standards (read ~/.claude/skills/repo-standards/SKILL.md and release.md beside it first); rollhook's merged adoption is the reference it names.
+      what: |-
+        .changie.yaml and .changes/ (new), scripts/mac-release.sh, scripts/version.ts (the notes verb), scripts/release-hooks.sh only if the release job must commit, the fragment gate in make check-fast, docs/release-and-ops.md (lines 34 to 39), AGENTS.md. Not the version scheme, the tags or the TestFlight path.
+      change: |-
+        1. Fragments and the gate as release.md says; the product paths are apple/** and whatever else changes what the Mac or iOS app does for its user.
+        2. mac-release.sh takes its notes from the fragments, for the appcast item and the GitHub Release alike. A release with no fragment carries "Maintenance release."
+        3. Releases here run unattended on the mini (the poller's hook, MAC_RELEASE=1) from a commit of master, and changie batch deletes the fragments it consumed. Settle how they are consumed: the release job commits .changes/<version>.md and the deletions back to master with [skip ci], or it selects the fragments added since the previous release tag and something prunes them later. Say which and why in the ship note: shutterflow has the same question, and the standard takes your answer.
+      decided: |-
+        Decided: the version stays 0.MINOR.PATCH from scripts/version.ts with the commit count as build; changie is given the version.
+        Decided: no CHANGELOG.md is required here; the per-version file is enough unless your answer to step 3 produces one for free.
+      acceptance: |-
+        - The notes step of mac-release.sh, run alone on the current head, prints the fragments' sentences and no commit subject.
+        - The first Mac release after the merge (the poller's or make mac-release) shows those sentences in the GitHub Release body and in the description of its appcast item; both are quoted in the ship note.
+        - A fix commit under apple/ with no fragment fails make check-fast with the changie command in the message.
+        - make check passes; the ship note answers step 3 and says what, if anything, of release.md did not fit.
+
+  - key: std-release-notes-shutterflow
+    repo: shutterflow
+    after: [std-release-notes-learnings]
+    title: "Desktop update notes from changie fragments instead of git subjects"
+    facts:
+      why: |-
+        The owner on 2026-11-29: "we should go towards the more readable and nice and concise ... release messages. Also because ... we ... have all these AI-generated commits and commit messages that are kind of meaningless." Every ship that touches the desktop paths publishes an update whose notes are git subjects: scripts/publish-release.sh (lines 88 to 98) lists the subjects under apps/desktop, crates and packages since the previous release, and scripts/update-manifest.sh (lines 22 to 25) puts them into the notes field of latest.json, which the app receives (apps/desktop/src-tauri/src/updater.rs line 514 copies the body into the update state). The standard is the skill repo-standards (read ~/.claude/skills/repo-standards/SKILL.md and release.md beside it first); rollhook's merged adoption is the reference it names.
+      what: |-
+        .changie.yaml and .changes/ (new), scripts/publish-release.sh, scripts/update-manifest.sh, scripts/release-on-ship.sh only if the release job must commit, the fragment gate in make check-changed, the desktop's update prompt only if it does not show the notes, docs/engineering/deploy.md (lines 365 to 416), AGENTS.md. Not the version scheme and not the share server.
+      change: |-
+        1. Fragments and the gate as release.md says. The product paths are the DESKTOP_PATHS of docs/engineering/deploy.md (lines 391 to 393).
+        2. publish-release.sh takes the notes from the fragments; with none, the existing "Maintenance release." line stays.
+        3. Look at what the app shows the user for an update and make it show the notes if it does not: the manifest carried them all along, and nobody verified the prompt.
+        4. Releases run unattended from make deploy (release-on-ship), and changie batch deletes the fragments it consumed. If the iris row (std-release-notes-iris in dotfiles' plan) has shipped, take its answer from release.md; else settle it here the same way and say so in the ship note.
+      decided: |-
+        Decided: the version stays 0.<minor>.<commit count>; changie is given it.
+        Decided: release on ship stays automatic.
+      acceptance: |-
+        - The notes step of publish-release.sh, run alone, prints the fragments' sentences and no git subject.
+        - The first desktop release after the merge carries them in latest.json's notes field (quoted in the ship note), and a screenshot shows the update prompt with them.
+        - A fix commit under a desktop path with no fragment fails make check-changed with the changie command in the message.
+        - make check passes; the ship note says what, if anything, of release.md did not fit.
+
+  - key: std-release-notes-basalt-ui
+    repo: basalt-ui
+    after: [std-release-notes-learnings, "basalt-ui:rc-release"]
+    after_needs: shipped
+    title: "Release notes after 3.0.0: a changie fragment with each user-visible change feeds releases/next.md"
+    facts:
+      why: |-
+        The owner on 2026-11-29: "we should go towards the more readable and nice and concise ... release messages. Also because ... we ... have all these AI-generated commits and commit messages that are kind of meaningless." basalt-ui already publishes hand-written notes: packages/basalt-ui/releases/next.md, written by the skill release-notes, and make release refuses a missing or stale file (docs/release.md lines 17 to 24). But the skill writes them at release time from the commit list, and 2.29.0 to 3.0.0 was more than two thousand commits. After 3.0.0 releases are small and frequent, and the lead that made a change knows its effect on an app better than a later reading of its subject. The standard is the skill repo-standards (read ~/.claude/skills/repo-standards/SKILL.md and release.md beside it first); rollhook's merged adoption is the reference it names.
+      what: |-
+        .changie.yaml and .changes/ (new, scoped to packages/basalt-ui), the fragment gate in make check-fast, .claude/skills/release-notes/SKILL.md, scripts/release.sh and scripts/release-plugin.ts where they read next.md, docs/release.md, AGENTS.md (lines 163 to 172).
+      change: |-
+        1. A change under packages/basalt-ui that an app or its agent can notice (a component, a prop, a token, a lint rule, the CLI, a shipped rule or skill) adds a fragment; the gate in make check-fast enforces it for feat and fix commits there.
+        2. The skill release-notes builds the release's notes from the fragments and adds the opening paragraph only for a major. make release keeps refusing a release without notes.
+        3. One notes file per release stays the single text for the GitHub Release, packages/basalt-ui/CHANGELOG.md and npm. Whether that file stays releases/next.md or becomes changie's .changes/<version>.md is yours to settle; say which in docs/release.md.
+      decided: |-
+        Decided: semantic-release through scripts/release-plugin.ts keeps the version and the publish.
+        Decided: this row cuts no release.
+      acceptance: |-
+        - A fix commit under packages/basalt-ui with no fragment fails make check-fast with the changie command in the message; a commit outside the package passes without one.
+        - make release-dry prints notes built from the fragments and leaves them in place.
+        - docs/release.md and AGENTS.md describe the flow; the skill no longer reads the commit list for a minor or patch.
+        - make check passes; the ship note says what, if anything, of release.md did not fit.
+
+  # Every merge goes live by itself (skills/repo-standards/SKILL.md, Makefile contract).
+  - key: std-linewatch-deploy
+    repo: linewatch
+    title: "make deploy puts origin/master live on the mini and make version reads the live sha"
+    facts:
+      why: |-
+        In every other service a merge goes live in the same piece of work. Here make deploy only prints a recipe (Makefile lines 300 to 303), project.yaml says deploy mode none, and the app ships when someone runs make up in an up-to-date master checkout of the main clone: a merged fix once stayed undeployed until then (AGENTS.md lines 78 to 89). The contract is the skill repo-standards (~/.claude/skills/repo-standards/SKILL.md, "Makefile contract").
+      what: |-
+        The Makefile (deploy, version, up, guard-deploy), the launchd plist and launch script of com.jkrumm.linewatch-app as far as the release location changes, project.yaml, mini-services.yaml if a path in it moves, AGENTS.md section Deploy. The collector, heartbeat and watchdog agents keep their own setup targets.
+      change: |-
+        1. make deploy releases origin/master, whatever checkout it is called from (a lead calls it from a linked worktree, where make up rightly refuses), and returns when /health answers from the new version. It must not depend on the main clone being clean or on its branch: release into a directory per sha and switch the service to it, as agent-workflows does (its AGENTS.md line 69 and Makefile deploy), with the previous release kept for a rollback.
+        2. make version prints the commit sha that serves :7731.
+        3. project.yaml: deploy mode make, target mini with verify make verify, hold 0m, each with its reason beside it.
+        4. AGENTS.md says how a merge goes live now and names what stays manual (a change under collector/ still needs its setup target, unless you can fold it into deploy cheaply).
+      decided: |-
+        Decided: the database stays where it is; a release switch never moves or copies it.
+        Decided: the heartbeat and watchdog must not alert for a normal deploy; if the restart is long enough to trip them, say so and name the fix rather than widening their thresholds.
+      acceptance: |-
+        - From a linked worktree make deploy puts origin/master live, make version prints that sha and make verify passes.
+        - A deploy of a commit that fails its health check leaves the previous version serving (a test or a recorded run).
+        - The heartbeat and watchdog jobs stay green through the deploy and for an hour after.
+        - factory project check prints no warning and make check passes.
+
+  - key: std-ntfy-mac-project-yaml
+    repo: ntfy-mac
+    kind: chore
+    title: "project.yaml: clear the three lint warnings and say what CI does for a repo that ships by push"
+    facts:
+      why: |-
+        factory project check prints three warnings here: "project.yaml:1:39: a comment cites software-factory docs/design.md, which does not exist", "project.yaml:9:7: ship[0].paths is retired", and "project.yaml:13:1: leads is set to 1 with no reason beside it". The comment on checks also says CI runs the full gate on the PR head, but the repo ships by push, so no pull request exists: CI runs after the push and gates nothing (skill repo-standards, ~/.claude/skills/repo-standards/SKILL.md, "project.yaml: the open choices").
+      what: |-
+        project.yaml only.
+      change: |-
+        1. The header cites software-factory docs/project.md.
+        2. ship is "- { via: push }".
+        3. leads: look for a resource two leads would collide on that the factory does not already serialise (a fixed port, one install path, one LaunchAgent label in make check or the tests; xcodebuild is not one, the shared Apple slot serialises it). If there is one, keep 1 with that reason on the line. If there is none, delete the line.
+        4. The comment on checks says a lead runs check-fast and CI runs the full gate after the push.
+      acceptance: |-
+        factory project check prints "ok: project.yaml" with no warning, and the ship note says which way step 3 went and why.
