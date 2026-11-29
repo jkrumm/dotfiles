@@ -683,6 +683,7 @@ _setup-appearance-sync:
 # `^ssh-` anchor silently drops any key carrying options.
 authorized-keys:
 	@mkdir -p "$(HOME)/.ssh"; chmod 700 "$(HOME)/.ssh"
+	@BACKEND=$$(tr -d '[:space:]' < "$(HOME)/.config/secrets/backend" 2>/dev/null || echo ""); \
 	SOURCES="$(DOTFILES_DIR)/config/ssh/authorized_keys"; \
 	IUMAC=0; \
 	if [ "$$BACKEND" = "cache" ]; then \
@@ -945,10 +946,9 @@ logs: ## Bounded tail of the dotfiles-owned agent logs, then exit
 		[ -f "$$f" ] && { echo "== $$f"; tail -n 40 "$$f"; } || true; \
 	done
 
-deploy: ## Converge this machine onto the tracked config (wraps setup; nothing to ship); refuses inside a linked worktree; 
+deploy: ## Converge this machine onto the tracked config (wraps setup; nothing to ship); refuses inside a linked worktree
 	@bash $(DOTFILES_DIR)/scripts/deploy-guard.sh $(DOTFILES_DIR)
 	@$(MAKE) --no-print-directory setup
-	@BACKEND=$$(tr -d '[:space:]' < "$(HOME)/.config/secrets/backend" 2>/dev/null || echo ""); \
 
 .PHONY: host-ready
 host-ready: ## Read-only, sub-second: a launchd-born herdr-core answers (the one prerequisite of a lead; the factory's admission gate, project.yaml `doctor`)
