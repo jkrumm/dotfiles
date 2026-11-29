@@ -1073,11 +1073,13 @@ watch_errand() { # <errand> <terminal> <text>
 # One line into the asking terminal, delivered as any note is (agent-note: only a terminal that takes notes, spooled
 # while it works, never a bare shell). rc 0 sent or spooled, 2 no core to ask (no try counted), 1 refused.
 send_terminal() { # <terminal> <message>
-  local self=mini line rc=0
+  local self=mini line rc=0 to=()
+  if command -v timeout >/dev/null 2>&1; then to=(timeout 15)
+  elif command -v gtimeout >/dev/null 2>&1; then to=(gtimeout 15); fi
   [[ "$1" =~ $TERM_ID_RE ]] || return 1
   [[ "$MAC_HOST" != local ]] || self=macbook
   line="$(printable "$2" | tr '\r\n\t' '   ' | head -c 1300)"
-  HC_TERMINAL_ID='' "$AGENT_NOTE" "$self:$1" "ask-human result, data from the MacBook: $line" </dev/null >/dev/null 2>&1 || rc=$?
+  HC_TERMINAL_ID='' ${to[@]+"${to[@]}"} "$AGENT_NOTE" "$self:$1" "ask-human result, data from the MacBook: $line" </dev/null >/dev/null 2>&1 || rc=$?
   case "$rc" in 0 | 75) return 0 ;; 69) return 2 ;; *) return 1 ;; esac
 }
 

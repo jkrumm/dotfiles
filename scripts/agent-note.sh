@@ -131,6 +131,7 @@ cmd_drain() { # <addr>  (detached) send the spool in order once the terminal is 
       rm -f "$d/$f"
       continue
     fi
+    core_ready || return 0 # the spool stays for the next note's drainer
     state="$(term_state "$addr")"
     if state_ready "$state" && send_now "$addr" "$(cat "$d/$f")"; then
       rm -f "$d/$f"
@@ -145,13 +146,16 @@ cmd_drain() { # <addr>  (detached) send the spool in order once the terminal is 
 
 # Any hc call auto-starts a core when none answers, and a client-started one has no keychain: ask first
 # (scripts/lib/core-up.sh). A named session (HC_SESSION) is the caller's own scratch core.
-require_core() {
+core_ready() {
   [ -z "${HC_SESSION:-}" ] || [ "$HC_SESSION" = default ] || return 0
   local self
   self="$(readlink -f "${BASH_SOURCE[0]}" 2>/dev/null || printf '%s' "${BASH_SOURCE[0]}")"
   # shellcheck source=lib/core-up.sh
-  . "$(dirname "$self")/lib/core-up.sh" || return 0
-  core_up && return 0
+  . "$(dirname "$self")/lib/core-up.sh" || { CORE_UP_WHY="scripts/lib/core-up.sh is missing"; return 1; }
+  core_up
+}
+require_core() {
+  core_ready && return 0
   RC=69
   die "no core up on this machine: $CORE_UP_WHY"
 }

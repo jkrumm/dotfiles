@@ -1064,9 +1064,10 @@ esac
 STUB
 cat >"$TMP/an" <<STUB
 #!/usr/bin/env bash
-AGENT_NOTE_HOME="$ANH" AGENT_NOTE_SELF=mini HC_SESSION="\${AN_SESSION-scratch}" NC_BIN=false exec bash "$HERE/agent-note.sh" "\$@"
+AGENT_NOTE_HOME="$ANH" AGENT_NOTE_SELF=mini HC_SESSION="\${AN_SESSION-scratch}" NC_BIN="\${AN_NC:-false}" PS_BIN="$TMP/ps" exec bash "$HERE/agent-note.sh" "\$@"
 STUB
-chmod +x "$ANH/.local/bin/hc" "$TMP/an"
+printf '#!/bin/sh\necho "    1 /x/herdr-core --hc-launchd --x"\n' >"$TMP/ps"
+chmod +x "$ANH/.local/bin/hc" "$TMP/an" "$TMP/ps"
 TSTATE="$TMP/state-term"; TQ="$TSTATE/human-queue"
 aht() { XDG_STATE_HOME="$TSTATE" HUMAN_QUEUE_AGENT_NOTE="$TMP/an" TERM_SENT="$SENT" bash "$AH" "$@"; }
 t1="$(HC_TERMINAL_ID=t9ab aht ask "from a session")"
@@ -1093,8 +1094,14 @@ t5="$(HC_TERMINAL_ID=t9ab aht ask "while the core is down")"
 AN_SESSION='' aht resolve "$t5" --as "done" >/dev/null
 for _ in 1 2 3 4 5 6; do AN_SESSION='' aht reap >/dev/null; done
 assert_eq "terminal: no core up, nothing sent and no try spent" "0/no" "$(grep -c . "$SENT")/$([[ -e "$TQ/$t5.notified" ]] && echo yes || echo no)"
-aht reap >/dev/null
+AN_SESSION='' AN_NC=true aht reap >/dev/null
 assert_eq "terminal: sent once the core is back" "1" "$(grep -c . "$SENT")"
+: >"$SENT"
+# A lost program keeps the label but reports no agent state: a bare shell is never typed into.
+sed -i '' 's/"get t9sh") .*;;/"get t9sh") echo '"'"'{"labels":{"jk.notes":"accept"},"status":null}'"'"' ;;/' "$ANH/.local/bin/hc"
+t6="$(HC_TERMINAL_ID=t9sh aht ask "from a crashed session")"
+aht resolve "$t6" --as "done" >/dev/null
+assert_eq "terminal: label without an agent state, nothing typed" "0" "$(grep -c . "$SENT")"
 
 # An Errand the factory holds: the terminal hears its end through a watch file.
 WFX="$TMP/watch-factory"
