@@ -23,6 +23,10 @@ set -euo pipefail
 #   - its Errand carries a `--check` (`needed`) that stays true only while a ref is
 #     still missing, so the request closes itself once the cache has the ref — however
 #     that happened.
+#   - a personal (tkrumm) ref needs nobody: `request` reads it with `secrets-run read`,
+#     which fetches a ref its cache lacks through the mini's service account and keeps it.
+#     Only what that could not fetch (the work account, a vault not served, the rate
+#     limit) is asked for. `status` and `needed` stay offline.
 #
 # Usage:
 #   scripts/secrets-reseal-request.sh [request]   raise the request if refs are missing
@@ -41,6 +45,8 @@ STATE_DIR="${SECRETS_RESEAL_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/sec
 LAST_KEY_FILE="$STATE_DIR/last-key"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ASK_HUMAN="${SECRETS_RESEAL_ASK_HUMAN:-$HERE/ask-human.sh}"
+SECRETS_RUN="${SECRETS_RESEAL_SECRETS_RUN:-$HERE/secrets-run}"
+BACKEND_MARKER="${SECRETS_RESEAL_BACKEND_MARKER:-$HOME/.config/secrets/backend}"
 # The check runs later on the mini from the factory, not from this checkout (a worktree
 # may be gone by then): name the canonical copy.
 CHECK_SCRIPT="${SECRETS_RESEAL_CHECK_SCRIPT:-\$HOME/SourceRoot/dotfiles/scripts/secrets-reseal-request.sh}"
@@ -109,6 +115,26 @@ print_missing() {
   done
 }
 
+# Reads each missing personal ref through secrets-run (the service account, cache backend
+# only: on the MacBook a read would raise the biometric prompt) and drops what it kept from
+# the set. Values go to /dev/null; secrets-run's own message names why a ref was not read.
+fetch_personal() {
+  local i err keep=() keep_acct=()
+  [[ "$(tr -d '[:space:]' < "$BACKEND_MARKER" 2>/dev/null || true)" == cache ]] || return 0
+  for ((i = 0; i < ${#MISSING[@]}; i++)); do
+    if [[ "${MISSING_ACCT[$i]}" == tkrumm ]]; then
+      if err=$(OP_ACCOUNT=tkrumm "$SECRETS_RUN" read "${MISSING[$i]}" 2>&1 >/dev/null); then
+        echo "  ✓ ${MISSING[$i]}: read through the mini's service account and kept"
+        continue
+      fi
+      echo "  ! ${MISSING[$i]}: not read through the service account — $(printf '%s' "$err" | grep -m 1 . || true)"
+    fi
+    keep+=("${MISSING[$i]}"); keep_acct+=("${MISSING_ACCT[$i]}")
+  done
+  MISSING=(${keep[@]+"${keep[@]}"})
+  MISSING_ACCT=(${keep_acct[@]+"${keep_acct[@]}"})
+}
+
 # --- subcommands -------------------------------------------------------------
 cmd_status() {
   if ((${#MISSING[@]} == 0)); then
@@ -126,6 +152,7 @@ cmd_needed() {
 }
 
 cmd_request() {
+  fetch_personal
   mkdir -p "$STATE_DIR"
   local last=""
   [[ -f "$LAST_KEY_FILE" ]] && last="$(cat "$LAST_KEY_FILE")"

@@ -782,6 +782,102 @@ assert_contains "help: a --help after -- reaches the command" "arg=--help" "$out
 # an unknown verb is still an error
 if "$SHIM" bogus >/dev/null 2>&1; then bad "help: unknown verb must still fail"; else ok "help: unknown verb still fails"; fi
 
+# === service-account read-through: a personal miss is read once and kept ====================
+# A throwaway repo of its own (the cases above must keep their cache as it is): a cache with a
+# value and two service-account tokens (the newest must be used), a headless.refs naming the
+# served vaults, and an op stub on PATH that records every call with the env it saw.
+SAREPO="$TESTREPO/sa"; SABIN="$TESTREPO/sa-bin"; SA_OP_LOG="$TESTREPO/sa-op.log"
+mkdir -p "$SAREPO/cache" "$SABIN"
+SA_TOKEN='ops_harness-token-newest'
+jq -n --arg tok "$SA_TOKEN" \
+  '{"op://mini/have/it":"cached-value-0123",
+    "op://mini/mini-service-account-20261101000000/credential":"ops_harness-token-older",
+    "op://mini/mini-service-account-20261129000000/credential":$tok,
+    "_seeded_at":"2026-07-15T00:00:00Z"}' \
+  | sops --encrypt --age "$RECIPIENT" --input-type json --output-type json /dev/stdin \
+      > "$SAREPO/cache/secrets.enc.json"
+printf '%s\n' '# refs' 'op://mini/have/it' '  op://Other Vault/x/y' \
+  'op://mini/mini-service-account-20261129000000/credential' > "$SAREPO/headless.refs"
+touch -t 202611010000 "$SAREPO/cache/secrets.enc.json"
+cat > "$SABIN/op" <<'STUB'
+#!/usr/bin/env bash
+printf '%s|token=%s|account=%s|desktop=%s\n' "$*" "${OP_SERVICE_ACCOUNT_TOKEN:-}" "${OP_ACCOUNT:-}" \
+  "${OP_LOAD_DESKTOP_APP_SETTINGS:-}" >> "$SA_OP_LOG"
+[[ "${SA_OP_MODE:-}" == rate ]] && { echo '[ERROR] 2026/11/29 09:00:00 Too many requests' >&2; exit 1; }
+case "$2" in
+  op://mini/new/ref) echo 'fetched-through-sa-0123' ;;
+  op://mini/run/ref) echo 'fetched-for-run-4567' ;;
+  'op://Other Vault/x/y') echo 'other-vault-value-89' ;;
+  op://mini/par/*) echo "parallel-${2##*/}-value" ;;
+  op://mini/multi/line) printf 'line-one\nline-two\n' ;;
+  *) echo "[ERROR] 2026/11/29 09:00:00 \"$2\" isn't an item" >&2; exit 1 ;;
+esac
+STUB
+chmod +x "$SABIN/op"
+sarun() { PATH="$SABIN:$PATH" SA_OP_LOG="$SA_OP_LOG" SECRETS_PRIVATE_REPO="$SAREPO" SOPS_AGE_KEY_FILE="$AGE_KEY_FILE" "$SHIM" "$@"; }
+opcalls() { local n=0; [[ -f "$SA_OP_LOG" ]] && n=$(grep -c . "$SA_OP_LOG"); echo "$n"; }
+sa_has() { jq -e --arg k "$1" 'has($k)' "$SAREPO/cache/secrets.enc.json" >/dev/null 2>&1; }
+SA_MTIME=$(stat -f '%m' "$SAREPO/cache/secrets.enc.json")
+
+out=$(sarun read op://mini/new/ref 2>"$TESTREPO/sa.err"); rc=$?
+assert_eq "sa: a missed personal ref is returned" "fetched-through-sa-0123" "$out"
+assert_eq "sa: … with exit 0" "0" "$rc"
+assert_eq "sa: … after exactly one op call" "1" "$(opcalls)"
+assert_contains "sa: op ran under the newest token" "token=$SA_TOKEN|" "$(cat "$SA_OP_LOG")"
+assert_contains "sa: op saw no OP_ACCOUNT and no desktop app" "account=|desktop=false" "$(cat "$SA_OP_LOG")"
+if sa_has op://mini/new/ref; then ok "sa: the ref is kept in the cache"; else bad "sa: the ref is kept in the cache"; fi
+assert_eq "sa: the cache keeps its mtime (age gates measure the last complete reseal)" "$SA_MTIME" "$(stat -f '%m' "$SAREPO/cache/secrets.enc.json")"
+assert_eq "sa: no lock or temp file is left beside the cache" "secrets.enc.json secrets.enc.json.lock" "$(cd "$SAREPO/cache" && echo *)"
+assert_eq "sa: the cache stays 0600" "600" "$(stat -f '%Lp' "$SAREPO/cache/secrets.enc.json")"
+out=$(sarun read op://mini/new/ref 2>/dev/null)
+assert_eq "sa: a second read returns the kept value" "fetched-through-sa-0123" "$out"
+assert_eq "sa: … and calls op zero times" "1" "$(opcalls)"
+assert_eq "sa: the other values survive the write" "cached-value-0123" "$(sarun read op://mini/have/it 2>/dev/null)"
+assert_eq "sa: _seeded_at is unchanged" "2026-07-15T00:00:00Z" \
+  "$(SOPS_AGE_KEY_FILE="$AGE_KEY_FILE" sops --decrypt --input-type json --output-type json "$SAREPO/cache/secrets.enc.json" | jq -r ._seeded_at)"
+assert_eq "sa: a served vault with a space in its name" "other-vault-value-89" "$(sarun read 'op://Other Vault/x/y' 2>/dev/null)"
+
+before=$(opcalls)
+err=$(OP_ACCOUNT=careerpartner sarun read op://mini/new/ref 2>&1 >/dev/null); rc=$?
+assert_eq "sa: a missed work ref exits 1" "1" "$rc"
+assert_contains "sa: … and names the work account" "careerpartner is the work account" "$err"
+err=$(sarun read op://elsewhere/a/b 2>&1 >/dev/null); rc=$?
+assert_eq "sa: a vault not served exits 1" "1" "$rc"
+assert_contains "sa: … and says so" "vault 'elsewhere' is not served" "$err"
+err=$(sarun read op://Private/a/b 2>&1 >/dev/null)
+assert_contains "sa: the Private vault is never served" "vault 'Private' is not served" "$err"
+assert_eq "sa: the work account and unserved vaults call op zero times" "$before" "$(opcalls)"
+err=$(SA_OP_MODE=rate sarun read op://mini/rate/x 2>&1 >/dev/null); rc=$?
+assert_eq "sa: a rate-limited read exits 1" "1" "$rc"
+assert_contains "sa: … and names the rate limit" "rate limit" "$err"
+err=$(sarun read op://mini/dead/x 2>&1 >/dev/null); rc=$?
+assert_eq "sa: a dead item exits 1" "1" "$rc"
+assert_contains "sa: … and passes op's reason on" "isn't an item" "$err"
+err=$(sarun read op://mini/multi/line 2>&1 >/dev/null); rc=$?
+assert_eq "sa: a multi-line value is refused" "1" "$rc"
+for k in op://mini/rate/x op://mini/dead/x op://mini/multi/line; do
+  if sa_has "$k"; then bad "sa: a failed read keeps nothing ($k)"; else ok "sa: a failed read keeps nothing ($k)"; fi
+done
+assert_not_contains "sa: no message carries the token" "$SA_TOKEN" "$err"
+
+printf 'NEWKEY=op://mini/run/ref\n' > "$TESTREPO/sa.env.tpl"
+out=$(sarun run --env-file="$TESTREPO/sa.env.tpl" -- sh -c '[ "$NEWKEY" = fetched-for-run-4567 ] && echo match' 2>/dev/null)
+assert_eq "sa: run injects a ref read through the service account" "match" "$out"
+if sa_has op://mini/run/ref; then ok "sa: run keeps it too"; else bad "sa: run keeps it too"; fi
+printf 'A=op://mini/new/ref\nB=op://mini/dead/y\n' > "$TESTREPO/sa-bad.env.tpl"
+err=$(sarun run --env-file="$TESTREPO/sa-bad.env.tpl" -- true 2>&1); rc=$?
+assert_eq "sa: run still fails closed on a ref neither source has" "1" "$rc"
+assert_contains "sa: … naming the service account's reason" "Service account: op read through the service account failed" "$err"
+
+# Writers in parallel: the lock serializes them, so every one of them is kept.
+pids=()
+for n in 1 2 3 4; do sarun read "op://mini/par/p$n" >/dev/null 2>&1 & pids+=("$!"); done
+for p in "${pids[@]}"; do wait "$p"; done
+kept=0
+for n in 1 2 3 4; do sa_has "op://mini/par/p$n" && kept=$((kept + 1)); done
+assert_eq "sa: four parallel writers are all kept (the lock serializes them)" "4" "$kept"
+assert_eq "sa: … and the cache still decrypts" "parallel-p3-value" "$(sarun read op://mini/par/p3 2>/dev/null)"
+
 # --- summary -----------------------------------------------------------------
 echo
 echo "  $pass passed, $fail failed"

@@ -47,13 +47,29 @@ esac
 STUB
 chmod +x "$T/ask-human.sh"
 
+# secrets-run stub: a ref listed in fetchable.refs is "read through the service account": it is
+# added to the cache's keys and the call is logged; any other ref fails as secrets-run would.
+cat > "$T/secrets-run" <<'STUB'
+#!/usr/bin/env bash
+T="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+printf '%s %s\n' "${OP_ACCOUNT:-}" "$2" >> "$T/sr.log"
+if grep -qxF -- "$2" "$T/fetchable.refs" 2>/dev/null; then
+  jq --arg k "$2" '. + {($k): "ENC[x]"}' "$T/repo/cache/secrets.enc.json" > "$T/c.new" && mv "$T/c.new" "$T/repo/cache/secrets.enc.json"
+  echo "value-never-printed"; exit 0
+fi
+echo "✗ ref not in cache: $2 (account tkrumm); service account: vault 'x' is not served" >&2; exit 1
+STUB
+chmod +x "$T/secrets-run"
+echo cache > "$T/backend"
+
 req() {  # runs the script under test against the fake repo; sets OUT / RC
   OUT="$(SECRETS_PRIVATE_REPO="$T/repo" SECRETS_RESEAL_STATE_DIR="$T/state" SECRETS_RESEAL_ASK_HUMAN="$T/ask-human.sh" \
+    SECRETS_RESEAL_SECRETS_RUN="$T/secrets-run" SECRETS_RESEAL_BACKEND_MARKER="$T/backend" \
     SECRETS_RESEAL_CHECK_SCRIPT="/canonical/secrets-reseal-request.sh" bash "$REQ" "$@" 2>&1)"
   RC=$?
 }
 asks()  { local n; n=$(grep -c "^ask" "$T/calls.log" 2>/dev/null || true); echo "${n:-0}"; }
-reset() { rm -f "$T/calls.log" "$T/open.keys" "$T/state/last-key"; : > "$T/open.keys"; }
+reset() { rm -f "$T/calls.log" "$T/open.keys" "$T/state/last-key" "$T/sr.log" "$T/fetchable.refs"; : > "$T/open.keys"; }
 cache_with() {  # keys of the sealed cache (values are irrelevant: only keys are read)
   printf '%s\n' "$@" | jq -R . | jq -s 'map({(.): "ENC[x]"}) | add + {"_seeded_at":"x","sops":{}}' > "$T/repo/cache/secrets.enc.json"
 }
@@ -165,6 +181,41 @@ out="$(macrun)"; rc=$?
 assert_eq "10. checkout holding the ref (despite a failed pull): runs" "0" "$rc"
 assert_contains "10. a failed pull is announced, not fatal" "pull failed" "$out"
 assert_contains "10. and runs the incremental seal" "make secrets-seed-new" "$(cat "$mac/hc.log")"
+
+# --- 11. a missing personal ref is fetched through the service account: no request --------
+reset; refs "op://mini/a/one" "op://mini/new/personal"; rm -f "$T/repo/headless.iu.refs"
+cache_with "op://mini/a/one"
+printf '%s\n' "op://mini/new/personal" > "$T/fetchable.refs"
+req
+assert_eq "11. a missing personal ref raises no request" "0" "$(asks)"
+assert_contains "11. it was read through the service account" "read through the mini's service account and kept" "$OUT"
+assert_contains "11. the cache now holds it" "op://mini/new/personal" "$(jq -r 'keys[]' "$T/repo/cache/secrets.enc.json")"
+assert_contains "11. nothing left to request" "nothing to request" "$OUT"
+case "$OUT" in *value-never-printed*) bad "11. the value is never printed" "$OUT" ;; *) ok "11. the value is never printed" ;; esac
+req status; assert_eq "11. status is clean afterwards" "0" "$RC"
+
+# --- 12. a missing work ref raises one request, and is never read through secrets-run ------
+reset; refs "op://mini/a/one"; iu_refs "op://Athena/work/ref"
+cache_with "op://mini/a/one"
+req
+assert_eq "12. a missing work ref raises one request" "1" "$(asks)"
+assert_contains "12. naming the work account" "account careerpartner" "$(grep '^ask' "$T/calls.log")"
+assert_eq "12. secrets-run was never called for it" "" "$(cat "$T/sr.log" 2>/dev/null)"
+
+# --- 13. a personal ref the service account cannot read is still requested --------------------
+reset; refs "op://mini/a/one" "op://elsewhere/b/c"; rm -f "$T/repo/headless.iu.refs"
+cache_with "op://mini/a/one"
+req
+assert_eq "13. an unfetchable personal ref falls back to one request" "1" "$(asks)"
+assert_contains "13. and says why it was not read" "not served" "$OUT"
+assert_contains "13. the request names it" "op://elsewhere/b/c" "$(grep '^ask' "$T/calls.log")"
+
+# --- 14. off the cache backend nothing is read (on the MacBook a read is biometric) ----------
+reset; refs "op://mini/a/one" "op://mini/new/personal"; cache_with "op://mini/a/one"
+printf '%s\n' "op://mini/new/personal" > "$T/fetchable.refs"
+echo op > "$T/backend"; req; echo cache > "$T/backend"
+assert_eq "14. op backend: secrets-run is not called" "" "$(cat "$T/sr.log" 2>/dev/null)"
+assert_eq "14. op backend: the request is raised as before" "1" "$(asks)"
 
 echo; echo "  $pass passed, $fail failed"
 [[ $fail -eq 0 ]]

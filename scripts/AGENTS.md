@@ -6,9 +6,9 @@ The shim, the accounts and the edit guardrail for `secrets-run` are in the root 
 
 - **`op` (MacBook)** — passthrough to live `op`, biometric, native redaction.
 - **`cache` (mini)** — resolves each ref from one SOPS+age cache decrypted in
-  memory, injecting only the template's declared keys. No plaintext on disk, no
-  network, fails closed on a missing ref. **A direct `op read` on the mini HANGS**
-  on a biometric prompt no one can answer.
+  memory, injecting only the template's declared keys. No plaintext on disk. A miss
+  goes to the service account (below); what it cannot serve fails closed and names why.
+  **A direct `op read` on the mini HANGS** on a biometric prompt no one can answer.
 
 `make secrets-seed` reads `dotfiles-private/headless.refs` (+ `headless.iu.refs`),
 resolves every ref through 1Password in one biometric pass, and reseals.
@@ -26,7 +26,7 @@ resolves every ref through 1Password in one biometric pass, and reseals.
   the last COMPLETE reseal; the plain `make secrets-seed` stays the full pass. The
   hourly opbackup reseal runs `--new-only` when only the refs list moved.
 - **Agents ask for a reseal through `make secrets-reseal-request` (mini), never by
-  hand.** It lists the refs in `headless.refs`/`headless.iu.refs` that the cache has
+  hand.** Personal refs it reads through `secrets-run` first and asks for none it kept. It lists the refs in `headless.refs`/`headless.iu.refs` that the cache has
   no key for (keys are plaintext in SOPS-JSON: no decrypt, no `op`), raises ONE
   request per missing-ref set (key `secrets-reseal-<hash of the set>`, so asking
   again is a no-op and a changed set replaces the old request), names the exact refs
@@ -38,7 +38,7 @@ resolves every ref through 1Password in one biometric pass, and reseals.
   `mini-service-account-<stamp>` item, lists its ref and runs the incremental seal. The token rests only
   in 1Password and the sealed cache; no expiry. Vault access is immutable: a new vault means the target
   again, then revoking the old account. `make doctor` on the mini proves `op user get --me` under it.
-  `secrets-run` still reads the cache, never this token.
+  `secrets-run` reads a tkrumm ref the cache lacks in those vaults with it and keeps the value (design.md D16).
 - **One unreachable account does not stop the other.** If an account cannot sign in,
   or none of its vaults exist on the machine sealing (careerpartner on
   the MacBook), the seed seals the reachable account's refs plus the unreachable

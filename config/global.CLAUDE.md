@@ -131,7 +131,8 @@ A MacBook command goes through `ask-human ask … --cmd` in an auto-run form (no
 `op_account_for_cwd` / `op_run` resolve the account from cwd (`tkrumm` in
 `~/SourceRoot/`, `careerpartner` in `~/IuRoot/`); skills call the helper, never
 bare `op`. **Never `op read`/`op run` on the mini** — it hangs on a biometric
-prompt; use `secrets-run`. Model and guardrails: `AGENTS.md` §Secrets; ops via
+prompt; use `secrets-run` (a personal ref its cache lacks is read through the
+mini's service account and kept). Model and guardrails: `AGENTS.md` §Secrets; ops via
 `/secrets`.
 Apple developer team (certificates, ASC/APNs keys, App Groups, a new app's portal steps): skill `apple-signing`.
 

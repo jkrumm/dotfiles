@@ -50,7 +50,7 @@ Agents run on the mini and outlive the MacBook. The stack is Tailscale (reach), 
 
 ## Secrets
 
-Two 1Password accounts: `tkrumm` (personal, `~/SourceRoot/`) and `careerpartner` (work, `~/IuRoot/`). Always pass `--account`; `op_account_for_cwd` and `op_run` in `config/zsh/secrets.zsh` resolve it from the cwd. `secrets-run` is a drop-in `op` shim whose backend differs per machine (`~/.config/secrets/backend`, injected each session by `hooks/machine-role.ts`): `op` on the MacBook, a SOPS+age cache on the mini that fails closed on a missing ref.
+Two 1Password accounts: `tkrumm` (personal, `~/SourceRoot/`) and `careerpartner` (work, `~/IuRoot/`). Always pass `--account`; `op_account_for_cwd` and `op_run` in `config/zsh/secrets.zsh` resolve it from the cwd. `secrets-run` is a drop-in `op` shim whose backend differs per machine (`~/.config/secrets/backend`, injected each session by `hooks/machine-role.ts`): `op` on the MacBook, a SOPS+age cache on the mini. A personal ref that cache lacks, in a vault of `headless.refs`, is read once through the mini's 1Password service account and kept; any other miss fails closed and names why.
 
 ```bash
 secrets-run read op://vault/item/field
@@ -58,7 +58,7 @@ secrets-run run [--env-file=<tpl>]... -- <cmd>
 ```
 
 - Never export `ANTHROPIC_API_KEY`: Claude Code then bills API credits instead of the Max subscription.
-- A ref the cache lacks: `make secrets-reseal-request`, never a hand-written ask. The seed, reseal rules and 1Password traps: `scripts/AGENTS.md` §Secrets.
+- A ref the cache lacks: a personal one needs nothing (the first `secrets-run read` fetches and keeps it); a work-account ref, or one the service account cannot read: `make secrets-reseal-request`, never a hand-written ask. The seed, reseal rules and 1Password traps: `scripts/AGENTS.md` §Secrets.
 - Any edit to `scripts/secrets-run` is the sole secret path on the mini, so it takes `make secrets-test`, `make secrets-lint` (shellcheck), `design.md` and `security-review.md` updated in the same change, and an adversarial `/review`.
 - The data half (`headless.refs`, the encrypted cache, `.sops.yaml`, ACL and serve declarations) lives in `~/SourceRoot/dotfiles-private`. Operations: skill `/secrets`.
 

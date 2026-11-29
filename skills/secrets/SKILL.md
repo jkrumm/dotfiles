@@ -39,7 +39,7 @@ age-encrypted, `op://`-keyed **cache** through **secrets-run** — a drop-in `op
 
 | Backend | Machine | Behavior |
 |-|-|-|
-| `cache` | Mac mini (headless) | decrypts the offline cache (`dotfiles-private/cache/secrets.enc.json`); no `op`, no network, no prompt |
+| `cache` | Mac mini (headless) | decrypts the cache (`dotfiles-private/cache/secrets.enc.json`), no prompt; a personal ref it lacks is read once through the mini's service account and kept |
 | `op` | MacBook (human present) | passes through to live biometric `op` |
 
 Same app code + same `op://` refs on both; only the marker differs. A SessionStart hook injects
@@ -50,7 +50,12 @@ the active backend into context each session. **On the mini, never call `op` dir
 the tiering boundary: only **T0/T1** refs belong there; the seed **refuses `op://Private/*`** (name
 + UUID) and T2/prod. To add a consumer: append its tpl's `op://` refs → `make secrets-seed`.
 
-- **A new ref the cache lacks → `make secrets-reseal-request`** (mini). It lists the missing refs, raises
+- **A new personal ref needs nothing.** `secrets-run read`/`run`/`export` on the mini read a tkrumm ref the cache
+  lacks, in a vault of `headless.refs`, through the mini's service account and add it to the cache (the next read is
+  offline). A miss it cannot serve exits 1 naming the case: the work account, a vault not served, the rate limit
+  (1,000 reads an hour per token), no token (`make secrets-service-account` on the MacBook).
+- **A work ref the cache lacks → `make secrets-reseal-request`** (mini). It reads the missing personal refs through
+  the service account first and asks for none of them. For the rest it lists the missing refs, raises
   ONE request per missing-ref set (nothing when none are missing), names the refs and accounts, and
   runs `make secrets-seed-new` — the incremental seal: one `op` read per new ref, every other value
   kept, an unreachable account kept at its old values and named (exit 3). `make secrets-reseal-status`
