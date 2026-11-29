@@ -163,7 +163,7 @@ if [[ -r ${XDG_CONFIG_HOME:-$HOME/.config}/secrets/backend ]] \
   }
 
   # The orchestrator's factory bearer (software-factory: "The orchestrator has its own principal"), or nothing.
-  # Silent when the ref is not in the offline cache (dotfiles-private/headless.refs, `make secrets-seed`): the
+  # Silent when the ref is neither cached nor readable through the mini's service account: the
   # session then keeps the owner token the `factory` CLI resolves itself, as before.
   _claude_orchestrator_token() {
     secrets-run read op://mini/software-factory/FACTORY_ORCHESTRATOR_TOKEN 2>/dev/null

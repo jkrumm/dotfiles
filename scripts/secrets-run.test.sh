@@ -804,6 +804,7 @@ cat > "$SABIN/op" <<'STUB'
 printf '%s|token=%s|account=%s|desktop=%s\n' "$*" "${OP_SERVICE_ACCOUNT_TOKEN:-}" "${OP_ACCOUNT:-}" \
   "${OP_LOAD_DESKTOP_APP_SETTINGS:-}" >> "$SA_OP_LOG"
 [[ "${SA_OP_MODE:-}" == rate ]] && { echo '[ERROR] 2026/11/29 09:00:00 Too many requests' >&2; exit 1; }
+[[ "${SA_OP_MODE:-}" == hang ]] && exec sleep 30
 case "$2" in
   op://mini/new/ref) echo 'fetched-through-sa-0123' ;;
   op://mini/run/ref) echo 'fetched-for-run-4567' ;;
@@ -814,7 +815,8 @@ case "$2" in
 esac
 STUB
 chmod +x "$SABIN/op"
-sarun() { PATH="$SABIN:$PATH" SA_OP_LOG="$SA_OP_LOG" SECRETS_PRIVATE_REPO="$SAREPO" SOPS_AGE_KEY_FILE="$AGE_KEY_FILE" "$SHIM" "$@"; }
+sarun() { PATH="$SABIN:$PATH" SA_OP_LOG="$SA_OP_LOG" SECRETS_PRIVATE_REPO="$SAREPO" SOPS_AGE_KEY_FILE="$AGE_KEY_FILE" \
+  SECRETS_RUN_STATE_DIR="$TESTREPO/sa-state" "$SHIM" "$@"; }
 opcalls() { local n=0; [[ -f "$SA_OP_LOG" ]] && n=$(grep -c . "$SA_OP_LOG"); echo "$n"; }
 sa_has() { jq -e --arg k "$1" 'has($k)' "$SAREPO/cache/secrets.enc.json" >/dev/null 2>&1; }
 SA_MTIME=$(stat -f '%m' "$SAREPO/cache/secrets.enc.json")
@@ -855,6 +857,18 @@ assert_eq "sa: a dead item exits 1" "1" "$rc"
 assert_contains "sa: … and passes op's reason on" "isn't an item" "$err"
 err=$(sarun read op://mini/multi/line 2>&1 >/dev/null); rc=$?
 assert_eq "sa: a multi-line value is refused" "1" "$rc"
+before=$(opcalls)
+err=$(sarun read op://mini/dead/x 2>&1 >/dev/null); rc=$?
+assert_eq "sa: a dead item read again fails offline" "$before" "$(opcalls)"
+assert_contains "sa: … naming the remembered reason" "remembered for 900s" "$err"
+assert_eq "sa: … with exit 1" "1" "$rc"
+SECRETS_RUN_SA_MISS_TTL=0 sarun read op://mini/dead/x >/dev/null 2>&1
+assert_eq "sa: SECRETS_RUN_SA_MISS_TTL=0 tries again" "$((before + 1))" "$(opcalls)"
+t0=$SECONDS
+err=$(SA_OP_MODE=hang SECRETS_RUN_SA_TIMEOUT=2 sarun read op://mini/hang/x 2>&1 >/dev/null); rc=$?
+assert_eq "sa: a hanging op is bounded (exit 1)" "1" "$rc"
+assert_contains "sa: … and named as a timeout" "timed out after 2s" "$err"
+if (( SECONDS - t0 < 15 )); then ok "sa: … within the bound"; else bad "sa: … within the bound" "took $((SECONDS - t0))s"; fi
 for k in op://mini/rate/x op://mini/dead/x op://mini/multi/line; do
   if sa_has "$k"; then bad "sa: a failed read keeps nothing ($k)"; else ok "sa: a failed read keeps nothing ($k)"; fi
 done

@@ -123,7 +123,7 @@ fetch_personal() {
   [[ "$(tr -d '[:space:]' < "$BACKEND_MARKER" 2>/dev/null || true)" == cache ]] || return 0
   for ((i = 0; i < ${#MISSING[@]}; i++)); do
     if [[ "${MISSING_ACCT[$i]}" == tkrumm ]]; then
-      if err=$(OP_ACCOUNT=tkrumm "$SECRETS_RUN" read "${MISSING[$i]}" 2>&1 >/dev/null); then
+      if err=$(OP_ACCOUNT=tkrumm SECRETS_RUN_SA_MISS_TTL=0 "$SECRETS_RUN" read "${MISSING[$i]}" 2>&1 >/dev/null); then
         echo "  ✓ ${MISSING[$i]}: read through the mini's service account and kept"
         continue
       fi
