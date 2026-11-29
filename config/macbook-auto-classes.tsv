@@ -8,7 +8,7 @@
 # `biometric` = the command raises a 1Password prompt, so the gate runs it only on an unlocked screen (exit 75 otherwise,
 # the request stays pending). `active` = the command opens something on the screen, so the gate runs it only while the MacBook
 # is in use: unlocked and input within IUMAC_GATE_ACTIVE_MAX seconds (exit 75 otherwise, nothing runs). Several rows may share a class (variants of one shape). Add a row only for a shape that
-# repeats with no refusal; never sudo, a restart or shutdown, the deploy gate's release, a recursive delete, hc server/hc update
+# repeats with no refusal; never sudo, a restart or shutdown, a recursive delete, hc server/hc update
 # (scripts/iumac-gate.test.sh fails on a template that holds one).
 # A row reaches the MacBook with the next `dotfiles-sync`.
 secrets-seed	cd ~/SourceRoot/dotfiles && hc run --timeout <N> 'make secrets-seed'	biometric	1200

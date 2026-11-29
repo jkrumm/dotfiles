@@ -91,4 +91,4 @@ An interactive `claude` session (Sonnet) started with `hc run` in this worktree,
 | After a question on Colima, answered from the root's Host topics row | adds `colima`, the file the agent opened itself |
 | Never reached | `docs/symlink-map.md` (a pointer target, read only on demand) |
 
-Trial tasks in the same session, answered from the new layout without hints: the steps to add a service to the Kuma door and the rule against editing generated monitors (`kuma-door/AGENTS.md`), the Colima restart rule (`colima/AGENTS.md`) and the cost of editing `scripts/ask-human.sh` (root §Machines & remote dev, then `scripts/AGENTS.md` §Deploy gate pins). Nothing was missing.
+Trial tasks in the same session, answered from the new layout without hints: the steps to add a service to the Kuma door and the rule against editing generated monitors (`kuma-door/AGENTS.md`), the Colima restart rule (`colima/AGENTS.md`) and the cost of editing `scripts/ask-human.sh` (root §Machines & remote dev). Nothing was missing.
