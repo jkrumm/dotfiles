@@ -40,7 +40,7 @@ brew "b2-tools"
 # Limit max battery charge on Apple silicon (MacBook only — see `make batt-setup`)
 brew "batt"
 # Forward ntfy notifications to macOS Notification Center (own tap; MacBook service)
-brew "jkrumm/tap/ntfy-mac"
+cask "jkrumm/tap/ntfy-mac"
 # Powerful, enterprise-ready, open source web server with automatic HTTPS
 brew "caddy"
 # Container runtimes on MacOS (and Linux) with minimal setup
