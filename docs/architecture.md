@@ -208,6 +208,7 @@ the weatherorb session workflow.
 | `com.jkrumm.software-factory` | software-factory | KeepAlive (:7793, loopback; the Console on :7795, loopback, same process — read-only plus the owner's answer verbs, never starts a session; door `factory.test` / `https://factory.<DEV_DOMAIN>`, `config/Caddyfile`) — the factory server (`factory` CLI) from a release dir `~/.software-factory/releases/<sha>`, started through its `scripts/launch.sh` (`secrets-run`, fails closed) |
 | `com.jkrumm.homebridge` | home | KeepAlive — Homebridge for Apple Home, installed by `make homebridge` in the home repo |
 | `com.jkrumm.factory-door` | software-factory | KeepAlive (:8796, loopback, tailscale serve in front) — the alert door, same release dir as the factory server; files Issues over the socket, holds no token of the factory |
+| `com.jkrumm.software-factory-drill` | software-factory | Sunday 04:30 — `jobrun` (`--every 604800 --timeout 7200`) runs `make drill` in the software-factory main checkout: five failure cases on the scratch project, some of which kill and roll back the live factory server; a failed case files a signal (`software-factory/docs/operations.md` §The weekly drill). Installed by its `make drill-setup`, log `~/Library/Logs/software-factory-drill.log` |
 | `com.jkrumm.vps-pg-backup` | vps | 03:15 daily — mini Postgres to the HomeLab, ends with a restore drill (`vps/docs/mini-postgres.md`) |
 | `com.iu.prometheus-epos-token` | IuRoot (epos-tool-athena) | 300s |
 | `com.iu.prometheus-conduktor-token` | IuRoot | 21600s |
