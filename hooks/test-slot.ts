@@ -23,7 +23,8 @@
  *   - the session is already inside a slot (`FACTORY_SLOT_ACTIVE`);
  *   - the command already calls `factory slot run` or `agw` (`agw check` takes its own slot);
  *   - the project's Makefile or package.json already says `slot run` or `agw check`
- *     (software-factory's `make test` and the like).
+ *     (software-factory's `make test` and the like). The project is the directory the run
+ *     executes in, make's `-C` included; that directory also names the slot.
  *
  * Fail open: no `factory` binary on PATH (the MacBook, CI) or an unparseable payload means
  * the command runs as written. A factory server that is down is handled by `factory slot run`
@@ -191,8 +192,7 @@ export function rewrite(
   const simples = splitIntoCommands(command);
   if (simples.some(takesOwnSlot)) return null;
 
-  const runner = simples.map(testRunner).find((r): r is string => r !== null);
-  if (!runner) return null;
+  if (!simples.some((simple) => testRunner(simple) !== null)) return null;
 
   const segments = splitChain(command);
   if (segments && segments.length > 1) return rewriteSegments(segments, opts);
@@ -207,8 +207,9 @@ export function rewrite(
     body = cd[2];
     dir = resolveDir(cd[1], opts.cwd, opts.env);
   }
-  if (existsSync(dir) && projectHasSlot(dir)) return null;
-  return { command: prefix + slotWrap(body, dir, runner, opts.cores), runner };
+  const run = needsSlot(body, dir, opts.env);
+  if (!run) return null;
+  return { command: prefix + slotWrap(body, run.dir, run.runner, opts.cores), runner: run.runner };
 }
 
 /** Where `cd <word>` leads from `base`; `cd -` is unknown, so the directory stays. */
@@ -216,6 +217,60 @@ function resolveDir(word: string, base: string, env: Record<string, string | und
   const target = word.replace(/^["']|["']$/g, "");
   if (target === "-") return base;
   return resolve(base, target.startsWith("~") ? (env.HOME ?? "") + target.slice(1) : target);
+}
+
+/** make's short flags that take an argument: the rest of the word, or the next word when nothing is attached. */
+const MAKE_VALUE_FLAGS = "CfIoWE";
+/** make's short flags whose optional argument may be attached: the rest of the word is theirs (`-j8`, `-Otarget`). */
+const MAKE_ATTACHED_FLAGS = "jlO";
+
+/** The values of `-C` / `--directory` among make's arguments, in order. */
+function makeDirectories(args: string[]): string[] {
+  const directories: string[] = [];
+  for (let k = 0; k < args.length; k++) {
+    const word = args[k];
+    if (word === "--") break;
+    if (word.startsWith("--")) {
+      if (word === "--directory") directories.push(args[++k] ?? "");
+      else if (word.startsWith("--directory=")) directories.push(word.slice("--directory=".length));
+    } else if (word.startsWith("-")) {
+      // A cluster (`-sC dir`): read letter by letter until one claims what follows.
+      for (let c = 1; c < word.length && !MAKE_ATTACHED_FLAGS.includes(word[c]); c++) {
+        if (!MAKE_VALUE_FLAGS.includes(word[c])) continue;
+        const value = word.slice(c + 1) || (args[++k] ?? "");
+        if (word[c] === "C") directories.push(value);
+        break;
+      }
+    }
+  }
+  return directories;
+}
+
+/**
+ * The directory one test run executes in: make's `-C` / `--directory` moves it from `dir`, each one relative
+ * to the last (GNU make's order). Other runners run where the segment's directory says.
+ */
+function runDir(simple: string[], dir: string, env: Record<string, string | undefined>): string {
+  const [program = "", ...args] = peel(simple);
+  if (!["make", "gmake"].includes(basename(program))) return dir;
+  const directories = makeDirectories(args);
+  // A value the shell expands at run time names no path here (\0 is the tokenizer's stand-in for `$(…)`).
+  if (directories.some((value) => /[$`\0]/.test(value))) return dir;
+  return directories.reduce((from, value) => resolveDir(value, from, env), dir);
+}
+
+/**
+ * Where the first test run in `body` that takes no slot of its own executes, with its runner; null when
+ * every test run takes its own. A slot run nested in the wrapper reuses its slot, so wrapping a mix is safe.
+ */
+function needsSlot(body: string, dir: string, env: Record<string, string | undefined>): { dir: string; runner: string } | null {
+  for (const simple of splitIntoCommands(body)) {
+    const runner = testRunner(simple);
+    if (runner === null) continue;
+    const target = runDir(simple, dir, env);
+    if (!existsSync(target) || !projectHasSlot(target)) return { dir: target, runner };
+  }
+  return null;
 }
 
 function slotWrap(body: string, dir: string, runner: string, cores: number): string {
@@ -360,15 +415,13 @@ function rewriteSegments(
     const body = text.trim();
     const cd = CD_ONLY.exec(body);
     if (cd) dir = resolveDir(cd[1], dir, opts.env);
-    const runner = splitIntoCommands(body)
-      .map(testRunner)
-      .find((r): r is string => r !== null);
-    if (!runner || (existsSync(dir) && projectHasSlot(dir))) {
+    const run = needsSlot(body, dir, opts.env);
+    if (!run) {
       parts.push(text + sep);
       continue;
     }
-    first ??= runner;
-    parts.push(lead + slotWrap(body, dir, runner, opts.cores) + trail + sep);
+    first ??= run.runner;
+    parts.push(lead + slotWrap(body, run.dir, run.runner, opts.cores) + trail + sep);
   }
   return first ? { command: parts.join(""), runner: first } : null;
 }
