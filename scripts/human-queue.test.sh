@@ -1020,6 +1020,9 @@ assert_not_contains "file-roots: the new row stays out" "Private" "$(cat "$FJK/f
 out="$(HUMAN_QUEUE_CONSENT_INPUT="$TMP/answer" fcons grant file-roots 2>&1)"
 assert_contains "file-roots: the second prompt names what is new" "New since your last grant:" "$out"
 assert_contains "file-roots: the second grant takes the new row" "Private" "$(cat "$FJK/file-roots.consent")"
+sed -i '' '/^Private/d' "$FROOTS"
+fcons grant file-roots </dev/null >/dev/null 2>&1
+assert_not_contains "file-roots: a dropped row is forgotten at the next grant run" "Private" "$(cat "$FJK/file-roots.consent")"
 fcons revoke file-roots >/dev/null 2>&1
 assert_eq "file-roots: revoke removes the consent" "no" "$([[ -e "$FJK/file-roots.consent" ]] && echo yes || echo no)"
 assert_contains "file-roots: revoke again is said, not an error" "was not granted" "$(fcons revoke file-roots 2>&1)"

@@ -140,6 +140,12 @@ class Serve:
                 self.note("root", name)
                 return lexical, real
             ungranted = name
+        # A granted root that is not there (the inbox before the first put, an unmounted volume) has no identity to match.
+        for name, _mode, granted in self.listed():
+            root = self.expand(name)
+            if granted and not os.path.exists(root) and (lexical == root or lexical.startswith(root + os.sep)):
+                self.note("root", name)
+                raise Stop("notfound", "the granted folder %s is not there on the MacBook" % name, 1)
         if ungranted is not None:
             self.note("root", ungranted)
             raise Stop("notgranted", "the owner has not granted the root " + ungranted)

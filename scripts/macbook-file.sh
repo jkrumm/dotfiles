@@ -105,8 +105,8 @@ with tarfile.open(sys.argv[1]) as tar:
 }
 
 cmd_put() {
-  local into="" src parent name
-  local items=() tar_args=()
+  local into="" src name
+  local items=()
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --into) [[ -n "${2:-}" ]] || bad_usage "--into takes a folder below the inbox"; into="$2"; shift 2 ;;
@@ -119,14 +119,19 @@ cmd_put() {
   case "$into" in *$'\n'*) die "a folder name cannot hold a newline" ;; esac
   for src in "${items[@]}"; do
     [[ -e "$src" ]] || die "no such file or folder: $src"
-    parent="$(cd "$(dirname "$src")" && pwd)"
     name="$(basename "$src")"
     case "$name" in . | .. | /) die "name the file or folder itself, not $src" ;; esac
-    tar_args+=(-C "$parent" "./$name")
   done
   work="$(mktemp -d "${TMPDIR:-/tmp}/macbook-file.XXXXXX")"
-  # -h: a link is sent as what it points at (the MacBook accepts files and folders only). No AppleDouble entries.
-  COPYFILE_DISABLE=1 tar --no-xattrs --exclude .DS_Store -h -cf "$work/tar" "${tar_args[@]}" || die "could not pack the files"
+  # dereference: a symbolic or hard link is sent as the file it stands for (the MacBook accepts files and folders only,
+  # and tar would send the second name of a hard-linked file as a link).
+  python3 -I -c '
+import os, sys, tarfile
+with tarfile.open(sys.argv[1], "w", dereference=True) as tar:
+    for src in sys.argv[2:]:
+        tar.add(src, arcname=os.path.basename(os.path.abspath(src)),
+                filter=lambda m: None if os.path.basename(m.name) == ".DS_Store" else m)
+' "$work/tar" "${items[@]}" || die "could not pack the files"
   { printf '%s\n' "$into"; cat "$work/tar"; } | gate file-put "$work/out"
   cat "$work/out"
 }

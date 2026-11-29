@@ -682,7 +682,12 @@ consent_grant_files() { # <dialog flag>
   rows="$(file_root_rows)"
   [[ -n "$rows" ]] || die "no rows in $FILE_ROOTS"
   new="$(file_roots_new)"
-  if [[ -z "$new" ]]; then echo "  file-roots is already granted"; return 0; fi
+  if [[ -z "$new" ]]; then
+    # A row the list dropped is forgotten here (less access needs no click), so adding it back asks again.
+    printf '%s\n' "$rows" | write_consent "$FILE_CONSENT"
+    echo "  file-roots is already granted"
+    return 0
+  fi
   if [[ -f "$FILE_CONSENT" ]]; then since=$'\nNew since your last grant:\n'"$(file_roots_shown <<<"$new")"$'\n'; fi
   body="File roots
 

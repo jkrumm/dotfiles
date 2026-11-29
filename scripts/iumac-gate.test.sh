@@ -969,6 +969,21 @@ assert_eq "...nothing was written outside the inbox" "no" "$([ -e "$FH/Inbox/x" 
 mf ls Inbox/mini
 assert_contains "the inbox is readable" "Inbox/mini/Prüfung 1.txt" "$MOUT"
 
+mkdir -p "$MINI/send/links"
+printf 'one\n' >"$MINI/send/links/a.txt"
+ln "$MINI/send/links/a.txt" "$MINI/send/links/b.txt"
+ln -s a.txt "$MINI/send/links/c.txt"
+: >"$MINI/send/links/.DS_Store"
+mf put send/links
+assert_eq "put: hard and symbolic links on the mini arrive as files" "0/one/one/one" "$MRC/$(cat "$FH/Inbox/mini/links/a.txt")/$(cat "$FH/Inbox/mini/links/b.txt")/$(cat "$FH/Inbox/mini/links/c.txt")"
+assert_eq "put: no .DS_Store" "no" "$([ -e "$FH/Inbox/mini/links/.DS_Store" ] && echo yes || echo no)"
+mv "$FH/Downloads" "$FH/Downloads.away"
+printf 'Downloads\tread\n' >>"$ROOTS"; cp "$ROOTS" "$FH/.config/jk/file-roots.consent"
+fgate file-ls $'Downloads\n'
+assert_eq "a granted folder that is not there: rc 1" "1" "$FRC"
+assert_contains "...says it is missing, not outside" "reason: notfound: the granted folder Downloads is not there" "$FERR"
+mv "$FH/Downloads.away" "$FH/Downloads"
+
 # A hostile sender: a tar built by hand.
 evil() { # <member name> <file|link>
   python3 -I -c '
