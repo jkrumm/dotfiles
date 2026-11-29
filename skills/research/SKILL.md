@@ -20,11 +20,12 @@ Reach for `agw research` for a question that needs several sources; for one page
    - `citations` — `[{ claim, url, confidence }]`, each key claim tied to a source, carrying the researching agent's `high` | `medium` | `low` confidence in that specific claim
    - `sources` — deduplicated list of all URLs consulted
    - `unverified` — `[{ topic, url, reason }]`, things the run could NOT confirm against a source (unreachable, paywalled, thin). Empty on a clean run.
+   - `unanswered` — `string[]`, the parts of the question the report does not answer (never researched, budget ran out, no source could be read); `[]` when every part has an answer
    - `status` (`ok` | `partial`), `warnings`, `grounding`
 
-   **Read `confidence` and `unverified` before passing a claim on.** A citation only means the agent tied that claim to that URL — it is not proof the page supports it. Treat `low` confidence and anything in `unverified` as a lead to check, not a fact; for a crisp value (version number, EOL date, API signature) where the report names a primary source, opening that source directly is a cheap confirmation.
+   **Read `confidence`, `unverified` and `unanswered` before passing a claim on.** A citation only means the agent tied that claim to that URL — it is not proof the page supports it. Treat `low` confidence and anything in `unverified` as a lead to check, not a fact; `unanswered` lists what the report never settled; for a crisp value (version number, EOL date, API signature) where the report names a primary source, opening that source directly is a cheap confirmation.
 
-   **`output.status` / `warnings` / `grounding`:** `output.status: "partial"` means the run finished with gaps — the `warnings` array says which, and `grounding` is the code-computed check of citations against fetched pages (`citations` vs `grounded`, `pagesRetrieved` vs `pagesFailed`), not the model's opinion. Treat a partial result as leads. When the run `failed`, `error.message` says why.
+   **`output.status` / `warnings` / `grounding`:** `status: "ok"` means the citations are grounded, not that every part of the question was answered: check `unanswered` too. `output.status: "partial"` means the run finished with gaps — the `warnings` array says which, and `grounding` is the code-computed check of citations against fetched pages (`citations` vs `grounded`, `pagesRetrieved` vs `pagesFailed`), not the model's opinion. Treat a partial result as leads. When the run `failed`, `error.message` says why.
 
 **Never answer from memory when research fails.** Say it failed (quote the exit code and `error`) and, if the question matters, retry once or look the primary source up directly.
 
