@@ -150,6 +150,14 @@ describe("make -C names the directory the run is booked to", () => {
     expect(run(`make -Cother check`, { cwd: root })!.command).toContain("--name 'other make check'");
   });
 
+  test("-C bundled with other short flags names the directory too", () => {
+    const { root, other } = tree();
+    writeFileSync(`${other}/Makefile`, "check:\n\tbun test\n");
+    writeFileSync(`${root}/Makefile`, "check:\n\tfactory slot run -- bun test\n");
+    expect(run(`make -sC ${other} check`, { cwd: root })!.command).toContain("--name 'other make check'");
+    expect(run(`make -s -C${other} check`, { cwd: root })!.command).toContain("--name 'other make check'");
+  });
+
   test("a -C value the shell expands is judged from the segment's own directory", () => {
     const { root } = tree();
     writeFileSync(`${root}/Makefile`, "check:\n\tfactory slot run -- bun test\n");
