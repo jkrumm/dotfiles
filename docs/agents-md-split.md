@@ -26,7 +26,7 @@ The root `AGENTS.md` was 55,764 bytes against the 12,000-byte budget of `rules/w
 | 184-191 | 1285 | Want / Command table (terminal, rd, janitor, event record, sidebar) | `docs/remote-dev.md` |
 | 192-218 | 2751 | Commands take a repo name; facts to hold (core restart, core-up, ssh iumac, never ssh mini claude, core env, Full Disk Access) | `docs/remote-dev.md`; guardrails also in root §Machines & remote dev |
 | 219-230 | 1323 | human-queue | `docs/remote-dev.md` §human-queue; root keeps the `ask-human ask` line |
-| 231-238 | 841 | IuRoot deploy-gate pins | removed 2026-11-29 with the gate (its notice went too) |
+| 231-238 | 841 | IuRoot deploy-gate pins | the dotfiles pin notice was removed 2026-11-29 (last in `3accc0d^`). The IuRoot deploy gate is live: LaunchAgent `com.iu.prometheus-dashboard-autodeploy`, its installed copy in `~/.local/libexec/prometheus-deploy-gate` stays while that agent loads it. It pins nothing while the release dialog is off; restore the notice from `3accc0d^` before the dialog is turned on again. |
 | 239-242 | 204 | /remote-dev and herdr pointers | root §Machines & remote dev |
 | 243-262 | 1085 | Dev-server doors | `config/AGENTS.md` §Dev-server doors |
 | 263-283 | 1635 | Service registry (mini) | `config/mini/AGENTS.md` |

@@ -75,3 +75,7 @@ A breach that exists today is recorded once on the entry: `debt: { <rule>: <plan
 when it is allowed (a dev stack that mirrors production). A field whose breach is gone FAILs as stale: delete it. Build-tool targets
 that call docker sit in the `debt:` list at the foot of `config/mini/services.yaml`. A private repo's breaches stay in its own
 `mini-services.yaml`. `make mini-ps` and `mini-registry debt` print the list; fixing a row means deleting its field.
+
+## Removing an installed directory
+
+Before deleting a directory installed on the mini (`~/.local/libexec/…`, `~/.local/state/…`), find what loads it: `launchctl print gui/$(id -u)/<label>` shows the `program` and `arguments`, and `~/Library/LaunchAgents` holds the plists. A repo saying a gate is gone does not prove no agent runs it: a live gate was removed that way once.
