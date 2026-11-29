@@ -82,8 +82,8 @@ holds state with no viewer attached. How it runs, updates, grants: `docs/herdr-c
   dialog nobody sees. `make tcc-probe` proves it, including who macOS holds responsible for the core and every holder (`docs/tcc.md`).
 - **A core restart loses no process; a lost program is replaced by a shell.** `hooks/hc-session-label.ts` labels a Claude terminal
   (`jk.claude.session`, `jk.claude.config`) and `com.jkrumm.hc-resume` (`make hc-resume-setup`) types `claude --resume <id>`
-  under that account into the kept shell. Model, effort and the `c` launcher's env are not restored; shells, servers and the
-  in-flight turn are lost.
+  under that account into the kept shell, with `--model` and `--effort` taken from the terminal's argv. The `c` launcher's env is
+  not restored; shells, servers and the in-flight turn are lost. A terminal labelled `factory.key` is never typed into: the factory resumes it.
 - **Janitor and recorder.** `com.jkrumm.hc-reap` (`make hc-reap-setup`, every 30 min → `rd reap`, log
   `~/Library/Logs/hc-reap.log`) closes terminals of finished agents. `com.jkrumm.hc-events` (`make hc-events-setup`) appends the
   core's event stream to `~/.local/share/herdr-events/YYYY-MM-DD.jsonl`, with a gap marker on `missed` or a core restart.
@@ -1029,8 +1029,7 @@ Facts to hold:
 
 - **A core restart or update keeps every terminal; a reboot or `kill -9` does not.** Kept terminals (`keep`) come back as
   shells, and `com.jkrumm.hc-resume` (mini only) types `claude --resume <id>` under the right account from the
-  `jk.claude.*` labels, only where the foreground is positively a login shell (model, effort and the turn in flight are
-  lost). Core updates are `make herdr-core-update` (the official `hc update`, by hand in a quiet window; it can end programs
+  `jk.claude.*` labels, only where the foreground is positively a login shell (the turn in flight is lost; model and effort come back from the argv). Core updates are `make herdr-core-update` (the official `hc update`, by hand in a quiet window; it can end programs
   inside terminals, upstream #133, and hc-resume repairs them). Never `hc server restart|stop` or `hc machine update` outside it.
 - **"The core is up" has one definition**, `scripts/lib/core-up.sh`: the socket answers AND a launchd-born core exists
   (`herdr-core --hc-launchd`, parent pid 1). `rd`, `claude-relogin`, doctor and the heartbeat use it; a core that answers

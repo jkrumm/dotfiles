@@ -226,8 +226,7 @@ SessionEnd clears the label only for `reason` `prompt_input_exit` or `logout` (S
 resumable). A `restarted` event resets the per-terminal attempt (a new loss resumes again); snapshots need the foreground
 fact; each send re-reads the terminal (`terminal.get`) and skips unless its foreground is still a login shell with the same
 session label (an unknown foreground, `null` or absent, is retried by the next snapshot and never typed into; only a
-`restarted`-triggered send lets the terminal's own program stand in for an absent key), under a 15 s deadline. `hc connect` would start a core, so hc-resume runs `scripts/lib/core-up.sh` (the socket answers AND a launchd-born core exists) before every connect (skipped when `HC_SESSION` is set): no such core means backoff retries, never an auto-start. Not mirrored on resume:
-model/effort flags and the `c` launcher's env (`ENABLE_TOOL_SEARCH`, lane vars). A terminal sitting at a shell prompt
+`restarted`-triggered send lets the terminal's own program stand in for an absent key), under a 15 s deadline. `hc connect` would start a core, so hc-resume runs `scripts/lib/core-up.sh` (the socket answers AND a launchd-born core exists) before every connect (skipped when `HC_SESSION` is set): no such core means backoff retries, never an auto-start. Not mirrored on resume: the `c` launcher's env (`ENABLE_TOOL_SEARCH`, lane vars); `--model` and `--effort` come from the terminal's argv. A terminal sitting at a shell prompt
 that carries a session label (the claude exited without SessionEnd, e.g. the shell was reused) is resumed too, once.
 
 **Rescan (issue 1367).** The subscribe snapshot is read once, about 13 s after the core starts, when most terminals'

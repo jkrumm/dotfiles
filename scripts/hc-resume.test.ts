@@ -551,6 +551,23 @@ test("a login shell whose foreground is claude is running, not a skip: nothing l
   expect(r.outstanding()).toBe(0)
 })
 
+test("a factory terminal (factory.key) is never typed into, at a login shell or after a restart; without the label it is resumed", async () => {
+  const logs: string[] = []
+  const sent: string[] = []
+  const r = createResumer(async (a) => { sent.push(a) }, (l) => logs.push(l), { staggerMs: 0 })
+  const factory = term({ address: "t1", labels: { "jk.claude.session": ID, "factory.key": "issue_1" } })
+  r.handle(snap(factory))
+  r.handle(snap(factory))
+  r.handle(restarted(factory))
+  await r.settled()
+  expect(sent).toEqual([])
+  expect(logs).toEqual(["skip t1: factory terminal: the factory resumes it"])
+  expect(r.outstanding()).toBe(0)
+  r.handle(snap(term({ address: "t2" })))
+  await r.settled()
+  expect(sent).toEqual(["t2"])
+})
+
 test("a skip reason that changes is logged again; a resumed terminal is not logged as skipped afterwards", async () => {
   const logs: string[] = []
   const r = createResumer(async () => {}, (l) => logs.push(l), { staggerMs: 0 })
@@ -691,6 +708,19 @@ test("lost tracker: only a program seen before the boot, in a named tab, is repo
   tr.handle({ kind: "snapshot", terminals: [running(a, ["bun", "dev"])] })
   tr.handle({ kind: "snapshot", terminals: [atShell(a)] })
   expect(logs).toHaveLength(2)
+})
+
+test("lost tracker: a factory terminal is never reported as not restorable", () => {
+  const logs: string[] = []
+  const store = memStore()
+  let clock = BOOT - 5000
+  const tr = createLostTracker({ store, bootedAtMs: BOOT, now: () => clock, log: (l) => logs.push(l) })
+  const f = named("t1", "issue / tab", { "factory.key": "issue_1" })
+  tr.handle({ kind: "snapshot", terminals: [running(f, ["vim"])] })
+  expect(store.get()).toEqual({})
+  clock = BOOT + 60_000
+  tr.handle({ kind: "snapshot", terminals: [atShell(f)] })
+  expect(logs).toEqual([])
 })
 
 test("lost tracker: a restarted event reports a known program regardless of the boot time; the store survives a new tracker", () => {

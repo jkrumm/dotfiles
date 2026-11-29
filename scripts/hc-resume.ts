@@ -30,6 +30,8 @@
 // ever typed without that opt-in label. A terminal in a named space/tab (label `where`) with neither label is only OBSERVED: the
 // foreground program it runs is kept in a small state file, and when such a terminal is later found at a login shell after a
 // reboot (or a `restarted` event) the line `not restorable: <address> <where> <program>` is logged, which recovery-check names.
+// A terminal labelled `factory.key` belongs to the software factory, which revives it with the session's own environment:
+// this script never types into it (one skip line, whatever its foreground).
 // Runs under launchd KeepAlive: com.jkrumm.hc-resume.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
@@ -72,6 +74,9 @@ const SESSION = "jk.claude.session"
 const CONFIG = "jk.claude.config"
 /** Opt-in label: the command to type into the terminal's shell after its program was lost (a reboot). */
 export const RESUME_CMD = "jk.resume.cmd"
+/** Set by the software factory on the terminals it runs: the factory resumes them, this script never types into them. */
+const FACTORY_KEY = "factory.key"
+const FACTORY_SKIP = "factory terminal: the factory resumes it"
 /** Set by the app on a terminal in a named space/tab: `<space> / <tab>`. */
 const WHERE = "where"
 const SHELLS = new Set(["sh", "bash", "zsh", "fish", "dash", "ksh"])
@@ -259,7 +264,7 @@ export function createLostTracker(o: { store: ProgramStore; bootedAtMs: number; 
         const a = t.address
         const labels = t.labels ?? {}
         const where = (labels[WHERE] ?? "").trim()
-        if ((t.state && t.state !== "live") || t.keep === false || labels[SESSION] || labels[RESUME_CMD] || !where) { delete programs[a]; continue }
+        if ((t.state && t.state !== "live") || t.keep === false || labels[SESSION] || labels[RESUME_CMD] || labels[FACTORY_KEY] || !where) { delete programs[a]; continue }
         const restarted = m.kind === "restarted"
         if (!restarted && hasLiveAgent(t)) continue
         const prev = programs[a]
@@ -342,6 +347,7 @@ export function createResumer(send: Deps["send"], log: (l: string) => void = () 
     const rerun = sessionId ? undefined : labels[RESUME_CMD]
     const id = sessionId || rerun
     if (!id) return
+    if (labels[FACTORY_KEY]) { noteSkip(t.address, { reason: FACTORY_SKIP, unknown: false }); return }
     if (inflight.has(t.address) || attempted.get(t.address) === id) return
     const skip = skipOf(t, argvFallback, rerun !== undefined)
     if (skip === "running") {
