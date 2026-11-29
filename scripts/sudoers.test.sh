@@ -44,14 +44,19 @@ run env FH_LIST="$TMP/wild" bash "$HERE/sudoers.sh" render tester; eq "a wildcar
 echo "install into temp dirs"
 mkdir -p "$TMP/root/sudoers.d"
 echo old > "$TMP/root/sudoers.d/fseventsd-restart"
-INSTALL_ENV="FH_LIBEXEC=$TMP/root/libexec/factory-host FH_SUDOERS_DIR=$TMP/root/sudoers.d"
+mkdir -p "$TMP/root/daemons"
+DAEMON="$TMP/root/daemons/com.colima.docker-socket.plist"
+echo old > "$DAEMON"
+INSTALL_ENV="FH_LIBEXEC=$TMP/root/libexec/factory-host FH_SUDOERS_DIR=$TMP/root/sudoers.d FH_DAEMON_DIR=$TMP/root/daemons"
+export HOME="$TMP/home"
 # shellcheck disable=SC2086
-run env $INSTALL_ENV bash "$HERE/sudoers.sh" root-install tester
+run env $INSTALL_ENV bash "$HERE/sudoers.sh" root-install tester "$HOME"
 eq "root-install succeeds" 0 "$rc"
+eq "the installed daemon is the tracked one, with ln -h" 1 "$(grep -c '<string>-sfh</string>' "$DAEMON" | tr -d ' ')"
 eq "the sudoers file is 0440" 440 "$(stat -f %Lp "$TMP/root/sudoers.d/factory-host")"
 [ ! -e "$TMP/root/sudoers.d/fseventsd-restart" ] && ok "the old rule file is gone" || bad "the old rule file is gone"
 [ -x "$TMP/root/libexec/factory-host/share" ] && ok "the wrapper is executable" || bad "the wrapper is executable"
-run bash "$HERE/sudoers.sh" root-install tester; eq "root-install without sudo or temp dirs is refused" 1 "$rc"
+run bash "$HERE/sudoers.sh" root-install tester "$HOME"; eq "root-install without sudo or temp dirs is refused" 1 "$rc"
 mkdir -p "$TMP/cfg/secrets"; printf op > "$TMP/cfg/secrets/backend"
 run env XDG_CONFIG_HOME="$TMP/cfg" SUDO=false bash "$HERE/sudoers.sh" install; has "install refuses off the dev host" "nothing installed"
 
@@ -96,6 +101,8 @@ has "an extra installed line is named" "no longer on the list: /bin/rm -rf /x"
 eq "…and fails" 1 "$rc"
 cp "$TMP/all" "$TMP/granted"; echo "# changed" >> "$TMP/root/libexec/factory-host/scripts/lib/volume-gate.sh"; check_run
 has "a stale root-owned copy is named" "stale: $TMP/root/libexec/factory-host/scripts/lib/volume-gate.sh"
+echo old > "$DAEMON"; check_run
+has "an older daemon plist is named" "differs from its template: $DAEMON"
 
 echo "the share wrapper"
 mkdir -p "$TMP/w/scripts"

@@ -11,13 +11,15 @@
       scripts. Reboot-safe; the target path is stable across colima/brew upgrades
       and colima restarts. Installed to /Library/LaunchDaemons by `make setup`
       (_setup-colima).
+      -h is load-bearing: /var/run/docker.sock points into the user's home, and without
+      it `ln` follows a link-to-a-directory there and writes inside it as root.
     -->
     <key>Label</key>
     <string>com.colima.docker-socket</string>
     <key>ProgramArguments</key>
     <array>
         <string>/bin/ln</string>
-        <string>-sf</string>
+        <string>-sfh</string>
         <string>__HOME__/.colima/default/docker.sock</string>
         <string>/var/run/docker.sock</string>
     </array>

@@ -5,16 +5,16 @@
 #   sudoers.sh render [user]    lint, then print the list with __USER__ filled in
 #   sudoers.sh check            read-only: every line is listed, the root-owned copies match, nothing extra; exit 1 else
 #   sudoers.sh install          the dev host only, needs the password once (the owner's step): SUDO="sudo -S" reads it from stdin
-#   sudoers.sh root-install <user>   what `install` runs under sudo; never by hand
+#   sudoers.sh root-install <user> <home>   what `install` runs under sudo; never by hand
 #
-# bash 3.2 (macOS /bin/bash). Test seams, ignored by a real root run: FH_LIST FH_LIBEXEC FH_SUDOERS_DIR VISUDO_BIN SUDO_BIN.
+# bash 3.2 (macOS /bin/bash). Test seams, ignored by a real root run: FH_LIST FH_LIBEXEC FH_SUDOERS_DIR FH_DAEMON_DIR VISUDO_BIN SUDO_BIN.
 set -euo pipefail
 
 # Under sudo the caller's PATH and the seams are not trusted: fixed values, whatever the environment says.
 if [ "$EUID" -eq 0 ]; then
   PATH=/usr/bin:/bin:/usr/sbin:/sbin
   export PATH
-  unset FH_LIST FH_LIBEXEC FH_SUDOERS_DIR VISUDO_BIN SUDO_BIN
+  unset FH_LIST FH_LIBEXEC FH_SUDOERS_DIR FH_DAEMON_DIR VISUDO_BIN SUDO_BIN
 fi
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -26,6 +26,9 @@ LIST="${FH_LIST:-$HERE/sudoers.d/factory-host}"
 LIBEXEC="${FH_LIBEXEC:-/usr/local/libexec/factory-host}"
 SUDOERS_DIR="${FH_SUDOERS_DIR:-/etc/sudoers.d}"
 VISUDO="${VISUDO_BIN:-/usr/sbin/visudo}"
+# The list lets the login user reload this daemon, which runs as root: the plist on disk must be the tracked one.
+SOCKET_DAEMON="${FH_DAEMON_DIR:-/Library/LaunchDaemons}/com.colima.docker-socket.plist"
+SOCKET_TEMPLATE="$HERE/../colima/com.colima.docker-socket.plist.template"
 
 # What the share wrapper needs, as root-owned copies: <source in the repo>:<path under LIBEXEC>:<mode>.
 COPIES="scripts/sudoers.d/factory-host-share:share:0755
@@ -69,6 +72,11 @@ render() {
   sed "s/__USER__/$user/" "$LIST"
 }
 
+socket_daemon() {
+  [[ "$1" =~ ^(/[A-Za-z0-9._-]+)+$ ]] || die "not a home directory: $1"
+  sed "s|__HOME__|$1|g" "$SOCKET_TEMPLATE"
+}
+
 commands() { sed -n 's/^__USER__ ALL=(root) NOPASSWD: //p' "$LIST"; }
 
 # The commands sudo lists from the file this list installs, one per line.
@@ -95,6 +103,9 @@ check() {
     src="${copy%%:*}"; dst="${copy#*:}"; dst="${dst%:*}"
     cmp -s "$HERE/../$src" "$LIBEXEC/$dst" || { echo "  ✗ root-owned copy missing or stale: $LIBEXEC/$dst ($src)"; problems=1; }
   done
+  if [ -f "$SOCKET_DAEMON" ] && ! socket_daemon "$HOME" | cmp -s - "$SOCKET_DAEMON"; then
+    echo "  ✗ the installed daemon differs from its template: $SOCKET_DAEMON"; problems=1
+  fi
   if [ -e "$SUDOERS_DIR/fseventsd-restart" ]; then
     echo "  ✗ the old rule file is still installed: $SUDOERS_DIR/fseventsd-restart"; problems=1
   fi
@@ -117,21 +128,27 @@ root_owned_dir() {
 }
 
 root_install() {
-  local user="$1" tmp copy src dst mode owner=()
+  local user="$1" home="$2" tmp daemon copy src dst mode owner=()
   if [ "$EUID" -eq 0 ]; then
     owner=(-o root -g wheel)
     root_owned_dir /usr/local
     [ ! -e /usr/local/libexec ] || root_owned_dir /usr/local/libexec
-  elif [ -z "${FH_LIBEXEC:-}" ] || [ -z "${FH_SUDOERS_DIR:-}" ]; then
+  elif [ -z "${FH_LIBEXEC:-}" ] || [ -z "${FH_SUDOERS_DIR:-}" ] || [ -z "${FH_DAEMON_DIR:-}" ]; then
     die "root-install runs under sudo (make sudoers-install)"
   fi
   tmp=$(mktemp)
-  # shellcheck disable=SC2064  # the path is fixed now
-  trap "rm -f '$tmp'" EXIT
+  daemon=$(mktemp)
+  # shellcheck disable=SC2064  # the paths are fixed now
+  trap "rm -f '$tmp' '$daemon'" EXIT
   render "$user" > "$tmp"
   "$VISUDO" -cf "$tmp" > /dev/null || die "visudo refuses the rendered list: nothing installed"
 
-  # The copies first: a rule never points at a wrapper that is not there.
+  # What the rules run first: a rule never points at a wrapper that is not there or at an older daemon plist.
+  if [ -f "$SOCKET_DAEMON" ]; then
+    socket_daemon "$home" > "$daemon"
+    plutil -lint "$daemon" > /dev/null || die "the rendered docker-socket plist is malformed: nothing installed"
+    install -m 0644 ${owner[@]+"${owner[@]}"} "$daemon" "$SOCKET_DAEMON"
+  fi
   [ -d "${LIBEXEC%/*}" ] || install -d -m 0755 ${owner[@]+"${owner[@]}"} "${LIBEXEC%/*}"
   install -d -m 0755 ${owner[@]+"${owner[@]}"} "$LIBEXEC" "$LIBEXEC/scripts" "$LIBEXEC/scripts/lib" "$LIBEXEC/config"
   for copy in $COPIES; do
@@ -155,7 +172,7 @@ install_list() {
   render "$(id -un)" > /dev/null
   # One root invocation, so SUDO="sudo -S" needs the password once.
   # shellcheck disable=SC2086  # SUDO is "sudo" or "sudo -S"
-  ${SUDO:-sudo} /bin/bash -p "$SELF" root-install "$(id -un)" || die "the root step failed"
+  ${SUDO:-sudo} /bin/bash -p "$SELF" root-install "$(id -un)" "$HOME" || die "the root step failed"
   check
 }
 
@@ -164,6 +181,6 @@ case "${1:-}" in
   render) render "${2:-$(id -un)}" ;;
   check) check ;;
   install) install_list ;;
-  root-install) root_install "${2:?user}" ;;
+  root-install) root_install "${2:?user}" "${3:?home}" ;;
   *) die "usage: sudoers.sh lint [file] | render [user] | check | install" ;;
 esac

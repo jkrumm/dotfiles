@@ -28,8 +28,9 @@ __USER__ ALL=(root) NOPASSWD: /bin/launchctl bootout system /Library/LaunchDaemo
 # Makefile caddy-boot-order: loads caddy again. It runs a Homebrew binary as root (see the doc before adding more like it).
 __USER__ ALL=(root) NOPASSWD: /bin/launchctl bootstrap system /Library/LaunchDaemons/sh.brew.caddy.plist
 
-# Makefile maxvnodes-install / maxvnodes-teardown: unloads the boot daemon that raises kern.maxvnodes.
+# Makefile maxvnodes-install / maxvnodes-teardown run this as root (inside their `sh -c`, which still asks the password; only
+# a direct `sudo -n launchctl` is covered): unloads the boot daemon that raises kern.maxvnodes.
 __USER__ ALL=(root) NOPASSWD: /bin/launchctl bootout system /Library/LaunchDaemons/com.jkrumm.maxvnodes.plist
 
-# Makefile maxvnodes-install: loads that daemon again.
+# Makefile maxvnodes-install, the same way (direct `sudo -n launchctl` only): loads that daemon again.
 __USER__ ALL=(root) NOPASSWD: /bin/launchctl bootstrap system /Library/LaunchDaemons/com.jkrumm.maxvnodes.plist

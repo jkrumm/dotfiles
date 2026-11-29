@@ -1865,7 +1865,7 @@ _setup-colima:
 	fi; \
 	rm -f "$$TMP"
 	@# Create the symlink now too (bootstrap's RunAtLoad also recreates it at boot).
-	@sudo ln -sf "$(HOME)/.colima/default/docker.sock" /var/run/docker.sock 2>/dev/null \
+	@sudo ln -sfh "$(HOME)/.colima/default/docker.sock" /var/run/docker.sock 2>/dev/null \
 		&& echo "    · /var/run/docker.sock → colima" || true
 	@# Migration aid: if OrbStack is still installed, Colima now drives Docker but OrbStack
 	@# lingers (and its stale /usr/local/bin/docker symlink shadows brew's). Don't auto-remove

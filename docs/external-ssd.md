@@ -109,13 +109,11 @@ there. Plan row `smb-ssd-share`.
   share point without one and smbd answers the client "the share does not exist", measured 2026-11-15), and adds the invoking
   admin to it. A re-run repairs a share point that lacks the group. `remove` drops the share point and leaves the data
   alone (the rollback). `status` needs no root.
-- **Without a password**, once `make sudoers-install` has run: `sudo -n /usr/local/libexec/factory-host/share add` or `remove`
-  (root-owned copies of the script, `docs/global-reference.md` §Root commands without a password). The sentinel read still needs
-  the caller's Full Disk Access, so run it from a Herdr terminal.
-- **It needs root and there is no root-free route** (checked 2026-11-14: `sharing -a` answers `must run as root`, `dscl` on the share
-  point records `eDSPermissionError`, `sudo -n` asks for a password). So it is one owner step, from a Herdr terminal on the mini (that
-  terminal holds the Full Disk Access the gate's sentinel read needs): `sudo ~/SourceRoot/dotfiles/scripts/external-volume-share.sh add`.
-  The share point survives reboots and unlocks; it does not need repeating.
+- **It needs root** (checked 2026-11-14: `sharing -a` answers `must run as root`, `dscl` on the share point records
+  `eDSPermissionError`). Once `make sudoers-install` has run it needs no password: `sudo -n /usr/local/libexec/factory-host/share add`
+  or `remove` (root-owned copies of the script, `docs/global-reference.md` §Root commands without a password). Before that it is an
+  owner step: `sudo ~/SourceRoot/dotfiles/scripts/external-volume-share.sh add`. Run either from a Herdr terminal on the mini (it holds
+  the Full Disk Access the gate's sentinel read needs). The share point survives reboots and unlocks; it does not need repeating.
 - **`smbd` needs Full Disk Access** (`docs/tcc.md` §One-time grants), or the client says "the share does not exist". Three causes, in
   the order they showed on 2026-11-15: no access group on the share point (the script now makes one), no `smbd` grant (kernel log:
   `Sandbox: smbd deny(1) file-read-data /Volumes/EXT`, `log show --predicate 'eventMessage CONTAINS "smbd deny"'`), and the

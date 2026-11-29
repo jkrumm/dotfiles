@@ -123,7 +123,8 @@ refuses it unconditionally. Do not "fix" that refusal.
 
 Look here before raising an Errand for a root step. The list is
 `dotfiles/scripts/sudoers.d/factory-host`, one exact command per line with who
-runs it and why; run one as `sudo -n <exactly that line>`.
+runs it and why (the `maxvnodes` make targets wrap theirs in `sh -c` and still
+ask the password); run one as `sudo -n <exactly that line>`.
 
 | Command | For |
 |-|-|
@@ -137,8 +138,12 @@ runs it and why; run one as `sudo -n <exactly that line>`.
   installs once, from the MacBook:
   `op read "op://Private/mac-mini-server/password" --account tkrumm | ssh mini 'cd ~/SourceRoot/dotfiles && SUDO="sudo -S" make sudoers-install'`.
   A changed `external-volume-share.sh`, `lib/volume-gate.sh`,
-  `config/external-volume.json` or share wrapper needs the same install: root
-  runs the copies in `/usr/local/libexec/factory-host/`, never the checkout.
+  `config/external-volume.json`, share wrapper or docker-socket plist template
+  needs the same install: root runs the copies in
+  `/usr/local/libexec/factory-host/` and `/Library/LaunchDaemons`, never the checkout.
+- **A listed daemon runs as root on demand**, so read what it does with paths the
+  user owns before listing it: the docker-socket one needs `ln -sfh`, or a link
+  to a directory makes root write inside it.
 - **Rules** (`scripts/sudoers.sh lint`): no wildcard, no bare command. A command
   whose argument varies goes through a root-owned wrapper that checks it.
 - **Check:** `make sudoers-check` names every line; `make doctor` WARNs when the
