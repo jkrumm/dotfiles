@@ -93,8 +93,8 @@ investigation ships a dev stack there; go straight to prod otherwise, and say so
 
 ## Alerts
 
-`clickstack_save_alert` targets a tile or a saved search, with the `Factory door` webhook as its one channel, through
-the write verb with `--commit`. State the
+`clickstack_save_alert` targets a tile or a saved search, through the write verb with `--commit`; its one channel is the
+`Factory door` webhook (id from `clickstack_get_webhook`; stop if it is missing). State the
 threshold in the alert name or description, and link to how to silence it (delete/disable via `save_alert` with the same
 id, or `clickstack_get_alert` through the query verb to find it first).
 

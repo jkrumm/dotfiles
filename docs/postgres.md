@@ -48,7 +48,7 @@ The superuser (backups, apply, copy) has none.
 
 | Role | Statement / idle in transaction | Sized by |
 |-|-|-|
-| `argo` | 30 s / 60 s | the API starts every session with the same two (`apps/api/src/db/index.ts`) and lifts the first only for the migration lock wait. `scripts/db-sync.sh` sets neither and holds a transaction open across its `pg_dump` (3 s on 124 MB) |
+| `argo` | 30 s / 60 s | the API starts every session with the same two (argo's `apps/api/src/db/index.ts`) and lifts the first only for the migration lock wait. Its `scripts/db-sync.sh` sets neither and holds a transaction open across its `pg_dump` (3 s on 124 MB) |
 | `factory` | 30 s / 60 s | the pool starts with the same two; the migration runner sets `statement_timeout` to 0 inside its transaction |
 | `usage` | 10 min / 5 min | usage-tracker sets neither: `reprice` is one statement over every record, its migrations rewrite them, and `repair --dry-run --full` reads transcripts inside one transaction. 10 min is the ingest job's deadline. agw's gateway and middleware set 20 s |
 | `agent_workflows` | 2 min / 60 s | every agw pool sets its own statement limit, 2 min at most; its transactions run only SQL |
