@@ -187,7 +187,15 @@ export function testRunner(simple: string[]): string | null {
 const QUICK_MAX_FILES = 5;
 /** One test file by its name: `x.test.ts`, `x.spec.tsx`, `test_x.py`, `x_test.py`. A glob or a variable names no count. */
 const TEST_FILE = /^[^*?[\]{}$\0]*(\.(test|spec)\.[cm]?[jt]sx?|(?<=^|\/)test_[^/*?[\]{}$\0]*\.py|_test\.py)$/;
-/** Runner flags whose value is the next word. A flag not listed leaves its value to be judged: that run keeps the line. */
+/**
+ * Flags a quick run may carry: these, those whose value is the next word, and any `--flag=value`. Every other flag
+ * keeps the line, since its next word may be no selection at all (`--ignore x.test.ts` runs all the rest).
+ */
+const TEST_BOOLEAN_FLAGS = new Set([
+  "--", "-x", "-v", "-vv", "-q", "-s", "-u", "-i", "--bail", "--only", "--only-failures", "--lf", "--run", "--verbose",
+  "--quiet", "--silent", "--coverage", "--no-coverage", "--update-snapshots", "--smol", "--isolate", "--ci",
+  "--runInBand", "--runTestsByPath", "--no-cache", "--no-color", "--passWithNoTests", "--pass-with-no-tests",
+]);
 const TEST_VALUE_FLAGS = new Set([
   "-t", "--test-name-pattern", "--testNamePattern", "--timeout", "--testTimeout", "--reporter", "--reporter-outfile",
   "--preload", "-r", "-c", "--config", "--project", "--root", "--environment", "-k", "-m", "--tb", "--maxfail", "-n",
@@ -205,6 +213,7 @@ function namedFiles(args: string[]): number | null {
     } else if (word.startsWith("-")) {
       if (word.startsWith("--watch")) return null;
       if (TEST_VALUE_FLAGS.has(word)) i++;
+      else if (!TEST_BOOLEAN_FLAGS.has(word) && !/^--[^=]+=/.test(word)) return null;
     } else if (TEST_FILE.test(word.replace(/::.*$/, ""))) files++;
     else return null;
   }
@@ -216,7 +225,11 @@ export function isQuick(body: string): boolean {
   let total = 0;
   for (const simple of splitIntoCommands(body)) {
     const run = testRun(simple);
-    if (!run) continue;
+    if (!run) {
+      // A runner further in (`then make check`, `timeout 600 bun test`) is one nobody judged: keep the line.
+      if (simple.some((_, at) => at > 0 && testRun(simple.slice(at)) !== null)) return false;
+      continue;
+    }
     const files = run.args && namedFiles(run.args);
     if (!files) return false;
     total += files;
@@ -266,7 +279,7 @@ export interface Rewrite {
 /** What the agent is told with a quick rewrite: it never sees the rewritten command, only the slot's exit 124. */
 export const QUICK_NOTE =
   "test-slot: this run of named test files took the quick lane (--quick, stopped after 2 min, exit 124). " +
-  "To run it without --quick, write the slot yourself: `factory slot run -- <command>`.";
+  "To run it without --quick, write the slot yourself around the whole command: `factory slot run -- sh -c '<command>'`.";
 
 /**
  * The wrapped command, or null when the command is left as written.

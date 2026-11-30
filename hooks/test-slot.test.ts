@@ -346,6 +346,15 @@ describe("the quick lane", () => {
     "cargo test a",
     "bun test a.test.ts || bun test",
     "bash -c 'bun test'",
+    "pytest --ignore tests/test_slow.py",
+    "pytest --deselect tests/test_a.py::test_slow",
+    "vitest run --exclude src/slow.test.ts",
+    "jest --testPathIgnorePatterns a.test.js",
+    "vitest -w a.test.ts",
+    "bun test --unknown-flag a.test.ts",
+    "bun test a.test.ts; if [ -f x ]; then make check; fi",
+    "bun test a.test.ts || timeout 600 bun test",
+    "bun test a.test.ts || ! make check",
   ])("anything else keeps the line: %s", (cmd) => {
     const out = run(cmd)!;
     expect(out.quick).toBe(false);
@@ -365,7 +374,7 @@ describe("the quick lane", () => {
     expect(isQuick("echo a.test.ts")).toBe(false);
   });
 
-  test("the retry without --quick is left alone", () => left("factory slot run -- bun test a.test.ts"));
+  test("the retry without --quick is left alone", () => left("factory slot run -- sh -c 'cd x && bun test a.test.ts'"));
 });
 
 describe("testRunner", () => {
@@ -420,6 +429,6 @@ describe("hook process", () => {
     );
     const o = JSON.parse(out).hookSpecificOutput;
     expect(o.updatedInput.command).toContain("factory slot run --quick");
-    expect(o.additionalContext).toContain("factory slot run -- <command>");
+    expect(o.additionalContext).toContain("factory slot run -- sh -c '<command>'");
   });
 });
