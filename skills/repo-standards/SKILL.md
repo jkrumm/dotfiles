@@ -31,7 +31,7 @@ Every repo with a `project.yaml` answers these targets with these meanings, so n
 - `make verify`: a read-only probe of the live system that exits 0 only when it serves.
 - `make version`: prints the commit sha that is live, so the Watch can prove what runs.
 - `make doctor`: only when the host can lack something (a toolchain, a simulator, a volume). Read-only, seconds.
-- `make release` and `make release-dry`: products only.
+- `make release` and `make release-dry`: products only. A product whose cut is its Release workflow (ntfy-mac) has `make release-dry` as its preview and no `make release`.
 
 A `deploy` target that only prints instructions breaks the contract: the mode is then `none` and a merge never goes live by
 itself. Make the target do the deploy and add `make version`.

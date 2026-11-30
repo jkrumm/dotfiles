@@ -19,7 +19,7 @@ release text is derived from commit subjects, and the one who knows the effect w
 `bunx changie new --kind <Added|Changed|Fixed|Removed|Security> --body "<one sentence>" --interactive=false`
 
 It writes `.changes/unreleased/<Kind>-<time>.yaml`. One file per change, so parallel leads never conflict on a shared notes
-file. `changie` is the npm package, exact-pinned as a dev dependency with no postinstall script. `bunx changie` runs it in a shell; the notes step runs `node_modules/.bin/changie`. A brew install can be another version than the one a release runs.
+file. `changie` is pinned to one version per repo, and the gate, a lead's shell and the notes step all run that pin. A JS repo pins the npm package as an exact dev dependency with no postinstall script: `bunx changie` runs it in a shell, and the notes step runs `node_modules/.bin/changie`. A repo with no `package.json` pins the release binary by version and SHA-256 in its pinned-tool script (ntfy-mac: `scripts/tools.sh`, which fetches it and checks the hash), and the gate's message, the notes step and a lead's shell all run that path instead of `bunx changie`. A brew install can be another version than the one a release runs.
 
 The sentence is for a user of the product, in present tense, without file names, Issue numbers or internal names:
 
@@ -52,6 +52,8 @@ Deploys now wait for the new container to be healthy, and a failed one says whic
 * A failed deploy names the health check that failed instead of "timeout".
 ```
 
+The heading comes from `versionFormat` in `.changie.yaml`, not from this example: a repo whose headings are `## [v1.2.3](compare) (date)` keeps that shape through `{{.PreviousVersion}}`, so its compare links and any page that parses the file carry on.
+
 The lead names the one or two changes most users will meet, in the product's own words, without "this release" boilerplate,
 version numbers or thanks. Within a kind, the change most users meet comes first. Run a lead through `/prose`.
 
@@ -59,7 +61,7 @@ version numbers or thanks. Within a kind, the change most users meet comes first
 
 1. **One version source.** The version stays with the repo's tool: semantic-release from the commits, or the build script's
    count for an app. Changie computes none where another tool does.
-2. The notes step (`scripts/release-notes.mjs`) batches the fragments into `.changes/<version>.md` and rebuilds `CHANGELOG.md` in `prepare`. `generateNotes` runs twice in a real run, so it reads `.changes/<version>.md` when that exists. A dry run prints the notes and deletes nothing, because `prepare` is skipped. `.releaserc.json` commits `.changes` with `CHANGELOG.md`, so the consumed fragments land in the release commit as deletions.
+2. The notes step (`scripts/release-notes.mjs`) batches the fragments into `.changes/<version>.md` and rebuilds `CHANGELOG.md` in `prepare`. `generateNotes` runs twice in a real run, so it reads `.changes/<version>.md` when that exists. A dry run prints the notes and deletes nothing, because `prepare` is skipped. In a release-it repo, `--dry-run` also skips its `github.releaseNotes` command and its hooks, so the release workflow previews the notes in a step of its own. `.releaserc.json` commits `.changes` with `CHANGELOG.md`, so the consumed fragments land in the release commit as deletions.
 3. `.changes/<version>.md` is the one text for every surface, so the surfaces cannot drift:
 
 | Surface | How |
@@ -71,10 +73,10 @@ version numbers or thanks. Within a kind, the change most users meet comes first
 | A site's "what's new" page | reads `CHANGELOG.md` at build |
 
 4. **A release without fragments.** An app that updates itself may release without one (the build still carries fixes);
-   its notes are the one line "Maintenance release." A package, image or action does not release without one: the notes step refuses a real release with no fragment, since `changie batch` alone exits 0 with an empty file. So a release with commits since the last tag and no fragment is not cut; the merges still deploy.
+   its notes are the one line "Maintenance release." A package, image or action does not release without one: the notes step refuses a real release with no fragment, since `changie batch` alone exits 0 with an empty file. Two exceptions: a major may stand on `lead.md` alone when its past commits have no fragments, a rebuild the owner ruled on (free-planning-poker's 9.0.0); and a patch is refused while `lead.md` is pending, because `changie batch` would spend the lead on it. So a release with commits since the last tag and no fragment is not cut; the merges still deploy.
 5. **A major or a first release** has a longer lead: what the version is and how to move to it. basalt-ui's
    `releases/next.md` and its `release-notes` skill are the pattern.
-6. The release commit carries `[skip ci]`. A product tag is `v<semver>`; an app in a repo with other parts is
+6. The release commit carries `[skip ci]`, unless a workflow builds from `CHANGELOG.md` on push (a site's "what's new" page): that push is what publishes the release there, and `[skip ci]` leaves the page stale until the next site change. A product tag is `v<semver>`; an app in a repo with other parts is
    `<app>-v<version>-<build>`.
 
 ## Adopting it in a repo that has releases

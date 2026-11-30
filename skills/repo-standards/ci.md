@@ -53,7 +53,7 @@ that carries the tree of a green pull request head) and jobs a change cannot aff
     not the proof, the step image is. Whether a project's steps may leave the mini is the owner's admission.
 12. **JUnit.** A check target writes JUnit files into `$FACTORY_JUNIT_DIR` when that variable is set (schema page, "Test
     results"). Without them the factory cannot measure a repo's flake rate or its failed-run minutes.
-13. **A release commit carries `[skip ci]`**, or the release triggers the gate it just passed.
+13. **A release commit carries `[skip ci]`**, or the release triggers the gate it just passed. The exception is a push that builds `CHANGELOG.md` onto a site (release.md, cutting a release, item 6).
 14. **Apple.** Every xcodebuild, archive or simulator run goes through the shared Apple slot (skill `apple-signing`).
 
 ## A new repo's check workflow
