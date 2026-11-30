@@ -45,16 +45,13 @@
 import { existsSync, readFileSync } from "node:fs";
 import { cpus } from "node:os";
 import { resolve } from "node:path";
-import { makeInvocation, splitIntoCommands } from "./docker-makefile.ts";
+import { makeInvocation, splitIntoCommands, unwrapWrappers } from "./docker-makefile.ts";
 
 interface HookInput {
   tool_name: string;
   tool_input?: { command?: string; [key: string]: unknown };
   cwd?: string;
 }
-
-/** Commands that run another command; peeled to find the real program. */
-const WRAPPERS = new Set(["sudo", "env", "command", "nice", "nohup", "stdbuf", "time", "exec"]);
 
 /** Package runners whose next token is the program (`npx vitest`). */
 const RUNNERS = new Set(["npx", "bunx", "pnpx"]);
@@ -71,22 +68,6 @@ const MAKE_TARGET = /^([a-z0-9]+[-_])?(check|test|tests|e2e)([-:_].+)?$/;
 
 function basename(token: string): string {
   return token.split("/").pop() ?? token;
-}
-
-/** Drop env assignments and wrapper commands (with their flags) from the front. */
-function peel(tokens: string[]): string[] {
-  let i = 0;
-  let sawWrapper = false;
-  while (i < tokens.length) {
-    const t = tokens[i];
-    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(t)) i++;
-    else if (sawWrapper && t.startsWith("-")) i++;
-    else if (WRAPPERS.has(basename(t))) {
-      sawWrapper = true;
-      i++;
-    } else break;
-  }
-  return tokens.slice(i);
 }
 
 export interface TestRun {
@@ -112,7 +93,7 @@ function scriptRun(runner: string, script: string, args: string[]): TestRun {
 
 /** The test run this simple command is, else null. */
 function testRun(simple: string[]): TestRun | null {
-  const tokens = peel(simple);
+  const tokens = unwrapWrappers(simple);
   if (tokens.length === 0) return null;
   const name = basename(tokens[0]);
   const args = tokens.slice(1);
@@ -226,7 +207,7 @@ export function isQuick(body: string): boolean {
   for (const simple of splitIntoCommands(body)) {
     const run = testRun(simple);
     if (!run) {
-      // A runner further in (`then make check`, `timeout 600 bun test`) is one nobody judged: keep the line.
+      // A runner further in (`then make check`, `caffeinate bun test`) is one nobody judged: keep the line.
       if (simple.some((_, at) => at > 0 && testRun(simple.slice(at)) !== null)) return false;
       continue;
     }
@@ -239,7 +220,7 @@ export function isQuick(body: string): boolean {
 
 /** Commands that take their own slot, or are the slot: never wrap those. */
 function takesOwnSlot(simple: string[]): boolean {
-  const tokens = peel(simple);
+  const tokens = unwrapWrappers(simple);
   const name = basename(tokens[0] ?? "");
   if (name === "agw") return true;
   return name === "factory" && tokens[1] === "slot";
@@ -327,7 +308,7 @@ function resolveDir(word: string, base: string, env: Record<string, string | und
  * to the last (GNU make's order). Other runners run where the segment's directory says.
  */
 function runDir(simple: string[], dir: string, env: Record<string, string | undefined>): string {
-  const [program = "", ...args] = peel(simple);
+  const [program = "", ...args] = unwrapWrappers(simple);
   if (!["make", "gmake"].includes(basename(program))) return dir;
   const directories = makeInvocation(args).directories;
   // A value the shell expands at run time names no path here (\0 is the tokenizer's stand-in for `$(…)`).

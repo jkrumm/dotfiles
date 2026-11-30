@@ -48,6 +48,11 @@ describe("runners that are wrapped", () => {
     "playwright test",
     "xcodebuild -scheme A test",
     "CI=1 time make check",
+    "timeout 600 bun test",
+    "gtimeout -k 5 600 make check",
+    "timeout --signal KILL 10m pytest",
+    "nice -n 10 bun test",
+    "exec vitest run",
     "echo start && bun test && echo done",
   ])("%s", (cmd) => wrapped(cmd));
 });
@@ -235,6 +240,16 @@ describe("a chain wraps only its test segment", () => {
     expect(out).toContain(`-c 'bun test a' && factory slot run --name 'tmp pytest'`);
   });
 
+  test("a segment behind timeout takes the slot, the timeout running inside it", () => {
+    const out = parts("vite build && timeout 600 bun test && echo done");
+    expect(out).toStartWith("vite build && factory slot run --name 'tmp bun test' -- ");
+    expect(out).toEndWith(`-c 'timeout 600 bun test' && echo done`);
+  });
+
+  test("make -C behind timeout is booked to its directory", () => {
+    expect(parts("vite build && timeout 600 make -C /opt/thing check")).toContain("--name 'thing make check'");
+  });
+
   test("a pipe stays inside its segment", () => {
     const out = parts("make build && bun test x 2>&1 | tee out.log");
     expect(out).toStartWith("make build && factory slot run");
@@ -308,6 +323,7 @@ describe("the quick lane", () => {
     "bun test a.test.ts > out.log 2>&1",
     "bun test a.test.ts >>out.log; echo rc=$?",
     "CI=1 bun test a.test.ts",
+    "timeout 600 bun test a.test.ts",
     "bun test 1.test.ts 2.test.ts 3.test.ts 4.test.ts 5.test.ts",
   ])("named test files go quick: %s", (cmd) => {
     const out = run(cmd)!;

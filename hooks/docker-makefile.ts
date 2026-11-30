@@ -53,6 +53,7 @@ const WRAPPERS = new Set([
   "gtimeout",
   "xargs",
   "watch",
+  "exec",
 ]);
 
 /**

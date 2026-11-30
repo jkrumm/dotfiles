@@ -488,6 +488,7 @@ describe("shouldBlock — wrappers with arguments, and shell strings", () => {
     expect(unwrapWrappers(["sudo", "-u", "x", "docker", "ps"])).toEqual(["docker", "ps"]);
     expect(unwrapWrappers(["timeout", "-k", "1", "60", "docker", "ps"])).toEqual(["docker", "ps"]);
     expect(unwrapWrappers(["env", "A=1", "-u", "B", "docker"])).toEqual(["docker"]);
+    expect(unwrapWrappers(["exec", "docker", "ps"])).toEqual(["docker", "ps"]);
   });
 });
 
