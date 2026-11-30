@@ -6,6 +6,8 @@ import { join } from "node:path"
 import { signalsFor } from "./doctor-signals.ts"
 
 const SCRIPT = join(import.meta.dir, "doctor-signals.ts")
+// Each run() spawns bun and the real doctor.sh: bun's 5 s default turns a loaded host into a red make check.
+const spawnTest = (name: string, body: () => void) => test(name, body, 30_000)
 const roots: string[] = []
 afterAll(() => roots.forEach((r) => rmSync(r, { recursive: true, force: true })))
 
@@ -44,20 +46,20 @@ const run = (env: Record<string, string> = {}) =>
   })
 
 describe("doctor-signals", () => {
-  test("one FAIL files once, titled by section and subject", () => {
+  spawnTest("one FAIL files once, titled by section and subject", () => {
     failing()
     expect(run().exitCode).toBe(0)
     expect(calls()).toEqual(["dotfiles|Doctor: claude_accounts: claude accounts"])
     expect(spool()).toEqual([])
   })
 
-  test("no FAIL calls nothing", () => {
+  spawnTest("no FAIL calls nothing", () => {
     healthy()
     expect(run().exitCode).toBe(0)
     expect(calls()).toEqual([])
   })
 
-  test("a refused call leaves one spool file that the next run replays", () => {
+  spawnTest("a refused call leaves one spool file that the next run replays", () => {
     failing()
     expect(run({ REFUSE: "1" }).exitCode).toBe(0)
     expect(spool()).toHaveLength(1)
@@ -68,7 +70,7 @@ describe("doctor-signals", () => {
     expect(spool()).toEqual([])
   })
 
-  test("a FAIL that still stands at the replay is filed once", () => {
+  spawnTest("a FAIL that still stands at the replay is filed once", () => {
     failing()
     run({ REFUSE: "1" })
     rmSync(join(tmp, "calls"))
@@ -77,7 +79,7 @@ describe("doctor-signals", () => {
     expect(spool()).toEqual([])
   })
 
-  test("a doctor with no verdict fails the job", () => {
+  spawnTest("a doctor with no verdict fails the job", () => {
     writeFileSync(join(tmp, "broken.sh"), "echo crashed\n")
     expect(run({ DOCTOR_SCRIPT: join(tmp, "broken.sh") }).exitCode).toBe(1)
     expect(calls()).toEqual([])
