@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.jkrumm.libreget-mover</string>
+  <!-- Moves finished LibreGet downloads from the local folder to the HomeLab folder over ssh, so no download
+       writes to the Samba mount. The folder and the server paths are data in dotfiles-private
+       (libreget/mover.conf): __LIBREGET_LOCAL_DIR__ is rendered from it by make libreget-mover-setup.
+       Under jobrun, like every graded job (docs/background-jobs.md §Pattern). -->
+  <key>ProgramArguments</key>
+  <array>
+    <string>__HOME__/.local/bin/jobrun</string>
+    <string>com.jkrumm.libreget-mover</string>
+    <string>--owner</string><string>dotfiles</string>
+    <string>--every</string><string>300</string>
+    <string>--timeout</string><string>3600</string>
+    <string>--</string>
+    <string>__DOTFILES_DIR__/libreget/libreget-mover.sh</string>
+  </array>
+  <!-- Backstop: a file that was still settling at the last change is picked up here. -->
+  <key>StartInterval</key><integer>300</integer>
+  <key>RunAtLoad</key><true/>
+  <!-- Fires when a download lands in the folder; a burst of yt-dlp renames is one run per 15 s. -->
+  <key>WatchPaths</key>
+  <array>
+    <string>__LIBREGET_LOCAL_DIR__</string>
+  </array>
+  <key>ThrottleInterval</key><integer>15</integer>
+  <!-- jobrun is a bun script; launchd's minimal PATH must reach bun. lsof and ssh are in /usr/sbin and /usr/bin. -->
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>__HOME__/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <!-- ~/Library/Logs, never /tmp; bounded by scripts/log-rotate.sh. -->
+  <key>StandardOutPath</key><string>__HOME__/Library/Logs/libreget-mover.log</string>
+  <key>StandardErrorPath</key><string>__HOME__/Library/Logs/libreget-mover.err</string>
+</dict>
+</plist>

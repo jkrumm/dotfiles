@@ -49,3 +49,6 @@ logs, missing programs and plaintext credentials.
 | Command | Purpose |
 |-|-|
 | `make libreget-settings` | MacBook only: merge the LibreGet download settings from `dotfiles-private/libreget/download.json` into the app; `docs/macbook.md` §LibreGet |
+| `make libreget-mover-setup` | MacBook only: install and load the agent that moves finished LibreGet downloads from the local folder to the HomeLab folder over ssh; paths from `dotfiles-private/libreget/mover.conf`; `docs/macbook.md` §LibreGet mover |
+| `make libreget-mover-teardown` | MacBook only: unload and remove the LibreGet mover agent; files in the local folder stay |
+| `make libreget-mover-test` | Hermetic suite for `libreget/libreget-mover.sh` (ssh and lsof stubbed, no network); in `make check` |

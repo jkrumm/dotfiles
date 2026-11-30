@@ -251,6 +251,7 @@ rows to the list below (original text: this file's git history), and un-hide the
 `com.jkrumm.claude-accounts-keepalive` (hourly, `jobrun`, the same job as on the mini) ·
 `com.jkrumm.db-tunnel` (KeepAlive) ·
 `com.jkrumm.host-agent` (KeepAlive, the mini's collector with `host.name=macbook`; `make agent-setup`, `docs/host-agent.md`) ·
+`com.jkrumm.libreget-mover` (WatchPaths on the LibreGet folder + 300 s, `jobrun`, moves finished downloads to the HomeLab over ssh; `docs/macbook.md` §LibreGet mover) ·
 `com.jkrumm.opbackup` (hourly guard; runs through `~/.local/libexec/herdr-core-launcher`, the Full Disk Access umbrella for `op`) ·
 `com.jkrumm.smb-keepalive` (60 s +
 network change, `jobrun`, remounts a stale HomeLab Samba share) · `com.jkrumm.tailnet-sshd`
