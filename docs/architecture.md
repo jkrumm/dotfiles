@@ -163,7 +163,6 @@ brain drift audit, project narratives; the agents-overview digest was paused
 
 | Label | Schedule | What |
 |-|-|-|
-| `com.jkrumm.orb.corpus-obs` | 3600s | V2 corpus observation, installed by `make v2-corpus-install` from the default-branch checkout (Issue 1005); tier manual in `config/mini/services.yaml` |
 | `com.jkrumm.orb.capture-relay` | 6 h | relay of the capture ledgers and files between the VPS and the HomeLab (Issue 1400), `make capture-relay-install` from the default-branch checkout; tier manual in the registry |
 | `com.jkrumm.orb.clocks-audit` | weekly (Mon 07:05) | audit of every loaded job on the mini, the VPS and the HomeLab (Issue 1285), `make clocks-install HOST=mini` from the default-branch checkout; tier manual in the registry |
 | `com.jkrumm.orb.site-record` | 3 h | V2 site record (replaces the daily `corpus-extend`), `make v2-corpus-install JOB=sites` from the default-branch checkout; tier manual in the registry |
@@ -217,13 +216,22 @@ the weatherorb session workflow.
 | `com.iu.prometheus-dashboard-autodeploy` | IuRoot | 600s — deploys the public dashboard from origin/main |
 | `com.iu.tool-checkout-follow` | IuRoot (epos-tool-athena) | 300s — `bash/tool-checkout.sh`: fetch plus detached checkout of origin/main for the tool-checkout dashboard worktree |
 | `com.iu.athena-repo-sync` | IuRoot (epos-tool-athena) | 600s — `bash/repo-sync.sh run`: keeps epos-tool-athena and epos-knowledge-athena current, pushes committed knowledge notes |
+| `com.iu.athena-sprint-ensure` | IuRoot (prometheus-dashboard) | 07:30 daily — `analysis/with-heartbeat.sh sprint-ensure`, which runs `epx jira sprint-ensure --commit`; logs to `/tmp` (the gap below) |
+| `com.jkrumm.agent-workflows-shop-watch` | agent-workflows | 21600s — `jobrun` runs `agw shop watch --commit`, log `~/Library/Logs/agent-workflows-shop-watch.log` |
+| `com.jkrumm.epos-import-dashboard-athena-refresh` | epos-import-dashboard-athena | 300s — `jobrun` runs `refresh.py poll` from `~/.local/libexec/import-dashboard-nightly` (the nightly publish row's sibling) |
+| `com.jkrumm.home-guard` | home | 3600s, RunAtLoad — `jobrun` runs `tools/guard/run.ts` under `secrets-run`, log `~/Library/Logs/home-guard.log` |
+| `com.jkrumm.orb.build` | weatherorb | RunAtLoad, restarted on failure — `orb daemon run build` from `~/orb/current`, data on `/Volumes/orb-data` |
+| `com.jkrumm.orb.serve` | weatherorb | KeepAlive, RunAtLoad — `orb serve` from `~/orb/current` |
+| `com.jkrumm.vps-gh-actions-telemetry` | vps | 60s — `jobrun` runs `scripts/gh-actions-telemetry.py` under `secrets-run`, log `~/Library/Logs/vps-gh-actions-telemetry.log` |
+| `com.jkrumm.finances-etf` | finances | Sunday 06:30 — `jobrun` runs `bin/fin.ts etf sync --json` from the release dir `~/.finances/releases/<sha>`, log `~/Library/Logs/finances-etf.log` |
+| `com.jkrumm.finances-inbox` | finances | 300s — `jobrun` runs `scripts/inbox-job.sh` from the release dir, log `~/Library/Logs/finances-inbox.log` |
 
 Two of the four IU jobs (`epos-token`, `conduktor-token`) log to `/tmp` — a known gap, owned by `epos-tool-athena`,
 not fixed here because IuRoot repos are out of this map's write scope, and one
 that bites on a schedule: macOS sweeps `/tmp` files untouched for three days,
 and launchd opens its stdio once at spawn, so a swept log leaves the job writing
 into an unlinked inode. `vpn-watcher` logs correctly under the repo's own
-`vpn/state/`.
+`vpn/state/`. `com.iu.athena-sprint-ensure` (IuRoot prometheus-dashboard) logs to `/tmp` the same way.
 
 `com.1password.1password-launcher` is a vendor LaunchAgent, not owned by any
 repo above. `com.radiosilenceapp.agent` used to sit beside it in
