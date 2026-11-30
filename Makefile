@@ -1132,6 +1132,15 @@ batt-status:
 		fi; \
 	fi
 
+# LibreGet (MacBook, cask openselena/tap/libreget): its download settings are data in dotfiles-private
+# (libreget/download.json); scripts/libreget-settings.sh merges only those keys into the app's settings file.
+# Standalone on purpose: not in setup, which would undo in-app changes on every run.
+.PHONY: libreget-settings
+libreget-settings: ## MacBook only: merge the LibreGet download settings from dotfiles-private into the app (quits and relaunches it)
+	@if [ "$$(tr -d '[:space:]' < "$(HOME)/.config/secrets/backend" 2>/dev/null || true)" = "cache" ]; then \
+		echo "  ✗ libreget-settings refused: LibreGet is MacBook-only (this is the mini)"; exit 1; fi
+	@SECRETS_PRIVATE_REPO="$(SECRETS_PRIVATE_REPO)" bash $(DOTFILES_DIR)/scripts/libreget-settings.sh
+
 # ~/SourceRoot/brain continuous sync through GitHub, every 5 minutes, on BOTH
 # machines. The script picks its role off the secrets-backend marker: `cache`
 # (mini) = source, pull + push only, never commits; `op` (MacBook) = mirror,
@@ -4190,6 +4199,7 @@ help:
 	@echo "  make batt-limit       Change the cap, e.g. make batt-limit LIMIT=100 (full charge before travel)"
 	@echo "                        Add DAYS=N to also pause the daily 80% auto-reset for N days"
 	@echo "  make batt-status      Show the battery charge-limiter status"
+	@echo "  make libreget-settings  MacBook-only: merge the LibreGet download settings from dotfiles-private (quits and relaunches the app)"
 	@echo ""
 	@echo "  make brain-sync-setup         Load the 5-minute brain vault sync through GitHub (role auto-detected)"
 	@echo "  make brain-sync-teardown      Unload + remove the brain-sync LaunchAgent"

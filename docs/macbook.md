@@ -69,6 +69,10 @@ file, so that doubles as cancel. Changing the resting default means editing both
 command of the `tinycast-extensions` repo (status via `batt status --json`, limit
 changes via `launcher/battery-limit.sh`, so the pause logic lives in one place).
 
+## LibreGet download settings — `make libreget-settings`
+
+The managed keys are data in `dotfiles-private/libreget/download.json`; `scripts/libreget-settings.sh` merges only those keys into the app's settings file (the app keeps the rest). It quits and relaunches LibreGet around the write, backs the file up once a day, and `--check` only reads. Standalone, never in `make setup`, and refused on the mini.
+
 ## Light/dark — `com.jkrumm.appearance-sync`
 
 The Herdr app follows the system appearance itself (theme `one-zinc-{light,dark}`, `docs/theme.md`). What it

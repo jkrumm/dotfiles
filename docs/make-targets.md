@@ -43,3 +43,9 @@ logs, missing programs and plaintext credentials.
 | `make sudoers-install` / `sudoers-check` | The mini's root commands that need no password (`scripts/sudoers.d/factory-host`); install is the owner's, check is read-only and in the doctor. `docs/global-reference.md` §Root commands without a password |
 | `make agent-setup` / `agent-status` / `agent-uninstall` | Both machines: build and install the pinned host-agent collector (`agent/`), load `com.jkrumm.host-agent`; status is the doctor's host-agent section. `docs/host-agent.md` |
 | `make doctor` | The on-demand read-only view, including drift without pushing |
+
+### MacBook app settings
+
+| Command | Purpose |
+|-|-|
+| `make libreget-settings` | MacBook only: merge the LibreGet download settings from `dotfiles-private/libreget/download.json` into the app; `docs/macbook.md` §LibreGet |
