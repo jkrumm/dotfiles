@@ -1,7 +1,7 @@
 ---
 type: Concept
 title: The agent platform
-description: One worker engine (agent-workflows), one conversational front door (Hermes), one human cockpit (the Herdr app on herdr-core), two lanes (factory Issue, `@implementer`), one repo contract — the design and its status table. Alerts go to Slack and nothing auto-heals but a silent factory server (ops-signals.md); the autonomous remediation loop is archived. The page a new agent reads first.
+description: One worker engine (agent-workflows), one conversational front door (Hermes), one human cockpit (the Herdr app on herdr-core), two lanes (factory Issue, `@implementer`), one repo contract — the design and its status table. Alerts go to the factory door and nothing auto-heals but a silent factory server (ops-signals.md); the autonomous remediation loop is archived. The page a new agent reads first.
 aliases:
   - agent-estate-model
 tags:
@@ -17,7 +17,7 @@ timestamp: 2026-10-04
 (Hermes), one human cockpit (the Herdr app on herdr-core). Every repo describes itself through the same
 four Make targets and four AGENTS.md sections, so no central component holds
 per-repo knowledge. Trust comes from the infrastructure (Tailscale, the owner's
-GitHub account); the only gates left are quality gates. Alerts go to ntfy (Slack for Kuma and HyperDX until they move) and a
+GitHub account); the only gates left are quality gates. Alerts go to the factory door (Uptime Kuma and HyperDX), which files an Issue, and to ntfy once unsolved for 30 minutes; a
 human acts; there is no autonomous remediation loop.
 
 STATUS: adopted 2026-10-02, landed as of 2026-10-10 (setup round 4 closed the
@@ -140,8 +140,7 @@ a lost program.
 ## Notifications
 
 Background-job failures (`jobs-grade --report`) are filed as signals on the owner repo and fixed by a lead; ntfy topic `alerts` (priority 3) is only the fallback when the factory is unreachable. The human-queue nudge goes to topic
-`factory`, both on the iPhone and the Mac; Uptime Kuma and HyperDX alerts still go to Slack `#alerts` until their own
-moves. A human reads and acts. Source model and thresholds: `docs/ops-signals.md`.
+`factory`, both on the iPhone and the Mac; Uptime Kuma and HyperDX alerts go to the factory door, which files an Issue in the repo its route names; one unsolved after 30 minutes is forwarded to ntfy `alerts`. Kuma's watchers (the factory's and the mini's heartbeats) also page ntfy directly, so a dead factory still pages. A human reads and acts. Source model and thresholds: `docs/ops-signals.md`.
 
 ## Open facts to verify
 
