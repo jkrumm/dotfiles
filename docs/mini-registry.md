@@ -60,7 +60,7 @@ services:
 A file may end with a top-level `debt:` list of `{ repo, target, rule, plan }` for what belongs to no service (a make target that runs docker as a build tool).
 
 A repo that adds a job registers it in the same commit: a `mini-services.yaml` at its root with the same `services:`
-list (only the repo's own entries; `repo` may be omitted). A duplicate name or label across files is an error, and a
+list (only the repo's own entries; `repo` may be omitted). A checkout on another branch without the file is read from `origin/HEAD`. A duplicate name or label across files is an error, and a
 registry that does not parse or validate FAILs the check.
 
 **A clash fails in the adding repo, before the merge.** `bun ~/SourceRoot/dotfiles/scripts/mini-registry.ts lint` reads the

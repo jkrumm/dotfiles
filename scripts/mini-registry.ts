@@ -229,24 +229,50 @@ export type Candidate = { file: string; repo?: string }
 
 export function loadAll(roots = defaultRoots(), hostFile = HOST_FILE, home = HOME, candidate?: Candidate): Loaded {
   const out: Loaded = { services: [], errors: [], listed: [] }
-  const files: [string, string | undefined][] = [[candidate && !candidate.repo ? candidate.file : hostFile, undefined]]
-  for (const root of roots) {
-    if (!existsSync(root)) continue
-    for (const d of readdirSync(root, { withFileTypes: true })) {
-      if (candidate?.repo === d.name) continue
-      if (d.isDirectory() && existsSync(join(root, d.name, REPO_FILE))) files.push([join(root, d.name, REPO_FILE), d.name])
+  const add = (file: string, repo: string | undefined, text: string | undefined) => {
+    if (text === undefined) {
+      out.errors.push(`${file}: not found`)
+      return
     }
-  }
-  if (candidate?.repo) files.push([candidate.file, candidate.repo])
-  for (const [file, repo] of files) {
-    if (!existsSync(file)) { out.errors.push(`${file}: not found`); continue }
-    const r = parseRegistry(readFileSync(file, "utf8"), file.replace(`${home}/`, "~/"), repo, home)
+    const r = parseRegistry(text, file.replace(`${home}/`, "~/"), repo, home)
     out.services.push(...r.services)
     out.errors.push(...r.errors)
     out.listed.push(...r.listed)
   }
+  const hostPath = candidate && !candidate.repo ? candidate.file : hostFile
+  add(hostPath, undefined, readText(hostPath))
+  for (const root of roots) {
+    if (!existsSync(root)) continue
+    for (const d of readdirSync(root, { withFileTypes: true })) {
+      if (candidate?.repo === d.name || !d.isDirectory() || d.name.startsWith(".")) continue
+      const repo = repoRegistry(join(root, d.name))
+      if (repo) add(repo.file, d.name, repo.text)
+    }
+  }
+  if (candidate?.repo) add(candidate.file, candidate.repo, readText(candidate.file))
   out.errors.push(...validate(out.services))
   return out
+}
+
+function readText(file: string): string | undefined {
+  return existsSync(file) ? readFileSync(file, "utf8") : undefined
+}
+
+// A checkout on another branch may not have the repo's file: its rows are then the ones on origin's default branch,
+// so the doctor sees a job the owner registered even while the main checkout is elsewhere. A folder inside a checkout
+// (not a checkout itself) takes no rows from its enclosing repository.
+function repoRegistry(dir: string): { file: string; text: string } | undefined {
+  const file = join(dir, REPO_FILE)
+  const own = readText(file)
+  if (own !== undefined) return { file, text: own }
+  if (gitOut(dir, "rev-parse", "--show-prefix")?.trim() !== "") return undefined
+  const text = gitOut(dir, "show", `origin/HEAD:${REPO_FILE}`)
+  return text === undefined ? undefined : { file: join(dir, `origin/HEAD:${REPO_FILE}`), text }
+}
+
+function gitOut(dir: string, ...args: string[]): string | undefined {
+  const p = Bun.spawnSync(["git", "-C", dir, ...args], { stderr: "ignore" })
+  return p.exitCode === 0 ? p.stdout.toString() : undefined
 }
 
 function defaultRoots(): string[] {

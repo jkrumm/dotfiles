@@ -106,6 +106,41 @@ describe("registry parsing", () => {
     expect(loadAll([join(dir, "src")], join(dir, "host.yaml"), dir).errors.join()).toContain("duplicate name web")
   })
 
+  test("a checkout on another branch without the file reads its rows from origin's default branch", () => {
+    const dir = mkdtempSync(join(tmpdir(), "mini-reg-"))
+    const repo = join(dir, "src", "myrepo")
+    mkdirSync(repo, { recursive: true })
+    const git = (...args: string[]) => Bun.spawnSync(["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { stderr: "ignore" })
+    writeFileSync(join(repo, "mini-services.yaml"), "services:\n  - { name: owned, kind: launchd, tier: core, label: com.jkrumm.owned, memory_mib: 1 }")
+    writeFileSync(join(dir, "host.yaml"), "services:\n  - { name: web, repo: dotfiles, kind: launchd, tier: core, label: com.jkrumm.web, memory_mib: 1 }")
+    git("init", "-q", "-b", "main")
+    git("add", "mini-services.yaml")
+    git("commit", "-qm", "registry")
+    git("update-ref", "refs/remotes/origin/main", "HEAD")
+    git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+    git("checkout", "-q", "-b", "feature")
+    git("rm", "-q", "mini-services.yaml")
+    git("commit", "-qm", "another branch")
+    const loaded = loadAll([join(dir, "src")], join(dir, "host.yaml"), dir)
+    expect(loaded.errors).toEqual([])
+    expect(loaded.services.map((s) => [s.name, s.repo])).toEqual([["web", "dotfiles"], ["owned", "myrepo"]])
+  })
+
+  test("a plain folder inside a checkout takes no rows from the enclosing repository", () => {
+    const dir = mkdtempSync(join(tmpdir(), "mini-reg-"))
+    const root = join(dir, "src")
+    mkdirSync(join(root, "scratch"), { recursive: true })
+    const git = (...args: string[]) => Bun.spawnSync(["git", "-C", root, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { stderr: "ignore" })
+    writeFileSync(join(root, "mini-services.yaml"), "services:\n  - { name: owned, kind: launchd, tier: core, label: com.jkrumm.owned, memory_mib: 1 }")
+    writeFileSync(join(dir, "host.yaml"), "services:\n  - { name: web, repo: dotfiles, kind: launchd, tier: core, label: com.jkrumm.web, memory_mib: 1 }")
+    git("init", "-q", "-b", "main")
+    git("add", "mini-services.yaml")
+    git("commit", "-qm", "registry")
+    git("update-ref", "refs/remotes/origin/main", "HEAD")
+    git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+    expect(loadAll([root], join(dir, "host.yaml"), dir).services.map((s) => s.name)).toEqual(["web"])
+  })
+
   describe("lint: a file under edit against everyone else's rows", () => {
     const setup = () => {
       const dir = mkdtempSync(join(tmpdir(), "mini-reg-"))
