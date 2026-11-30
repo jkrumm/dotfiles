@@ -13,7 +13,7 @@ Args: `[scope (default uncommitted; head, <ref>, <a>..<b>) | --pr N | --branch B
 2. **By `status`:**
    - `skipped`: tier none. Report the `rule`; nothing to review.
    - `held`: the ceiling or the deep cap. Report `reason`, never lower the tier, stop. The review waits; re-run later.
-   - `needs-human`: the 4th round on the thread is refused. Step back (below).
+   - `needs-human`: the 4th round on the thread is refused. Step back (below), then review the range on the thread `<thread>-redesign` (`factory-<issue>-redesign`; after a land, `factory-<issue>-ship2-redesign`), so the redesign gets its own round count.
    - `ready`: Agent tool, `subagent_type: reviewer`, `model` = `seat.model`, `effort` = `seat.effort`, `prompt` = prepare's `prompt` verbatim, foreground.
 3. **Submit the reply verbatim**, byte for byte, never shortened, reformatted or edited (a Wave 9 lesson):
    ```
