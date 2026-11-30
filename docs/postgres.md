@@ -124,8 +124,8 @@ install has a `simple_detail` type an upgraded one lacks).
 `--detach` runs it under nohup, because the software factory's own database is what it stops):
 
 1. `fresh-build`: a scratch cluster on port 5499, `apply --no-schemas`, every declared database
-   copied in from where it lives today (the Docker container, Athena's cluster, the bare server),
-   each copy proven, then `plan` must say `in sync`. Reads the live servers only.
+   copied in from the live server (before the cutover: also the Docker container and Athena's
+   cluster), each copy proven, then `plan` must say `in sync`. Reads the live server only.
 2. `rollback-drill`: drain the queue (best effort: an agent token is refused `queue set`, and the
    window then runs unannounced), stop the database clients (`com.jkrumm.software-factory`,
    `com.jkrumm.argo`, the agent-workflows host, audio and gateway) and Athena's server, stop the

@@ -3,9 +3,9 @@
 # ~/.local/state/pg-cutover/<run>/run.log and keeps its dumps and reports there.
 #
 #   pg-cutover.sh fresh-build     a scratch cluster (port 5499) built from config/postgres/cluster.yaml,
-#                                 every declared database restored into it from where it lives today,
+#                                 every declared database restored into it from the live server,
 #                                 each copy proven (pg-cluster copy), then a full apply must change
-#                                 nothing. Live servers are only read. The scratch cluster is removed.
+#                                 nothing. The live server is only read. The scratch cluster is removed.
 #   pg-cutover.sh rollback-drill  the cutover's stop-and-switch with a failure injected after the port
 #                                 switch, so the rollback runs for real: drain, stop the DB clients and
 #                                 Athena's server, stop the Docker container, move the bare server to
@@ -129,16 +129,10 @@ if [ "$VERB" = fresh-build ]; then
   CP=("${PGC[@]}" copy --live "${SC[@]}")
   log "apply --no-schemas (roles, databases, privileges)"
   "${PGC[@]}" apply "${SC[@]}" --no-schemas
-  DU=$(docker_user)
-  for db in "${DOCKER_DBS[@]}"; do
-    log "copy $db from the Docker server"
-    "${CP[@]}" --db "$db" --from-host 127.0.0.1 --from-port "$NEW_PORT" --from-user "$DU" --from-password-ref "$DOCKER_PW_REF" --keep-dir "$RUN/dumps" | tee "$RUN/copy-$db.json"
-  done
-  log "copy athena from Athena's cluster"
-  "${CP[@]}" --db athena --from-host "$ATHENA_SOCK" --from-port 5432 --from-user postgres --keep-dir "$RUN/dumps" | tee "$RUN/copy-athena.json"
-  for db in weatherorb weatherorb_dbos weatherorb_accounts_test; do
-    log "copy $db from the bare server"
-    "${CP[@]}" --db "$db" --from-host /tmp --from-port "$OLD_PORT" --from-user "$(id -un)" --keep-dir "$RUN/dumps" | tee "$RUN/copy-$db.json"
+  DECLARED=$(bun -e 'console.log(Object.keys(Bun.YAML.parse(await Bun.file(process.argv[1]).text()).databases).join(" "))' "$HERE/../config/postgres/cluster.yaml")
+  for db in $DECLARED; do
+    log "copy $db from the live server"
+    "${CP[@]}" --db "$db" --from-host /tmp --from-port "$NEW_PORT" --from-user "$(id -un)" --keep-dir "$RUN/dumps" | tee "$RUN/copy-$db.json"
   done
   log "full apply after the restores: the declaration must already hold"
   "${PGC[@]}" plan "${SC[@]}" | tee "$RUN/plan-after-restore.txt"
