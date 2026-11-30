@@ -714,12 +714,13 @@ else
   FXDIR="$TMP/fx"; mkdir -p "$FXDIR"; : > "$FXDIR/open.jsonl"; : > "$FXDIR/calls"
   FX="$TMP/factory-fake.sh"
   # A fake factory with state: `errand request` opens a row, `done` closes it, `list` prints the open ones.
-  # FX_DOWN=1 exits 7 (unreachable); FX_AUTH=1 refuses a non-empty FACTORY_TOKEN with 3 (the agent token).
+  # FX_DOWN=1 exits 7 (unreachable); FX_AUTH=1 refuses a non-empty FACTORY_TOKEN, or any call under FACTORY_SESSION
+  # (a lead: an empty token resolves the agent token there too), with 3.
   cat > "$FX" <<'STUB'
 #!/usr/bin/env bash
 printf '%s | token=%s\n' "$*" "${FACTORY_TOKEN:-}" >> "$FX_DIR/calls"
 [[ -n "${FX_DOWN:-}" ]] && exit 7
-if [[ -n "${FX_AUTH:-}" && -n "${FACTORY_TOKEN:-}" && "$2" != request ]]; then
+if [[ -n "${FX_AUTH:-}" && ( -n "${FACTORY_TOKEN:-}" || -n "${FACTORY_SESSION:-}" ) && "$2" != request ]]; then
   # The agent token may close a done Errand only with --confirmed-by (the factory's orchestrator row).
   [[ "$2" == done && "$*" == *--confirmed-by* && "$*" != *not_needed* ]] || exit 3
 fi
@@ -856,6 +857,14 @@ STUB
     FX_AUTH=1 FACTORY_TOKEN=agent-tok bash "$AH" list --json >/dev/null 2>&1
     assert_contains "auth: a refused agent token is retried with the token cleared" "token= " "$(grep 'errand list' "$FXDIR/calls" | tail -1 | sed 's/$/ /')"
     assert_eq "auth: the first try used the agent token" "1" "$(grep -c 'errand list.*token=agent-tok' "$FXDIR/calls")"
+
+    # 6b. A lead (FACTORY_SESSION): an empty token resolves its agent token again, so a refused close is tried once.
+    : > "$FXDIR/calls"
+    FACTORY_SESSION=lead-d FX_AUTH=1 FACTORY_TOKEN=agent-tok bash "$AH" resolve errand_fake-99 --as denied >/dev/null 2>"$TMP/lead.err"; rc=$?
+    assert_eq "lead close: a refused close exits 2" "2" "$rc"
+    assert_eq "lead close: one close, on the agent token" "1" "$(grep -c 'errand done errand_fake-99.*| token=agent-tok$' "$FXDIR/calls")"
+    assert_eq "lead close: never repeated with the token cleared" "0" "$(grep -c 'errand done errand_fake-99.*| token=$' "$FXDIR/calls")"
+    assert_contains "lead close: the refusal is named" "could not close errand_fake-99" "$(cat "$TMP/lead.err")"
 
     # 7. Fallback: the factory is down (exit 7) -> the queue file, with the check kept.
     : > "$FXDIR/calls"

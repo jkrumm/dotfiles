@@ -105,14 +105,15 @@ factory_enabled() {
 factory_run() { ${FACTORY_TO[@]+"${FACTORY_TO[@]}"} "$FACTORY_CMD" "$@" </dev/null 2>>"${FACTORY_ERR_FILE:-/dev/null}"; }
 
 # factory <args>: stdout and exit code pass through. A session's agent token may
-# not read or close an Errand (exit 3, auth): the owner's click is what closes it
-# here, so the call is repeated once with the token cleared and the CLI resolves
-# the owner's own.
+# not read or close an Errand (exit 3, auth). Outside a factory session the call is
+# repeated once with the token cleared: the CLI then resolves the owner's own. Under
+# FACTORY_SESSION (a lead) an empty token resolves the agent token again, so the
+# repeat would be refused the same way: the refusal is returned as it is.
 factory_call() {
   factory_enabled || return 7
   local out rc=0
   out="$(factory_run "$@")" || rc=$?
-  if (( rc == 3 )); then
+  if (( rc == 3 )) && [[ -z "${FACTORY_SESSION:-}" ]]; then
     rc=0
     out="$(FACTORY_TOKEN='' factory_run "$@")" || rc=$?
   fi
@@ -177,7 +178,8 @@ factory_open_json() {
 # A session's agent token may close a done Errand its operator confirmed
 # (`--confirmed-by`, recorded as the orchestrator); that is tried first, so a
 # dialog answer closes its Errand without the owner token. A refusal falls back to
-# the plain call (factory_call then retries with the owner's token). Never fatal.
+# the plain call (outside a factory session, factory_call then retries with the owner's
+# token; a lead has no such repeat). Never fatal.
 close_errand() {
   local id="$1" outcome="$2" note_text="${3:0:500}" confirmed="${4:-}" args
   args=(errand "done" "$id" --note "$note_text" --format json)

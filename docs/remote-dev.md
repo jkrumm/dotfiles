@@ -642,8 +642,9 @@ resolved `superseded`, "moved to the factory as <id>"). A lead's request
 The dialog answer closes the Errand (`factory errand done`, `--outcome not_needed` for
 a denial); `list`, `status`, `resolve`, `clear` and `push` accept an Errand id; `clear
 <key>` closes the open request with that key. A session's agent token may not list or
-close Errands (exit 3), so those calls repeat once with `FACTORY_TOKEN` cleared and the
-CLI resolves the owner's. `HUMAN_QUEUE_ERRANDS=0` = queue file only (tests set it);
+close Errands (exit 3). Outside a factory session those calls repeat once with `FACTORY_TOKEN` cleared and the
+CLI resolves the owner's; a lead (`FACTORY_SESSION`) gets no repeat, since the CLI resolves its agent token again,
+so its denied dialog's `not_needed` close (an Errand no Issue raised) stays open until the factory lets a lead close it. `HUMAN_QUEUE_ERRANDS=0` = queue file only (tests set it);
 `jq` is required for the factory path. The live list for the owner is the factory
 Console (Needs you, "Back at desk"); `make human-queue` drains only the fallback.
 
