@@ -86,6 +86,10 @@ roles:
   argo_agw_ro:
     connection_limit: 5
     password: op://mini/vps-dev/ARGO_AGW_RO_DB_PASSWORD
+  # Read-only on one schema of `shared` each. No consumer yet, so no password: a consumer brings its ref.
+  argo_ro:
+    connection_limit: 5
+    password: none
   athena_app:
     # One pool of 8, idle for a day at a time (issue 1684).
     connection_limit: 12
@@ -97,6 +101,9 @@ roles:
   factory:
     connection_limit: 10
     password: op://mini/vps-dev/SHARED_FACTORY_DB_PASSWORD
+  factory_ro:
+    connection_limit: 5
+    password: none
   # free-planning-poker v9's dev stack (fpp-next.test): its API logs in as the OS user by peer over the socket.
   fpp:
     connection_limit: 20
@@ -109,6 +116,9 @@ roles:
   usage:
     connection_limit: 10
     password: op://mini/vps-dev/SHARED_USAGE_DB_PASSWORD
+  usage_ro:
+    connection_limit: 5
+    password: none
   # weatherorb's app owner (importer, migrations, workers), by peer over the socket.
   weatherorb_owner:
     password: none
@@ -158,19 +168,31 @@ databases:
     privileges:
       PUBLIC: [TEMPORARY]
       argo: [CONNECT, CREATE]
+      argo_ro: [CONNECT]
       factory: [CONNECT]
+      factory_ro: [CONNECT]
       usage: [CONNECT]
+      usage_ro: [CONNECT]
+    # The timeouts are the backstop for a client that sets none; a client's startup parameter or SET wins.
+    # What each is sized by: docs/postgres.md §Role timeouts.
     role_settings:
-      argo: { search_path: argo }
-      factory: { search_path: factory }
-      usage: { search_path: usage }
+      argo: { search_path: argo, statement_timeout: 30s, idle_in_transaction_session_timeout: 60s }
+      factory: { search_path: factory, statement_timeout: 30s, idle_in_transaction_session_timeout: 60s }
+      # usage-tracker sets no limit of its own: its reprice is one statement over every record (48 s as a dry run).
+      usage: { search_path: usage, statement_timeout: 10min, idle_in_transaction_session_timeout: 5min }
     schemas:
-      argo: { owner: argo }
-      factory: { owner: factory }
+      argo: { owner: argo, privileges: { argo_ro: [USAGE] } }
+      factory: { owner: factory, privileges: { factory_ro: [USAGE] } }
       factory_legacy: { owner: factory }
-      usage: { owner: usage, privileges: { argo: [USAGE], factory: [USAGE] } }
+      usage: { owner: usage, privileges: { argo: [USAGE], factory: [USAGE], usage_ro: [USAGE] } }
     default_privileges:
       - { for: usage, schema: usage, on: tables, to: argo, grant: [SELECT] }
+      - { for: argo, schema: argo, on: tables, to: argo_ro, grant: [SELECT] }
+      - { for: argo, schema: argo, on: sequences, to: argo_ro, grant: [SELECT] }
+      - { for: factory, schema: factory, on: tables, to: factory_ro, grant: [SELECT] }
+      - { for: factory, schema: factory, on: sequences, to: factory_ro, grant: [SELECT] }
+      - { for: usage, schema: usage, on: tables, to: usage_ro, grant: [SELECT] }
+      - { for: usage, schema: usage, on: sequences, to: usage_ro, grant: [SELECT] }
 
   # agent-workflows' system of record; it creates its tenant schemas itself.
   agent_workflows:
@@ -180,6 +202,9 @@ databases:
     privileges:
       PUBLIC: [TEMPORARY]
       argo_agw_ro: [CONNECT]
+    # 120 s is the longest limit an agw pool sets for itself (the journal's).
+    role_settings:
+      agent_workflows: { statement_timeout: 2min, idle_in_transaction_session_timeout: 60s }
     schemas:
       agw: { owner: agent_workflows, privileges: { argo_agw_ro: [USAGE] } }
       public: { owner: pg_database_owner, privileges: { PUBLIC: [USAGE], argo_agw_ro: [USAGE] } }
