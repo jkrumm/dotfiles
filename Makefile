@@ -883,49 +883,27 @@ _setup-git-headless:
 
 # The repo contract (docs/agents-md.md): check = all local validation, no side
 # effects; verify = probe the live system; logs = bounded tail; deploy = converge.
-check: check-slow-start mini-registry-lint context-load-check cli-refs-check architecture-check-test colima-mounts-test colima-dns-test colima-mounts-check-test secrets-lint hooks-test swapout-rate-test backup-1password-test opbackup-seed-test brain-backup-test brew-service-test pg-process-type-test launchd-restarts-test agent-refresh-test caddy-registry-test caddy-tailnet-test tailscale-serve-test rd-test log-rotate-test doctor-test fseventsd-watch-test sudoers-test spotlight-test disk-sweep-test disk-budget-test doctor-signals-test hc-reap-test browser-reap-test claude-project-mcp-test herdr-glance-sync-test claude-account-sync-test herdr-app-keys-test kuma-door-test lenses-test archify-test tcc-check-test herdr-core-test bun-bin-test planned-restart-test host-waste-test github-config-test secrets-rotate-test secrets-seed-test secrets-reseal-request-test op-service-account-test opbackup-auto-test agent-note-test paper-link-test macbook-sync-test authorized-keys-sync-test deploy-guard-test volume-gate-test cargo-target-seed-test ## All local validation: hermetic suites only (the live architecture-map probe runs in `make doctor` / `verify`)
-
-# `make check` stops at the first failing prerequisite; `make -k check` runs every suite and lists all
-# the failures. Two lanes run side by side: `check-slow-start` (first prerequisite) launches the CHECK_SLOW suites in
-# the background, the serial prerequisites run meanwhile, and `check`'s own recipe joins the background lane and
-# replays its output, so wall time is the longer lane, not their sum (measured 2026-11-24: serial ~245 s, slow lane
-# ~75 s). A suite joins CHECK_SLOW when it runs past ~15 s; every one is hermetic (its own mktemp dir), which is what
-# makes the parallel lane safe. A red cheap suite stops the foreground lane at once; the background lane then
-# finishes on its own, within its longest suite, and removes its own directory.
+# `make check` runs two lanes side by side (scripts/check-run.sh): CHECK_SERIAL one at a time with live output,
+# CHECK_SLOW all at once, replayed at the end, so wall time is the longer lane, not their sum (measured 2026-11-30 on an
+# idle host: serial ~340 s, slow lane ~185 s). The first red suite ends the run and stops the rest; `make -k check`
+# runs every suite and lists all the failures. A suite joins CHECK_SLOW when it runs past ~30 s; every one is hermetic
+# (its own mktemp dir), which is what makes the parallel lane and the early stop safe. A later section adds its suite
+# with `CHECK_SERIAL += <target>`.
+CHECK_SERIAL := mini-registry-lint context-load-check cli-refs-check architecture-check-test colima-mounts-test colima-dns-test colima-mounts-check-test secrets-lint hooks-test swapout-rate-test backup-1password-test opbackup-seed-test brain-backup-test brew-service-test pg-process-type-test launchd-restarts-test agent-refresh-test caddy-registry-test caddy-tailnet-test tailscale-serve-test rd-test log-rotate-test doctor-test fseventsd-watch-test sudoers-test spotlight-test disk-sweep-test disk-budget-test doctor-signals-test hc-reap-test browser-reap-test claude-project-mcp-test herdr-glance-sync-test claude-account-sync-test herdr-app-keys-test kuma-door-test lenses-test archify-test tcc-check-test herdr-core-test bun-bin-test planned-restart-test host-waste-test github-config-test secrets-rotate-test secrets-seed-test secrets-reseal-request-test op-service-account-test opbackup-auto-test agent-note-test paper-link-test macbook-sync-test authorized-keys-sync-test deploy-guard-test volume-gate-test cargo-target-seed-test check-run-test
 CHECK_SLOW := devhost-heartbeat-test claude-launcher-test ext-mirror-test smb-keepalive-test jobs-test iumac-gate-test brew-upgrade-test storage-status-test human-queue-test drift-check-test
+# GNU make's idiom for "was -k given": the single-letter flags are the first word of MAKEFLAGS.
+CHECK_KEEP_GOING = $(findstring k,$(firstword -$(MAKEFLAGS)))
 
-check:
-	@d="$${TMPDIR:-/tmp}/check-slow.$$PPID"; \
-	[ -d "$$d" ] || { echo "  ✗ check-slow lane was not started ($$d missing)"; exit 1; }; \
-	while [ ! -f "$$d/done" ]; do /bin/sleep 0.2; done; \
-	failed=""; \
-	for t in $(CHECK_SLOW); do \
-		echo "== $$t"; cat "$$d/$$t.log"; \
-		[ "$$(cat "$$d/$$t.rc")" = 0 ] || failed="$$failed $$t"; \
-	done; \
-	rm -rf "$$d"; \
-	[ -z "$$failed" ] || { echo "  ✗ check-slow failed:$$failed"; exit 1; }
+.PHONY: check check-slow check-run-test
+check: ## All local validation: hermetic suites only (the live architecture-map probe runs in `make doctor` / `verify`)
+	@CHECK_KEEP_GOING='$(CHECK_KEEP_GOING)' /bin/bash $(DOTFILES_DIR)/scripts/check-run.sh "$(MAKE)" "$(CHECK_SERIAL)" "$(CHECK_SLOW)"
 
-.PHONY: check-slow-start
-check-slow-start:
-	@d="$${TMPDIR:-/tmp}/check-slow.$$PPID"; rm -rf "$$d"; mkdir -p "$$d"; \
-	( for t in $(CHECK_SLOW); do \
-		( $(MAKE) --no-print-directory $$t >"$$d/$$t.log" 2>&1; echo $$? >"$$d/$$t.rc" ) & \
-	  done; wait; \
-	  if kill -0 $$PPID 2>/dev/null; then : >"$$d/done"; else rm -rf "$$d"; fi ) >/dev/null 2>&1 &
+check-slow: ## The CHECK_SLOW suites in parallel (wall time = the longest one), every failure listed
+	@CHECK_KEEP_GOING=1 /bin/bash $(DOTFILES_DIR)/scripts/check-run.sh "$(MAKE)" "" "$(CHECK_SLOW)"
 
-check-slow: ## The CHECK_SLOW suites in parallel (wall time = the longest one); each suite's output stays whole, replayed in order
-	@d=$$(mktemp -d "$${TMPDIR:-/tmp}/check-slow.XXXXXX"); \
-	for t in $(CHECK_SLOW); do \
-		( $(MAKE) --no-print-directory $$t >"$$d/$$t.log" 2>&1; echo $$? >"$$d/$$t.rc" ) & \
-	done; wait; \
-	failed=""; \
-	for t in $(CHECK_SLOW); do \
-		echo "== $$t"; cat "$$d/$$t.log"; \
-		[ "$$(cat "$$d/$$t.rc")" = 0 ] || failed="$$failed $$t"; \
-	done; \
-	rm -rf "$$d"; \
-	[ -z "$$failed" ] || { echo "  ✗ check-slow failed:$$failed"; exit 1; }
+check-run-test: ## Hermetic suite for check-run.sh (the lanes of `make check`)
+	@shellcheck -S warning $(DOTFILES_DIR)/scripts/check-run.sh $(DOTFILES_DIR)/scripts/check-run.test.sh
+	@/bin/bash $(DOTFILES_DIR)/scripts/check-run.test.sh
 #
 # The Linux-safe subset, run by .github/workflows/check.yml on a hosted ubuntu-latest runner (the repo is
 # public). Everything here is hermetic and free of macOS-only tools; the rest stays in `check`.
@@ -2836,7 +2814,7 @@ authorized-keys-sync-test:
 hooks-test:
 	@bun test $(DOTFILES_DIR)/hooks/
 
-check: opencode-plugins-test
+CHECK_SERIAL += opencode-plugins-test
 .PHONY: opencode-plugins-test
 opencode-plugins-test: ## bun test for the OpenCode plugins (claude-hooks.js, claude-guards.js)
 	@bun test $(DOTFILES_DIR)/config/opencode/plugins/
@@ -3452,7 +3430,7 @@ MINI_APPS_IDLE_LABEL := com.jkrumm.mini-apps-idle
 
 .PHONY: mini-apps-test mini-apps-setup mini-apps-restart mini-apps-teardown mini-apps-check
 # its own prerequisite line: the long `check:` list is the line every other change edits
-check: mini-apps-test
+CHECK_SERIAL += mini-apps-test
 mini-apps-test: ## bun test for the apps page endpoint and the idle stop
 	@bun test $(DOTFILES_DIR)/mini-apps/
 # setup reloads the endpoint (bootout, then bootstrap): launchd keeps the definition from the first load.
