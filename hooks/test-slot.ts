@@ -14,7 +14,7 @@
  *
  *     factory slot run [--quick] --name <repo> -- env FACTORY_SLOT_ACTIVE=1 VITEST_MAX_WORKERS=<n> … sh -c '<command>'
  *
- * `--quick` is added when every test run in the wrapped command names its test files, five at most in all: the
+ * `--quick` is added when every test run in one wrapped run names its test files, five at most in that run: the
  * factory's one-place quick lane skips the full-suite line and stops a run after 2 min (exit 124). A suite, a
  * directory or filter, `make`, e2e and the compiled-language runners keep the line. The hook tells the agent how to
  * run one without `--quick`: a command that writes `factory slot run` itself is left alone.
