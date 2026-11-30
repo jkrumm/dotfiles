@@ -8,7 +8,7 @@
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { rewrite, splitChain, testRunner } from "./test-slot";
+import { isQuick, rewrite, splitChain, testRunner } from "./test-slot";
 
 const HOOK = `${import.meta.dir}/test-slot.ts`;
 
@@ -286,6 +286,88 @@ describe("a chain wraps only its test segment", () => {
   });
 });
 
+describe("the quick lane", () => {
+  test.each([
+    "bun test hooks/test-slot.test.ts",
+    "bun test ./a.test.ts b.spec.tsx",
+    "bun run test src/a.test.ts",
+    "bun run test:unit src/a.test.ts",
+    "npm test -- src/a.test.js",
+    "npm run test -- src/a.test.ts",
+    "pnpm test src/a.test.ts",
+    "pnpm exec vitest run src/a.test.ts",
+    "npx -y vitest run src/a.test.ts",
+    "bun x vitest src/a.test.ts",
+    "jest src/a.test.mjs",
+    "pytest -x tests/test_a.py::TestA::test_b",
+    "uv run --with x pytest a_test.py",
+    "python3 -m pytest test_a.py -k name",
+    'bun test -t "a name" a.test.ts --timeout 20000',
+    "bun test --bail a.test.ts",
+    "bun test a.test.ts 2>&1 | tail -20",
+    "bun test a.test.ts > out.log 2>&1",
+    "bun test a.test.ts >>out.log; echo rc=$?",
+    "CI=1 bun test a.test.ts",
+    "bun test 1.test.ts 2.test.ts 3.test.ts 4.test.ts 5.test.ts",
+  ])("named test files go quick: %s", (cmd) => {
+    const out = run(cmd)!;
+    expect(out.quick).toBe(true);
+    expect(out.command).toContain("factory slot run --quick --name ");
+  });
+
+  test.each([
+    "bun test",
+    "bun test hooks/",
+    "bun test slot",
+    "bun test a.test.ts src",
+    "bun test src a.test.ts",
+    "bun test *.test.ts",
+    "bun test src/**/*.test.ts",
+    "bun test $FILES",
+    'bun test "$DIR/a.test.ts"',
+    "bun test $(git diff --name-only)",
+    "bun test --watch a.test.ts",
+    "bun test --changed=origin/master",
+    "bun test -t a.test.ts",
+    "bun test 1.test.ts 2.test.ts 3.test.ts 4.test.ts 5.test.ts 6.test.ts",
+    "bun run test",
+    "bun run check a.test.ts",
+    "bun run test:e2e login.spec.ts",
+    "npm test",
+    "vitest run",
+    "vitest related src/a.ts",
+    "pytest tests/",
+    "pytest conftest.py",
+    "pytest latest_x.py",
+    "playwright test login.spec.ts",
+    "make check",
+    "make test FILE=a.test.ts",
+    "go test ./a_test.go",
+    "cargo test a",
+    "bun test a.test.ts || bun test",
+    "bash -c 'bun test'",
+  ])("anything else keeps the line: %s", (cmd) => {
+    const out = run(cmd)!;
+    expect(out.quick).toBe(false);
+    expect(out.command).not.toContain("--quick");
+  });
+
+  test("each segment of a chain is judged on its own", () => {
+    const out = run("bun test a.test.ts && make check")!;
+    expect(out.command).toStartWith("factory slot run --quick --name 'tmp bun test' -- ");
+    expect(out.command).toContain("&& factory slot run --name 'tmp make check' -- ");
+    expect(out.quick).toBe(true);
+  });
+
+  test("a whole-wrapped command is quick only when every test run in it is, a few files in all", () => {
+    expect(run("bun test a.test.ts || bun test b.test.ts")!.command).toStartWith("factory slot run --quick ");
+    expect(isQuick("bun test 1.test.ts 2.test.ts 3.test.ts || bun test 4.test.ts 5.test.ts 6.test.ts")).toBe(false);
+    expect(isQuick("echo a.test.ts")).toBe(false);
+  });
+
+  test("the retry without --quick is left alone", () => left("factory slot run -- bun test a.test.ts"));
+});
+
 describe("testRunner", () => {
   test("names the runner", () => {
     expect(testRunner(["npx", "vitest", "run"])).toBe("vitest");
@@ -326,5 +408,18 @@ describe("hook process", () => {
     expect(o.permissionDecision).toBeUndefined();
     expect(o.updatedInput.timeout).toBe(5000);
     expect(o.updatedInput.command).toContain("factory slot run");
+    expect(o.additionalContext).toBeUndefined();
+  });
+
+  test("a quick rewrite tells the agent how to run it without --quick", () => {
+    const bin = mkdtempSync(`${tmpdir()}/bin-`);
+    writeFileSync(`${bin}/factory`, "#!/bin/sh\n", { mode: 0o755 });
+    const { out } = spawn(
+      { tool_name: "Bash", cwd: "/tmp", tool_input: { command: "bun test a.test.ts" } },
+      { PATH: `${bin}:${process.env.PATH}`, FACTORY_SLOT_ACTIVE: "" },
+    );
+    const o = JSON.parse(out).hookSpecificOutput;
+    expect(o.updatedInput.command).toContain("factory slot run --quick");
+    expect(o.additionalContext).toContain("factory slot run -- <command>");
   });
 });

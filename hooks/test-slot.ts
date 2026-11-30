@@ -12,7 +12,12 @@
  * `bun test`, `npm test`, `make check`, `go test`, ...; quoted text is data, see
  * docker-makefile.ts) is rewritten, not denied:
  *
- *     factory slot run --name <repo> -- env FACTORY_SLOT_ACTIVE=1 VITEST_MAX_WORKERS=<n> … sh -c '<command>'
+ *     factory slot run [--quick] --name <repo> -- env FACTORY_SLOT_ACTIVE=1 VITEST_MAX_WORKERS=<n> … sh -c '<command>'
+ *
+ * `--quick` is added when every test run in the wrapped command names its test files, five at most in all: the
+ * factory's one-place quick lane skips the full-suite line and stops a run after 2 min (exit 124). A suite, a
+ * directory or filter, `make`, e2e and the compiled-language runners keep the line. The hook tells the agent how to
+ * run one without `--quick`: a command that writes `factory slot run` itself is left alone.
  *
  * The slot waits on contention, so two runs started at once run one after the other
  * (as many at once as the server has slots, `FACTORY_SLOTS`). Worker caps (half the cores,
@@ -84,43 +89,74 @@ function peel(tokens: string[]): string[] {
   return tokens.slice(i);
 }
 
-/** The runner name when this simple command is a test run, else null. */
-export function testRunner(simple: string[]): string | null {
+export interface TestRun {
+  runner: string;
+  /** The words after the runner, for a unit runner that may take the quick lane; null for one that never does. */
+  args: string[] | null;
+}
+
+/** The words after `word`, its first occurrence in `args`. */
+const after = (args: string[], word: string): string[] => args.slice(args.indexOf(word) + 1);
+
+/** `args` from the first word that is no flag: the command a package runner runs, with that command's own flags. */
+const fromProgram = (args: string[]): string[] => {
+  const at = args.findIndex((a) => !a.startsWith("-"));
+  return at === -1 ? [] : args.slice(at);
+};
+
+/** A package script run: only a `test…` script may take the quick lane (`check` and `e2e` are whole gates). */
+function scriptRun(runner: string, script: string, args: string[]): TestRun {
+  const unit = /^(t|tests?([-:_].+)?)$/.test(script) && !script.includes("e2e");
+  return { runner, args: unit ? after(args, script) : null };
+}
+
+/** The test run this simple command is, else null. */
+function testRun(simple: string[]): TestRun | null {
   const tokens = peel(simple);
   if (tokens.length === 0) return null;
   const name = basename(tokens[0]);
   const args = tokens.slice(1);
   const positional = args.filter((a) => !a.startsWith("-"));
+  const gate = (runner: string): TestRun => ({ runner, args: null });
 
-  if (JS_TEST_BINARIES.has(name)) return name;
-  if (RUNNERS.has(name)) return testRunner(args.filter((a) => !a.startsWith("-")));
+  if (JS_TEST_BINARIES.has(name)) return { runner: name, args: name === "vitest" && args[0] === "run" ? args.slice(1) : args };
+  if (RUNNERS.has(name)) return testRun(fromProgram(args));
 
   switch (name) {
     case "playwright":
-      return positional[0] === "test" ? "playwright" : null;
+      return positional[0] === "test" ? gate("playwright") : null;
     case "bun":
-      if (positional[0] === "test") return "bun test";
-      if (positional[0] === "run" && TEST_SCRIPT.test(positional[1] ?? "")) return `bun run ${positional[1]}`;
-      if (positional[0] === "x" || positional[0] === "run") return testRunner(positional.slice(1));
+      if (positional[0] === "test") return { runner: "bun test", args: after(args, "test") };
+      if (positional[0] === "run" && TEST_SCRIPT.test(positional[1] ?? "")) {
+        return scriptRun(`bun run ${positional[1]}`, positional[1], args);
+      }
+      if (positional[0] === "x" || positional[0] === "run") return testRun(fromProgram(after(args, positional[0])));
       return null;
     case "npm":
     case "pnpm":
     case "yarn":
-      if (positional[0] === "test" || positional[0] === "t") return `${name} test`;
-      if (positional[0] === "run" && TEST_SCRIPT.test(positional[1] ?? "")) return `${name} run ${positional[1]}`;
-      if (name !== "npm" && TEST_SCRIPT.test(positional[0] ?? "")) return `${name} ${positional[0]}`;
-      if (["exec", "dlx"].includes(positional[0] ?? "")) return testRunner(positional.slice(1));
+      if (positional[0] === "test" || positional[0] === "t") return scriptRun(`${name} test`, positional[0], args);
+      if (positional[0] === "run" && TEST_SCRIPT.test(positional[1] ?? "")) {
+        return scriptRun(`${name} run ${positional[1]}`, positional[1], args);
+      }
+      if (name !== "npm" && TEST_SCRIPT.test(positional[0] ?? "")) {
+        return scriptRun(`${name} ${positional[0]}`, positional[0], args);
+      }
+      if (["exec", "dlx"].includes(positional[0] ?? "")) return testRun(fromProgram(after(args, positional[0])));
       return null;
     case "make":
     case "gmake": {
       // Every positional, not the first: `make -C dir check` and `make -j 4 test` carry flag values.
       const target = positional.find((a) => MAKE_TARGET.test(a));
-      return target ? `make ${target}` : null;
+      return target ? gate(`make ${target}`) : null;
     }
     case "python":
     case "python3": {
       const m = args.indexOf("-m");
-      return m !== -1 && ["pytest", "unittest"].includes(args[m + 1] ?? "") ? `python -m ${args[m + 1]}` : null;
+      const module = args[m + 1] ?? "";
+      return m !== -1 && ["pytest", "unittest"].includes(module)
+        ? { runner: `python -m ${module}`, args: args.slice(m + 2) }
+        : null;
     }
     case "uv":
     case "poetry": {
@@ -130,16 +166,62 @@ export function testRunner(simple: string[]): string | null {
       const rest = args.slice(run + 1);
       let k = 0;
       while (k < rest.length && rest[k].startsWith("-")) k += UV_VALUE_FLAGS.has(rest[k]) ? 2 : 1;
-      return testRunner(rest.slice(k));
+      return testRun(rest.slice(k));
     }
     case "cargo":
     case "go":
-      return positional[0] === "test" ? `${name} test` : null;
+      return positional[0] === "test" ? gate(`${name} test`) : null;
     case "xcodebuild":
-      return positional.some((a) => a === "test" || a === "test-without-building") ? "xcodebuild test" : null;
+      return positional.some((a) => a === "test" || a === "test-without-building") ? gate("xcodebuild test") : null;
     default:
       return null;
   }
+}
+
+/** The runner name when this simple command is a test run, else null. */
+export function testRunner(simple: string[]): string | null {
+  return testRun(simple)?.runner ?? null;
+}
+
+/** At most this many named files across one wrapped command still count as "a few". */
+const QUICK_MAX_FILES = 5;
+/** One test file by its name: `x.test.ts`, `x.spec.tsx`, `test_x.py`, `x_test.py`. A glob or a variable names no count. */
+const TEST_FILE = /^[^*?[\]{}$\0]*(\.(test|spec)\.[cm]?[jt]sx?|(?<=^|\/)test_[^/*?[\]{}$\0]*\.py|_test\.py)$/;
+/** Runner flags whose value is the next word. A flag not listed leaves its value to be judged: that run keeps the line. */
+const TEST_VALUE_FLAGS = new Set([
+  "-t", "--test-name-pattern", "--testNamePattern", "--timeout", "--testTimeout", "--reporter", "--reporter-outfile",
+  "--preload", "-r", "-c", "--config", "--project", "--root", "--environment", "-k", "-m", "--tb", "--maxfail", "-n",
+]);
+
+/** How many test files these words name, or null when any word selects something else (a directory, a filter, none). */
+function namedFiles(args: string[]): number | null {
+  let files = 0;
+  for (let i = 0; i < args.length; i++) {
+    const word = args[i];
+    if (word === "#") break;
+    // A redirection; a bare operator (`>`, `2>`) has its target in the next word.
+    if (/^\d*[<>]/.test(word)) {
+      if (/[<>]$/.test(word)) i++;
+    } else if (word.startsWith("-")) {
+      if (word.startsWith("--watch")) return null;
+      if (TEST_VALUE_FLAGS.has(word)) i++;
+    } else if (TEST_FILE.test(word.replace(/::.*$/, ""))) files++;
+    else return null;
+  }
+  return files > 0 ? files : null;
+}
+
+/** Does every test run in `body` name its test files, a few in all? Then it takes the quick lane, not the line. */
+export function isQuick(body: string): boolean {
+  let total = 0;
+  for (const simple of splitIntoCommands(body)) {
+    const run = testRun(simple);
+    if (!run) continue;
+    const files = run.args && namedFiles(run.args);
+    if (!files) return false;
+    total += files;
+  }
+  return total > 0 && total <= QUICK_MAX_FILES;
 }
 
 /** Commands that take their own slot, or are the slot: never wrap those. */
@@ -177,7 +259,14 @@ function repoName(cwd: string): string {
 export interface Rewrite {
   command: string;
   runner: string;
+  /** At least one wrapped run took the quick lane. */
+  quick: boolean;
 }
+
+/** What the agent is told with a quick rewrite: it never sees the rewritten command, only the slot's exit 124. */
+export const QUICK_NOTE =
+  "test-slot: this run of named test files took the quick lane (--quick, stopped after 2 min, exit 124). " +
+  "To run it without --quick, write the slot yourself: `factory slot run -- <command>`.";
 
 /**
  * The wrapped command, or null when the command is left as written.
@@ -209,7 +298,8 @@ export function rewrite(
   }
   const run = needsSlot(body, dir, opts.env);
   if (!run) return null;
-  return { command: prefix + slotWrap(body, run.dir, run.runner, opts.cores), runner: run.runner };
+  const quick = isQuick(body);
+  return { command: prefix + slotWrap(body, { ...run, quick, cores: opts.cores }), runner: run.runner, quick };
 }
 
 /** Where `cd <word>` leads from `base`; `cd -` is unknown, so the directory stays. */
@@ -246,7 +336,7 @@ function needsSlot(body: string, dir: string, env: Record<string, string | undef
   return null;
 }
 
-function slotWrap(body: string, dir: string, runner: string, cores: number): string {
+function slotWrap(body: string, { dir, runner, quick, cores }: { dir: string; runner: string; quick: boolean; cores: number }): string {
   const workers = Math.max(1, Math.floor(cores / 2));
   const caps = [
     `"VITEST_MAX_WORKERS=\${VITEST_MAX_WORKERS:-${workers}}"`,
@@ -254,7 +344,7 @@ function slotWrap(body: string, dir: string, runner: string, cores: number): str
   ].join(" ");
   const shell = '"${SHELL:-/bin/sh}"';
   return (
-    `factory slot run --name ${shQuote(`${repoName(dir)} ${runner}`)} -- ` +
+    `factory slot run ${quick ? "--quick " : ""}--name ${shQuote(`${repoName(dir)} ${runner}`)} -- ` +
     `env FACTORY_SLOT_ACTIVE=1 ${caps} ${shell} -c ${shQuote(body)}`
   );
 }
@@ -381,6 +471,7 @@ function rewriteSegments(
 ): Rewrite | null {
   let dir = opts.cwd;
   let first: string | null = null;
+  let anyQuick = false;
   const parts: string[] = [];
   for (const { text, sep } of segments) {
     const lead = text.match(/^\s*/)?.[0] ?? "";
@@ -394,9 +485,11 @@ function rewriteSegments(
       continue;
     }
     first ??= run.runner;
-    parts.push(lead + slotWrap(body, run.dir, run.runner, opts.cores) + trail + sep);
+    const quick = isQuick(body);
+    anyQuick ||= quick;
+    parts.push(lead + slotWrap(body, { ...run, quick, cores: opts.cores }) + trail + sep);
   }
-  return first ? { command: parts.join(""), runner: first } : null;
+  return first ? { command: parts.join(""), runner: first, quick: anyQuick } : null;
 }
 
 // ── Main ─────────────────────────────────────────────────────────────────────
@@ -418,6 +511,7 @@ if (import.meta.main) {
         hookSpecificOutput: {
           hookEventName: "PreToolUse",
           updatedInput: { ...input.tool_input, command: result.command },
+          ...(result.quick ? { additionalContext: QUICK_NOTE } : {}),
         },
       }),
     );
