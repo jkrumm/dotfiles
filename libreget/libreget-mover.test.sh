@@ -168,6 +168,97 @@ run
 check "exits 1" test "$rc" -eq 1
 check "file stays local" test -f "$LOCAL/p.mp4"
 
+echo "# info.json travels with its video: video published first, temp name, verified, local copies deleted"
+reset
+mkold "t.mp4"; mkold "t.jpg"; mkold "t.info.json"
+want_i=$(sha "$LOCAL/t.info.json")
+run
+check "exits 0" test "$rc" -eq 0
+check "info.json on the server under the video's stem, same sha256" test "$(sha "$REMOTE/t.info.json")" = "$want_i"
+check "info.json uploaded to a hidden temp first" grep -q "cat > '$REMOTE/.t.info.json.uploading'" "$FIX/ssh.log"
+first_publish_is_video() { grep -m 1 'mv -n' "$FIX/ssh.log" | grep -q "/t\.mp4'"; }
+check "video published before its info.json" first_publish_is_video
+check "no temp left in the server folder" test -z "$(find "$REMOTE" -name '*uploading*' -print)"
+check "local video and sidecars deleted" test ! -e "$LOCAL/t.mp4" -a ! -e "$LOCAL/t.jpg" -a ! -e "$LOCAL/t.info.json"
+
+echo "# collision suffix applies to every sidecar; a sidecar name taken by other content moves the whole group"
+reset
+printf 'other' > "$REMOTE/u.mp4"
+mkold "u.mp4"; mkold "u.jpg"; mkold "u.info.json"
+want_u=$(sha "$LOCAL/u.info.json")
+run
+check "exits 0" test "$rc" -eq 0
+check "existing server video unchanged" test "$(cat "$REMOTE/u.mp4")" = "other"
+check "video under ' (2)'" test -f "$REMOTE/u (2).mp4"
+check "thumbnail under ' (2)'" test -f "$REMOTE/u (2).jpg"
+check "info.json under ' (2)', same sha256" test "$(sha "$REMOTE/u (2).info.json")" = "$want_u"
+check "no sidecar under the plain stem" test ! -e "$REMOTE/u.jpg" -a ! -e "$REMOTE/u.info.json"
+check "local files deleted" test ! -e "$LOCAL/u.mp4" -a ! -e "$LOCAL/u.jpg" -a ! -e "$LOCAL/u.info.json"
+
+reset
+printf 'other' > "$REMOTE/v.info.json"
+mkold "v.mp4"; mkold "v.info.json"
+run
+check "exits 0" test "$rc" -eq 0
+check "existing server info.json unchanged" test "$(cat "$REMOTE/v.info.json")" = "other"
+check "video and info.json under ' (2)'" test -f "$REMOTE/v (2).mp4" -a -f "$REMOTE/v (2).info.json"
+check "no video under the plain stem" test ! -e "$REMOTE/v.mp4"
+
+echo "# same video already on the HomeLab: its info.json is carried when missing, then the local copies go"
+reset
+mkold "w.mp4"; cp "$LOCAL/w.mp4" "$REMOTE/w.mp4"; mkold "w.info.json"
+want_w=$(sha "$LOCAL/w.info.json")
+run
+check "exits 0" test "$rc" -eq 0
+check "info.json carried to the server, same sha256" test "$(sha "$REMOTE/w.info.json")" = "$want_w"
+check "no second video" test ! -e "$REMOTE/w (2).mp4"
+check "local video and info.json deleted" test ! -e "$LOCAL/w.mp4" -a ! -e "$LOCAL/w.info.json"
+
+echo "# orphan sidecars (video moved alone by an older mover): next to the one HomeLab video of their stem"
+reset
+printf 'vid' > "$REMOTE/x.mp4"
+mkold "x.info.json"; mkold "x.jpg"
+want_xi=$(sha "$LOCAL/x.info.json")
+run
+check "exits 0" test "$rc" -eq 0
+check "info.json next to its video, same sha256" test "$(sha "$REMOTE/x.info.json")" = "$want_xi"
+check "orphan thumbnail next to its video" test -f "$REMOTE/x.jpg"
+check "video untouched" test "$(cat "$REMOTE/x.mp4")" = "vid"
+check "local orphans deleted" test ! -e "$LOCAL/x.info.json" -a ! -e "$LOCAL/x.jpg"
+
+echo "# orphan with no HomeLab video, or with two (ambiguous): left local, one line, exit 0"
+reset
+mkold "y.info.json"
+run
+check "exits 0" test "$rc" -eq 0
+check "reports the missing video" has "no single HomeLab video of stem 'y' (0 found)"
+check "left local" test -f "$LOCAL/y.info.json"
+check "nothing on the server" test -z "$(ls -A "$REMOTE")"
+
+reset
+printf 'a' > "$REMOTE/z.mp4"; printf 'b' > "$REMOTE/z.webm"
+mkold "z.info.json"
+run
+check "exits 0" test "$rc" -eq 0
+check "reports two videos" has "no single HomeLab video of stem 'z' (2 found)"
+check "left local" test -f "$LOCAL/z.info.json"
+check "no info.json on the server" test ! -e "$REMOTE/z.info.json"
+
+echo "# sidecar of a download in progress stays, though it is old: its video or partial is still local"
+reset
+mkold "r.info.json"; mkold "r.f137.mp4"
+run
+check "exits 0" test "$rc" -eq 0
+check "info.json stays local (format intermediate)" test -f "$LOCAL/r.info.json"
+check "nothing for it on the server" test ! -e "$REMOTE/r.info.json"
+
+reset
+mkold "s.info.json"; mkold "s.mp4.part"
+run
+check "exits 0" test "$rc" -eq 0
+check "info.json stays local (partial)" test -f "$LOCAL/s.info.json"
+check "nothing for it on the server" test ! -e "$REMOTE/s.info.json"
+
 echo
 if [ "$fail" -eq 0 ]; then echo "libreget-mover-test: ok"; else echo "libreget-mover-test: FAIL"; fi
 exit "$fail"

@@ -16,9 +16,13 @@
 #                   open by a process (lsof), or written in the last SETTLE seconds (default 60)
 #   upload:         to a hidden temp name in the server folder (.<name>.uploading: never a video extension, so the
 #                   media scanner does not see it), size and sha256 compared with the local file, then
-#                   mv -n onto the final name, then the local file is deleted
+#                   mv -n onto the final name; the video first, then its sidecars; then the local files are deleted
 #   name taken:     same sha256 on the server -> duplicate, local copy deleted; other content -> " (2)", " (3)", ...
-# A same-stem .jpg thumbnail travels with its video.
+#                   (a sidecar name taken by other content moves the whole group to " (2)" as well)
+# Sidecars travel with their video under the video's final stem: a same-stem .jpg thumbnail and yt-dlp's
+# .info.json (SIDE_EXTS). A duplicate video still gets a sidecar the server lacks.
+# Orphan sidecars: a local sidecar whose video is no longer local (an older mover moved the video alone), settled
+# and not a download in progress: moved next to the one HomeLab video of its stem; none or several -> one line, kept.
 # HomeLab unreachable -> one "skipped" line, exit 0, files stay local and are retried next run.
 # Any other failure -> exit 1, the local file stays, and no half-moved file is left under a visible name.
 
@@ -28,6 +32,7 @@ PRIVATE="${SECRETS_PRIVATE_REPO:-$HOME/SourceRoot/dotfiles-private}"
 CONF="${LIBREGET_MOVER_CONF:-$PRIVATE/libreget/mover.conf}"
 LOCK="${LIBREGET_MOVER_LOCK:-$HOME/.local/state/libreget-mover.lock}"
 SETTLE="${LIBREGET_MOVER_SETTLE_SECONDS:-60}"
+SIDE_EXTS="jpg info.json"
 
 log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] libreget-mover: $*"; }
 die() { log "$*"; exit 1; }
@@ -91,17 +96,37 @@ settled() {
 # Reachable and the server folder exists. ssh exits 255 on a connection failure; anything else is a real answer.
 probe_remote() { ssh_run "test -d $(rq "$REMOTE_DIR")"; }
 
-# What the server holds under a final video name: its sha256, "taken" (only the thumbnail is there), or "free".
-remote_state() { # $1 final video name, $2 final thumbnail name (empty: no thumbnail travels)
-  local video="$REMOTE_DIR/$1" thumb="" script
-  [[ -n "$2" ]] && thumb="$REMOTE_DIR/$2"
-  script="if [ -e $(rq "$video") ]; then sha256sum -- $(rq "$video") | cut -d' ' -f1;"
-  [[ -n "$thumb" ]] && script+=" elif [ -e $(rq "$thumb") ]; then echo taken;"
-  script+=" else echo free; fi"
-  ssh_run "$script"
+# Probed once per run, before the first file that needs the server. Unreachable: one line, exit 0.
+ensure_remote() {
+  local rc
+  [[ -n "$remote_ok" ]] && return 0
+  probe_remote
+  rc=$?
+  if [[ "$rc" -eq 255 ]]; then
+    log "skipped: HomeLab unreachable (ssh $REMOTE_HOST), downloads stay local, retried next run"
+    exit 0
+  fi
+  [[ "$rc" -eq 0 ]] || die "HomeLab folder missing or unreadable: $REMOTE_DIR (ssh exit $rc)"
+  remote_ok=1
 }
 
-# Upload $1 to the temp path $2, then check its size and sha256 against $3 and $4. A mismatch leaves no temp.
+# "<sha256> <bytes>" of local file $1.
+sum_of() {
+  local sha size
+  sha="$(shasum -a 256 -- "$1" | cut -d' ' -f1)" || return 1
+  size="$(stat -f %z -- "$1")" || return 1
+  printf '%s %s\n' "$sha" "$size"
+}
+
+# The sha256 of the server file under final name $1, or "free" when none exists; any other answer is an error.
+remote_sha() {
+  local name="$REMOTE_DIR/$1" out
+  out="$(ssh_run "if [ -e $(rq "$name") ]; then sha256sum -- $(rq "$name") | cut -d' ' -f1; else echo free; fi")" || return 1
+  [[ "$out" == free || "$out" =~ ^[0-9a-f]{64}$ ]] || return 1
+  printf '%s\n' "$out"
+}
+
+# Upload local $1 to the temp path $2, then check its size and sha256 against $3 and $4. A mismatch leaves no temp.
 transfer() {
   local out rsize rsha
   "${SSH[@]}" "$REMOTE_HOST" "cat > $(rq "$2")" < "$1" \
@@ -124,47 +149,96 @@ publish() {
   return 1
 }
 
+# Copy local $1 to the final server name $2 (sha256 $3, bytes $4): a hidden temp, verified, then published.
+carry() {
+  transfer "$1" "$REMOTE_DIR/.$2.uploading" "$4" "$3" || return 1
+  publish "$REMOTE_DIR/.$2.uploading" "$REMOTE_DIR/$2"
+}
+
+# A local video of stem $1, or a yt-dlp partial of it: that download is not finished, so its sidecars wait.
+download_open() {
+  local f n
+  for f in "$LOCAL_DIR/$1".*; do
+    [[ -e "$f" ]] || continue
+    n="${f##*/}"
+    if is_video "$n" || is_partial "$n"; then return 0; fi
+  done
+  return 1
+}
+
 move_one() { # $1 local video
-  local file="$1" name stem ext thumb="" sha size thumb_sha thumb_size n=1 fstem state video_name tmp_v tmp_t
+  local file="$1" name stem ext base sha size state n=1 fstem taken ext2 s_state ssha ssize
   [[ -f "$file" ]] || return 0
   name="${file##*/}"
   stem="${name%.*}"
   ext="${name##*.}"
-  [[ -f "${file%.*}.jpg" ]] && thumb="${file%.*}.jpg"
-  sha="$(shasum -a 256 -- "$file" | cut -d' ' -f1)" || return 1
-  size="$(stat -f %z -- "$file")" || return 1
-  if [[ -n "$thumb" ]]; then
-    thumb_sha="$(shasum -a 256 -- "$thumb" | cut -d' ' -f1)" || return 1
-    thumb_size="$(stat -f %z -- "$thumb")" || return 1
-  fi
+  base="${file%.*}"
+  read -r sha size <<< "$(sum_of "$file")" || return 1
 
   while :; do
     fstem="$stem"
     (( n > 1 )) && fstem="$stem ($n)"
-    state="$(remote_state "$fstem.$ext" "${thumb:+$fstem.jpg}")" || { log "$name: HomeLab name check failed, local copy kept"; return 1; }
-    [[ "$state" == free ]] && break
-    if [[ "$state" == "$sha" ]]; then
-      rm -f -- "$file" ${thumb:+"$thumb"}
-      log "$name: already on the HomeLab with the same sha256, local copy removed"
-      return 0
+    state="$(remote_sha "$fstem.$ext")" || { log "$name: HomeLab name check failed, local copy kept"; return 1; }
+    [[ "$state" == "$sha" ]] && break
+    if [[ "$state" == free ]]; then
+      taken=""
+      for ext2 in $SIDE_EXTS; do
+        [[ -f "$base.$ext2" ]] || continue
+        s_state="$(remote_sha "$fstem.$ext2")" || { log "$name: HomeLab name check failed, local copy kept"; return 1; }
+        [[ "$s_state" == free ]] || taken=1
+      done
+      [[ -z "$taken" ]] && break
     fi
-    [[ "$state" == taken || "$state" =~ ^[0-9a-f]{64}$ ]] || { log "$name: unexpected answer from the HomeLab: $state"; return 1; }
     n=$((n + 1))
   done
 
-  video_name="$fstem.$ext"
-  tmp_v="$REMOTE_DIR/.$video_name.uploading"
-  transfer "$file" "$tmp_v" "$size" "$sha" || return 1
-  if [[ -n "$thumb" ]]; then
-    tmp_t="$REMOTE_DIR/.$fstem.jpg.uploading"
-    transfer "$thumb" "$tmp_t" "$thumb_size" "$thumb_sha" || { remote_rm "$tmp_v"; return 1; }
+  if [[ "$state" != "$sha" ]]; then
+    carry "$file" "$fstem.$ext" "$sha" "$size" || return 1
   fi
-  publish "$tmp_v" "$REMOTE_DIR/$video_name" || { [[ -n "$thumb" ]] && remote_rm "$tmp_t"; return 1; }
-  if [[ -n "$thumb" ]]; then
-    publish "$tmp_t" "$REMOTE_DIR/$fstem.jpg" || return 1
+  for ext2 in $SIDE_EXTS; do
+    [[ -f "$base.$ext2" ]] || continue
+    if [[ "$state" == "$sha" ]]; then
+      s_state="$(remote_sha "$fstem.$ext2")" || { log "$name: HomeLab name check failed, local copy kept"; return 1; }
+      [[ "$s_state" == free ]] || continue
+    fi
+    read -r ssha ssize <<< "$(sum_of "$base.$ext2")" || return 1
+    carry "$base.$ext2" "$fstem.$ext2" "$ssha" "$ssize" || return 1
+  done
+  for ext2 in $SIDE_EXTS; do rm -f -- "$base.$ext2"; done
+  rm -f -- "$file"
+  if [[ "$state" == "$sha" ]]; then
+    log "$name: already on the HomeLab with the same sha256, local copy removed"
+  else
+    log "$name: moved to the HomeLab folder as $fstem.$ext"
   fi
-  rm -f -- "$file" ${thumb:+"$thumb"}
-  log "$name: moved to the HomeLab folder as $video_name"
+}
+
+move_orphan() { # $1 local sidecar, $2 its stem, $3 its extension
+  local file="$1" stem="$2" ext="$3" name="${1##*/}" listing line videos=0 sha size state
+  listing="$(ssh_run "ls -1 -- $(rq "$REMOTE_DIR")")" || { log "$name: HomeLab listing failed, local copy kept"; return 1; }
+  while IFS= read -r line; do
+    is_video "$line" && [[ "${line%.*}" == "$stem" ]] && videos=$((videos + 1))
+  done <<< "$listing"
+  if [[ "$videos" -ne 1 ]]; then
+    log "$name: no single HomeLab video of stem '$stem' ($videos found), left local"
+    return 0
+  fi
+  read -r sha size <<< "$(sum_of "$file")" || return 1
+  state="$(remote_sha "$stem.$ext")" || { log "$name: HomeLab name check failed, local copy kept"; return 1; }
+  case "$state" in
+    free)
+      carry "$file" "$stem.$ext" "$sha" "$size" || return 1
+      log "$name: moved next to its HomeLab video as $stem.$ext"
+      ;;
+    "$sha")
+      log "$name: already on the HomeLab with the same sha256, local copy removed"
+      ;;
+    *)
+      log "$name: HomeLab has other content as $stem.$ext, left local"
+      return 0
+      ;;
+  esac
+  rm -f -- "$file"
 }
 
 remote_ok=""
@@ -174,17 +248,23 @@ for file in "$LOCAL_DIR"/*; do
   [[ -f "$file" ]] && is_video "$name" || continue
   is_partial "$name" && continue
   settled "$file" || continue
-  if [[ -z "$remote_ok" ]]; then
-    probe_remote
-    rc=$?
-    if [[ "$rc" -eq 255 ]]; then
-      log "skipped: HomeLab unreachable (ssh $REMOTE_HOST), downloads stay local, retried next run"
-      exit 0
-    fi
-    [[ "$rc" -eq 0 ]] || die "HomeLab folder missing or unreadable: $REMOTE_DIR (ssh exit $rc)"
-    remote_ok=1
-  fi
+  ensure_remote
   move_one "$file" || failed=$((failed + 1))
+done
+
+for file in "$LOCAL_DIR"/*; do
+  name="${file##*/}"
+  [[ -f "$file" ]] || continue
+  case "$name" in
+    *.info.json) ext=info.json ;;
+    *.jpg) ext=jpg ;;
+    *) continue ;;
+  esac
+  stem="${name%."$ext"}"
+  settled "$file" || continue
+  download_open "$stem" && continue
+  ensure_remote
+  move_orphan "$file" "$stem" "$ext" || failed=$((failed + 1))
 done
 
 [[ "$failed" -eq 0 ]] || die "$failed file(s) not moved, kept locally"
