@@ -19,7 +19,7 @@ release text is derived from commit subjects, and the one who knows the effect w
 `bunx changie new --kind <Added|Changed|Fixed|Removed|Security> --body "<one sentence>" --interactive=false`
 
 It writes `.changes/unreleased/<Kind>-<time>.yaml`. One file per change, so parallel leads never conflict on a shared notes
-file. `changie` is pinned to one version per repo, and the gate, a lead's shell and the notes step all run that pin. A JS repo pins the npm package as an exact dev dependency with no postinstall script: `bunx changie` runs it in a shell, and the notes step runs `node_modules/.bin/changie`. A repo with no `package.json` pins the release binary by version and SHA-256 in its pinned-tool script (ntfy-mac: `scripts/tools.sh`, which fetches it and checks the hash), and the gate's message, the notes step and a lead's shell all run that path instead of `bunx changie`. A brew install can be another version than the one a release runs.
+file. `changie` is pinned to one version per repo, and the gate, a lead's shell and the notes step all run that pin. A JS repo pins the npm package as an exact dev dependency with no postinstall script: `bunx changie` runs it in a shell, and the notes step runs `node_modules/.bin/changie`. An unattended job runs `node_modules/changie/npm/changie.js` with bun (§An unattended release). A repo with no `package.json` pins the release binary by version and SHA-256 in its pinned-tool script (ntfy-mac: `scripts/tools.sh`, which fetches it and checks the hash), and the gate's message, the notes step and a lead's shell all run that path instead of `bunx changie`. A brew install can be another version than the one a release runs.
 
 The sentence is for a user of the product, in present tense, without file names, Issue numbers or internal names:
 
@@ -34,7 +34,7 @@ there.
 
 Such a commit says so with the trailer `Changelog: none`, and the gate exits 0 for it. A `feat` commit bumps the minor version whatever its effect, so infrastructure with no user-visible change is `chore` or `ci`.
 
-The gate (`scripts/check-fragment.sh`) fails a branch whose `feat` or `fix` commits change the product paths it lists and that adds no fragment; the message names the command above. It runs in the repo's local check: `make check`, or `make check-fast` where `checks:` tiers exist (`SKILL.md`). CI has no base branch to compare, so the release refusal in §Cutting a release backstops it.
+The gate (`scripts/check-fragment.sh`) fails a branch whose `feat` or `fix` commits change the product paths it lists and that adds no fragment; the message names the command above. It runs in the repo's local check: `make check`, or `make check-fast` where `checks:` tiers exist (`SKILL.md`). CI has no base branch to compare, so the release refusal in §Cutting a release backstops it. The added-fragment diff uses `--no-renames`: a pruned fragment and a similar new one are not a rename.
 
 ## A release someone wants to read
 
@@ -59,6 +59,8 @@ version numbers or thanks. Within a kind, the change most users meet comes first
 
 ## Cutting a release
 
+Steps 2 and 6 are for a release that commits back; see §An unattended release.
+
 1. **One version source.** The version stays with the repo's tool: semantic-release from the commits, or the build script's
    count for an app. Changie computes none where another tool does.
 2. The notes step (`scripts/release-notes.mjs`) batches the fragments into `.changes/<version>.md` and rebuilds `CHANGELOG.md` in `prepare`. `generateNotes` runs twice in a real run, so it reads `.changes/<version>.md` when that exists. A dry run prints the notes and deletes nothing, because `prepare` is skipped. In a release-it repo, `--dry-run` also skips its `github.releaseNotes` command and its hooks, so the release workflow previews the notes in a step of its own. `.releaserc.json` commits `.changes` with `CHANGELOG.md`, so the consumed fragments land in the release commit as deletions.
@@ -78,6 +80,17 @@ version numbers or thanks. Within a kind, the change most users meet comes first
    `releases/next.md` and its `release-notes` skill are the pattern.
 6. The release commit carries `[skip ci]`, unless a workflow builds from `CHANGELOG.md` on push (a site's "what's new" page): that push is what publishes the release there, and `[skip ci]` leaves the page stale until the next site change. A product tag is `v<semver>`; an app in a repo with other parts is
    `<app>-v<version>-<build>`.
+
+## An unattended release
+
+An unattended app commits nothing back: a detached release's commit would race the merge window and move the commit count. shutterflow's answer (`docs/engineering/deploy.md` §Release notes; iris's `scripts/release-notes.ts` is the Mac twin):
+
+- **Which sentences:** the fragments added since the newest published release's `target_commitish`, asked from GitHub. Nothing published means all; none added means `Maintenance release.`
+- **Nothing consumed:** no `changie batch` in the tree, no `.changes/<version>.md`, no `CHANGELOG.md`, no `[skip ci]` commit (a `[skip ci]` head has no check run). A failed or rolled-back release loses no sentence.
+- **Released fragments stay** in `.changes/unreleased/`; pruning is optional (only added files count).
+- **Batch in a scratch copy** holding `.changie.yaml` and only those fragments: `bun node_modules/changie/npm/changie.js batch <version> --dry-run`. Not the `.bin` shim (`#!/usr/bin/env node`).
+- **Plain text:** `.changie.yaml` has `versionFormat: ''`, `kindFormat: '{{.Kind}}'` and `changeFormat: '- {{.Body}}'`: no headings.
+- **A failed base lookup stops the release.**
 
 ## Adopting it in a repo that has releases
 
