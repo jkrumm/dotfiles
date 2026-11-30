@@ -93,9 +93,8 @@ investigation ships a dev stack there; go straight to prod otherwise, and say so
 
 ## Alerts
 
-Check for an existing Slack destination with `clickstack_get_webhook` → `clickstack_save_webhook` if missing (URL read from
-`op://common/slack/WEBHOOK_ALERTS` through secrets-run into a shell var, spliced into the JSON with `jq --arg`, never
-printed) → `clickstack_save_alert` targeting a tile or a saved search, all through the write verb with `--commit`. State the
+`clickstack_save_alert` targets a tile or a saved search, with the `Factory door` webhook as its one channel, through
+the write verb with `--commit`. State the
 threshold in the alert name or description, and link to how to silence it (delete/disable via `save_alert` with the same
 id, or `clickstack_get_alert` through the query verb to find it first).
 
