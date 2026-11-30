@@ -3429,7 +3429,7 @@ MINI_APPS_LABEL      := com.jkrumm.mini-apps
 MINI_APPS_IDLE_LABEL := com.jkrumm.mini-apps-idle
 
 .PHONY: mini-apps-test mini-apps-setup mini-apps-restart mini-apps-teardown mini-apps-check
-# its own prerequisite line: the long `check:` list is the line every other change edits
+# its own line: the long CHECK_SERIAL list is the line every other change edits
 CHECK_SERIAL += mini-apps-test
 mini-apps-test: ## bun test for the apps page endpoint and the idle stop
 	@bun test $(DOTFILES_DIR)/mini-apps/
@@ -4127,6 +4127,7 @@ help:
 	@echo "  make clean              Purge brew/npm/pnpm/bun caches"
 	@echo "  make status             Verify symlink health + Keychain secrets"
 	@echo "  make check              All local validation (architecture map, secrets lint, hook tests)"
+	@echo "  make check-run-test     Hermetic suite for the runner behind make check (scripts/check-run.sh)"
 	@echo "  make deploy             Converge this machine (wraps setup)"
 	@echo "  make verify             Probe the live system (= doctor)"
 	@echo "  make logs               Bounded tail of the dotfiles-owned agent logs"
