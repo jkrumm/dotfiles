@@ -82,6 +82,7 @@ Mini, 2026-10-31 (68 agents; the unified log of the last 7 days holds no `AUTHRE
 | `com.jkrumm.modelpick-web` | bun in a Cellar path (Developer ID signed) | no grant |
 | `com.jkrumm.weatherorb.serve` | ad-hoc built `openmeteo-api` | removable: `data/` and `products/` are symlinks onto the external volume (`docs/external-ssd.md` §TCC) |
 | `com.jkrumm.collie` | compiled bridge in `~/.local/share/collie` | no grant (own config, state and log only) |
+| `com.jkrumm.linewatch-app` | bun on a release path (`~/.local/share/linewatch/releases/<sha>`) | no grant (data, config and logs outside protected folders; no protected path in `src/` or `collector/`) |
 | `homebrew.mxcl.sleepwatcher` | Cellar path, ad-hoc | no grant |
 | bash/zsh/osascript/python-by-shebang jobs, `jobrun`/script jobs | Apple platform binaries or unsigned scripts: stable identity | not flagged |
 
