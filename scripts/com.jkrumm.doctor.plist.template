@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.jkrumm.doctor</string>
+  <!-- The daily run of scripts/doctor.sh: one factory signal per FAIL on the owner repo, spooled when the factory
+       does not answer. A FAIL does not fail this job; a doctor with no verdict does. See scripts/doctor-signals.ts
+       and docs/ops-signals.md. -->
+  <key>ProgramArguments</key>
+  <array>
+    <string>__HOME__/.local/bin/jobrun</string>
+    <string>com.jkrumm.doctor</string>
+    <string>--owner</string><string>dotfiles</string>
+    <string>--every</string><string>86400</string>
+    <string>--timeout</string><string>1800</string>
+    <string>--</string>
+    <string>__DOTFILES_DIR__/scripts/doctor-signals.ts</string>
+  </array>
+  <!-- launchd hands agents a minimal PATH; the doctor reads brew, hc, claude, claude-account, agent-note (~/.local/bin)
+       and bun. --timeout 1800: a run takes about 4 minutes on a loaded host. -->
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>__HOME__/.bun/bin:__HOME__/.local/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <!-- 06:45, after the 04:40 sweep and the 06:15 disk budget check. -->
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key><integer>6</integer>
+    <key>Minute</key><integer>45</integer>
+  </dict>
+  <key>RunAtLoad</key><false/>
+  <key>StandardOutPath</key><string>__HOME__/Library/Logs/doctor.log</string>
+  <key>StandardErrorPath</key><string>__HOME__/Library/Logs/doctor.log</string>
+</dict>
+</plist>

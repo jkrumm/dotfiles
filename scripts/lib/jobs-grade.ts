@@ -716,15 +716,14 @@ async function postNtfy(text: string): Promise<void> {
   if (!res.ok) throw new Error(`http ${res.status}`)
 }
 
-/** `factory signal file` for one job. Resolves true when the factory took it. */
-async function fileSignal(s: { repo: string; title: string; text: string }): Promise<boolean> {
+/** `factory signal file` for one signal. Resolves true when the factory took it. */
+export async function fileSignal(s: Sig, bin: string = process.env.JOBS_GRADE_FACTORY_BIN || "factory"): Promise<boolean> {
   const PATH = `${process.env.PATH ?? "/usr/bin:/bin"}:${join(homedir(), ".local/bin")}`
-  const bin = process.env.JOBS_GRADE_FACTORY_BIN || "factory"
   const proc = Bun.spawn([bin, "signal", "file", "--from", SIGNAL_FROM, "--repo", s.repo, "--title", s.title, "--text", s.text], {
     env: { ...process.env, PATH }, stdout: "ignore", stderr: "pipe", timeout: 20_000,
   })
   const [err, code] = await Promise.all([new Response(proc.stderr).text(), proc.exited])
-  if (code !== 0) console.error(`jobs-grade: factory signal for ${s.title} failed (rc=${code}): ${err.trim().split("\n")[0] ?? ""}`)
+  if (code !== 0) console.error(`factory signal for ${s.title} failed (rc=${code}): ${err.trim().split("\n")[0] ?? ""}`)
   return code === 0
 }
 
@@ -773,24 +772,27 @@ export function readSpool(dir: string, now: number): SpoolFile[] {
   return out
 }
 
-/** Keep the alert until the factory takes it. Same key already spooled = nothing to do (the first time is the original). Never throws. */
-function spoolAlert(dir: string, key: string, sig: Sig, now: number): void {
+/** Keep the alert until the factory takes it. Same key already spooled = nothing to do (the first time is the original). Never throws;
+ *  false = the alert could not be kept. */
+export function spoolAlert(dir: string, key: string, sig: Sig, now: number): boolean {
   try {
     const held = readSpool(dir, now)
-    if (held.some((s) => s.entry.key === key)) return
+    if (held.some((s) => s.entry.key === key)) return true
     mkdirSync(dir, { recursive: true })
     const name = `${String(now).padStart(14, "0")}-${key.replace(/[^A-Za-z0-9.-]+/g, "_").slice(0, 80)}.json`
     const tmp = join(dir, `${name}.${process.pid}.tmp`)
     writeFileSync(tmp, JSON.stringify({ key, at: now, sig } satisfies Spooled))
     renameSync(tmp, join(dir, name))
     for (const extra of held.slice(0, Math.max(0, held.length + 1 - SPOOL_MAX_ENTRIES))) rmSync(extra.path, { force: true }) // the oldest go first
+    return true
   } catch (e) {
     console.error(`jobs-grade: spooling ${key} failed: ${(e as Error).message}`)
+    return false
   }
 }
 
 /** A replayed alert says when it was observed: `factory signal file` has no time flag. */
-const lateSignal = (e: Spooled, now: number): Sig => ({
+export const lateSignal = (e: Spooled, now: number): Sig => ({
   ...e.sig,
   text: clip(`Observed ${new Date(e.at).toISOString()}, delivered ${new Date(now).toISOString()}: the factory was unreachable in between.\n${e.sig.text}`, 8000),
 })
@@ -812,7 +814,7 @@ export interface ReportDeps {
  *  not tried again in the same run. Never throws. "failed" = a report or the state write failed. */
 export async function reportJobs(rows: Graded[], statePath: string = defaultReportState(), deps: ReportDeps = {}): Promise<"ok" | "unchanged" | "failed"> {
   const now = deps.now ?? Date.now()
-  const file = deps.file ?? fileSignal
+  const file = deps.file ?? ((s: Sig) => fileSignal(s))
   const ntfy = deps.ntfy ?? postNtfy
   const spoolDir = deps.spoolDir ?? defaultSpoolDir(statePath)
   let failed = false

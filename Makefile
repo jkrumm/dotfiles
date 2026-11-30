@@ -150,6 +150,7 @@ setup:
 	@$(MAKE) --no-print-directory disk-sweep-setup
 	@$(MAKE) --no-print-directory disk-sweep-fstrim-setup
 	@$(MAKE) --no-print-directory disk-budget-setup
+	@$(MAKE) --no-print-directory doctor-signals-setup
 	@$(MAKE) --no-print-directory browser-reap-setup
 	@$(MAKE) --no-print-directory photos-analysis-off
 	@$(MAKE) --no-print-directory ext-mirror-setup
@@ -882,7 +883,7 @@ _setup-git-headless:
 
 # The repo contract (docs/agents-md.md): check = all local validation, no side
 # effects; verify = probe the live system; logs = bounded tail; deploy = converge.
-check: check-slow-start mini-registry-lint context-load-check cli-refs-check architecture-check-test colima-mounts-test colima-dns-test colima-mounts-check-test secrets-lint hooks-test swapout-rate-test backup-1password-test opbackup-seed-test brain-backup-test brew-service-test pg-process-type-test launchd-restarts-test agent-refresh-test caddy-registry-test caddy-tailnet-test tailscale-serve-test rd-test log-rotate-test doctor-test fseventsd-watch-test sudoers-test spotlight-test disk-sweep-test disk-budget-test hc-reap-test browser-reap-test claude-project-mcp-test herdr-glance-sync-test claude-account-sync-test herdr-app-keys-test kuma-door-test lenses-test archify-test tcc-check-test herdr-core-test bun-bin-test planned-restart-test host-waste-test github-config-test secrets-rotate-test secrets-seed-test secrets-reseal-request-test op-service-account-test opbackup-auto-test agent-note-test paper-link-test macbook-sync-test authorized-keys-sync-test deploy-guard-test volume-gate-test cargo-target-seed-test ## All local validation: hermetic suites only (the live architecture-map probe runs in `make doctor` / `verify`)
+check: check-slow-start mini-registry-lint context-load-check cli-refs-check architecture-check-test colima-mounts-test colima-dns-test colima-mounts-check-test secrets-lint hooks-test swapout-rate-test backup-1password-test opbackup-seed-test brain-backup-test brew-service-test pg-process-type-test launchd-restarts-test agent-refresh-test caddy-registry-test caddy-tailnet-test tailscale-serve-test rd-test log-rotate-test doctor-test fseventsd-watch-test sudoers-test spotlight-test disk-sweep-test disk-budget-test doctor-signals-test hc-reap-test browser-reap-test claude-project-mcp-test herdr-glance-sync-test claude-account-sync-test herdr-app-keys-test kuma-door-test lenses-test archify-test tcc-check-test herdr-core-test bun-bin-test planned-restart-test host-waste-test github-config-test secrets-rotate-test secrets-seed-test secrets-reseal-request-test op-service-account-test opbackup-auto-test agent-note-test paper-link-test macbook-sync-test authorized-keys-sync-test deploy-guard-test volume-gate-test cargo-target-seed-test ## All local validation: hermetic suites only (the live architecture-map probe runs in `make doctor` / `verify`)
 
 # `make check` stops at the first failing prerequisite; `make -k check` runs every suite and lists all
 # the failures. Two lanes run side by side: `check-slow-start` (first prerequisite) launches the CHECK_SLOW suites in
@@ -2916,6 +2917,27 @@ log-rotate-teardown:
 	echo "  ✓ log-rotate torn down (unloaded, plist and jobrun state removed)"
 log-rotate-check:
 	@bash $(DOTFILES_DIR)/scripts/log-rotate.sh
+# The daily doctor (docs/ops-signals.md, scripts/doctor-signals.ts): one factory signal per FAIL. Dev host only: the filing
+# path is the mini's. `doctor-signals-run` runs it once now and files signals. Teardown removes the jobrun state file too.
+.PHONY: doctor-signals-setup doctor-signals-teardown doctor-signals-run doctor-signals-test
+doctor-signals-setup:
+	@BACKEND=$$(tr -d '[:space:]' < "$(HOME)/.config/secrets/backend" 2>/dev/null || echo ""); \
+	if [ "$$BACKEND" != "cache" ]; then \
+		echo "    · not the dev host (backend=$${BACKEND:-unset}) — doctor-signals skipped"; exit 0; fi; \
+	chmod +x "$(DOTFILES_DIR)/scripts/doctor-signals.ts"; \
+	mkdir -p "$(LAUNCHAGENTS)" "$(HOME)/Library/Logs"; \
+	$(MAKE) --no-print-directory _render-plists PLISTS="com.jkrumm.doctor" PLIST_DIR="$(DOTFILES_DIR)/scripts" || exit 1; \
+	echo "    ↳ daily at 06:45 → make doctor, one factory signal per FAIL on its owner repo; log: ~/Library/Logs/doctor.log"
+doctor-signals-teardown:
+	@PLIST="$(LAUNCHAGENTS)/com.jkrumm.doctor.plist"; \
+	launchctl unload "$$PLIST" 2>/dev/null || true; \
+	rm -f "$$PLIST" "$(JOBRUN_STATE_DIR)/com.jkrumm.doctor.json"; \
+	echo "  ✓ doctor-signals torn down (unloaded, plist and jobrun state removed)"
+doctor-signals-run:
+	@bun $(DOTFILES_DIR)/scripts/doctor-signals.ts
+doctor-signals-test:
+	@bun test $(DOTFILES_DIR)/scripts/doctor-signals.test.ts
+
 doctor-test:
 	@shellcheck -S warning $(DOTFILES_DIR)/scripts/doctor.sh $(DOTFILES_DIR)/scripts/doctor.test.sh
 	@/bin/bash $(DOTFILES_DIR)/scripts/doctor.test.sh
@@ -4256,6 +4278,7 @@ help:
 	@echo "  make disk-budget-run            Measure the budget once now (files signals for rows over cap)"
 	@echo "  make disk-budget-docs           Re-render the budget table into docs/disk.md"
 	@echo "  make disk-budget-teardown       Unload + remove the disk-budget agent"
+	@echo "  make doctor-signals-setup       Load the daily 06:45 doctor run: one factory signal per FAIL (-run files now, -teardown)"
 	@echo "  make disk-sweep-fstrim-teardown Unload + remove the 4-hourly fstrim agent"
 	@echo "  make storage-status             Shares, mounts, free space, mirror and backup age (ARGS=--json; docs/storage.md §Status)"
 	@echo "  make external-volume-check      Read-only state of the external volume (mini; silent while attached=false)"

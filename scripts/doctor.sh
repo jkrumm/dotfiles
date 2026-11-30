@@ -61,8 +61,9 @@ for arg in "$@"; do
   esac
 done
 
-# Test seam: DOCTOR_SECTIONS="brew registry" runs only those sections (default: every one).
-want() { case " ${DOCTOR_SECTIONS:-all} " in *" all "*|*" $1 "*) return 0 ;; *) return 1 ;; esac; }
+# DOCTOR_SECTIONS="brew registry" runs only those sections (default: every one). SECTION is the one running: it names a failure.
+SECTION=""
+want() { SECTION=$1; case " ${DOCTOR_SECTIONS:-all} " in *" all "*|*" $1 "*) return 0 ;; *) return 1 ;; esac; }
 
 # The main checkout of this repo (a worktree shares its .git): a LaunchAgent whose plist names a path in it is this repo's.
 OWN_ROOT=$(dirname "$(git -C "$DOTFILES_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)")
@@ -77,7 +78,11 @@ infos=0
 #   warn  a condition somebody should act on (counted: "clean" needs zero of them)
 #   info  a fact, not a condition (a pending-update count something else pages, a section that does not apply here)
 ok()   { printf '  \033[32m✓\033[0m %-30s %s\n' "$1" "${2:-}"; pass=$((pass + 1)); }
-bad()  { printf '  \033[31m✗\033[0m %-30s %s\n' "$1" "${2:-}"; fail=$((fail + 1)); }
+# DOCTOR_FAILS_FILE (scripts/doctor-signals.ts, the daily run): every failure is also appended there as `section<TAB>subject<TAB>detail`.
+bad()  {
+  printf '  \033[31m✗\033[0m %-30s %s\n' "$1" "${2:-}"; fail=$((fail + 1))
+  [ -z "${DOCTOR_FAILS_FILE:-}" ] || printf '%s\t%s\t%s\n' "$SECTION" "$1" "$(printf '%s' "${2:-}" | tr '\t\n' '  ')" >> "$DOCTOR_FAILS_FILE"
+}
 warn() { printf '  \033[33m!\033[0m %-30s %s\n' "$1" "${2:-}"; nwarn=$((nwarn + 1)); }
 info() { printf '  \033[2m·\033[0m %-30s %s\n' "$1" "${2:-}"; infos=$((infos + 1)); }
 # A finding no change to this repo causes: a FAIL in doctor, a warning in --verify.
