@@ -201,6 +201,6 @@ cask "stats"
 # homebrew/cask does not carry. Self-updates.
 cask "tinycast"
 # Universal downloader (YouTube, courses, 1,800+ sites); Tauri app, third-party tap
-cask "openselena/tap/omniget"
+cask "openselena/tap/libreget"
 # Multimedia player
 cask "vlc"
