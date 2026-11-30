@@ -100,12 +100,16 @@ export async function deliver(items: { key: string; sig: Sig }[], spoolDir: stri
 async function projectNames(bin: string): Promise<Set<string> | null> {
   try {
     const PATH = `${process.env.PATH ?? "/usr/bin:/bin"}:${join(homedir(), ".local/bin")}`
-    const proc = Bun.spawn([bin, "project", "list", "--format", "json"], { env: { ...process.env, PATH }, stdout: "pipe", stderr: "ignore", timeout: 20_000 })
-    const [out, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited])
-    if (code !== 0) return null
+    const proc = Bun.spawn([bin, "project", "list", "--format", "json"], { env: { ...process.env, PATH }, stdout: "pipe", stderr: "pipe", timeout: 20_000 })
+    const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited])
+    if (code !== 0) {
+      console.error(`doctor-signals: factory project list failed (rc=${code}): ${err.trim().split("\n")[0] ?? ""}`)
+      return null
+    }
     const { projects } = JSON.parse(out) as { projects: { name: string }[] }
     return new Set(projects.map((p) => p.name))
-  } catch {
+  } catch (e) {
+    console.error(`doctor-signals: factory project list unreadable: ${(e as Error).message}`)
     return null
   }
 }
