@@ -1144,10 +1144,9 @@ libreget-settings: ## MacBook only: merge the LibreGet download settings from do
 	@SECRETS_PRIVATE_REPO="$(SECRETS_PRIVATE_REPO)" bash $(DOTFILES_DIR)/scripts/libreget-settings.sh
 
 # Runner mode (MacBook): stays awake and offers factory step slots when switched on or at home on mains power.
-# docs/macbook.md §Runner mode. The sudo rule is its own target: only the owner can install it (admin via Self Service).
+# docs/macbook.md §Runner mode.
 RUNNER_MODE_LABEL := com.jkrumm.runner-mode
-RUNNER_MODE_RULE  := $(DOTFILES_DIR)/scripts/sudoers.d/runner-mode
-.PHONY: runner-mode-setup runner-mode-teardown runner-mode-test runner-sudoers-install runner-sudoers-check
+.PHONY: runner-mode-setup runner-mode-teardown runner-mode-test
 runner-mode-setup: ## MacBook only: link runner-mode and load its agent (skipped on the mini)
 	@if [ "$$(tr -d '[:space:]' < "$(HOME)/.config/secrets/backend" 2>/dev/null || true)" = "cache" ]; then \
 		echo "    · runner-mode is MacBook-only — skipped"; exit 0; fi; \
@@ -1156,8 +1155,8 @@ runner-mode-setup: ## MacBook only: link runner-mode and load its agent (skipped
 	$(MAKE) --no-print-directory _link SRC="$(DOTFILES_DIR)/scripts/runner-mode.sh" DST="$(HOME)/.local/bin/runner-mode" || exit 1; \
 	$(MAKE) --no-print-directory _render-plists PLISTS="$(RUNNER_MODE_LABEL)" || exit 1; \
 	bash "$(DOTFILES_DIR)/scripts/agent-refresh.sh" "$(RUNNER_MODE_LABEL)" \
-		"$(DOTFILES_DIR)/scripts/runner-mode.sh" "$(DOTFILES_DIR)/scripts/lib/sudo-listed.sh"
-runner-mode-teardown: ## MacBook only: unload the agent (it releases disablesleep), remove the link and stop the steps VM
+		"$(DOTFILES_DIR)/scripts/runner-mode.sh"
+runner-mode-teardown: ## MacBook only: unload the agent, remove the link and stop the steps VM
 	@PLIST="$(LAUNCHAGENTS)/$(RUNNER_MODE_LABEL).plist"; \
 	launchctl unload "$$PLIST" 2>/dev/null || true; \
 	rm -f "$$PLIST" "$(HOME)/.local/bin/runner-mode"; \
@@ -1166,22 +1165,6 @@ runner-mode-teardown: ## MacBook only: unload the agent (it releases disableslee
 runner-mode-test: ## Hermetic suite for scripts/runner-mode.sh (pmset, ioreg, sudo, colima and friends stubbed)
 	@shellcheck -S warning $(DOTFILES_DIR)/scripts/runner-mode.sh $(DOTFILES_DIR)/scripts/runner-mode.test.sh
 	@/bin/bash $(DOTFILES_DIR)/scripts/runner-mode.test.sh
-runner-sudoers-install: ## MacBook only, run by the owner with admin: install the two pmset lines as /etc/sudoers.d/runner-mode
-	@if [ "$$(tr -d '[:space:]' < "$(HOME)/.config/secrets/backend" 2>/dev/null || true)" = "cache" ]; then \
-		echo "  ✗ runner-sudoers-install refused: runner mode is MacBook-only (this is the mini)"; exit 1; fi
-	@bash $(DOTFILES_DIR)/scripts/sudoers.sh lint $(RUNNER_MODE_RULE)
-	@TMP="$$(mktemp)"; trap 'rm -f "$$TMP"' EXIT; \
-	sed "s/__USER__/$$(id -un)/" "$(RUNNER_MODE_RULE)" > "$$TMP"; \
-	/usr/sbin/visudo -cf "$$TMP" || exit 1; \
-	sudo /usr/bin/install -m 0440 -o root -g wheel "$$TMP" /etc/sudoers.d/runner-mode || exit 1; \
-	echo "  ✓ installed /etc/sudoers.d/runner-mode"
-	@$(MAKE) --no-print-directory runner-sudoers-check
-runner-sudoers-check: ## Read-only: both pmset lines run without a password; exit 1 names what is missing
-	@. $(DOTFILES_DIR)/scripts/lib/sudo-listed.sh; rc=0; \
-	for v in 1 0; do \
-		if sudo_listed /usr/bin/pmset -a disablesleep $$v; then echo "  ✓ passwordless: pmset -a disablesleep $$v"; \
-		else echo "  ✗ missing: pmset -a disablesleep $$v (make runner-sudoers-install)"; rc=1; fi; \
-	done; exit $$rc
 
 # ~/SourceRoot/brain continuous sync through GitHub, every 5 minutes, on BOTH
 # machines. The script picks its role off the secrets-backend marker: `cache`
@@ -4247,8 +4230,6 @@ help:
 	@echo "  make runner-mode-setup        MacBook-only: runner mode (stay awake, offer factory step slots)"
 	@echo "  make runner-mode-teardown     MacBook-only: unload runner mode and stop its steps VM"
 	@echo "  make runner-mode-test         Hermetic suite for scripts/runner-mode.sh"
-	@echo "  make runner-sudoers-install   MacBook-only, owner with admin: the two passwordless pmset lines"
-	@echo "  make runner-sudoers-check     Read-only: those lines run without a password"
 	@echo ""
 	@echo "  make brain-sync-setup         Load the 5-minute brain vault sync through GitHub (role auto-detected)"
 	@echo "  make brain-sync-teardown      Unload + remove the brain-sync LaunchAgent"

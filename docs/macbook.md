@@ -86,31 +86,31 @@ The MacBook as a test runner for the software factory: while eligible it stays a
 
 | While | It does |
 |-|-|
-| eligible | `caffeinate -ims`; starts the Colima profile `steps` (8 CPU, 16 GiB, Rosetta, only `~/.factory-steps` mounted), never the `default` profile |
-| eligible on mains | `pmset -a disablesleep 1`, so a closed lid keeps running |
-| on battery, any mode | `disablesleep 0` within one tick; unplugged with the lid already shut, `pmset sleepnow` |
-| not eligible, or the agent stops | `disablesleep 0`; the VM stops once it runs no container, after 30 min at the latest |
+| eligible | `caffeinate -ims` (no idle sleep); starts the Colima profile `steps` (8 CPU, 16 GiB, Rosetta, only `~/.factory-steps` mounted), never the `default` profile |
+| lid closed and undocked | nothing holds the Mac: it sleeps; `blocked`, 0 slots, the VM stays for the reopen |
+| not eligible | releases `caffeinate`; the VM stops once it runs no container, after 30 min at the latest |
 
 **Slots:** 4 after 10 min without input, 2 while the Mac is in use (also docked with the lid closed), 0 unless the state is `serving`.
 
-**The sudo rule** (`scripts/sudoers.d/runner-mode`, two exact `pmset` lines): open Self Service, get admin, then
-`make -C ~/SourceRoot/dotfiles runner-sudoers-install`. The MDM may remove it again; the state is then `blocked` and a
-notification says so (after 2 min, at most once a day per cause). Logs: `~/Library/Logs/runner-mode{,-colima}.log`.
+**No root.** A closed lid keeps the Mac awake only where macOS does so itself: docked (`ioreg`'s
+`AppleClamshellCausesSleep = No`). Do not add a sudo rule for `pmset -a disablesleep`: the MDM empties `/etc/sudoers.d`
+within a minute, and that control is not worked around. A VM that does not start notifies (after 2 min, at most once a day).
+Logs: `~/Library/Logs/runner-mode{,-colima}.log`.
 
-### Status contract (schema 1)
+### Status contract (schema 2)
 
 `runner-mode status --json` is read by software-factory (the step host probe, with `--probe`, which records `factoryLastSeen`)
 and tinycast-extensions. Adding a key is compatible; renaming or removing one bumps `schema`.
 
 ```json
-{"schema":1,"at":"<ISO time>","mode":"on|off|auto","state":"serving|blocked|off","eligible":true,"reasons":["<word>"],
- "home":true,"power":"ac|battery","lidClosed":false,"idleSeconds":0,"sleepDisabled":true,"sudoRule":true,
+{"schema":2,"at":"<ISO time>","mode":"on|off|auto","state":"serving|blocked|off","eligible":true,"reasons":["<word>"],
+ "home":true,"power":"ac|battery","lidClosed":false,"idleSeconds":0,
  "vm":{"profile":"steps","running":true,"cpus":8,"memoryGiB":16,"docker":"unix://<home>/.colima/steps/docker.sock","arch":"aarch64"},
  "slots":{"offered":4,"inUse":1,"why":"idle|in-use|draining|off"},"factoryLastSeen":"<ISO time>|null"}
 ```
 
-- `state`: `serving` = eligible, the VM runs, and the sudo rule is there or the Mac is on battery; `blocked` = eligible but one of these is missing; `off` = not eligible.
-- `reasons`: `mode-off`, `away`, `home-unset`, `battery`, `sudo-rule-missing`, `vm-down`, `vm-starting`, `factory-unseen` (information only: no probe for 15 min).
+- `state`: `serving` = eligible, the VM runs and no closed lid is about to sleep the Mac; `blocked` = eligible but one of these is missing; `off` = not eligible.
+- `reasons`: `mode-off`, `away`, `home-unset`, `battery`, `lid-closed`, `vm-down`, `vm-starting`, `factory-unseen` (information only: no probe for 15 min).
 - `home` is `null` while no home network is recorded. `slots.inUse` counts the running containers in the steps VM.
 
 ## Light/dark — `com.jkrumm.appearance-sync`

@@ -50,4 +50,3 @@ logs, missing programs and plaintext credentials.
 |-|-|
 | `make libreget-settings` | MacBook only: merge the LibreGet download settings from `dotfiles-private/libreget/download.json` into the app; `docs/macbook.md` §LibreGet |
 | `make runner-mode-setup` / `-teardown` / `-test` | MacBook only: runner mode, the agent that keeps it awake and offers factory step slots; the suite is hermetic and in `make check`; `docs/macbook.md` §Runner mode |
-| `make runner-sudoers-install` / `-check` | MacBook only: the two passwordless `pmset -a disablesleep` lines; the owner installs them with admin from Self Service, the check is read-only |

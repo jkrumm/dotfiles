@@ -1,6 +1,7 @@
 #!/bin/bash
 # runner-mode — the MacBook as a software-factory test runner: stays awake and offers step slots when switched on, or at
-# home on mains power. MacBook only; installed by `make runner-mode-setup`, run as the KeepAlive agent
+# home on mains power. No root: the MDM empties /etc/sudoers.d, so a lid closed without a dock puts it to sleep.
+# MacBook only; installed by `make runner-mode-setup`, run as the KeepAlive agent
 # com.jkrumm.runner-mode (`watch`, one tick every 10 s). The model and the status contract: docs/macbook.md §Runner mode.
 #
 #   runner-mode on|off|auto             store the mode (default auto)
@@ -8,21 +9,14 @@
 #   runner-mode status [--json] [--probe]
 #   runner-mode watch                   the agent's loop
 #
-# `status --json` is a contract (schema 1) read by software-factory and tinycast-extensions: adding a key is
+# `status --json` is a contract (schema 2) read by software-factory and tinycast-extensions: adding a key is
 # compatible, renaming or removing one bumps the schema.
 #
 # Runs under /bin/bash 3.2. Test seams (tests only): RUNNER_MODE_NOW (epoch), RUNNER_MODE_INTERVAL,
-# RUNNER_MODE_MAX_TICKS, RUNNER_MODE_BOUND, SUDO_BIN; every tool is found on PATH first.
+# RUNNER_MODE_MAX_TICKS, RUNNER_MODE_BOUND; every tool is found on PATH first.
 set -u
 
 export PATH="${PATH:+$PATH:}$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-
-SELF="${BASH_SOURCE[0]}"
-while [ -L "$SELF" ]; do SELF="$(readlink "$SELF")"; done
-HERE="$(cd "$(dirname "$SELF")" && pwd)"
-SUDO_BIN="${SUDO_BIN:-$(command -v sudo)}"
-# shellcheck source=lib/sudo-listed.sh
-. "$HERE/lib/sudo-listed.sh"
 
 CONFIG="$HOME/.config/runner-mode"
 STATE="$HOME/.local/state/runner-mode"
@@ -32,7 +26,6 @@ VM_CPUS=8
 VM_MEMORY_GIB=16
 VM_DISK_GIB=100
 SOCKET="unix://$HOME/.colima/$PROFILE/docker.sock"
-PMSET=/usr/bin/pmset
 
 IDLE_SECONDS_FULL=600   # input idle this long = nobody is using it
 SLOTS_IDLE=4
@@ -43,14 +36,13 @@ VM_RETRY=300            # pause after a failed VM start
 BLOCKED_NOTIFY_AFTER=120
 NOTIFY_EVERY=86400
 FACTORY_UNSEEN_AFTER=900
-SUDO_RECHECK=60
 VM_BOUND="${RUNNER_MODE_BOUND:-15}" # one colima or docker question
 
 die() { echo "runner-mode: $*" >&2; exit 1; }
 now() { echo "${RUNNER_MODE_NOW:-$(date +%s)}"; }
 iso() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 log() { echo "$(iso) $*"; }
-# bounded <seconds> <cmd...> — a hung VM or daemon must not stall the loop that releases sleep. The command's process group
+# bounded <seconds> <cmd...> — a hung VM or daemon must not stall the loop that releases caffeinate. The command's process group
 # is SIGKILLed: colima and docker are Go binaries and ignore SIGALRM, so an alarm inherited across exec ends nothing.
 bounded() {
   perl -e '
@@ -79,7 +71,7 @@ mode() {
 power() {
   case "$(pmset -g ps 2>/dev/null | head -n 1)" in
     *"'AC Power'"*) echo ac ;;
-    *) echo battery ;; # unreadable counts as battery: sleep stays allowed
+    *) echo battery ;; # unreadable counts as battery: `auto` stays off
   esac
 }
 
@@ -108,7 +100,15 @@ at_home() {
   if [ "${last:-}" = true ] && [ $(($(now) - ${age:-0})) -le "$HOME_GRACE" ]; then echo true; else echo false; fi
 }
 
-lid_closed() { ioreg -r -k AppleClamshellState -d 4 2>/dev/null | grep -q '"AppleClamshellState" = Yes' && echo true || echo false; }
+# LID: the lid is closed. LID_SLEEPS: and that puts the Mac to sleep (no dock); an unreadable answer counts as sleeping.
+read_lid() {
+  local out
+  out=$(ioreg -r -k AppleClamshellState -d 4 2>/dev/null)
+  LID=false
+  LID_SLEEPS=false
+  case "$out" in *'"AppleClamshellState" = Yes'*) LID=true ;; *) return 0 ;; esac
+  case "$out" in *'"AppleClamshellCausesSleep" = No'*) ;; *) LID_SLEEPS=true ;; esac
+}
 
 idle_seconds() {
   local ns
@@ -116,10 +116,6 @@ idle_seconds() {
   [[ "$ns" =~ ^[0-9]+$ ]] || ns=0 # unreadable counts as in use
   echo $((ns / 1000000000))
 }
-
-sleep_disabled() { [ "$(pmset -g 2>/dev/null | awk '$1 == "SleepDisabled" { print $2; exit }')" = 1 ] && echo true || echo false; }
-
-sudo_rule() { sudo_listed "$PMSET" -a disablesleep 1 && echo true || echo false; }
 
 # --- the steps VM --------------------------------------------------------------
 
@@ -174,7 +170,7 @@ vm_start() {
 
 # --- evaluation ------------------------------------------------------------------
 
-# Sets MODE POWER HOME_STATE ELIGIBLE SUDO_RULE VM_* JOB STATE_NOW REASONS SLOTS SLOTS_WHY LID IDLE
+# Sets MODE POWER HOME_STATE ELIGIBLE VM_* JOB STATE_NOW REASONS SLOTS SLOTS_WHY LID LID_SLEEPS IDLE
 evaluate() {
   MODE=$(mode)
   POWER=$(power)
@@ -187,13 +183,13 @@ evaluate() {
 }
 
 observe() { # what status and the blocked check read, after evaluate
-  LID=$(lid_closed)
+  read_lid
   IDLE=$(idle_seconds)
   vm_read
   JOB=$(vm_job)
   [ "$ELIGIBLE" = true ] && [ "$JOB" = stop ] && VM_RUNNING=false # going down: nothing to offer until it is back
 
-  local reasons=() needs_rule=false seen
+  local reasons=() seen
   case "$MODE" in
     off) reasons+=(mode-off) ;;
     auto)
@@ -203,7 +199,7 @@ observe() { # what status and the blocked check read, after evaluate
   esac
   [ "$MODE" != off ] && [ "$POWER" = battery ] && reasons+=(battery)
   if [ "$ELIGIBLE" = true ]; then
-    [ "$POWER" = ac ] && [ "$SUDO_RULE" != true ] && { needs_rule=true; reasons+=(sudo-rule-missing); }
+    [ "$LID_SLEEPS" = true ] && reasons+=(lid-closed)
     if [ "$VM_RUNNING" != true ]; then
       if [ -n "$JOB" ]; then reasons+=(vm-starting); else reasons+=(vm-down); fi
     fi
@@ -214,7 +210,7 @@ observe() { # what status and the blocked check read, after evaluate
 
   if [ "$ELIGIBLE" != true ]; then
     STATE_NOW=off
-  elif [ "$VM_RUNNING" = true ] && [ "$needs_rule" = false ]; then
+  elif [ "$VM_RUNNING" = true ] && [ "$LID_SLEEPS" = false ]; then
     STATE_NOW=serving
   else
     STATE_NOW=blocked
@@ -252,26 +248,25 @@ status() {
     write_file "$STATE/factory-seen" "$(iso)"
   fi
   evaluate
-  SUDO_RULE=$(sudo_rule)
   observe
   [ "$VM_RUNNING" = true ] && { in_use=$(vm_containers) || in_use=0; }
   seen=$(read_file "$STATE/factory-seen") || seen=""
 
   if [ "$json" = false ]; then
     echo "mode $MODE · state $STATE_NOW · slots $SLOTS ($SLOTS_WHY, $in_use in use)"
-    echo "home $HOME_STATE · power $POWER · vm $([ "$VM_RUNNING" = true ] && echo running || echo stopped) · sudo rule $SUDO_RULE"
+    echo "home $HOME_STATE · power $POWER · vm $([ "$VM_RUNNING" = true ] && echo running || echo stopped)"
     [ -z "$REASONS" ] || echo "reasons: $REASONS"
     return 0
   fi
   jq -cn --arg at "$(iso)" --arg mode "$MODE" --arg state "$STATE_NOW" --argjson eligible "$ELIGIBLE" \
     --arg reasons "$REASONS" --argjson home "$HOME_STATE" --arg power "$POWER" --argjson lid "$LID" \
-    --argjson idle "$IDLE" --argjson sleepDisabled "$(sleep_disabled)" --argjson sudoRule "$SUDO_RULE" \
+    --argjson idle "$IDLE" \
     --arg profile "$PROFILE" --argjson running "$VM_RUNNING" --argjson cpus "$VM_CPUS_NOW" \
     --argjson memory "$VM_MEMORY_NOW" --arg docker "$SOCKET" --arg arch "$VM_ARCH" \
     --argjson offered "$SLOTS" --argjson inUse "$in_use" --arg why "$SLOTS_WHY" --arg seen "$seen" '{
-      schema: 1, at: $at, mode: $mode, state: $state, eligible: $eligible,
+      schema: 2, at: $at, mode: $mode, state: $state, eligible: $eligible,
       reasons: ($reasons | split(" ") | map(select(. != ""))), home: $home, power: $power,
-      lidClosed: $lid, idleSeconds: $idle, sleepDisabled: $sleepDisabled, sudoRule: $sudoRule,
+      lidClosed: $lid, idleSeconds: $idle,
       vm: {profile: $profile, running: $running, cpus: $cpus, memoryGiB: $memory, docker: $docker, arch: $arch},
       slots: {offered: $offered, inUse: $inUse, why: $why},
       factoryLastSeen: (if $seen == "" then null else $seen end)}'
@@ -294,8 +289,6 @@ notify_once() { # <cause> <message> — at most once per 24 h per cause
 # --- the loop ------------------------------------------------------------------
 
 CAFF_PID=""
-SUDO_CACHE=""
-SUDO_CACHE_AT=0
 LAST_SUMMARY=""
 
 caffeinate_on() {
@@ -311,41 +304,10 @@ caffeinate_off() {
   CAFF_PID=""
 }
 
-# Cached for a minute: every sudo call on the managed MacBook is logged.
-cached_sudo_rule() {
-  if [ -z "$SUDO_CACHE" ] || [ $(($(now) - SUDO_CACHE_AT)) -ge "$SUDO_RECHECK" ]; then
-    SUDO_CACHE=$(sudo_rule)
-    SUDO_CACHE_AT=$(now)
-  fi
-  SUDO_RULE=$SUDO_CACHE
-}
-
-set_sleep() { # <0|1> — only when the value differs; true when it was changed
-  local current=0
-  [ "$(sleep_disabled)" = true ] && current=1
-  [ "$current" != "$1" ] || return 1
-  [ "$SUDO_RULE" = true ] || return 1
-  "$SUDO_BIN" -n "$PMSET" -a disablesleep "$1" >/dev/null 2>&1 || return 1
-  log "disablesleep $1"
-}
-
 tick() {
-  local want=0 count since age kind pid at
+  local count since age kind pid at
   evaluate
-  # Asked only where the answer is used: an idle, sleeping-allowed Mac logs no sudo call.
-  if [ "$ELIGIBLE" = true ] || [ "$(sleep_disabled)" = true ]; then cached_sudo_rule; else SUDO_RULE=false; fi
-
-  # Power first: on battery sleep is allowed again within this tick, whatever the VM does.
-  [ "$ELIGIBLE" = true ] && [ "$POWER" = ac ] && want=1
-  if set_sleep "$want"; then
-    # Released on battery with the lid already shut (unplugged into a bag): sleep now, the close event is past.
-    if [ "$want" = 0 ] && [ "$POWER" = battery ] && [ "$(lid_closed)" = true ]; then
-      log "lid closed on battery: sleeping"
-      pmset sleepnow >/dev/null 2>&1
-    fi
-  elif [ "$want" = 0 ] && [ "$(sleep_disabled)" = true ]; then
-    notify_once sleep-stuck "This Mac cannot sleep: the sudo rule is gone. Get admin in Self Service, then run: sudo pmset -a disablesleep 0"
-  fi
+  # Idle sleep only: no root, so nothing here holds a closed, undocked lid.
   if [ "$ELIGIBLE" = true ]; then caffeinate_on; else caffeinate_off; fi
 
   observe
@@ -390,11 +352,6 @@ tick() {
     [ -n "$since" ] || { since=$(now); write_file "$STATE/blocked-since" "$since"; }
     if [ $(($(now) - since)) -ge "$BLOCKED_NOTIFY_AFTER" ]; then
       case " $REASONS " in
-        *" sudo-rule-missing "*)
-          notify_once sudo-rule-missing "The sudo rule is missing. Open Self Service, get admin, then run: make -C ~/SourceRoot/dotfiles runner-sudoers-install"
-          ;;
-      esac
-      case " $REASONS " in
         *" vm-down "*)
           notify_once vm-down "The steps VM does not start. See ~/Library/Logs/runner-mode-colima.log"
           ;;
@@ -415,9 +372,6 @@ release() {
   trap - TERM INT HUP
   [ -n "${SLEEPER:-}" ] && kill "$SLEEPER" 2>/dev/null
   caffeinate_off
-  SUDO_CACHE=""
-  cached_sudo_rule
-  set_sleep 0
   log "stopped"
   exit 0
 }
