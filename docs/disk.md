@@ -55,7 +55,7 @@ Classes: `data` is state to keep, `cache` regenerates, `build` is build output a
 
 ## Sweeps
 
-`scripts/disk-sweep.sh` runs daily at 04:40 (`make disk-sweep-run` once); `com.jkrumm.disk-sweep-fstrim` runs its `bun-tmp` and `colima-trim` every 4 h. Each step is one bounded rule and prints a `free space +N MB` line to `~/Library/Logs/disk-sweep.log`.
+`scripts/disk-sweep.sh` runs daily at 04:40 (`make disk-sweep-run` once); `com.jkrumm.disk-sweep-fstrim` runs its `colima-trim` and `bun-tmp` every 4 h. Each step is one bounded rule and prints a `free space +N MB` line to `~/Library/Logs/disk-sweep.log`.
 
 | Step | Removes |
 |-|-|

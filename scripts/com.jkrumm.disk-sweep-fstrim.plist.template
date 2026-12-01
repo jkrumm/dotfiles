@@ -3,9 +3,10 @@
 <plist version="1.0">
 <dict>
   <key>Label</key><string>com.jkrumm.disk-sweep-fstrim</string>
-  <!-- Every 4 h at :15: the sweep's two fast-regrowing steps, bun-tmp (abandoned bun extractions, ~2 GB/h
-       under a busy pack test, Issue 3993) and colima-trim (fstrim of the Colima data disk). The
-       data disk regrows 20+ GiB within hours of a trim (docs/disk.md, Issue 2315); the daily 04:40
+  <!-- Every 4 h at :15: the sweep's two fast-regrowing steps, colima-trim (fstrim of the Colima data disk) and
+       bun-tmp (abandoned bun extractions, ~2 GB/h under a busy pack test, Issue 3993). The trim goes first: a
+       backlog of extractions can outlast the deadline (2026-12-01: ~2300 of 3000 removed in 30 min), and a killed
+       removal just resumes next run. The data disk regrows 20+ GiB within hours of a trim (docs/disk.md, Issue 2315); the daily 04:40
        sweep is the only other trim. Its log line reads "disk-sweep: 2 steps", apart from the daily run. -->
   <key>ProgramArguments</key>
   <array>
@@ -16,8 +17,8 @@
     <string>--timeout</string><string>1800</string>
     <string>--</string>
     <string>__DOTFILES_DIR__/scripts/disk-sweep.sh</string>
-    <string>bun-tmp</string>
     <string>colima-trim</string>
+    <string>bun-tmp</string>
   </array>
   <!-- --timeout 1800: lsof is bounded at 300 s and fstrim at 600 s (scripts/disk-sweep.sh); the job's deadline sits above both and the removal. -->
   <key>EnvironmentVariables</key>
