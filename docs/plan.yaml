@@ -2,8 +2,6 @@ version: 1
 rows:
   - key: std-release-notes-learnings
     kind: docs
-    after: [std-release-notes-pilot]
-    after_needs: shipped
     title: "repo-standards: fold the release-notes pilot's learnings into release.md and name rollhook's files as the reference"
     facts:
       why: |-
