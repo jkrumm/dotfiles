@@ -36,6 +36,8 @@ Such a commit says so with the trailer `Changelog: none`, and the gate exits 0 f
 
 The gate (`scripts/check-fragment.sh`) fails a branch whose `feat` or `fix` commits change the product paths it lists and that adds no fragment; the message names the command above. It runs in the repo's local check: `make check`, or `make check-fast` where `checks:` tiers exist (`SKILL.md`). CI has no base branch to compare, so the release refusal in §Cutting a release backstops it. The added-fragment diff uses `--no-renames`: a pruned fragment and a similar new one are not a rename.
 
+The parse check needs no base ref, so it is a line in `make check` itself, not in the gate script: `<pinned changie> batch 999.0.0 --dry-run >/dev/null` (rollhook's `check-fragment` target). It fails a fragment that does not parse, such as an unquoted `: ` in its body (`mapping values are not allowed`), on the branch that added it, not at the next release. CI runs `make check` (`ci.md` rule 1), so it covers CI with no second step.
+
 ## A release someone wants to read
 
 A reader decides in the first two lines whether a release matters to them. So a minor or major release opens with a lead:
