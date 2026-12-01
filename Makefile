@@ -137,6 +137,7 @@ setup:
 	@$(MAKE) --no-print-directory _setup-ssh
 	@$(MAKE) --no-print-directory _setup-tinycast
 	@$(MAKE) --no-print-directory _setup-appearance-sync
+	@$(MAKE) --no-print-directory runner-mode-setup
 	@$(MAKE) --no-print-directory _setup-rules
 	@$(MAKE) --no-print-directory _setup-agents
 	@$(MAKE) --no-print-directory _setup-output-styles
@@ -1177,6 +1178,46 @@ libreget-mover-teardown: ## MacBook only: unload and remove the LibreGet mover a
 libreget-mover-test: ## Hermetic suite for libreget/libreget-mover.sh (ssh and lsof stubbed; no network)
 	@shellcheck -S warning $(DOTFILES_DIR)/libreget/libreget-mover.sh $(DOTFILES_DIR)/libreget/libreget-mover.test.sh
 	@/bin/bash $(DOTFILES_DIR)/libreget/libreget-mover.test.sh
+
+# Runner mode (MacBook): stays awake and offers factory step slots when switched on or at home on mains power.
+# docs/macbook.md §Runner mode. The sudo rule is its own target: only the owner can install it (admin via Self Service).
+RUNNER_MODE_LABEL := com.jkrumm.runner-mode
+RUNNER_MODE_RULE  := $(DOTFILES_DIR)/scripts/sudoers.d/runner-mode
+.PHONY: runner-mode-setup runner-mode-teardown runner-mode-test runner-sudoers-install runner-sudoers-check
+runner-mode-setup: ## MacBook only: link runner-mode and load its agent (skipped on the mini)
+	@if [ "$$(tr -d '[:space:]' < "$(HOME)/.config/secrets/backend" 2>/dev/null || true)" = "cache" ]; then \
+		echo "    · runner-mode is MacBook-only — skipped"; exit 0; fi; \
+	chmod +x "$(DOTFILES_DIR)/scripts/runner-mode.sh"; \
+	mkdir -p "$(HOME)/.local/bin" "$(LAUNCHAGENTS)" "$(HOME)/Library/Logs" "$(HOME)/.factory-steps" || exit 1; \
+	$(MAKE) --no-print-directory _link SRC="$(DOTFILES_DIR)/scripts/runner-mode.sh" DST="$(HOME)/.local/bin/runner-mode" || exit 1; \
+	$(MAKE) --no-print-directory _render-plists PLISTS="$(RUNNER_MODE_LABEL)" || exit 1; \
+	bash "$(DOTFILES_DIR)/scripts/agent-refresh.sh" "$(RUNNER_MODE_LABEL)" \
+		"$(DOTFILES_DIR)/scripts/runner-mode.sh" "$(DOTFILES_DIR)/scripts/lib/sudo-listed.sh"
+runner-mode-teardown: ## MacBook only: unload the agent (it releases disablesleep), remove the link and stop the steps VM
+	@PLIST="$(LAUNCHAGENTS)/$(RUNNER_MODE_LABEL).plist"; \
+	launchctl unload "$$PLIST" 2>/dev/null || true; \
+	rm -f "$$PLIST" "$(HOME)/.local/bin/runner-mode"; \
+	colima stop --profile steps 2>/dev/null || true; \
+	echo "  ✓ runner-mode torn down (config in ~/.config/runner-mode and the VM's disk stay)"
+runner-mode-test: ## Hermetic suite for scripts/runner-mode.sh (pmset, ioreg, sudo, colima and friends stubbed)
+	@shellcheck -S warning $(DOTFILES_DIR)/scripts/runner-mode.sh $(DOTFILES_DIR)/scripts/runner-mode.test.sh
+	@/bin/bash $(DOTFILES_DIR)/scripts/runner-mode.test.sh
+runner-sudoers-install: ## MacBook only, run by the owner with admin: install the two pmset lines as /etc/sudoers.d/runner-mode
+	@if [ "$$(tr -d '[:space:]' < "$(HOME)/.config/secrets/backend" 2>/dev/null || true)" = "cache" ]; then \
+		echo "  ✗ runner-sudoers-install refused: runner mode is MacBook-only (this is the mini)"; exit 1; fi
+	@bash $(DOTFILES_DIR)/scripts/sudoers.sh lint $(RUNNER_MODE_RULE)
+	@TMP="$$(mktemp)"; trap 'rm -f "$$TMP"' EXIT; \
+	sed "s/__USER__/$$(id -un)/" "$(RUNNER_MODE_RULE)" > "$$TMP"; \
+	/usr/sbin/visudo -cf "$$TMP" || exit 1; \
+	sudo /usr/bin/install -m 0440 -o root -g wheel "$$TMP" /etc/sudoers.d/runner-mode || exit 1; \
+	echo "  ✓ installed /etc/sudoers.d/runner-mode"
+	@$(MAKE) --no-print-directory runner-sudoers-check
+runner-sudoers-check: ## Read-only: both pmset lines run without a password; exit 1 names what is missing
+	@. $(DOTFILES_DIR)/scripts/lib/sudo-listed.sh; rc=0; \
+	for v in 1 0; do \
+		if sudo_listed /usr/bin/pmset -a disablesleep $$v; then echo "  ✓ passwordless: pmset -a disablesleep $$v"; \
+		else echo "  ✗ missing: pmset -a disablesleep $$v (make runner-sudoers-install)"; rc=1; fi; \
+	done; exit $$rc
 
 # ~/SourceRoot/brain continuous sync through GitHub, every 5 minutes, on BOTH
 # machines. The script picks its role off the secrets-backend marker: `cache`
@@ -3479,6 +3520,8 @@ MINI_APPS_IDLE_LABEL := com.jkrumm.mini-apps-idle
 CHECK_SERIAL += mini-apps-test
 # LibreGet mover: hermetic, ssh and lsof stubbed (its own line, like mini-apps-test)
 CHECK_SERIAL += libreget-mover-test
+# runner mode: hermetic, every system tool stubbed
+CHECK_SERIAL += runner-mode-test
 mini-apps-test: ## bun test for the apps page endpoint and the idle stop
 	@bun test $(DOTFILES_DIR)/mini-apps/
 # setup reloads the endpoint (bootout, then bootstrap): launchd keeps the definition from the first load.
@@ -4242,6 +4285,10 @@ help:
 	@echo "  make libreget-mover-setup     MacBook-only: load the agent that moves finished LibreGet downloads to the HomeLab over ssh"
 	@echo "  make libreget-mover-teardown  MacBook-only: unload the LibreGet mover agent (files stay where they are)"
 	@echo "  make libreget-mover-test      Hermetic suite for libreget/libreget-mover.sh (ssh and lsof stubbed)"
+	@echo "  make runner-mode-setup        MacBook-only: runner mode (stay awake, offer factory step slots)"
+	@echo "  make runner-mode-teardown     MacBook-only: unload runner mode and stop its steps VM"
+	@echo "  make runner-sudoers-install   MacBook-only, owner with admin: the two passwordless pmset lines"
+	@echo "  make runner-sudoers-check     Read-only: those lines run without a password"
 	@echo ""
 	@echo "  make brain-sync-setup         Load the 5-minute brain vault sync through GitHub (role auto-detected)"
 	@echo "  make brain-sync-teardown      Unload + remove the brain-sync LaunchAgent"

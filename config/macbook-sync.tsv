@@ -6,3 +6,6 @@ config/herdr-app/	herdr-app-setup
 scripts/herdr-app-	herdr-app-setup
 scripts/claude-account-sync	claude-account-link
 scripts/paper-link	paper-link
+scripts/runner-mode	runner-mode-setup
+scripts/com.jkrumm.runner-mode	runner-mode-setup
+scripts/lib/sudo-listed.sh	runner-mode-setup

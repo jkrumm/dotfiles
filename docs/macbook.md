@@ -88,6 +88,46 @@ The paths are data in `dotfiles-private/libreget/mover.conf`; its `local_dir` mu
 `libreget/download.json` (the lint checks it). `make libreget-mover-test` is the hermetic suite; `make libreget-mover-teardown`
 unloads the agent and leaves the files.
 
+## Runner mode — `make runner-mode-setup`
+
+The MacBook as a test runner for the software factory: while eligible it stays awake and offers step slots. `com.jkrumm.runner-mode`
+(KeepAlive) runs `scripts/runner-mode.sh watch`, one tick every 10 s. `ssh iumac dotfiles-sync` converges it.
+
+| Command | Effect |
+|-|-|
+| `runner-mode on` / `off` / `auto` | The mode (default `auto`: at home and on mains power) |
+| `runner-mode home set` / `clear` | Remember the current network as home: the default gateway's MAC address, since macOS redacts the SSID. A full-tunnel VPN hides the gateway, so `auto` then reads as away |
+| `runner-mode status [--json]` | What it offers and why not |
+
+| While | It does |
+|-|-|
+| eligible | `caffeinate -ims`; starts the Colima profile `steps` (8 CPU, 16 GiB, Rosetta, only `~/.factory-steps` mounted), never the `default` profile |
+| eligible on mains | `pmset -a disablesleep 1`, so a closed lid keeps running |
+| on battery, any mode | `disablesleep 0` within one tick; unplugged with the lid already shut, `pmset sleepnow` |
+| not eligible, or the agent stops | `disablesleep 0`; the VM stops once it runs no container, after 30 min at the latest |
+
+**Slots:** 4 with the lid closed or after 10 min without input, 2 while the Mac is in use, 0 unless the state is `serving`.
+
+**The sudo rule** (`scripts/sudoers.d/runner-mode`, two exact `pmset` lines): open Self Service, get admin, then
+`make -C ~/SourceRoot/dotfiles runner-sudoers-install`. The MDM may remove it again; the state is then `blocked` and a
+notification says so (after 2 min, at most once a day per cause). Logs: `~/Library/Logs/runner-mode{,-colima}.log`.
+
+### Status contract (schema 1)
+
+`runner-mode status --json` is read by software-factory (the step host probe, with `--probe`, which records `factoryLastSeen`)
+and tinycast-extensions. Adding a key is compatible; renaming or removing one bumps `schema`.
+
+```json
+{"schema":1,"at":"<ISO time>","mode":"on|off|auto","state":"serving|blocked|off","eligible":true,"reasons":["<word>"],
+ "home":true,"power":"ac|battery","lidClosed":false,"idleSeconds":0,"sleepDisabled":true,"sudoRule":true,
+ "vm":{"profile":"steps","running":true,"cpus":8,"memoryGiB":16,"docker":"unix://<home>/.colima/steps/docker.sock","arch":"aarch64"},
+ "slots":{"offered":4,"inUse":1,"why":"idle|in-use|draining|off"},"factoryLastSeen":"<ISO time>|null"}
+```
+
+- `state`: `serving` = eligible, the VM runs, and the sudo rule is there or the Mac is on battery; `blocked` = eligible but one of these is missing; `off` = not eligible.
+- `reasons`: `mode-off`, `away`, `home-unset`, `battery`, `sudo-rule-missing`, `vm-down`, `vm-starting`, `factory-unseen` (information only: no probe for 15 min).
+- `home` is `null` while no home network is recorded. `slots.inUse` counts the running containers in the steps VM.
+
 ## Light/dark — `com.jkrumm.appearance-sync`
 
 The Herdr app follows the system appearance itself (theme `one-zinc-{light,dark}`, `docs/theme.md`). What it
