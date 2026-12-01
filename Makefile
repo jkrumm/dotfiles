@@ -891,7 +891,7 @@ _setup-git-headless:
 # runs every suite and lists all the failures. A suite joins CHECK_SLOW when it runs past ~30 s; every one is hermetic
 # (its own mktemp dir), which is what makes the parallel lane and the early stop safe. A later section adds its suite
 # with `CHECK_SERIAL += <target>`.
-CHECK_SERIAL := mini-registry-lint context-load-check cli-refs-check architecture-check-test colima-mounts-test colima-dns-test colima-mounts-check-test secrets-lint hooks-test swapout-rate-test backup-1password-test opbackup-seed-test brain-backup-test brew-service-test pg-process-type-test launchd-restarts-test agent-refresh-test caddy-registry-test caddy-tailnet-test tailscale-serve-test rd-test log-rotate-test doctor-test fseventsd-watch-test sudoers-test spotlight-test disk-sweep-test disk-budget-test doctor-signals-test hc-reap-test browser-reap-test claude-project-mcp-test herdr-glance-sync-test claude-account-sync-test herdr-app-keys-test kuma-door-test lenses-test archify-test tcc-check-test herdr-core-test bun-bin-test planned-restart-test host-waste-test github-config-test secrets-rotate-test secrets-seed-test secrets-reseal-request-test op-service-account-test opbackup-auto-test agent-note-test paper-link-test macbook-sync-test authorized-keys-sync-test deploy-guard-test volume-gate-test cargo-target-seed-test check-run-test
+CHECK_SERIAL := mini-registry-lint context-load-check cli-refs-check architecture-check-test colima-mounts-test colima-dns-test colima-mounts-check-test secrets-lint hooks-test swapout-rate-test backup-1password-test opbackup-seed-test brain-backup-test brew-service-test pg-process-type-test launchd-restarts-test agent-refresh-test caddy-registry-test caddy-tailnet-test tailscale-serve-test rd-test log-rotate-test doctor-test fseventsd-watch-test sudoers-test spotlight-test disk-sweep-test disk-budget-test doctor-signals-test hc-reap-test browser-reap-test claude-project-mcp-test herdr-glance-sync-test claude-account-sync-test herdr-app-keys-test kuma-door-test lenses-test archify-test tcc-check-test herdr-core-test bun-bin-test planned-restart-test host-waste-test github-config-test secrets-rotate-test secrets-seed-test secrets-reseal-request-test op-service-account-test opbackup-auto-test agent-note-test paper-link-test macbook-sync-test authorized-keys-sync-test deploy-guard-test colima-socket-test volume-gate-test cargo-target-seed-test check-run-test
 CHECK_SLOW := devhost-heartbeat-test claude-launcher-test ext-mirror-test smb-keepalive-test jobs-test iumac-gate-test brew-upgrade-test storage-status-test human-queue-test drift-check-test
 # GNU make's idiom for "was -k given": the single-letter flags are the first word of MAKEFLAGS.
 CHECK_KEEP_GOING = $(findstring k,$(firstword -$(MAKEFLAGS)))
@@ -1865,23 +1865,8 @@ _setup-colima:
 	@# Maintain /var/run/docker.sock → colima socket via a root LaunchDaemon (what
 	@# OrbStack's privileged helper did). Single mechanism covering every default-
 	@# socket consumer: docker CLI, Raycast Docker extension (sanitizes env, so
-	@# DOCKER_HOST/context can't reach it), IDEs, Testcontainers. Needs sudo.
-	@DAEMON=/Library/LaunchDaemons/com.colima.docker-socket.plist; \
-	TMP=$$(mktemp); sed "s|__HOME__|$(HOME)|g" \
-		"$(DOTFILES_DIR)/colima/com.colima.docker-socket.plist.template" > "$$TMP"; \
-	if sudo cmp -s "$$TMP" "$$DAEMON" 2>/dev/null; then \
-		echo "    · docker-socket LaunchDaemon (ok)"; \
-	else \
-		sudo cp "$$TMP" "$$DAEMON" && sudo chown root:wheel "$$DAEMON" && sudo chmod 644 "$$DAEMON" \
-			&& sudo launchctl bootout system "$$DAEMON" 2>/dev/null; \
-		sudo launchctl bootstrap system "$$DAEMON" \
-			&& echo "    ✓ docker-socket LaunchDaemon installed" \
-			|| $(MAKE) --no-print-directory _socket-daemon-healthy-or-fail; \
-	fi; \
-	rm -f "$$TMP"
-	@# Create the symlink now too (bootstrap's RunAtLoad also recreates it at boot).
-	@sudo ln -sfh "$(HOME)/.colima/default/docker.sock" /var/run/docker.sock 2>/dev/null \
-		&& echo "    · /var/run/docker.sock → colima" || true
+	@# DOCKER_HOST/context can't reach it), IDEs, Testcontainers. Needs root only to change.
+	@bash $(DOTFILES_DIR)/scripts/colima-socket.sh $(DOTFILES_DIR)/colima/com.colima.docker-socket.plist.template $(HOME)
 	@# Migration aid: if OrbStack is still installed, Colima now drives Docker but OrbStack
 	@# lingers (and its stale /usr/local/bin/docker symlink shadows brew's). Don't auto-remove
 	@# here — the Mac Mini may hold live containers. Flag it; remove via `make orbstack-remove`.
@@ -1889,12 +1874,12 @@ _setup-colima:
 		&& echo "    ! OrbStack still installed — migrate any containers, then run: make orbstack-remove" \
 		|| true
 
-# Fallback reporters for the root-daemon steps above. `sudo brew services` and
-# `sudo launchctl bootstrap` fail whenever sudo can't prompt — but the daemon is
-# almost always already loaded and healthy from an earlier run, so re-registration
-# failing is not a broken service. Assert the end state rather than the mechanism:
-# an already-healthy daemon reads ·, only a genuinely dead one reads ✗. Printing
-# ✗ for the benign case trains you to ignore ✗. `launchctl print` needs no sudo.
+# Fallback reporter for the root brew services above. `sudo brew services` fails
+# whenever sudo can't prompt — but the daemon is almost always already loaded and
+# healthy from an earlier run, so re-registration failing is not a broken service.
+# Assert the end state rather than the mechanism: an already-healthy daemon reads ·,
+# only a genuinely dead one reads ✗. Printing ✗ for the benign case trains you to
+# ignore ✗. `launchctl print` needs no sudo.
 
 # Long-running daemons (caddy, dnsmasq): the product is the process itself.
 # Takes SERVICE (the brew service NAME), not a label — the label differs by
@@ -1911,18 +1896,6 @@ _daemon-running-or-fail:
 		echo "    · $(NAME) (already running — re-registration skipped)"; \
 	else \
 		echo "    ✗ $(NAME) failed — check: $(HINT)"; \
-	fi
-
-# The socket daemon is a one-shot: it recreates the symlink at boot and exits, so
-# `state = running` is never true for it. Its product is the symlink — assert that,
-# plus that the daemon is still loaded so the symlink survives the next reboot.
-.PHONY: _socket-daemon-healthy-or-fail
-_socket-daemon-healthy-or-fail:
-	@if launchctl print system/com.colima.docker-socket >/dev/null 2>&1 \
-		&& [ "$$(readlink /var/run/docker.sock 2>/dev/null)" = "$(HOME)/.colima/default/docker.sock" ]; then \
-		echo "    · docker-socket LaunchDaemon (already loaded — reinstall skipped)"; \
-	else \
-		echo "    ✗ docker-socket LaunchDaemon failed — check: sudo launchctl print system/com.colima.docker-socket"; \
 	fi
 
 # Copy (not symlink) — Ghostty ignores symlinked theme files
@@ -3064,6 +3037,11 @@ colima-mounts-test: ## The mini VM's mounts writer (colima/apply-mounts.sh) agai
 colima-dns-test: ## The default VM's resolver derivation (colima/vm-dns*.sh, apply-provision.sh) against temp files and stubs
 	@shellcheck -S warning $(DOTFILES_DIR)/colima/vm-dns.sh $(DOTFILES_DIR)/colima/vm-dns-guest.sh $(DOTFILES_DIR)/colima/apply-provision.sh $(DOTFILES_DIR)/colima/vm-dns.test.sh
 	@/bin/bash $(DOTFILES_DIR)/colima/vm-dns.test.sh
+
+.PHONY: colima-socket-test
+colima-socket-test: ## The docker-socket daemon's converge (scripts/colima-socket.sh) with launchctl and sudo stubbed
+	@shellcheck -S warning $(DOTFILES_DIR)/scripts/colima-socket.sh $(DOTFILES_DIR)/scripts/colima-socket.test.sh
+	@/bin/bash $(DOTFILES_DIR)/scripts/colima-socket.test.sh
 
 .PHONY: colima-mounts-check-test
 colima-mounts-check-test: ## The running VM's mounts against colima/mounts.mini.txt (colima/mounts-check.sh) with a stub colima

@@ -16,10 +16,10 @@ __USER__ ALL=(root) NOPASSWD: /usr/local/libexec/factory-host/share add
 # scripts/external-volume-share.sh remove, through its root-owned copy: drops that share point; the data is untouched.
 __USER__ ALL=(root) NOPASSWD: /usr/local/libexec/factory-host/share remove
 
-# Makefile _setup-colima (make setup): unloads the docker-socket daemon before a changed plist is loaded.
+# scripts/colima-socket.sh (make setup): unloads the docker-socket daemon before it is loaded again.
 __USER__ ALL=(root) NOPASSWD: /bin/launchctl bootout system /Library/LaunchDaemons/com.colima.docker-socket.plist
 
-# Makefile _setup-colima (make setup): loads the daemon that links /var/run/docker.sock to Colima.
+# scripts/colima-socket.sh (make setup): loads the daemon that links /var/run/docker.sock to Colima.
 __USER__ ALL=(root) NOPASSWD: /bin/launchctl bootstrap system /Library/LaunchDaemons/com.colima.docker-socket.plist
 
 # Makefile caddy-boot-order: unloads caddy before the rewritten daemon plist is loaded.

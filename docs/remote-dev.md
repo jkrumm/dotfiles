@@ -841,7 +841,10 @@ foreground, one hop) instead of hot-looping on `colima start -f`'s instant
   reuses it — defeating a `--disk` resize. Remove it explicitly before recreating.
 - `com.colima.docker-socket` maintains `/var/run/docker.sock` at boot — the only
   path the Raycast Docker extension can use, since it sanitizes
-  `DOCKER_HOST`/context out of its env.
+  `DOCKER_HOST`/context out of its env. `scripts/colima-socket.sh` converges it:
+  it reads the plist, the loaded job and the link without root, and calls `sudo`
+  only to change one. A stale plist without a terminal is a `!` line (the owner's
+  `make sudoers-install`); an unloaded daemon or wrong link fails `make setup`.
 - **`brew services list` showing `caddy none` / `dnsmasq none` is a reporting
   artifact**: without sudo it enumerates only `gui/501` and both live in the
   `system` domain. Starting either with `brew services start` creates a duplicate
