@@ -5,10 +5,10 @@
 # connection that key makes lands here with the requested command in
 # $SSH_ORIGINAL_COMMAND. A known verb runs its one fixed action (reachability
 # probe, human-queue dialogs, notifications, claude re-login with its
-# callback-port forward and code dialog, account snapshots, auto-run, a dotfiles
+# callback-port forward and code dialog, account snapshots, a dotfiles
 # pull, the Herdr glance and claude-account pulls, agent notes, a read-only
 # report, a repo fast-forward, usage-tracker and macbook-proof pulls, listing,
-# fetching and dropping files in granted folders). Anything else runs as given:
+# fetching and dropping files). Anything else runs as given:
 # `ssh iumac '<cmd>'` runs any command in the login shell, and an empty command
 # (`ssh -t iumac`) opens an interactive one. This is not an access boundary: the
 # tailnet ACL decides who reaches the door.
@@ -23,12 +23,12 @@
 #   - a verb never inherits an agent socket (unset first); the shell keeps the
 #     one the connection brought (`ssh -A`);
 #   - one log line per connection (verb or `shell`, allow/refuse, never
-#     arguments or stdin; a file transfer adds direction and root, never a file
-#     name) in ~/Library/Logs/iumac-gate.log.
+#     arguments or stdin; a file transfer adds its direction, never a path or a
+#     file name) in ~/Library/Logs/iumac-gate.log.
 #
 # Test seams (tests only; sshd never sets them): IUMAC_GATE_HOME replaces $HOME
 # for every path below so a temp tree of stub scripts can stand in for the real
-# repo; IUMAC_GATE_RSYNC / IUMAC_GATE_GIT replace the rsync and git binaries; IUMAC_GATE_IOREG replaces ioreg (the auto-run lock probe); IUMAC_GATE_REPORT_TIMEOUT /
+# repo; IUMAC_GATE_RSYNC / IUMAC_GATE_GIT replace the rsync and git binaries; IUMAC_GATE_IOREG replaces ioreg (the `in-use` probe); IUMAC_GATE_REPORT_TIMEOUT /
 # IUMAC_GATE_PULL_TIMEOUT replace the `report` (60 s) and `repo-pull` (300 s) limits; IUMAC_GATE_SSH / IUMAC_GATE_MINI_HOST /
 # IUMAC_GATE_LSOF stand in for the ssh binary, its mini alias and lsof of `login-forward`, IUMAC_GATE_FORWARD_MAX (3600 s) is its
 # helper timeout, SHELL (which sshd sets) is the fallback's shell, IUMAC_GATE_HC / IUMAC_GATE_PYTHON stand in for hc and /usr/bin/python3 of the file verbs, IUMAC_GATE_DIALOG_SECONDS (900) the one of `login-code`, IUMAC_GATE_ACTIVE_MAX (300 s) the input idle time
@@ -134,31 +134,9 @@ read -ra words <<<"$raw"
 verb="${words[0]:-}"
 argc=${#words[@]}
 
-# --- auto-run ----------------------------------------------------------------------------------------------
-# `auto-run`: one request JSON on stdin (the same file `gui-run` gets); when its command matches a template (byte for byte outside its slots) of
-# config/macbook-auto-classes.tsv, the template's class is granted on THIS MacBook (~/.config/jk/auto-run.consent, written
-# only by `human-queue.sh consent grant`, never by a gate verb) and the kill switch (~/.config/jk/auto-run.off) is absent,
-# the command runs with no dialog. Stdout carries exactly one result JSON line, like gui-run, plus "via":"auto-run" and
-# "class":"<class>" (a dialog's line has neither; the factory counts and labels the run by them). Exit 77: not a class, not
-# granted or switched off (the caller falls back to the dialog); 75: a biometric class on a locked screen (nothing runs, the
-# request stays pending). The log gets the verb, a fixed reason word or the class and the exit, never the command.
-AUTO_DIR="$H/.config/jk"
-
-auto_refuse() { # <exit> <reason word>
-  log auto-run "refuse:$2"
-  printf 'auto-run refused: %s\n' "$2" >&2
-  exit "$1"
-}
-
-# A consent file counts only when it is owned by this user and writable by nobody else.
-consent_file_ok() {
-  local mode
-  mode="$(stat -f %Lp "$1" 2>/dev/null)"
-  [ -f "$1" ] && [ -O "$1" ] && ! case "$mode" in ?[2367]? | ??[2367]) true ;; *) false ;; esac
-}
-
-# 0 = the screen is locked, or cannot be read (a biometric prompt would only time out).
-auto_screen_locked() {
+# --- in-use -------------------------------------------------------------------------------------------------------
+# 0 = the screen is locked, or cannot be read.
+screen_locked() {
   local out
   out="$("${IUMAC_GATE_IOREG:-/usr/sbin/ioreg}" -n Root -d1 -a 2>/dev/null)" || return 0
   [ -n "$out" ] || return 0
@@ -166,7 +144,7 @@ auto_screen_locked() {
 }
 
 # Seconds since the last keyboard or mouse input (HIDIdleTime is nanoseconds); rc 1 when it cannot be read.
-auto_idle_seconds() {
+idle_seconds() {
   local out ns
   out="$("${IUMAC_GATE_IOREG:-/usr/sbin/ioreg}" -c IOHIDSystem 2>/dev/null)" || return 1
   ns="$(printf '%s' "$out" | sed -n 's/.*"HIDIdleTime" = \([0-9][0-9]*\).*/\1/p' | head -n 1)"
@@ -175,145 +153,12 @@ auto_idle_seconds() {
 }
 
 # The MacBook as its owner uses it: active (screen unlocked and input within IUMAC_GATE_ACTIVE_MAX seconds), idle (no recent
-# input, or the idle time cannot be read) or locked. The `in-use` verb prints it; a class that `needs active` runs only on active.
+# input, or the idle time cannot be read) or locked. The `in-use` verb prints it.
 in_use_state() {
   local idle
-  if auto_screen_locked; then echo locked; return; fi
-  idle="$(auto_idle_seconds)" || { echo idle; return; }
+  if screen_locked; then echo locked; return; fi
+  idle="$(idle_seconds)" || { echo idle; return; }
   if [ "$idle" -lt "${IUMAC_GATE_ACTIVE_MAX:-300}" ]; then echo active; else echo idle; fi
-}
-
-# A template as an anchored ERE: the literal text escaped, the slots replaced by fixed patterns, none of which can hold a
-# shell metacharacter (a <URL> holds & and ?, but its only template quotes it); rc 1 on any other <slot>.
-#   <N>    1 to 4 digits                          <ID>   an account id
-#   <REPO> a checkout name under ~/SourceRoot     <PATH> a path under the home directory, written from ~
-#   <LOG>  a path below ~/Library/Logs            <TOOL> a program name (auto_tool_ok decides which)
-#   <URL>  an https address
-# A command holding `..` matches no template (auto_match), so no slot can climb out of its directory.
-auto_template_regex() {
-  local t="$1" esc rest s
-  local n='[0-9]{1,4}' id='[a-z0-9][a-z0-9_-]{0,31}' repo='[A-Za-z0-9][A-Za-z0-9._-]{0,63}' tool='[A-Za-z][A-Za-z0-9._+-]{0,40}'
-  local path='~(/[A-Za-z0-9._@+=,-]+)*/?' logf='[A-Za-z0-9._@+=,-]+(/[A-Za-z0-9._@+=,-]+)*'
-  local url='https://[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]{1,5})?([/?#][A-Za-z0-9._~/?#&=%:@,+-]*)?'
-  rest="$t"
-  for s in '<N>' '<ID>' '<REPO>' '<PATH>' '<LOG>' '<TOOL>' '<URL>'; do rest="${rest//$s/}"; done
-  case "$rest" in *'<'* | *'>'*) return 1 ;; esac
-  esc="$(printf '%s' "$t" | sed 's/[][\\.*^$+?(){}|]/\\&/g')"
-  esc="${esc//<N>/$n}"
-  esc="${esc//<ID>/$id}"
-  esc="${esc//<REPO>/$repo}"
-  esc="${esc//<PATH>/$path}"
-  esc="${esc//<LOG>/$logf}"
-  esc="${esc//<TOOL>/$tool}"
-  printf '^%s$' "${esc//<URL>/$url}"
-}
-
-# `<TOOL> --version` starts a program nobody listed, so only one expected to answer the flag and exit: an installed one
-# (Homebrew, /usr/local, ~/.local/bin, ~/.bun/bin) or one of a few system developer tools, since macOS's own programs
-# ignore an unknown flag and act (pbpaste prints the clipboard). Never a privilege, power, delete or endless verb, and
-# nothing that resolves into ~/SourceRoot (a script of ours may ignore the flag too). Resolved on the command's PATH.
-auto_tool_ok() {
-  local p real
-  # The shell would run a builtin or a keyword of that name, not the program resolved below.
-  case "$(type -t -- "$1")" in builtin | keyword) return 1 ;; esac
-  p="$(type -P -- "$1")" || return 1
-  case "$p" in
-    /opt/homebrew/bin/* | /opt/homebrew/sbin/* | /usr/local/bin/* | "$H/.local/bin/"* | "$H/.bun/bin/"*) ;;
-    /bin/bash | /bin/zsh | /usr/bin/clang | /usr/bin/curl | /usr/bin/git | /usr/bin/make | /usr/bin/python3 | /usr/bin/rsync | /usr/bin/ruby | /usr/bin/sqlite3 | /usr/bin/swift) ;;
-    *) return 1 ;;
-  esac
-  real="$(readlink -f "$p" 2>/dev/null)" || return 1
-  case "$real" in "$H/SourceRoot/"*) return 1 ;; esac
-  for p in "$1" "${real##*/}"; do
-    case "$p" in sudo | su | doas | reboot | shutdown | halt | rm | srm | yes | login | logout | pbpaste | pbcopy) return 1 ;; esac
-  done
-}
-
-# Calls `<fn> <class> <template> <needs> <limit>` for every usable catalogue row, until one returns 0.
-auto_each_row() {
-  local fn="$1" c t n l
-  while IFS=$'\t' read -r c t n l _; do
-    case "$c" in '' | '#'*) continue ;; esac
-    [[ "$c" =~ ^[a-z0-9][a-z0-9-]*$ ]] || continue
-    case "$n" in none | biometric | active) ;; *) continue ;; esac
-    [[ "$l" =~ ^[0-9]{1,4}$ ]] || continue
-    auto_template_regex "$t" >/dev/null || continue
-    if "$fn" "$c" "$t" "$n" "$l"; then return 0; fi
-  done <"$AUTO_CATALOGUE"
-  return 1
-}
-
-auto_row_matches() { # <class> <template> <needs> <limit>; the command is M_CMD
-  local re repo tool
-  re="$(auto_template_regex "$2")"
-  [[ "$M_CMD" =~ $re ]] || return 1
-  case "$2" in
-    *'<REPO>'*)
-      # Every <REPO> of one template names the same repo.
-      repo="${M_CMD#"${2%%<REPO>*}"}"
-      repo="${repo%% *}"
-      re="$(auto_template_regex "${2//<REPO>/$repo}")" || return 1
-      [[ "$M_CMD" =~ $re ]] || return 1
-      ;;
-    '<TOOL>'*)
-      tool="${M_CMD%% *}"
-      auto_tool_ok "$tool" || return 1
-      ;;
-  esac
-  M_CLASS="$1" M_NEEDS="$3" M_LIMIT="$4"
-}
-
-# auto_match <command>: the first row the whole command equals sets M_CLASS, M_NEEDS, M_LIMIT.
-auto_match() {
-  M_CMD="$1" M_CLASS="" M_NEEDS="" M_LIMIT=""
-  case "$M_CMD" in '' | *..*) return 1 ;; esac
-  auto_each_row auto_row_matches
-}
-
-# Several `collect` forms joined by `;` run as one line when every part matches by itself (at most 8; the longest time
-# limit holds; the exit is the last part's).
-auto_match_joined() {
-  local rest="$1;" part count=0 limit=0
-  case "$1" in *';'*) ;; *) return 1 ;; esac
-  while [ -n "$rest" ]; do
-    part="${rest%%;*}"
-    rest="${rest#*;}"
-    part="${part# }"
-    part="${part% }"
-    auto_match "$part" && [ "$M_CLASS" = collect ] || return 1
-    [ "$M_LIMIT" -le "$limit" ] || limit="$M_LIMIT"
-    count=$((count + 1))
-    [ "$count" -le 8 ] || return 1
-  done
-  M_CLASS=collect M_NEEDS=none M_LIMIT="$limit"
-}
-
-# For a command no row matches: the forms nearest to it (most literal words in common), else one of each class. They go
-# to stderr as `auto-run form: <class>: <template>`; ask-human.sh hands them to the asker.
-auto_score_row() { # <class> <template> ...
-  local w x score=0
-  local tw=()
-  read -ra tw <<<"$2"
-  for w in "${tw[@]}"; do
-    case "$w" in *'<'*) continue ;; esac
-    for x in "${CMD_WORDS[@]}"; do
-      if [ "$x" = "$w" ]; then score=$((score + 1)); break; fi
-    done
-  done
-  [ "${tw[0]}" != "${CMD_WORDS[0]:-}" ] || score=$((score + 2))
-  printf '%s\t%s: %s\n' "$score" "$1" "$2"
-  return 1
-}
-
-auto_nearest() {
-  local scored near
-  CMD_WORDS=()
-  read -ra CMD_WORDS <<<"$1"
-  [ "${#CMD_WORDS[@]}" -gt 0 ] || return 0
-  scored="$(auto_each_row auto_score_row)"
-  near="$(printf '%s\n' "$scored" | awk -F'\t' '$1 > 0' | sort -s -t$'\t' -k1,1nr | head -n 3 | cut -f2)"
-  [ -n "$near" ] || near="$(printf '%s\n' "$scored" | cut -f2 | awk -F': ' '!seen[$1]++')"
-  printf '%s\n' "$near" | sed 's/^/auto-run form: /' >&2
 }
 
 # git over https with no ssh identity, no agent and no prompt: an ssh remote of github.com is read over https instead.
@@ -324,135 +169,81 @@ https_only_git_env() {
   export GIT_CONFIG_KEY_1="url.https://github.com/.insteadOf" GIT_CONFIG_VALUE_1="ssh://git@github.com/"
 }
 
-auto_run() {
-  local req id text cmd class needs limit consent st
-  [ -e "$AUTO_DIR/auto-run.off" ] && auto_refuse 77 killswitch
-  req="$(head -c 20000)"
-  die() { auto_refuse 77 input; }
-  # shellcheck source=lib/human-queue-json.sh
-  [ -r "$H/SourceRoot/dotfiles/scripts/lib/human-queue-json.sh" ] || auto_refuse 77 nolib
-  source "$H/SourceRoot/dotfiles/scripts/lib/human-queue-json.sh"
-  id="$(json_field "$req" id)"
-  validate_id "$id"
-  cmd="$(json_field "$req" cmd)"
-  [ -n "$cmd" ] || auto_refuse 77 nocmd
-  [ "$(printf '%s' "$cmd" | LC_ALL=C tr -d '\000-\037\177')" = "$cmd" ] || auto_refuse 77 control
-  AUTO_CATALOGUE="$H/SourceRoot/dotfiles/config/macbook-auto-classes.tsv"
-  [ -r "$AUTO_CATALOGUE" ] || auto_refuse 77 nocatalogue
-  # The PATH the command runs with, also what `<TOOL>` is resolved on.
-  export PATH="$H/.local/bin:/opt/homebrew/bin:/usr/local/bin:$H/.bun/bin:$PATH"
-  if ! auto_match "$cmd" && ! auto_match_joined "$cmd"; then
-    auto_nearest "$cmd"
-    auto_refuse 77 nomatch
-  fi
-  class="$M_CLASS" needs="$M_NEEDS" limit="$M_LIMIT"
-  consent="$AUTO_DIR/auto-run.consent"
-  # Granted: listed in a consent file consent_file_ok accepts.
-  { consent_file_ok "$consent" && grep -qxF -- "$class" "$consent"; } || auto_refuse 77 notgranted
-  if [ "$needs" = biometric ] && auto_screen_locked; then auto_refuse 75 locked; fi
-  if [ "$needs" = active ]; then
-    st="$(in_use_state)"
-    [ "$st" = active ] || auto_refuse 75 "$st"
-  fi
-
-  local tmp tmp2 rc terminal="" ran_at output_tail
-  ran_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-  text="$(json_field "$req" text)"
-  # A repo class raises no prompt: its git reads over https with no ssh identity, as the `repo-pull` verb does.
-  case "$class" in repo-sync | repo-proof) https_only_git_env ;; esac
-  tmp="$(mktemp "${TMPDIR:-/tmp}/iumac-auto.XXXXXX")" || auto_refuse 77 tmp
-  tmp2="$tmp.f"
-  run_limited "$limit" env HOME="$H" /bin/bash -c "$cmd" >"$tmp"
-  rc="$LIMITED_RC"
-  log auto-run "ran:$class exit=$rc"
-  # hc leaves a command running past its --timeout (exit 124, "still running as <id>"): pending, not failed.
-  if [ "$rc" -eq 124 ] && [[ "$(cat "$tmp")" =~ still\ running\ as\ (t[0-9a-z]+) ]]; then terminal="${BASH_REMATCH[1]}"; fi
-  grep -v '^\[hc\] ' "$tmp" >"$tmp2" || true
-  if [ "$class" = collect ]; then
-    # Collected facts come back whole, not as the first and last 20 lines.
-    output_tail="$(head -c 32000 "$tmp2")"
-    [ "$(wc -c <"$tmp2" | tr -d ' ')" -le 32000 ] || output_tail="$output_tail"$'\n''... (cut at 32000 bytes: ask for less)'
-  else
-    output_tail="$(head_tail_lines "$tmp2")"
-  fi
-  rm -f "$tmp" "$tmp2"
-  text="$(printable "$text" | tr '\n' ' ' | cut -c1-120)"
-  printf '%s\n' 'on run argv
-  display notification (item 2 of argv) with title (item 1 of argv)
-end run' | osascript - "iumac auto-run" "ran $class for ${text:-a request}" >/dev/null 2>&1 || true
-  if [ -n "$terminal" ]; then
-    build_result_json "$id" pending "" "$ran_at" "$output_tail" "$terminal" auto-run "$class"
-  else
-    st="done"
-    [ "$rc" -eq 0 ] || st=failed
-    build_result_json "$id" "$st" "$rc" "$ran_at" "$output_tail" "" auto-run "$class"
-  fi
-  exit 0
-}
-
 # --- files ---------------------------------------------------------------------------------------------------------
-# `file-ls`, `file-get`, `file-put`: the mini lists and copies from the folders of config/macbook-read-roots.tsv and adds
-# files to its inbox, with no dialog, once the owner granted the list (`human-queue.sh consent grant file-roots`). Path and
-# data travel on stdin, so a name may hold anything; scripts/lib/macbook-file-serve.py holds all containment. ssh cannot
-# open Documents, Desktop or Downloads (TCC, and sshd gets no Full Disk Access), so ls and get run through the MacBook's
-# core (`hc exec`, covered by Herdr Core.app's grant). `hc exec` carries at most 8 MB each way, so get has the helper copy
-# into a staging folder outside the protected ones and streams that as a tar from here; the staging folder is removed on
-# exit. put writes only into the inbox, which ssh reaches, and needs no core. Exit 126 refused, 99 core not up, 1 failed.
-# The log gets verb, result, direction and root, never a path or a name.
+# `file-ls`, `file-get`, `file-put`: the mini lists, copies and adds files anywhere on this MacBook (`macbook-file` there),
+# with no dialog. Path and data travel on stdin, so a name may hold anything; scripts/lib/macbook-file-serve.py does the
+# work. macOS privacy keeps Documents, Desktop, Downloads and other volumes from sshd (no Full Disk Access), so ls, get and
+# a put outside the inbox run through the MacBook's core (`hc exec`, covered by Herdr Core.app's grant). `hc exec` carries
+# at most 8 MB each way: get has the helper copy into a staging folder outside the protected ones and streams that as a tar
+# from here, put receives the tar into staging here and the helper moves it into place. A put into the inbox needs no core.
+# A put never replaces a file. Exit 126 refused, 99 core not up, 1 failed. The log gets verb, result and direction, never
+# a path or a name.
 
 meta_field() { # <key> — from the helper's meta file
   sed -n "s/^$1=//p" "$FILE_STAGE/meta" 2>/dev/null | head -n 1
 }
 
-file_stop() { # <exit> <result word> <direction> <root> [detail]
-  log "$verb" "$2 dir=$3 root=${4:--}"
+file_stop() { # <exit> <result word> <direction> [detail]
+  log "$verb" "$2 dir=$3"
   case "$1" in 126) printf 'refused: %s\n' "$verb" >&2 ;; *) printf 'failed: %s\n' "$verb" >&2 ;; esac
-  printf 'reason: %s%s\n' "${2#*:}" "${5:+: $5}" >&2
+  printf 'reason: %s%s\n' "${2#*:}" "${4:+: $4}" >&2
   exit "$1"
 }
 
+file_failed() { # <helper exit> <direction>
+  local reason
+  reason="$(meta_field reason)"
+  case "$reason" in '' | *[!a-z]*) file_stop 1 fail:error "$2" "exit $1" ;; esac
+  [ "$1" -ne 126 ] || file_stop 126 "refuse:$reason" "$2" "$(meta_field detail)"
+  file_stop 1 "fail:$reason" "$2" "$(meta_field detail)"
+}
+
+# Never start a core from ssh: any hc call would, so the check comes first.
+need_core() { # <direction>
+  bash "$H/SourceRoot/dotfiles/scripts/lib/core-up.sh" >/dev/null 2>&1 </dev/null || file_stop 99 fail:core-down "$1" "open the Herdr app on the MacBook"
+}
+
 file_verb() {
-  local op="${verb#file-}" dir=out helper stage_root rc root reason skipped name py
+  local op="${verb#file-}" dir=out helper stage_root rc name skipped py hc
   [ "$op" != put ] || dir=in
-  AUTO_DIR="$H/.config/jk"
-  [ -e "$AUTO_DIR/auto-run.off" ] && file_stop 126 refuse:killswitch "$dir" ""
-  consent_file_ok "$AUTO_DIR/file-roots.consent" || file_stop 126 refuse:notgranted "$dir" "" "the owner has not granted the file roots"
   helper="$H/SourceRoot/dotfiles/scripts/lib/macbook-file-serve.py"
   py="${IUMAC_GATE_PYTHON:-/usr/bin/python3}"
-  [ -r "$helper" ] || file_stop 1 fail:nohelper "$dir" ""
+  hc="${IUMAC_GATE_HC:-$H/.local/bin/hc}"
+  [ -r "$helper" ] || file_stop 1 fail:nohelper "$dir"
   stage_root="$H/.local/share/macbook-file/stage"
-  (umask 077 && mkdir -p "$stage_root") || file_stop 1 fail:stage "$dir" ""
+  (umask 077 && mkdir -p "$stage_root") || file_stop 1 fail:stage "$dir"
   # What a killed transfer left behind.
   find "$stage_root" -mindepth 1 -maxdepth 1 -type d -mmin +1440 -exec rm -rf {} + 2>/dev/null
-  FILE_STAGE="$(mktemp -d "$stage_root/XXXXXXXX")" || file_stop 1 fail:stage "$dir" ""
+  FILE_STAGE="$(mktemp -d "$stage_root/XXXXXXXX")" || file_stop 1 fail:stage "$dir"
   trap 'rm -rf "$FILE_STAGE"' EXIT
   trap 'exit 143' TERM HUP INT
   if [ "$op" = put ]; then
-    "$py" -I "$helper" put --home "$H" --stage "$FILE_STAGE" >"$FILE_STAGE/out"
+    "$py" -I "$helper" receive --home "$H" --stage "$FILE_STAGE"
+    rc=$?
+    [ "$rc" -eq 0 ] || file_failed "$rc" "$dir"
+    if [ "$(meta_field where)" = inbox ]; then
+      "$py" -I "$helper" place --home "$H" --stage "$FILE_STAGE" >"$FILE_STAGE/out"
+    else
+      need_core "$dir"
+      "$hc" exec --timeout 600 -- "$py" -I "$helper" place --home "$H" --stage "$FILE_STAGE" >"$FILE_STAGE/out" </dev/null
+    fi
     rc=$?
   else
-    # Never start a core from ssh: any hc call would, so the check comes first.
-    bash "$H/SourceRoot/dotfiles/scripts/lib/core-up.sh" >/dev/null 2>&1 </dev/null || file_stop 99 fail:core-down "$dir" "" "open the Herdr app on the MacBook"
-    "${IUMAC_GATE_HC:-$H/.local/bin/hc}" exec -i --timeout 600 -- "$py" -I "$helper" "$op" --home "$H" --stage "$FILE_STAGE" >"$FILE_STAGE/out"
+    need_core "$dir"
+    "$hc" exec -i --timeout 600 -- "$py" -I "$helper" "$op" --home "$H" --stage "$FILE_STAGE" >"$FILE_STAGE/out"
     rc=$?
   fi
-  root="$(meta_field root)"
-  if [ "$rc" -ne 0 ]; then
-    reason="$(meta_field reason)"
-    case "$reason" in '' | *[!a-z]*) file_stop 1 fail:error "$dir" "$root" "exit $rc" ;; esac
-    if [ "$rc" -eq 126 ]; then file_stop 126 "refuse:$reason" "$dir" "$root" "$(meta_field detail)"; fi
-    file_stop 1 "fail:$reason" "$dir" "$root" "$(meta_field detail)"
-  fi
+  [ "$rc" -eq 0 ] || file_failed "$rc" "$dir"
   if [ "$op" = get ]; then
     name="$(meta_field name)"
-    [ -n "$name" ] || file_stop 1 fail:error "$dir" "$root" "no name"
+    [ -n "$name" ] || file_stop 1 fail:error "$dir" "no name"
     skipped="$(meta_field skipped)"
     case "$skipped" in '' | 0) ;; *) printf 'note: %s links or special files skipped\n' "$skipped" >&2 ;; esac
-    COPYFILE_DISABLE=1 /usr/bin/tar --no-xattrs -C "$FILE_STAGE/payload" -cf - "./$name" || file_stop 1 fail:stream "$dir" "$root"
+    COPYFILE_DISABLE=1 /usr/bin/tar --no-xattrs -C "$FILE_STAGE/payload" -cf - "./$name" || file_stop 1 fail:stream "$dir"
   else
     cat "$FILE_STAGE/out"
   fi
-  log "$verb" "allow dir=$dir root=${root:--}"
+  log "$verb" "allow dir=$dir"
   exit 0
 }
 
@@ -470,12 +261,6 @@ case "$verb" in
     log "$verb" allow
     export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
     exec bash "$H/SourceRoot/dotfiles/scripts/human-queue.sh" gui-run
-    ;;
-
-  auto-run)
-    # A catalogue command a granted class may run with no dialog (see auto_run above). Needs the request JSON on stdin.
-    [ "$argc" -eq 1 ] || refuse "$verb"
-    auto_run
     ;;
 
   notify)

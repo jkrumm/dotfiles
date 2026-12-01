@@ -92,7 +92,7 @@ Never `tailscale serve` for a dev server (issue #18827 drops WebSockets every
 | Vault pages | brain-sync through GitHub |
 | Anything a mini-side agent/LaunchAgent reads | put it **on the mini** — the SMB mount is client-side and dies with the MacBook |
 | Text to an agent on the other machine | `agent-note <mini|macbook>:<terminal> "<text>"`: delivered as a marked note, the reply comes back the same way, no owner step (`agent-note ls` lists who takes notes; exit 75 = queued until the receiver is idle). Never ask the owner to carry a message |
-| A file on the MacBook, either direction | `macbook-file ls [<path>] [--depth N] [--newer MIN]` · `get <path> [<dir>]` · `put <file>… [--into <folder>]` (into its `~/Inbox/mini`, never replaces). No dialog, never an Errand or a hand-written `rsync`/`find` line; paths from the MacBook's home or under `/Volumes` (`dotfiles/docs/remote-dev.md` §Files) |
+| A file on the MacBook, either direction | `macbook-file ls [<path>] [--depth N] [--newer MIN]` · `get <path> [<dir>]` · `put <file>… [--into <folder>]` (into its `~/Inbox/mini` unless told a folder; never replaces). Any path (from the MacBook's home or absolute; `put --into ~/…` for another folder); no dialog, never an Errand or a hand-written `rsync`/`find` line (`dotfiles/docs/remote-dev.md` §Files) |
 | A command on the MacBook | `ssh iumac '<cmd>'` runs any command, `ssh -t iumac` opens a shell (no SSH identity: pull a checkout with `ssh iumac repo-pull <name>`). Work that needs the human (biometric `op`, Touch ID, a physical action) goes through `ask-human ask … --cmd …` |
 
 If the SMB mount fails, check `SMB-NT` before suspecting the tailnet — see
@@ -112,10 +112,10 @@ Two ways a request reaches a human: the mini pushes it right away (the default
 — `ssh iumac gui-run` runs `human-queue.sh gui-run` there, showing the exact string in
 a native dialog that only executes on a click), or, with `--no-push` /
 `HUMAN_QUEUE_PUSH=0` or an unreachable MacBook, it queues and the MacBook drains
-it with `make human-queue` (typed `yes` on a real TTY). Only a granted auto-run
-form (below) runs a request without a present human; a command that needs no human is `ssh iumac '<cmd>'`, not a request. `--wait` polls and exits 0/1/2/3 for done/denied/failed/timeout;
-it is ignored when the push resolves synchronously.
-**Write `--cmd` as an auto-run form** (no dialog once granted; byte for byte, nothing quoted or added, no `..`): `ls -la ~/…`, `find ~/… -maxdepth N -type f -mtime -N`, `<tool> --version`, `tail -n N ~/Library/Logs/…` (several joined by `;`); `git -C ~/SourceRoot/<repo> pull --ff-only && make -C ~/SourceRoot/<repo> macbook-sync`; `make -C ~/SourceRoot/<repo> macbook-proof` (report: `rsync -a iumac:.local/share/macbook-proof/ <dir>/`); `open 'https://…'`. All forms: `ask-human help`. The output is printed back; a later result arrives as a line in your terminal.
+it with `make human-queue` (typed `yes` on a real TTY). No request runs without a present human; a command that needs
+no human is `ssh iumac '<cmd>'`, not a request (the factory refuses it as an Errand). `--wait` polls and exits 0/1/2/3 for
+done/denied/failed/timeout; it is ignored when the push resolves synchronously. The output is printed back; a later result
+arrives as a line in your terminal.
 A pushed `--cmd` runs in an hc terminal on the MacBook (TTY, `sudo`, SSH agent, Full Disk Access); still running at the wait (a `Password:` prompt) it is **pending**, exit 76, with the terminal id on stderr, never failed 124. Don't wrap it in `hc run` yourself.
 Full model: `dotfiles/docs/remote-dev.md` → *human-queue*. Agent notes: `dotfiles/docs/remote-dev.md` → *Agent notes*.
 

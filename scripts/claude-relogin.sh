@@ -32,15 +32,13 @@
 #               notification.
 #
 #   (no flag)   from any machine: reach the owning machine and start the login there
-#   --ask       instead ask for the login on the MacBook (scripts/ask-human.sh): it waits until the MacBook is in use (the
-#               gate's `in-use`), then asks. A granted auto-run class (config/macbook-auto-classes.tsv, `claude-relogin`)
-#               starts the login with no dialog; without the grant a native approval dialog does, and one click starts it.
-#               On the MacBook itself the grant (human-queue.sh consent) starts it directly.
+#   --ask       the keepalive's form: wait until the MacBook is in use (the gate's `in-use`), then start the login as
+#               with no flag. The page it opens is the ask: nothing finishes until the owner approves there.
 #   --dry-run   print exactly what would run, run nothing
 #   --in-pane / --worker / --watch <hc:address> / --result-file <file>   internal
 #
 # Automating the login itself (driving the browser, reading the mail) is out of bounds: a human always approves.
-# Test seams: CLAUDE_RELOGIN_ASK_HUMAN, CLAUDE_RELOGIN_ASK_POLL_S, CLAUDE_RELOGIN_ASK_MAX_WAIT_S, CLAUDE_RELOGIN_LOG, CLAUDE_RELOGIN_POLL_S,
+# Test seams: CLAUDE_RELOGIN_ASK_POLL_S, CLAUDE_RELOGIN_ASK_MAX_WAIT_S, CLAUDE_RELOGIN_LOG, CLAUDE_RELOGIN_POLL_S,
 # CLAUDE_RELOGIN_CLOSE_DELAY_S, CLAUDE_RELOGIN_BG_IDLE_S, CLAUDE_RELOGIN_MAX_WAIT_S, CLAUDE_RELOGIN_ABSENT_N,
 # CLAUDE_RELOGIN_TERM_GRACE_S, CLAUDE_RELOGIN_FOREGROUND (run the workers inline);
 # CLAUDE_RELOGIN_SPACE_DIR (the repo whose Herdr space the tab joins; default ~/SourceRoot/dotfiles);
@@ -53,7 +51,6 @@ HELPER="$HERE/claude-login-browser.sh"
 source "$HERE/lib/claude-login.sh"
 
 REGISTRY="${CLAUDE_ACCOUNTS_REGISTRY:-$HERE/../config/claude-accounts.json}"
-ASK_HUMAN="${CLAUDE_RELOGIN_ASK_HUMAN:-$HERE/ask-human.sh}"
 RELOGIN_LOG="${CLAUDE_RELOGIN_LOG:-$HOME/Library/Logs/claude-relogin.log}"
 POLL_S="${CLAUDE_RELOGIN_POLL_S:-2}"
 CLOSE_DELAY_S="${CLAUDE_RELOGIN_CLOSE_DELAY_S:-4}"
@@ -65,7 +62,6 @@ ABSENT_N="${CLAUDE_RELOGIN_ABSENT_N:-3}"          # consecutive clean "it is gon
 TERM_GRACE_S="${CLAUDE_RELOGIN_TERM_GRACE_S:-5}"  # SIGTERM, this long, then SIGKILL
 ASK_POLL_S="${CLAUDE_RELOGIN_ASK_POLL_S:-120}"          # --ask: how often it looks whether the MacBook is in use
 ASK_MAX_WAIT_S="${CLAUDE_RELOGIN_ASK_MAX_WAIT_S:-86400}" # --ask: gives up waiting after this (the keepalive's next ask follows its own 24 h)
-AUTO_CONSENT="${CLAUDE_RELOGIN_AUTO_CONSENT:-$HOME/.config/jk/auto-run.consent}" # the MacBook's grant of the `claude-relogin` auto-run class
 export PATH="$PATH:$HOME/.local/bin:/opt/homebrew/bin:$HOME/.bun/bin" # appended: a non-login ssh shell lacks them, an existing PATH entry (or a test stub) wins
 REMOTE_PATH='export PATH="$HOME/.local/bin:/opt/homebrew/bin:$HOME/.bun/bin:$PATH"'
 # What a remote shell runs to start the relogin on its own machine ($HOME is that machine's).
@@ -115,58 +111,31 @@ step() {
   "$@"
 }
 
-# ── --ask: a dialog on the MacBook whose command starts the login, so the owner clicks once ───────
+# ── --ask: the keepalive's nudge. Start the login once the MacBook is in use; the owner approves in the browser ──────
 if (( ask )); then
-  cmd="$REMOTE_SCRIPT $id --machine $machine"
-  text="Claude login '$id' on the $machine needs a new /login${reason:+ ($reason)}. It opens the approval page in ${app:-your default browser}: approve there and the login finishes by itself. Run starts it."
-  # The state of the MacBook, as its gate's `in-use` verb says: active, idle, locked; unknown when it cannot be asked
-  # (then the ask goes out as before: an unreachable MacBook leaves the request pending in the queue).
+  # The state of the MacBook, as its gate's `in-use` verb says: active, idle, locked; unknown when it cannot be asked.
   mac_state() {
     local out
     if [[ "$here" == macbook ]]; then out=$(SSH_ORIGINAL_COMMAND=in-use bash "$HERE/iumac-gate.sh" 2>/dev/null) || out=""
     else out=$(ssh -o BatchMode=yes -o ConnectTimeout=8 iumac in-use 2>/dev/null) || out=""; fi
     case "$out" in active|idle|locked) echo "$out" ;; *) echo unknown ;; esac
   }
-  # The owner's grant of the auto-run class, as the gate reads it: a file of ours that nobody else can write.
-  auto_granted() {
-    local mode
-    mode=$(stat -f %Lp "$AUTO_CONSENT" 2>/dev/null)
-    [[ ! -e "$(dirname "$AUTO_CONSENT")/auto-run.off" && -f "$AUTO_CONSENT" && -O "$AUTO_CONSENT" ]] || return 1
-    case "$mode" in ?[2367]?|??[2367]) return 1 ;; esac
-    grep -qxF -- claude-relogin "$AUTO_CONSENT"
-  }
   if (( dry )); then
     echo "would wait until the MacBook is in use (ssh iumac in-use says active), then:"
-    if [[ "$here" == macbook ]]; then
-      echo "  with the claude-relogin auto-run class granted: bash $(login_shquote "$SELF") $id --machine $machine"
-      echo "would set: HUMAN_QUEUE_MAC_HOST=local"
-      HUMAN_QUEUE_MAC_HOST=local step bash "$ASK_HUMAN" ask "$text" --cmd "$cmd"
-    else
-      step bash "$ASK_HUMAN" ask "$text" --cmd "$cmd"
-    fi
+    step bash "$SELF" "$id" --machine "$machine"
     exit 0
   fi
-  # Nobody is asked while the MacBook is idle or locked: the login would open a page nobody sees. It waits for the owner.
+  # The login opens a page: while the MacBook is idle, locked or unreachable nobody would see it. It waits for the owner.
   waited=0
-  while :; do
-    case "$(mac_state)" in idle|locked) ;; *) break ;; esac
+  while [[ "$(mac_state)" != active ]]; do
     if (( waited >= ASK_MAX_WAIT_S )); then
-      echo "claude-relogin: re-login of '$id' on the $machine: the MacBook stayed unused for $waited s, no ask made (the keepalive asks again)" >&2
+      echo "claude-relogin: re-login of '$id' on the $machine: the MacBook stayed unused for $waited s, no login started (the keepalive asks again)" >&2
       exit 0
     fi
     sleep "$ASK_POLL_S"; waited=$((waited + ASK_POLL_S))
   done
-  if [[ "$here" == macbook ]]; then
-    # this IS the MacBook: the granted class starts the login with no dialog, else the dialog is shown here (no ssh self-loop)
-    if auto_granted; then
-      echo "claude-relogin: re-login of '$id' on the $machine: the MacBook is in use, starting it (the granted auto-run class)" >&2
-      exec bash "$SELF" "$id" --machine "$machine"
-    fi
-    HUMAN_QUEUE_MAC_HOST=local bash "$ASK_HUMAN" ask "$text" --cmd "$cmd"
-  else
-    bash "$ASK_HUMAN" ask "$text" --cmd "$cmd"
-  fi
-  exit $?
+  echo "claude-relogin: re-login of '$id' on the $machine${reason:+ ($reason)}: the MacBook is in use, starting it" >&2
+  exec bash "$SELF" "$id" --machine "$machine"
 fi
 
 # ── shared pieces ────────────────────────────────────────────────────────────────────────────────

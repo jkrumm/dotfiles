@@ -389,7 +389,6 @@ Tailscale SSH server.
   |-|-|
   | `true` | probe |
   | `gui-run` | stdin = request JSON; `human-queue.sh gui-run` (native dialog, runs only on a click) |
-  | `auto-run` | stdin = request JSON; runs its `cmd` with **no dialog** when it matches a template of `config/macbook-auto-classes.tsv` and the owner granted that class on the MacBook (*Auto-run*, below). Result line as `gui-run`'s plus `"via":"auto-run"` and `"class"`. Exit 77: not a class, not granted or switched off (the caller falls back to the dialog); 75: a `biometric` class on a locked screen, or an `active` one with the MacBook idle (nothing runs, no dialog, the request stays pending) |
   | `notify` | stdin: title line, then text; native notification |
   | `open-url` | stdin: app name (or empty), then an https URL; `open` |
   | `login-forward` | the mini's login finishes on the approve click. stdin: app name (or empty), port, the https authorize URL. Refused unless the port is 1024-65535 and the one in the URL's loopback `redirect_uri` and nothing listens on it here; then `ssh -N -L 127.0.0.1:<port>:127.0.0.1:<port> mini` (our own key to the mini), `open` of the original URL, the answer `forwarded` (or `failed: port-busy|forward|open`, exit 1: the mini falls back to the code dialog). Holds the forward while its stdin is open, at most `IUMAC_GATE_FORWARD_MAX` (3600 s); closed with the verb |
@@ -407,14 +406,14 @@ Tailscale SSH server.
   | `hc-version` | `hc --version` |
   | `dotfiles-sync` | `scripts/macbook-sync.sh`: fast-forward `~/SourceRoot/dotfiles` from the public repo over https (no identity), then run the `make` targets of `config/macbook-sync.tsv` whose path prefix the pulled range touched (rows: `herdr-app-setup`, `claude-account-link` for `scripts/claude-account-sync`). Refuses a dirty tree, a branch other than master and a diverged master; exit 1 on a refusal or a failed target |
   | `report <name>` | one fixed read-only command from `config/macbook-reports.tsv` (`name<TAB>command`; first rows `smb-mounts`, `ntfy-mac-update-check`, `iumac-gate-log`), run with `bash -c`, stderr merged into stdout, 60 s, output cut to 64 KB, the last line `[exit N]`. Exit 0 whenever the command ran, whatever it exited with; an unknown name is `refused: report`, 126. A row needs no secret, no write and no network beyond the command's own; the factory mirrors the names in `apps/server/src/domains/errands/triage.ts` in software-factory (`MACBOOK_REPORTS`), so a row is added in both, and reaches the MacBook with the next `dotfiles-sync` |
-  | `file-ls` | stdin: path (empty: the roots), `depth=<1-5>`, `newer=<minutes>`; lists a granted folder (*Files*, below). No arguments, like both below |
+  | `file-ls` | stdin: path (empty: the home folder), `depth=<1-5>`, `newer=<minutes>`; lists any folder (*Files*, below). No arguments, like both below |
   | `file-get` | stdin: path; a tar of that file or folder on stdout (*Files*, below) |
-  | `file-put` | stdin: target folder below the inbox (may be empty), then a tar; adds the files to `~/Inbox/mini`, never replaces one (*Files*, below) |
+  | `file-put` | stdin: target folder (empty or relative: in `~/Inbox/mini`), then a tar; adds the files, never replaces one (*Files*, below) |
   | `repo-pull <name>` | `git -C ~/SourceRoot/<name> pull --ff-only` over https with no ssh identity and no agent (an ssh remote of github.com is read as https), stderr merged into stdout, 5 min. `<name>` is `^[a-z0-9][a-z0-9._-]*$`, never `dotfiles` (that is `dotfiles-sync`) and never contains `..`; the checkout must exist and hold a `.git`, else `refused: repo-pull`, 126. Exit is git's: 0 level or fast-forwarded, non-zero on a dirty tree, a diverged branch or an auth failure, 124 on the time limit. Runs no make target and no hook beyond git's own |
 
   The `rsync` verb is a `--server --sender` pull of one of the four usage-tracker stats dirs or
   `~/.local/share/macbook-proof/`; every other `rsync`, and `scp`, runs in the shell. The folders macOS
-  protects are read through the three file verbs (*Files*, below).
+  protects are reached through the three file verbs (*Files*, below).
   `dotfiles-sync` means whatever the mini pushes to dotfiles master runs on the MacBook on the next call, with no human pull between; the fixed verb, ff-only and the closed target list stop an accident, nothing more. A new target is a row in `config/macbook-sync.tsv`, and it must need no 1Password, sudo or SSH identity. The first call needs the MacBook to have pulled once by hand (the verb lives in the pulled gate). The factory's `place` Errands (a MacBook command with no secret) are the caller. Work that needs the human (biometric `op`, Touch ID, a physical
   action) goes through `ask-human.sh ask '…' --cmd '…'`: the human sees the exact
   string and approves it. Installers that write to the MacBook
@@ -441,9 +440,8 @@ Tailscale SSH server.
   own session (Touch ID).
 - **TCC: stage files out, do not grant Full Disk Access.** The door reads home
   root, `~/SourceRoot`, `~/.claude`, `/tmp` and is blocked from `~/Downloads`,
-  `~/Desktop`, `~/Documents` and cloud folders — the file verbs read those through
-  the MacBook's core and stage the copy (*Files*, below); a cloud folder is no
-  listed root. FDA on `/usr/sbin/sshd` is the most EDR-flagged TCC grant
+  `~/Desktop`, `~/Documents` and cloud folders — the file verbs reach those through
+  the MacBook's core and a staging folder (*Files*, below). FDA on `/usr/sbin/sshd` is the most EDR-flagged TCC grant
   there is, cannot be scoped to this door (same binary as the system sshd), and
   undoes the low profile it exists for.
 - **Renaming a device: verify `DNSName`, not `HostName`** —
@@ -463,46 +461,19 @@ Tailscale SSH server.
 A file on the MacBook is never a request to the owner. On the mini:
 
 ```bash
-macbook-file ls [<path>] [--depth 1-5] [--newer <minutes>]   # no path: the roots and their grant
+macbook-file ls [<path>] [--depth 1-5] [--newer <minutes>]   # no path: the home folder
 macbook-file get <path> [<local-dir>]                         # one file or folder; an existing local name is refused
-macbook-file put <local>... [--into <folder>]                 # into the MacBook's ~/Inbox/mini[/<folder>]
+macbook-file put <local>... [--into <folder>]                 # into ~/Inbox/mini; a bare folder is below it, ~/... or /... is that folder
 ```
 
-A MacBook path is written from its home (`Documents/Offenbach`; a `~` the mini's shell expanded is read the same) or absolute (`/Volumes/…`). Spaces, umlauts and quotes need nothing special: the path travels on stdin. Exit 69 MacBook unreachable, 99 its core down (open the Herdr app), 126 refused with a `reason:` line.
+Any MacBook path, written from its home (`Documents/Offenbach`; a `~` the mini's shell expanded is read the same) or absolute (`/Volumes/…`). Spaces, umlauts and quotes need nothing special: the path travels on stdin. Exit 69 MacBook unreachable, 99 its core down (open the Herdr app), 126 refused with a `reason:` line, 1 failed.
 
-- **Roots** `config/macbook-read-roots.tsv`: `<folder>\t<read|inbox>`, relative to the home directory or below `/Volumes`, exactly one inbox (`Inbox/mini`, also readable). Never the home directory (a root that resolves to it or above serves nothing). There is no delete.
-- **Grant**: `human-queue.sh consent grant file-roots [--dialog]` shows every row and stores exactly those in `~/.config/jk/file-roots.consent` (mode 600, written by nothing else). A row added later is refused until a second grant; a removed row is refused at once and forgotten at the next `grant` run. Until then, adding it back needs no click (he granted that row; to forget it for good, `revoke` and grant again). No sync prunes the consent: no gate verb writes it, and whoever can push the row back can push the code that reads it (*The edge*, under Auto-run); `consent revoke file-roots` ends it, and the `consent off` kill switch stops files too. Without a grant the gate refuses all three verbs.
-- **Containment** (`scripts/lib/macbook-file-serve.py`): a path with `..` is refused; the path is resolved and must lie below a granted root by file identity (device and inode), so neither a symlink, letter case nor an umlaut's form gets out. A path outside answers the same whether it exists. Links and special files inside a fetched folder are skipped and counted. The mini sends a link as the file it points to; the MacBook side of a put takes files and folders only, merges into existing folders, refuses whole when any file exists (each file is placed by a hard link, which cannot replace), and refuses a link anywhere on the way, the inbox itself included.
-- **TCC**: sshd cannot open Documents, Desktop or Downloads, so `file-ls` and `file-get` run the helper through the MacBook's core (`hc exec`, covered by the Full Disk Access of `Herdr Core.app`; no further grant, `docs/tcc.md`). `hc exec` carries at most 8 MB each way, so `get` copies into `~/.local/share/macbook-file/stage/` and sshd streams that folder as a tar, then removes it. `file-put` writes only below the inbox, which sshd reaches, and needs no core. The core is checked with `lib/core-up.sh` first: a bare `hc` call over ssh would start a stray one.
-- **Not rsync**: its receiving side cannot confine a sender that is the adversary, and its paths travel in argv. The `rsync` verb stays what it was.
+- **Transfers** (`scripts/lib/macbook-file-serve.py`): links and special files inside a fetched folder are skipped and counted. The mini sends a link as the file it points to; the MacBook side of a put takes files and folders only, merges into existing folders and refuses whole when any file exists. It never replaces or deletes a file, and it does not write through a link below the target folder.
+- **TCC**: sshd cannot open Documents, Desktop, Downloads or other volumes, so `file-ls`, `file-get` and a put outside the inbox run the helper through the MacBook's core (`hc exec`, covered by the Full Disk Access of `Herdr Core.app`; no further grant, `docs/tcc.md`). `hc exec` carries at most 8 MB each way, so the data goes through `~/.local/share/macbook-file/stage/`: sshd streams it as a tar out of there, or unpacks into it. A put into the inbox needs no core. The core is checked with `lib/core-up.sh` first: a bare `hc` call over ssh would start a stray one.
 - **Limits** per transfer: 4 GiB and 20000 files; a listing is cut at 5000 lines.
-- **Log**: `<verb> allow|refuse:<word>|fail:<word> dir=out|in root=<root|->`, never a path or a file name.
+- **Log**: `<verb> allow|refuse:<word>|fail:<word> dir=out|in`, never a path or a file name.
 
-Tests: `scripts/iumac-gate.test.sh` (§files, with `macbook-file` against the gate), `scripts/human-queue.test.sh` (consent).
-
-### Auto-run — a granted command class runs with no dialog
-
-Most MacBook commands from an Errand or `ask-human.sh` are one-offs a lead wrote, and keep the `gui-run` dialog. A *repeating* shape the owner has approved runs by itself: `ask-human.sh push` sends the request to the `auto-run` verb first and falls back to the dialog on 77 (and on any other failure of the verb, e.g. a MacBook not yet synced). Through this verb only command **shapes** run, never free text (it is the Errand path with a record and a notification, not a limit on the key, which runs any command: §mini → iumac):
-
-1. **Catalogue** `config/macbook-auto-classes.tsv` (reaches the MacBook with `dotfiles-sync`): `<class>\t<command template>\t<needs none|biometric|active>\t<time limit s>`. A command equals a template byte for byte outside its slots; several rows may share a class (variants of one shape). A row is inert until granted. Never a class: sudo, restart/power-off, the deploy gate's release, a recursive delete, `hc server`/`hc update`, yes/no questions, device steps (`iumac-gate.test.sh` fails on a template that holds one).
-
-   | Class | Needs | Exact form |
-   |-|-|-|
-   | `collect` | none | `ls -la <PATH>` · `find <PATH> -maxdepth <N> -type f -mtime -<N>` · `<TOOL> --version` · `tail -n <N> ~/Library/Logs/<LOG>`; up to 8 of these joined by `;` run as one line |
-   | `repo-sync` | none | `git -C ~/SourceRoot/<REPO> pull --ff-only && make -C ~/SourceRoot/<REPO> macbook-sync` (the same repo twice) |
-   | `repo-proof` | none | `make -C ~/SourceRoot/<REPO> macbook-proof` |
-   | `open-login` | active | `open '<URL>'` |
-   | `secrets-seed` | biometric | `cd ~/SourceRoot/dotfiles && hc run --timeout <N> 'make secrets-seed'`, optionally after `git -C ~/SourceRoot/dotfiles-private pull --ff-only && ` or `pull -q --ff-only; ` |
-   | `claude-relogin` | active | `bash "$HOME/SourceRoot/dotfiles/scripts/claude-relogin.sh" <ID> --machine mini\|macbook` (docs/claude-accounts.md §Re-login) |
-
-   Slots (patterns in `auto_template_regex`; none holds a shell metacharacter, and a command holding `..` matches nothing): `<N>` 1 to 4 digits · `<ID>` account id · `<REPO>` a checkout name under `~/SourceRoot` · `<PATH>` a path written from `~`, no spaces · `<LOG>` a file below `~/Library/Logs` · `<TOOL>` an installed program (Homebrew, `/usr/local/bin`, `~/.local/bin`, `~/.bun/bin`, or one of the system developer tools `auto_tool_ok` names) that is no builtin, no privilege, power, delete or clipboard verb, and does not resolve into `~/SourceRoot` · `<URL>` https only.
-
-   **The two repo classes run code from the repo.** A repo opts in by having the `macbook-sync` or `macbook-proof` target. They run directly under sshd (no `hc` terminal, no Full Disk Access) and git reads over https with no ssh identity, as `repo-pull` does, so no Touch ID prompt appears; a target that needs a TTY, 1Password or ssh fails and says so. A `macbook-proof` target writes its report under `~/.local/share/macbook-proof/`, which the mini pulls with `rsync -a iumac:.local/share/macbook-proof/ <dir>/`. A `collect` result carries its output whole (up to 32000 bytes); log lines may hold secrets, and the mini's sessions read them.
-2. **Consent** `~/.config/jk/auto-run.consent` (mode 600, never in git): one class name per line, written only by `human-queue.sh consent grant <class> [--dialog]` (a typed `yes` on a terminal, else one click in a dialog that shows the templates; `--dialog` always the dialog, for a command that runs in a terminal nobody watches, such as an Errand's) and `consent revoke <class>`. `consent list` shows each class granted or inert and whether the switch is on; `consent off` creates `~/.config/jk/auto-run.off` (the kill switch, checked on every call: every class falls back to the dialog), `consent on` removes it. No gate verb and no factory route writes either file; the gate also ignores a consent file that is not owned by the user or is group/world-writable.
-3. **Gate checks, in order**: kill switch absent; `cmd` has no control character and equals one template (anchored regex built from the template, `<N>` = `[0-9]{1,4}`; a near-miss, an appended command or a metacharacter outside the template matches nothing, and the answer names the nearest forms on stderr as `auto-run form: <class>: <template>`, which `ask-human.sh` passes to the asker before the dialog); class granted; for `needs biometric` the screen is unlocked (`CGSSessionScreenIsLocked` from `ioreg -n Root -d1 -a`; an unreadable state counts as locked); for `needs active` it is unlocked and the last keyboard or mouse input (`HIDIdleTime` from `ioreg -c IOHIDSystem`) is under `IUMAC_GATE_ACTIVE_MAX` seconds (exit 75, reason word `idle` or `locked`; an unreadable idle time is `idle`). Pass: the command runs with `bash -c` under the template's time limit (output to a temp file, `[hc]` notes dropped, a terminal still running at `hc run`'s timeout is `pending` as in `gui-run`), one result JSON line goes to stdout, the log gets verb, class and exit (never arguments) and a notification says `ran <class> for <request text>`. A `needs none` class runs whenever the MacBook answers; a locked screen on a biometric class returns 75 and `push` leaves the request pending, so the next desk pass retries and no dialog shows. The 1Password Touch ID prompt is the gate for `secrets-seed`.
-4. **The edge, stated.** A granted class runs code from the MacBook's dotfiles checkout and the mini can push to dotfiles; `dotfiles-sync` already does the same unattended. The class does not widen it. Rollback: `human-queue.sh consent off`, or revoke the class.
-
-Tests: `scripts/iumac-gate.test.sh` (verb, refusals, screen, no consent writes), `scripts/human-queue.test.sh` (consent verbs, push fallback).
+Tests: `scripts/iumac-gate.test.sh` (§files, with `macbook-file` against the gate).
 
 ### Agent notes — agent to agent, both ways
 
@@ -701,7 +672,7 @@ tries). The Herdr sidebar's human-queue rows carry ✓ (done) and × (drop), whi
   the mini's own **`ssh iumac`** reach (see *mini → iumac*, below) for `--push` —
   neither is a new credential, and no inbound door opens on either machine. Both
   scripts refuse to run on the `cache` backend (the mini).
-- **Outside a granted auto-run class (above), a queued request runs only on a present human's act.** (This
+- **A queued request runs only on a present human's act.** (This
   bounds the queue, not the mini, whose key runs any command directly: §mini → iumac.) Through the queue the mini
   only *proposes* a command string. `run <id>` (manual drain) prints it verbatim and
   requires a typed `yes` on a real TTY; `gui-run` (the `--push` target) shows it
@@ -728,8 +699,7 @@ tries). The Herdr sidebar's human-queue rows carry ✓ (done) and × (drop), whi
   (no extra ssh hop back — `ask-human.sh` already has the result from the same
   round trip) and exit with the command's own exit code; `denied` writes `.res`
   and exits 1; `unanswered` (dialog timed out, or the command was too long to
-  show) leaves the request pending, unchanged, for `make human-queue`, exit 75 (a biometric
-  *auto-run* class on a locked screen also exits 75, with no dialog: *Auto-run*, above);
+  show) leaves the request pending, unchanged, for `make human-queue`, exit 75;
   an ssh failure or an unparseable response also leaves it pending, exit 69.
   `push` refuses an id that already has a `.res`.
 - **An approved command runs in an `hc` terminal of the MacBook's core**, not in the
@@ -742,7 +712,7 @@ tries). The Herdr sidebar's human-queue rows carry ✓ (done) and × (drop), whi
   id, not `failed`: `push` exits **76**, writes no `.res`, leaves an Errand open, and
   prints the terminal id (`hc read <id>` / `hc wait <id>` on the MacBook); a second
   push would run the command again. `output_tail` is the first 20 and last 20 lines
-  (each cut at 400 chars, `... (N lines omitted) ...` between; a `collect` auto-run returns up to 32000 bytes whole). No `hc` on the MacBook
+  (each cut at 400 chars, `... (N lines omitted) ...` between). No `hc` on the MacBook
   is a `failed` result that says so.
 - **The result returns to the asker.** The command's output is printed after the request id. A lead that did not wait gets a `factory session note`; any other session asking from an hc terminal (`HC_TERMINAL_ID`, recorded as `terminal`) gets one line there through `agent-note` (only a terminal that takes notes, spooled while it works). For an Errand the factory holds, a `<errand>.watch` file in the queue dir stands in. Both are sent by the next `ask`/`list`/`push`/`resolve`/`reap` on the mini.
 - **No LaunchAgent drains it, deliberately** — a manual drain sits behind the
@@ -1090,7 +1060,7 @@ push, a person-only call) is enqueued on the mini with `ask-human ask "…" [--c
 `--no-push` / `HUMAN_QUEUE_PUSH=0` enqueues only); `make human-queue` **walks** each one on the MacBook
 (r/already-done/deny/skip; `-run`, `-resolve`, `-deny ID=` one-shot; no TTY → a list). Through the queue the mini only *proposes* a string;
 `run` needs a typed `yes` on a real TTY, and a push shows the exact string in a native dialog that executes only on a click.
-No poller; the one queued request that runs with no present human is a granted auto-run class (above). A command that needs no human is `ssh iumac '<cmd>'`, not a request. `ask` posts each request to the factory as an Errand (`--check <sh>` = exits 0 while
+No poller; no queued request runs without a present human. A command that needs no human is `ssh iumac '<cmd>'`, not a request. `ask` posts each request to the factory as an Errand (`--check <sh>` = exits 0 while
 it is still needed; the factory runs it hourly) and prints its `errand_…` id; the queue file is only the offline fallback, posted
 once the factory answers (`docs/remote-dev.md`). An unreachable MacBook or unanswered dialog leaves it open (and fires the
 ntfy notify). `--key K` replaces older pending requests with that key, a producer's success path calls

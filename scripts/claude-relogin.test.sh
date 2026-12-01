@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # claude-relogin.test.sh — hermetic suite for claude-relogin.sh, claude-login-browser.sh and lib/claude-login.sh.
-# ssh, open, hc, osascript, claude, claude-account, launchctl, lsof and ask-human are PATH stubs that only record their
+# ssh, open, hc, osascript, claude, claude-account, launchctl and lsof are PATH stubs that only record their
 # argv: no real browser, dialog or login ever happens. A scratch HOME, registry and machine marker.
 # Usage: scripts/claude-relogin.test.sh   (exit 0 = all pass)
 set -u
@@ -136,7 +136,6 @@ mk launchctl 'echo "${STUB_SESSION:-Aqua}"'
 mk ps 'if [ "${STUB_CORE:-running}" = running ]; then echo "    1 /x/Herdr Core.app/Contents/MacOS/herdr-core --hc-launchd /tmp/hc-launchd-1/ready"; else echo "  4242 /x/Herdr Core.app/Contents/MacOS/herdr-core serve"; fi'
 # the core's socket answers (lib/core-up.sh's second half) unless STUB_SOCK=down
 mk nc '[ "${STUB_SOCK:-up}" = up ]'
-mk ask-human 'echo "hm=${HUMAN_QUEUE_MAC_HOST-unset}" >> "$LOG"; echo "20260101T000000-1"'
 # the gate's ioreg (it runs in-process for a MacBook's own --ask): STUB_IDLE_NS input idle time, STUB_LOCKED=1 a locked screen
 cat > "$TMP/bin/ioreg" <<'STUB'
 #!/bin/bash
@@ -146,10 +145,10 @@ case "$*" in
 esac
 STUB
 chmod +x "$TMP/bin/ioreg"
-export IUMAC_GATE_IOREG="$TMP/bin/ioreg" CLAUDE_RELOGIN_AUTO_CONSENT="$TMP/auto-run.consent" CLAUDE_RELOGIN_ASK_POLL_S=1 CLAUDE_RELOGIN_ASK_MAX_WAIT_S=4
+export IUMAC_GATE_IOREG="$TMP/bin/ioreg" CLAUDE_RELOGIN_ASK_POLL_S=1 CLAUDE_RELOGIN_ASK_MAX_WAIT_S=4
 export TMP_DIR="$TMP" PATH="$TMP/bin:$PATH" PS_BIN="$TMP/bin/ps"
 mkdir -p "$TMP/space-repo"; export CLAUDE_RELOGIN_SPACE_DIR="$TMP/space-repo"
-export CLAUDE_RELOGIN_ASK_HUMAN="$TMP/bin/ask-human" CLAUDE_LOGIN_MSG_FILE="$TMP/msgs" CLAUDE_RELOGIN_STATE_DIR="$TMP/state"
+export CLAUDE_LOGIN_MSG_FILE="$TMP/msgs" CLAUDE_RELOGIN_STATE_DIR="$TMP/state"
 # workers run inline (never a stray detached process), no waits, a scratch log
 export CLAUDE_RELOGIN_FOREGROUND=1 CLAUDE_RELOGIN_POLL_S=1 CLAUDE_RELOGIN_CLOSE_DELAY_S=0 CLAUDE_RELOGIN_BG_IDLE_S=6 CLAUDE_RELOGIN_LOG="$TMP/relogin.log" CLAUDE_RELOGIN_ABSENT_N=2 CLAUDE_RELOGIN_MAX_WAIT_S=4 CLAUDE_RELOGIN_TERM_GRACE_S=1
 # Safety net: every external command the scripts reach must be one of our stubs, never the real hc/ssh/claude.
@@ -297,47 +296,23 @@ assert_contains "prints the open-url step" "login_open_on_mac Helium" "$out"
 assert_contains "prints the notify step" "login_mac_notify 'Claude login me'" "$out"
 
 # ── relogin ─────────────────────────────────────────────────────────────────────────────────────
-echo "relogin --ask"
-as mini; reset
-bash "$RELOGIN" me --ask --reason "login dead" >/dev/null; rc=$?
-line=$(grep '^ask-human\[ask\]' "$LOG" | head -n 1)
-assert_eq "ask-human called with ask" "ask-human[ask]" "${line:0:14}"
-assert_contains "text names account, machine and reason" "Claude login 'me' on the mini needs a new /login (login dead)" "$line"
-assert_contains "...what opens and that nothing is pasted" "approve there and the login finishes by itself" "$line"
-assert_eq "the MacBook's state is asked first (the gate's in-use verb)" "ssh[-o][BatchMode=yes][-o][ConnectTimeout=8][iumac][in-use]" "$(sed -n 1p "$LOG")"
-assert_contains "the command runs the relogin for that machine" '[--cmd][bash "$HOME/SourceRoot/dotfiles/scripts/claude-relogin.sh" me --machine mini]' "$line"
-assert_contains "mini: default push (no MAC_HOST override)" "hm=unset" "$(calls)"
-reset; bash "$RELOGIN" me --machine macbook --ask >/dev/null
-assert_contains "mini asking for the MacBook's login: command targets the macbook" "me --machine macbook]" "$(calls)"
-as macbook; reset; bash "$RELOGIN" iu --ask >/dev/null
-assert_contains "MacBook: dialog shown locally" "hm=local" "$(calls)"
-assert_contains "MacBook: command for the macbook" "iu --machine macbook]" "$(calls)"
-assert_contains "iu text names Chrome" "Google Chrome" "$(calls)"
-
-echo "relogin --ask waits while the MacBook is not in use"
+echo "relogin --ask waits until the MacBook is in use, then starts the login"
+as macbook; reset; bash "$RELOGIN" me --ask --reason "login dead" >/dev/null 2>"$TMP/err"
+assert_eq "MacBook itself, in use: the login starts" "yes" "$([[ -e "$TMP/claude.runs" ]] && echo yes || echo no)"
+assert_contains "...and it says why" "(login dead)" "$(cat "$TMP/err")"
 as mini; reset; printf 'idle\nlocked\nactive\n' > "$TMP/inuse.seq"
-STUB_INUSE_SEQ_FILE="$TMP/inuse.seq" bash "$RELOGIN" me --ask --reason x >/dev/null 2>&1
-assert_eq "idle, locked, then active: three probes, then exactly one ask" "3/1" "$(grep -c 'iumac\]\[in-use' "$LOG")/$(grep -c '^ask-human\[ask\]' "$LOG")"
-reset; STUB_INUSE=idle bash "$RELOGIN" me --ask >/dev/null 2>"$TMP/err"; rc=$?
-assert_eq "never in use: nothing asked, nothing opened, rc 0" "0/0" "$rc/$(grep -c '^ask-human' "$LOG")"
-assert_contains "...and it says so" "no ask made" "$(cat "$TMP/err")"
-reset; STUB_INUSE=fail bash "$RELOGIN" me --ask >/dev/null 2>&1
-assert_eq "MacBook unreachable: asked as before, the queue keeps it" "1" "$(grep -c '^ask-human\[ask\]' "$LOG")"
+STUB_INUSE_SEQ_FILE="$TMP/inuse.seq" bash "$RELOGIN" me --ask >/dev/null 2>"$TMP/err"
+assert_eq "idle, locked, then active: three probes" "3" "$(grep -c 'iumac\]\[in-use' "$LOG")"
+assert_contains "...then it starts" "the MacBook is in use, starting it" "$(cat "$TMP/err")"
+for state in idle fail; do
+  reset; STUB_INUSE=$state bash "$RELOGIN" me --ask >/dev/null 2>"$TMP/err"; rc=$?
+  assert_eq "in-use says $state until the limit: rc 0, nothing opened" "0/no" "$rc/$([[ -e "$TMP/claude.runs" ]] && echo yes || echo no)"
+  assert_contains "...and it says so" "no login started" "$(cat "$TMP/err")"
+done
 as macbook; reset; STUB_IDLE_NS=900000000000 bash "$RELOGIN" me --ask >/dev/null 2>&1
-assert_eq "MacBook itself, 15 min without input: nothing asked" "0" "$(grep -c '^ask-human' "$LOG")"
+assert_eq "MacBook itself, 15 min without input: nothing opened" "no" "$([[ -e "$TMP/claude.runs" ]] && echo yes || echo no)"
 reset; STUB_LOCKED=1 bash "$RELOGIN" me --ask >/dev/null 2>&1
-assert_eq "MacBook itself, screen locked: nothing asked" "0" "$(grep -c '^ask-human' "$LOG")"
-printf 'claude-relogin\n' > "$TMP/auto-run.consent"; chmod 600 "$TMP/auto-run.consent"
-reset; bash "$RELOGIN" me --ask >/dev/null 2>&1
-assert_eq "MacBook itself, in use, class granted: the login starts, no dialog" "yes/0" "$([[ -e "$TMP/claude.runs" ]] && echo yes || echo no)/$(grep -c '^ask-human' "$LOG")"
-chmod 664 "$TMP/auto-run.consent"; reset; bash "$RELOGIN" me --ask >/dev/null 2>&1
-assert_eq "...a grant file others can write counts for nothing: the dialog" "no/1" "$([[ -e "$TMP/claude.runs" ]] && echo yes || echo no)/$(grep -c '^ask-human\[ask\]' "$LOG")"
-chmod 600 "$TMP/auto-run.consent"; : > "$TMP/auto-run.off"; reset; bash "$RELOGIN" me --ask >/dev/null 2>&1
-assert_eq "...nor with the kill switch on" "no/1" "$([[ -e "$TMP/claude.runs" ]] && echo yes || echo no)/$(grep -c '^ask-human\[ask\]' "$LOG")"
-rm -f "$TMP/auto-run.off"; chmod 600 "$TMP/auto-run.consent"; printf 'secrets-seed\n' > "$TMP/auto-run.consent"
-reset; bash "$RELOGIN" me --ask >/dev/null 2>&1
-assert_eq "...nor with another class granted" "no/1" "$([[ -e "$TMP/claude.runs" ]] && echo yes || echo no)/$(grep -c '^ask-human\[ask\]' "$LOG")"
-rm -f "$TMP/auto-run.consent"
+assert_eq "MacBook itself, screen locked: nothing opened" "no" "$([[ -e "$TMP/claude.runs" ]] && echo yes || echo no)"
 
 echo "relogin opens the login terminal in the mini's core"
 as mini; reset
@@ -718,7 +693,7 @@ assert_contains "iu dry run: config dir unset" "'-u' 'CLAUDE_CONFIG_DIR' 'USER="
 assert_contains "me dry run: config dir set" "CLAUDE_CONFIG_DIR=$HOME/.claude-me" "$(bash "$RELOGIN" me --dry-run 2>&1)"
 reset; out=$(bash "$RELOGIN" me --ask --dry-run 2>&1)
 assert_eq "--ask --dry-run: no dialog" "" "$(calls)"
-assert_contains "--ask --dry-run: prints the ask" "'ask' 'Claude login '\\''me'\\''" "$out"
+assert_contains "--ask --dry-run: prints the wait and the start" "'me' '--machine' 'mini'" "$out"
 
 echo "argument errors"
 bash "$RELOGIN" nobody >/dev/null 2>&1; assert_eq "unknown account" 2 "$?"

@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
 # macbook-file — list, fetch and drop files on the MacBook from the mini, with no dialog, over the gate's file verbs
-# (scripts/iumac-gate.sh). The folders and the one inbox: config/macbook-read-roots.tsv, granted once by the owner on
-# the MacBook. Paths travel on stdin, so spaces, umlauts and quotes need no escaping beyond your own shell's.
+# (scripts/iumac-gate.sh). Any MacBook path. Paths travel on stdin, so spaces, umlauts and quotes need no escaping beyond
+# your own shell's.
 #
 # Test seam: MACBOOK_FILE_SSH replaces the `ssh` binary.
 set -euo pipefail
 
 HOST="${MACBOOK_FILE_HOST:-iumac}"
-GRANT_CMD='bash ~/SourceRoot/dotfiles/scripts/human-queue.sh consent grant file-roots --dialog'
 work=""
 trap '[[ -z "$work" ]] || rm -rf "$work"' EXIT
 
@@ -16,12 +15,13 @@ usage() {
 macbook-file — files between the mini and the MacBook, no dialog
 
   macbook-file ls [<path>] [--depth <1-5>] [--newer <minutes>]
-        no path: the granted folders. Lines: modified, bytes, path (a folder ends in /, a link in @).
+        no path: the home folder. Lines: modified, bytes, path (a folder ends in /, a link in @).
         --newer lists only files changed in the last <minutes>.
   macbook-file get <path> [<local-dir>]
         copy one file or folder into <local-dir> (default: here). An existing name there is refused.
   macbook-file put <local-path>... [--into <folder>]
-        copy into the MacBook's ~/Inbox/mini[/<folder>]. Folders merge; an existing file refuses the whole put.
+        copy into the MacBook's ~/Inbox/mini, or into <folder>: a bare name is below the inbox, ~/... or /... is that
+        folder. Folders merge; an existing file refuses the whole put.
 
 A MacBook path is written from its home (Documents/Offenbach, ~/Downloads/scan.pdf) or absolute (/Volumes/...).
 Exit: 0 done, 2 usage, 69 MacBook unreachable, 99 its Herdr core is down, 126 refused (the reason is printed), 1 failed.
@@ -52,9 +52,7 @@ gate() {
     echo "macbook-file: the MacBook is unreachable (asleep or off the tailnet): try again later" >&2
     exit 69
   fi
-  if grep -q '^reason: notgranted' "$err"; then
-    printf 'macbook-file: one click of the owner grants the folders: ask-human ask "Grant the MacBook file folders" --cmd %q\n' "$GRANT_CMD" >&2
-  elif [[ "$rc" -eq 126 ]] && ! grep -q '^reason: ' "$err"; then
+  if [[ "$rc" -eq 126 ]] && ! grep -q '^reason: ' "$err"; then
     echo "macbook-file: the MacBook's checkout may be old: ssh $HOST dotfiles-sync" >&2
   fi
   exit "$rc"
@@ -116,6 +114,12 @@ cmd_put() {
     esac
   done
   [[ ${#items[@]} -gt 0 ]] || bad_usage "put takes at least one file or folder"
+  # An unquoted --into ~/x was expanded to this machine's home: keep it the MacBook's home, not a folder below the inbox.
+  # shellcheck disable=SC2088 # the literal ~ is the MacBook's to expand
+  case "$into" in
+    "$HOME") into='~' ;;
+    "$HOME"/*) into="~/${into#"$HOME"/}" ;;
+  esac
   case "$into" in *$'\n'*) die "a folder name cannot hold a newline" ;; esac
   for src in "${items[@]}"; do
     [[ -e "$src" ]] || die "no such file or folder: $src"

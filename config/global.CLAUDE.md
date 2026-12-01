@@ -123,7 +123,7 @@ The mini is the dev host; the MacBook and iPhone are clients — agents run on t
 mini and outlive the MacBook. Map: `docs/architecture.md`; reach table, traps
 (core restart, never `ssh mini 'claude …'`), human-queue: dotfiles `AGENTS.md` §Machines &
 remote dev and `docs/remote-dev.md`. The Herdr app (MacBook) shows the mini's terminals; `rd` puts work on it.
-A file on the MacBook (scan, folder, result) is never a request: `macbook-file ls|get|put` (reads its granted folders, adds to its `~/Inbox/mini`; no dialog).
+A file on the MacBook (scan, folder, result) is never a request: `macbook-file ls|get|put` (any path; `put` adds to its `~/Inbox/mini` unless told a folder; no dialog).
 A MacBook command is `ssh iumac '<cmd>'` (`ssh -t iumac`: a shell); `ask-human` is for work that needs the human (biometric `op`, Touch ID, a physical action).
 `/remote-dev` for this stack, `make doctor` when it's broken.
 

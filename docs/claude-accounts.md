@@ -343,19 +343,13 @@ right profile, approve, paste the code, then `claude-account refresh --ids <id>`
 **The ask (keepalive path).** The hourly `claude-account refresh --all` asks for a re-login by itself: when a refresh ends
 `auth-failed` for an account on this machine, or `login/<id>` has a known end of life within 7 days (an unreadable item never
 asks), it runs `claude-relogin <id> --ask --reason …` detached. That waits until the MacBook is in use (the gate's `in-use`
-verb says `active`: screen unlocked and input within 5 minutes; `idle` or `locked` is waited out, polling every 2 minutes for
-at most 24 h, and a MacBook that cannot be asked is not waited for), then asks through `scripts/ask-human.sh`: from the mini
-over `ssh iumac`, on the MacBook directly (`HUMAN_QUEUE_MAC_HOST=local`). The command is `bash
-"$HOME/SourceRoot/dotfiles/scripts/claude-relogin.sh" <id> --machine <m>`, byte for byte a template of the auto-run class
-`claude-relogin` (`config/macbook-auto-classes.tsv`, `needs active`, slot `<ID>`): once the owner granted that class on the
-MacBook (`human-queue.sh consent grant claude-relogin`, remote-dev.md §Auto-run) the login starts with no dialog, the
-approval page is already open and one notification says what opened and why; without the grant the native dialog asks and one
-click on Run starts it. The MacBook's own keepalive does the same through the grant file, no ssh. At most one ask per account
-per 24 h and one dialog per machine per hour. Both slots are claimed atomically (exclusive create of
+verb says `active`: screen unlocked and input within 5 minutes; `idle`, `locked` and a MacBook that cannot be asked are
+waited out, polling every 2 minutes for at most 24 h), then starts the login as `claude-relogin <id> --machine <m>` does: no
+dialog and no Errand, the approval page is the ask and nothing finishes until the owner approves there. At most one ask per account
+per 24 h and one per machine per hour. Both slots are claimed atomically (exclusive create of
 `~/.cache/claude-accounts/<id>.relogin-ask.json` and `relogin-ask.cap`, so two keepalive runs never ask twice) and given back
 when the ask process fails to start (logged `ask failed`, retried next run), so a 24 h mute only follows an ask that really
-started. One account's failure never stops the others; a second account due in the same hour is deferred to the next run. An
-unanswered dialog falls back to the human queue and its ntfy notification, as every `ask-human` request does.
+started. One account's failure never stops the others; a second account due in the same hour is deferred to the next run.
 
 **Adding an account**
 
@@ -407,9 +401,8 @@ The gateway (`127.0.0.1:7794`, `com.jkrumm.agent-workflows-gateway`) holds one A
 | `claude-relogin` prints the URL and a paste hint | `iumac` sshd is down or its `open-url` refused, or `open` failed on the MacBook | open the URL in the account's browser yourself and paste the code at the CLI prompt in the tab `relogin <id>` |
 | the terminal says `could not forward the callback port … (port-busy)` | something already listens on that port on the MacBook, or its ssh to the mini failed (`forward`, `ssh`) | nothing to fix: the code dialog on the MacBook is the flow then; the reason word names the cause |
 | the mini login waits after the approve click, no dialog | the page showed a code (fallback) and the dialog was cancelled or timed out | `claude-relogin <id>` again reopens the page and the dialog |
-| a warn login did not start by itself | the MacBook was idle or locked (the ask waits for it), the class `claude-relogin` is not granted (a dialog asks instead), or `auto-run.off` exists | `human-queue.sh consent list` on the MacBook; `ssh iumac in-use` says what the gate sees |
+| a warn login did not start by itself | the MacBook was idle, locked or unreachable (the ask waits up to 24 h for it) | `ssh iumac in-use` says what the gate sees; or run `claude-relogin <id>` there |
 | no notification after a re-login, no window either | the windowless MacBook login is still waiting for your approval, or failed | `~/Library/Logs/claude-relogin.log` says which; a stuck one falls back to a Terminal window after 10 minutes without output, or run `claude-relogin <id> --visible` |
-| the re-login dialog never appears | MacBook asleep or unreachable | the request stays in the human queue (`make human-queue` on the MacBook) and ntfy; or run `claude-relogin <id>` there |
 | `plan/<id>` WARN "Keychain tier … says ultra, registry says 'max'" | the account was upgraded or the registry plan is wrong | set `"plan"` in `config/claude-accounts.json` (the default units follow it) |
 | `plan/<id>` WARN "not detectable" | Keychain item unreadable (locked) or without `rateLimitTier` | unlock the GUI session and rerun; `claude-account expiry --json` shows `tier` |
 | a stale expiry or 401 right after a fresh login, `security find-generic-password -s 'Claude Code-credentials…'` without `-a` shows `"acct"<blob>="unknown"` | a Keychain twin: a process that ran without `USER` filed a second item under acct `unknown` next to the real one (acct = `$USER`) | lookups here pass `-a $USER`; delete the twin: `security delete-generic-password -s 'Claude Code-credentials' -a unknown` (add the `-<hash>` suffix for a non-default account) |

@@ -19,9 +19,7 @@ set -euo pipefail
 # differ from what would run) — and requires an explicit human act before
 # anything executes: a typed 'yes' on a real TTY for `run`, or a clicked "Run"
 # button in that dialog for `gui-run`. Only then does it execute the UNMODIFIED
-# string locally with the human's full privileges. Neither path skips the human
-# (only a command of a class they granted runs with no dialog, iumac-gate.sh
-# auto-run). The dialog is a second gate next to the typed-yes TTY gate, not a
+# string locally with the human's full privileges. Neither path skips the human. The dialog is a second gate next to the typed-yes TTY gate, not a
 # bypass of it: a present human approves one request at a time by reading the
 # exact string. It is not a limit on the mini, whose key
 # (`~/.ssh/id_ed25519_iumac`, docs/remote-dev.md → *mini → iumac*) runs any
@@ -614,170 +612,6 @@ cmd_deny() {
   echo "  ✓ $id marked denied: $reason"
 }
 
-# --- auto-run consent ----------------------------------------------------------------------------------------
-# The MacBook half of `iumac-gate.sh auto-run` (config/macbook-auto-classes.tsv): a catalogue class runs with no dialog
-# only after the owner grants it HERE. The consent file is written by these subcommands and nothing else — no gate verb,
-# no factory route — and a catalogue row is inert until its class is listed in it. `off` is the
-# kill switch: one file the gate checks on every call.
-AUTO_DIR="${HUMAN_QUEUE_AUTO_RUN_DIR:-$HOME/.config/jk}"
-AUTO_CONSENT="$AUTO_DIR/auto-run.consent"
-AUTO_OFF="$AUTO_DIR/auto-run.off"
-AUTO_CATALOGUE="${HUMAN_QUEUE_AUTO_CATALOGUE:-$(dirname "${BASH_SOURCE[0]}")/../config/macbook-auto-classes.tsv}"
-AUTO_CLASS_RE='^[a-z0-9][a-z0-9-]*$'
-# `file-roots` is the one grant that is no catalogue class: the folders of config/macbook-read-roots.tsv for the gate's
-# file verbs. Its consent holds the rows as they were shown, so a row added later needs a second grant.
-FILE_ROOTS="${HUMAN_QUEUE_FILE_ROOTS:-$(dirname "${BASH_SOURCE[0]}")/../config/macbook-read-roots.tsv}"
-FILE_CONSENT="$AUTO_DIR/file-roots.consent"
-
-# Catalogue rows as "<class>\t<template>\t<needs>\t<limit>", comments and blanks dropped.
-catalogue_rows() {
-  [[ -r "$AUTO_CATALOGUE" ]] || die "no catalogue at $AUTO_CATALOGUE"
-  grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' "$AUTO_CATALOGUE" || true
-}
-
-class_in_catalogue() { catalogue_rows | cut -f1 | grep -qxF -- "$1"; }
-
-class_granted() { [[ -f "$AUTO_CONSENT" ]] && grep -qxF -- "$1" "$AUTO_CONSENT"; }
-
-# Rewrites a consent file (mode 600) from stdin, atomically.
-write_consent() { # [file, default the class consent]
-  local tmp target="${1:-$AUTO_CONSENT}"
-  mkdir -p "$AUTO_DIR" && chmod 700 "$AUTO_DIR"
-  tmp="$(umask 077 && mktemp "$AUTO_DIR/.consent.XXXXXX")" || die "could not write $target"
-  cat >"$tmp"
-  chmod 600 "$tmp"
-  mv "$tmp" "$target"
-}
-
-file_root_rows() {
-  [[ -r "$FILE_ROOTS" ]] || die "no roots file at $FILE_ROOTS"
-  grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' "$FILE_ROOTS" || true
-}
-
-# The rows of the roots file the owner has not granted as they stand.
-file_roots_new() {
-  local row
-  while IFS= read -r row; do
-    [[ -f "$FILE_CONSENT" ]] && grep -qxF -- "$row" "$FILE_CONSENT" && continue
-    printf '%s\n' "$row"
-  done < <(file_root_rows)
-}
-
-file_roots_state() {
-  local total new
-  total="$(file_root_rows | grep -c .)"
-  new="$(file_roots_new | grep -c . || true)"
-  if [[ "$new" -eq 0 && "$total" -gt 0 ]]; then echo granted
-  elif [[ "$new" -lt "$total" ]]; then echo "granted, $new of $total rows not yet (grant again)"
-  else echo inert; fi
-}
-
-# Folder names for the dialog: a relative row is below the home directory.
-file_roots_shown() { # rows on stdin
-  awk -F'\t' '{ name = ($1 ~ /^\//) ? $1 : "~/" $1; printf "  %s%s\n", name, ($2 == "inbox") ? "   (inbox: may also add new files)" : "" }'
-}
-
-consent_grant_files() { # <dialog flag>
-  local new rows body since=""
-  rows="$(file_root_rows)"
-  [[ -n "$rows" ]] || die "no rows in $FILE_ROOTS"
-  new="$(file_roots_new)"
-  if [[ -z "$new" ]]; then
-    # A row the list dropped is forgotten here (less access needs no click), so adding it back asks again.
-    printf '%s\n' "$rows" | write_consent "$FILE_CONSENT"
-    echo "  file-roots is already granted"
-    return 0
-  fi
-  if [[ -f "$FILE_CONSENT" ]]; then since=$'\nNew since your last grant:\n'"$(file_roots_shown <<<"$new")"$'\n'; fi
-  body="File roots
-
-The mini may then list and copy files from these folders, and add new files to the inbox, with no dialog.
-It never replaces or deletes a file:
-$(file_roots_shown <<<"$rows")
-$since
-Revoke with: human-queue.sh consent revoke file-roots"
-  consent_confirm file-roots "$body" "$1" || die "not granted"
-  printf '%s\n' "$rows" | write_consent "$FILE_CONSENT"
-  echo "  ✓ file-roots granted"
-}
-
-# One typed "yes" on a terminal, or one click in a native dialog when there is none.
-consent_confirm() {
-  local class="$1" body="$2" force_dialog="${3:-}" answer rc
-  if [[ -z "$force_dialog" ]] && { [[ -n "${HUMAN_QUEUE_CONSENT_INPUT:-}" ]] || have_tty; }; then
-    printf '%s\n\n' "$body" >&2
-    printf 'Type yes to let this class run on this MacBook with no dialog: ' >&2
-    read -r answer <"${HUMAN_QUEUE_CONSENT_INPUT:-/dev/tty}" || answer=""
-    [[ "$answer" == yes ]]
-    return
-  fi
-  set +e
-  answer="$(gui_dialog "human-queue: grant auto-run" "$body" "Cancel" "Grant" "${HUMAN_QUEUE_DIALOG_SECONDS:-600}")"
-  rc=$?
-  set -e
-  (( rc == 0 )) && [[ "$answer" == *"button returned:Grant"* && "$answer" != *"gave up:true"* ]]
-}
-
-consent_grant() {
-  local class="${1:-}" rows body dialog="" warn=""
-  [[ "${2:-}" == --dialog ]] && dialog=1
-  [[ "$class" =~ $AUTO_CLASS_RE ]] || die "usage: human-queue.sh consent grant <class> [--dialog]"
-  if [[ "$class" == file-roots ]]; then consent_grant_files "$dialog"; return; fi
-  class_in_catalogue "$class" || die "not a catalogue class: $class (see: human-queue.sh consent list)"
-  if class_granted "$class"; then echo "  $class is already granted"; return 0; fi
-  rows="$(catalogue_rows | awk -F'\t' -v c="$class" '$1 == c { printf "  %s\n", $2 }')"
-  case "$rows" in *'make -C '*SourceRoot/'<REPO>'*) warn=$'\nThese run code from the repo, which the mini can push to.\n' ;; esac
-  body="Class: $class
-Needs: $(catalogue_rows | awk -F'\t' -v c="$class" '$1 == c { print $3; exit }')
-
-The mini may then start exactly these command lines here, with no dialog (<N> = a number, <REPO> = a repo under
-~/SourceRoot, <PATH> = a path in your home, <LOG> = a file in ~/Library/Logs, <TOOL> = a program, <URL> = https):
-$rows
-$warn
-Revoke with: human-queue.sh consent revoke $class"
-  consent_confirm "$class" "$body" "$dialog" || die "not granted"
-  { [[ -f "$AUTO_CONSENT" ]] && cat "$AUTO_CONSENT"; printf '%s\n' "$class"; } | write_consent
-  echo "  ✓ $class granted"
-}
-
-consent_revoke() {
-  local class="${1:-}"
-  [[ "$class" =~ $AUTO_CLASS_RE ]] || die "usage: human-queue.sh consent revoke <class>"
-  if [[ "$class" == file-roots ]]; then
-    if [[ ! -f "$FILE_CONSENT" ]]; then echo "  file-roots was not granted"; return 0; fi
-    rm -f "$FILE_CONSENT"
-    echo "  ✓ file-roots revoked"
-    return 0
-  fi
-  if ! class_granted "$class"; then echo "  $class was not granted"; return 0; fi
-  grep -vxF -- "$class" "$AUTO_CONSENT" | write_consent || true
-  echo "  ✓ $class revoked"
-}
-
-consent_list() {
-  local class needs state
-  if [[ -e "$AUTO_OFF" ]]; then echo "auto-run: OFF (kill switch: $AUTO_OFF; human-queue.sh consent on)"; else echo "auto-run: on"; fi
-  catalogue_rows | awk -F'\t' '!seen[$1]++ { print $1 "\t" $3 }' | while IFS=$'\t' read -r class needs; do
-    state=inert
-    class_granted "$class" && state=granted
-    printf '  %-20s %-9s needs %s\n' "$class" "$state" "$needs"
-  done
-  printf '  %-20s %s\n' file-roots "$(file_roots_state)"
-}
-
-cmd_consent() {
-  local sub="${1:-list}"
-  shift || true
-  case "$sub" in
-    grant) consent_grant "$@" ;;
-    revoke) consent_revoke "$@" ;;
-    list) consent_list ;;
-    off) mkdir -p "$AUTO_DIR" && chmod 700 "$AUTO_DIR" && (umask 077 && : >"$AUTO_OFF") && echo "  ✓ auto-run is off: every class falls back to the dialog" ;;
-    on) rm -f "$AUTO_OFF" && echo "  ✓ auto-run is on (granted classes only)" ;;
-    *) die "usage: human-queue.sh consent grant|revoke <class> | list | off | on" ;;
-  esac
-}
-
 usage() {
   cat <<'EOF'
 human-queue.sh — MacBook-side drain of the mini's present-human request queue
@@ -795,14 +629,6 @@ Usage:
   human-queue.sh gui-run        Read one request JSON on stdin, show a native dialog,
                                 execute on click. Called remotely by
                                 `ask-human.sh push` over ssh — not for interactive use.
-  human-queue.sh consent grant <class> [--dialog] | revoke <class>
-                                Let a class of config/macbook-auto-classes.tsv run with no dialog
-                                (grant: typed yes on a terminal, else one dialog click; --dialog
-                                always the dialog, for a command that runs in a terminal nobody watches), or stop it
-  human-queue.sh consent grant file-roots [--dialog] | revoke file-roots
-                                The folders of config/macbook-read-roots.tsv: the mini lists and copies from them and
-                                adds files to the inbox with no dialog (macbook-file there); a new row needs a new grant
-  human-queue.sh consent list|off|on  Classes and their state; off/on = the kill switch (files too)
   human-queue.sh resolve <id> [note]  Mark done without running the cmd (already handled)
   human-queue.sh deny <id> [reason]   Deny a request; writes a denied result back
   human-queue.sh help           This message.
@@ -823,7 +649,6 @@ main() {
     show) shift; cmd_show "$@" ;;
     run) shift; cmd_run "$@" ;;
     gui-run) shift; cmd_gui_run "$@" ;;
-    consent) shift; cmd_consent "$@" ;;
     resolve) shift; cmd_resolve "$@" ;;
     deny) shift; cmd_deny "$@" ;;
     help|-h|--help) usage ;;

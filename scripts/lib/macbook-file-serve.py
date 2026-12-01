@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""The MacBook side of the file verbs (scripts/iumac-gate.sh file-ls | file-get | file-put). All containment lives here.
+"""The MacBook side of the file verbs (scripts/iumac-gate.sh file-ls | file-get | file-put).
 
-    macbook-file-serve.py ls|get|put --home <dir> --stage <empty dir the gate made>
+    macbook-file-serve.py ls|get|receive|place --home <dir> --stage <dir the gate made>
 
-stdin: ls: the path (empty: the roots), then "depth=<n>" and "newer=<minutes>"; get: the path; put: the target folder
-below the inbox (may be empty), then a tar stream. The mini wrote all of it, so all of it is untrusted.
-get copies into <stage>/payload and never writes anywhere else; put writes only below the inbox and never replaces a file.
-<stage>/meta gets root=, reason=, name= and skipped= lines for the gate (its log takes the root, never a file name).
+stdin: ls: the path (empty: the home folder), then "depth=<n>" and "newer=<minutes>"; get: the path; receive: the target
+folder (empty or relative: in the inbox; ~/... or absolute: anywhere), then a tar stream; place: nothing.
+get copies into <stage>/payload. A put is two steps: receive unpacks the tar into <stage>/payload, place moves it into the
+target folder and never replaces a file. <stage>/meta gets where=, reason=, name= and skipped= lines for the gate.
 Exit 0 done, 126 refused, 1 failed.
 
-ls and get run through the MacBook's herdr core (its Full Disk Access reaches Documents and friends), put under sshd.
-Runs under /usr/bin/python3 (3.9).
+ls, get and a place outside the inbox run through the MacBook's herdr core (its Full Disk Access reaches Documents and
+friends), the rest under sshd. Runs under /usr/bin/python3 (3.9).
 """
 
 import os
@@ -19,8 +19,7 @@ import sys
 import tarfile
 import time
 
-ROOTS_FILE = "SourceRoot/dotfiles/config/macbook-read-roots.tsv"
-CONSENT_FILE = ".config/jk/file-roots.consent"
+INBOX = "Inbox/mini"
 MAX_BYTES = int(os.environ.get("MACBOOK_FILE_MAX_BYTES", 4 * 1024**3))
 MAX_FILES = int(os.environ.get("MACBOOK_FILE_MAX_FILES", 20000))
 MAX_LINES = int(os.environ.get("MACBOOK_FILE_MAX_LINES", 5000))
@@ -57,99 +56,23 @@ class Serve:
             for k, v in self.meta.items():
                 f.write("%s=%s\n" % (k, clean(str(v))))
 
-    # --- the roots and the grant -------------------------------------------------------------------------------
+    # --- paths ---------------------------------------------------------------------------------------------------
 
-    def rows(self, path):
-        out = []
-        try:
-            with open(path, encoding="utf-8") as f:
-                lines = f.read().split("\n")
-        except FileNotFoundError:
-            return out
-        for line in lines:
-            if not line.strip() or line.startswith("#"):
-                continue
-            parts = line.split("\t")
-            if len(parts) == 2 and parts[1] in ("read", "inbox"):
-                out.append((parts[0], parts[1]))
-        return out
-
-    def listed(self):
-        """The usable rows as (name, mode, granted). A row counts as granted only when the consent holds it unchanged."""
-        granted = set(self.rows(os.path.join(self.home, CONSENT_FILE)))
-        out = []
-        for name, mode in self.rows(os.path.join(self.home, ROOTS_FILE)):
-            parts = name.split("/")
-            if name.startswith("/"):
-                if len(parts) < 3 or parts[1] != "Volumes" or any(p in ("", ".", "..") for p in parts[1:]):
-                    continue
-            elif any(p in ("", ".", "..", "~") for p in parts):
-                continue
-            out.append((name, mode, (name, mode) in granted))
-        return out
-
-    def expand(self, name):
-        return name if name.startswith("/") else os.path.join(self.home, name)
-
-    # --- containment ---------------------------------------------------------------------------------------------
-
-    @staticmethod
-    def ident(path):
-        try:
-            st = os.stat(path)
-        except OSError:
-            return None
-        return (st.st_dev, st.st_ino)
-
-    def within(self, real, root_real):
-        """Is the resolved path the root or below it? By file identity, so case and umlaut form do not matter."""
-        want = self.ident(root_real)
-        if want is None:
-            return False
-        while True:
-            if self.ident(real) == want:
-                return True
-            parent = os.path.dirname(real)
-            if parent == real:
-                return False
-            real = parent
-
-    def requested(self, raw):
-        """The asked path as an absolute lexical path. `..` is refused, never resolved."""
-        if len(raw) > 1024 or not printable(raw):
+    def expand(self, raw):
+        """A MacBook path as written: from the home (with or without ~) or absolute."""
+        if len(raw) > 4096 or not printable(raw):
             raise Stop("badpath", "control characters or too long")
-        if raw == "~" or (raw.startswith("~") and not raw.startswith("~/")):
-            raise Stop("outside", "only ~/<folder> below a read root")
-        if raw.startswith("~/"):
+        if raw == "~":
+            raw = ""
+        elif raw.startswith("~/"):
             raw = raw[2:]
-        if ".." in raw.split("/"):
-            raise Stop("dotdot", "a path with .. is refused")
-        return os.path.normpath(raw if raw.startswith("/") else os.path.join(self.home, raw))
+        return os.path.join(self.home, raw)
 
     def resolve(self, raw):
-        """(lexical, resolved) when the resolved path is inside a granted root; refuses before it tells whether it exists."""
-        lexical = self.requested(raw)
-        real = os.path.realpath(lexical)
-        ungranted = None
-        for name, _mode, granted in self.listed():
-            root_real = os.path.realpath(self.expand(name))
-            # A root that resolves to the home directory or above it is never served.
-            if self.within(self.home, root_real) or not self.within(real, root_real):
-                continue
-            if granted:
-                self.note("root", name)
-                return lexical, real
-            ungranted = name
-        # A granted root that is not there (the inbox before the first put, an unmounted volume) has no identity to match.
-        for name, _mode, granted in self.listed():
-            root = self.expand(name)
-            if granted and not os.path.exists(root) and (lexical == root or lexical.startswith(root + os.sep)):
-                self.note("root", name)
-                raise Stop("notfound", "the granted folder %s is not there on the MacBook" % name, 1)
-        if ungranted is not None:
-            self.note("root", ungranted)
-            raise Stop("notgranted", "the owner has not granted the root " + ungranted)
-        raise Stop("outside", "not below a read root (macbook-file ls lists them)")
+        """(the path as shown, the resolved path)."""
+        path = self.expand(raw)
+        real = os.path.realpath(path)
+        return os.path.normpath(path), real
 
     def shown(self, path):
         prefix = self.home + os.sep
@@ -164,18 +87,13 @@ class Serve:
         return "%s\t%s\t%s%s" % (when, size, clean(self.shown(path)), kind)
 
     def ls(self, raw, depth, newer):
-        if raw == "":
-            rows = self.listed()
-            if not any(granted for _n, _m, granted in rows):
-                raise Stop("notgranted", "no root is granted")
-            for name, mode, granted in rows:
-                say("%s\t%s\t%s" % (name, mode, "granted" if granted else "not granted"))
-            return
         lexical, real = self.resolve(raw)
         try:
             st = os.stat(real)
         except FileNotFoundError:
             raise Stop("notfound", "no such file or folder", 1)
+        except OSError as err:
+            raise Stop("unreadable", str(err.strerror), 1)
         if not stat.S_ISDIR(st.st_mode):
             say(self.line(lexical, st))
             return
@@ -231,6 +149,9 @@ class Serve:
         """Regular files and folders only; links and special files are counted as skipped."""
         st = os.lstat(source)
         if stat.S_ISDIR(st.st_mode):
+            # A fetched folder that holds the staging folder would copy into itself.
+            if os.path.samestat(st, os.stat(self.stage)):
+                return
             self.spend(files=1)
             os.mkdir(target, 0o755)
             for name in sorted(os.listdir(source)):
@@ -260,6 +181,8 @@ class Serve:
         if not os.path.exists(real):
             raise Stop("notfound", "no such file or folder", 1)
         name = os.path.basename(lexical)
+        if not name:
+            raise Stop("badpath", "name a file or folder, not the whole disk")
         payload = os.path.join(self.stage, "payload")
         os.mkdir(payload, 0o700)
         self.bytes = self.files = self.skipped = 0
@@ -282,7 +205,7 @@ class Serve:
         parts = name.split("/")
         for part in parts:
             if part in ("", ".", "..") or not printable(part) or len(part.encode("utf-8", "surrogateescape")) > 255:
-                raise Stop("outside", "a write outside the inbox is refused: " + clean(name))
+                raise Stop("outside", "a write outside the target folder is refused: " + clean(name))
         return parts
 
     @staticmethod
@@ -299,9 +222,9 @@ class Serve:
         return path
 
     @staticmethod
-    def conflict(inbox, parts, is_dir):
+    def conflict(base, parts, is_dir):
         """A put merges into existing folders and refuses everything else that is already there."""
-        path = inbox
+        path = base
         for index, part in enumerate(parts):
             path = os.path.join(path, part)
             try:
@@ -309,29 +232,25 @@ class Serve:
             except FileNotFoundError:
                 return
             if not stat.S_ISDIR(st.st_mode) or (index == len(parts) - 1 and not is_dir):
-                raise Stop("exists", "already in the inbox, a put never replaces: " + "/".join(parts[: index + 1]))
+                raise Stop("exists", "already there, a put never replaces: " + "/".join(parts[: index + 1]))
 
-    def put(self, stream):
-        inboxes = [(name, granted) for name, mode, granted in self.listed() if mode == "inbox"]
-        if len(inboxes) != 1 or inboxes[0][0].startswith("/"):
-            raise Stop("noinbox", "the roots file needs exactly one inbox row below the home directory")
-        inbox_name, granted = inboxes[0]
-        self.note("root", inbox_name)
-        if not granted:
-            raise Stop("notgranted", "the owner has not granted the inbox " + inbox_name)
+    def target(self, into):
+        """(where, folder) of a put: empty or relative is below the inbox, ~/... or absolute is that folder."""
+        if into == "~" or into.startswith("~/") or into.startswith("/"):
+            return "disk", os.path.normpath(self.expand(into))
+        parts = self.relative_parts(into) if into else []
+        return "inbox", os.path.join(self.home, INBOX, *parts)
 
+    def receive(self, stream):
         try:
-            into = stream.readline(2048).decode("utf-8").rstrip("\n")
+            into = stream.readline(8192).decode("utf-8").rstrip("\n")
         except UnicodeDecodeError:
             raise Stop("badpath", "not UTF-8")
-        if into.startswith("/"):
-            raise Stop("outside", "a write outside the inbox is refused")
-        prefix = self.relative_parts(into) if into else []
+        where, folder = self.target(into)
 
         payload = os.path.join(self.stage, "payload")
         os.mkdir(payload, 0o700)
         self.bytes = self.files = 0
-        entries = []
         try:
             with tarfile.open(fileobj=stream, mode="r|") as tar:
                 for member in tar:
@@ -346,43 +265,81 @@ class Serve:
                         self.real_dirs(payload, parts[:-1])
                         self.write_new(staged, tar.extractfile(member))
                         os.utime(staged, (member.mtime, member.mtime))
-                    entries.append((parts, staged, member.isdir()))
         except tarfile.TarError:
             raise Stop("badstream", "not a complete tar stream", 1)
         except FileExistsError:
             raise Stop("duplicate", "two entries with one name")
-        if not entries:
+        if not os.listdir(payload):
             raise Stop("empty", "nothing to put", 1)
+        with open(os.path.join(self.stage, "target"), "w", encoding="utf-8") as f:
+            f.write(folder)
+        self.note("where", where)
 
-        base = self.real_dirs(self.home, inbox_name.split("/"))
-        for parts, _staged, is_dir in entries:
-            self.conflict(base, prefix + parts, is_dir)
-        for parts, staged, is_dir in entries:
-            parts = prefix + parts
-            if is_dir:
-                self.real_dirs(base, parts)
-                continue
-            folder = self.real_dirs(base, parts[:-1])
+    @staticmethod
+    def staged(payload):
+        """(parts, staged path, is a folder) of everything received, a folder before what it holds."""
+        for folder, dirs, files in os.walk(payload):
+            dirs.sort()
+            for name in sorted(dirs + files):
+                path = os.path.join(folder, name)
+                yield os.path.relpath(path, payload).split(os.sep), path, name in dirs
+
+    def place_file(self, staged, target):
+        """One file into place, never over an existing name."""
+        try:
+            # A hard link fails on an existing name: the one atomic never-replace.
+            os.link(staged, target)
+            return
+        except FileExistsError:
+            raise
+        except OSError:
+            pass  # another volume, or a filesystem without hard links: an exclusive create
+        with open(staged, "rb") as source:
+            self.write_new(target, source)
+        st = os.stat(staged)
+        os.utime(target, (st.st_atime, st.st_mtime))
+
+    def place(self):
+        with open(os.path.join(self.stage, "target"), encoding="utf-8") as f:
+            base = f.read()
+        entries = list(self.staged(os.path.join(self.stage, "payload")))
+        self.bytes = self.files = 0
+        try:
             try:
-                # A hard link fails on an existing name: the one atomic never-replace.
-                os.link(staged, os.path.join(folder, parts[-1]))
-            except FileExistsError:
-                raise Stop("exists", "already in the inbox, a put never replaces: " + "/".join(parts))
-            say("%s/%s" % (inbox_name, "/".join(parts)))
+                os.makedirs(base, exist_ok=True)
+            except (FileExistsError, NotADirectoryError):
+                raise Stop("exists", "not a folder, nothing is replaced: " + self.shown(base))
+            for parts, _staged, is_dir in entries:
+                self.conflict(base, parts, is_dir)
+            for parts, staged, is_dir in entries:
+                if is_dir:
+                    self.real_dirs(base, parts)
+                    continue
+                target = os.path.join(self.real_dirs(base, parts[:-1]), parts[-1])
+                try:
+                    self.place_file(staged, target)
+                except FileExistsError:
+                    raise Stop("exists", "already there, a put never replaces: " + "/".join(parts))
+                say(self.shown(target))
+        except OSError as err:
+            raise Stop("unwritable", str(err.strerror), 1)
 
 
 def main(argv):
-    if len(argv) != 6 or argv[1] not in ("ls", "get", "put") or argv[2] != "--home" or argv[4] != "--stage":
-        sys.stderr.write("usage: macbook-file-serve.py ls|get|put --home <dir> --stage <dir>\n")
+    if len(argv) != 6 or argv[1] not in ("ls", "get", "receive", "place") or argv[2] != "--home" or argv[4] != "--stage":
+        sys.stderr.write("usage: macbook-file-serve.py ls|get|receive|place --home <dir> --stage <dir>\n")
         return 2
     serve = Serve(argv[3], argv[5])
     stream = sys.stdin.buffer
     try:
-        if argv[1] == "put":
-            serve.put(stream)
+        if argv[1] == "receive":
+            serve.receive(stream)
+            return 0
+        if argv[1] == "place":
+            serve.place()
             return 0
         try:
-            lines = stream.read(4096).decode("utf-8").split("\n")
+            lines = stream.read(8192).decode("utf-8").split("\n")
         except UnicodeDecodeError:
             raise Stop("badpath", "not UTF-8")
         if argv[1] == "get":

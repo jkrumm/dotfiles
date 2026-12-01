@@ -114,11 +114,11 @@ validate_id() {
 }
 
 # The result payload shape, shared by write_result (ssh'd back to the mini
-# after an interactive `run`), gui-run's and auto-run's own stdout (read by ask-human.sh's
+# after an interactive `run`), and gui-run's own stdout (read by ask-human.sh's
 # `push`, running ON the mini, which persists it locally with no extra hop).
 # Both callers already validate the id before reaching here.
 build_result_json() {
-  local id="$1" status="$2" exit_code="$3" ran_at="$4" output_tail="$5" terminal="${6:-}" via="${7:-}" class="${8:-}"
+  local id="$1" status="$2" exit_code="$3" ran_at="$4" output_tail="$5" terminal="${6:-}"
   local exit_json="null"
   [[ -n "$exit_code" ]] && exit_json="$exit_code"
   printf '{'
@@ -126,9 +126,6 @@ build_result_json() {
   printf '"status":%s,' "$(json_escape "$status")"
   printf '"exit":%s,' "$exit_json"
   [[ -n "$terminal" ]] && printf '"terminal":%s,' "$(json_escape "$terminal")"
-  # An auto-run answer says so, for the factory to count and label: {"via":"auto-run","class":"<class>"}. A dialog's carries neither.
-  [[ -n "$via" ]] && printf '"via":%s,' "$(json_escape "$via")"
-  [[ -n "$class" ]] && printf '"class":%s,' "$(json_escape "$class")"
   printf '"ran_at":%s,' "$(json_escape "$ran_at")"
   printf '"output_tail":%s' "$(json_escape "$output_tail")"
   printf '}\n'

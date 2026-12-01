@@ -83,7 +83,7 @@ function contextFor(backend: string): string | null {
         "`gh auth git-credential get` exits 0 with an empty body on expiry); and `ssh iumac '<cmd>'` runs",
         "any command on the MacBook (`ssh -t iumac`: a shell; dedicated key `~/.ssh/id_ed25519_iumac`, no SSH identity there).",
         "A file on the MacBook is no request to the owner: `macbook-file ls|get|put` lists and fetches from",
-        "its granted folders and drops into its inbox, with no dialog. NEVER rely on the 1Password SSH agent for `ssh homelab`/`ssh vps` — it",
+        "any folder and drops into its inbox, with no dialog. NEVER rely on the 1Password SSH agent for `ssh homelab`/`ssh vps` — it",
         "hangs like `op` does; `Host iumac` pins `IdentityAgent none` so that leg is unaffected.",
         "Work that needs the human (biometric `op`, Touch ID, a physical action) goes through",
         "`ask-human.sh ask '…' --cmd '…'` (pushes the dialog), which shows the human the exact command first.",

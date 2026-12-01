@@ -209,7 +209,7 @@ smb-keepalive-teardown` unloads the agent, removes the plist, the jobrun state a
 
 `ssh iumac` from the mini lands on a userland sshd on the MacBook's `:2222`
 (MDM owns the system `:22`): `ssh iumac '<cmd>'` runs any command on the MacBook and `ssh -t iumac` opens a shell.
-Full setup, the verbs the dispatcher `scripts/iumac-gate.sh` serves, the identity model (`ssh iumac` carries none; a dotfiles pull is the verb `dotfiles-sync`; another checkout under `~/SourceRoot` is `repo-pull <name>`; protected folders go through `file-ls|get|put` (mini: `macbook-file`; folders in `config/macbook-read-roots.tsv`, consent `human-queue.sh consent grant file-roots`); `ask-human` Errands of a class in `config/macbook-auto-classes.tsv` run with no dialog through `auto-run`, consent via `human-queue.sh consent grant|revoke|list|off|on`; work that needs the human goes through `ask-human --cmd`) and the ACL grant: `docs/remote-dev.md` §mini → iumac.
+Full setup, the verbs the dispatcher `scripts/iumac-gate.sh` serves, the identity model (`ssh iumac` carries none; a dotfiles pull is the verb `dotfiles-sync`; another checkout under `~/SourceRoot` is `repo-pull <name>`; files in any folder, the protected ones included, go through `file-ls|get|put` (mini: `macbook-file`); work that needs the human goes through `ask-human --cmd`) and the ACL grant: `docs/remote-dev.md` §mini → iumac.
 
 ---
 
