@@ -218,7 +218,7 @@ CLAUDE_AUTH_TIMEOUT="${DEVHOST_CLAUDE_AUTH_TIMEOUT:-100}"
 # attributable without a repro.
 SLOW_COMPONENT_LOG="${DEVHOST_SLOW_COMPONENT_LOG:-15}"
 # Seconds from SCRIPT START (snapshot + side monitors + composite loop). Past it the remaining
-# components are not run (each is a FAIL line), so the composite push is always reached.
+# components are not run (each is a WARN line, never a page), so the composite push is always reached.
 HEARTBEAT_BUDGET="${DEVHOST_HEARTBEAT_BUDGET:-200}"
 SIDE_MONITOR_TIMEOUT="${DEVHOST_SIDE_MONITOR_TIMEOUT:-20}"
 # Daily drift sweep (scripts/drift-check.sh), a side job AFTER the composite push. Worst case inside
@@ -1671,13 +1671,14 @@ for component in $components; do
   # rules below). `|| rc=$?` rather than `if cmd`: the status of an if-compound
   # whose branch did not run is 0, which would read every failure as healthy.
   # Bounded: a hung tool is this component's FAIL (rc 124, graded like any other),
-  # and once the budget is spent the rest are not run but still graded, so the
-  # push below is always reached. Each run gets at most the budget that is left.
+  # and once the budget is spent the rest are not run: a WARN (rc 2). Not run is unknown, not failing, so a
+  # loaded host cannot page on a component it never checked. The push below is always reached. Each run gets at
+  # most the budget that is left.
   rc=0
   elapsed=$(( SECONDS - script_start ))
   if (( elapsed >= HEARTBEAT_BUDGET )); then
     detail="$component not run (heartbeat budget spent)"
-    rc=1
+    rc=2
   else
     budget_left=$(( HEARTBEAT_BUDGET - elapsed ))
     component_timeout=$COMPONENT_TIMEOUT

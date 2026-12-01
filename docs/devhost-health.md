@@ -183,7 +183,7 @@ one pusher behind three monitors froze and all three went DOWN. Now:
   `DEVHOST_HEARTBEAT_BUDGET`
   (default 200 s, measured from script start, so the snapshot and side monitors count) bounds the
   composite loop, and each component gets at most the budget that is left. Once it is spent the remaining components are not run: each contributes
-  `FAIL: <component> not run (heartbeat budget spent)` through the normal grading, so the
+  `WARN: <component> not run (heartbeat budget spent)`: not run is unknown, not failing, so a loaded host never pages on a component it did not check. The
   composite push is always reached. Side monitors: `DEVHOST_SIDE_MONITOR_TIMEOUT` (20 s).
 - **Order:** the liveness push first (above), then the three side monitors (collie, factory, secrets freshness), each
   independently, then the component loop, then the detail push. A component hang can starve neither.
