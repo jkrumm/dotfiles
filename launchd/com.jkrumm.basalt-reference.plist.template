@@ -7,8 +7,9 @@
        `make basalt-reference-setup` but NOT loaded: the basalt-server deploy creates the release directory and
        `current` symlink below and loads this label on its first run, so a missing launch script never crash-loops.
        Release layout: ~/.basalt-reference/releases/<sha>, `current` -> the live one. launch.sh derives GIT_SHA from the
-       release directory name, reads DATABASE_URL and the tokens through secrets-run and checks Postgres first; the plist
-       carries no secret. -->
+       release directory name, sets DATABASE_URL, checks Postgres and reads API_TOKEN through secrets-run from the host
+       file ~/.basalt-reference/env.tpl (one reference, mode 600, written by the same make target); the plist carries no
+       secret. -->
   <key>ProgramArguments</key>
   <array>
     <string>/bin/zsh</string>

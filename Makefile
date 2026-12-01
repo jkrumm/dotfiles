@@ -1745,12 +1745,22 @@ claude-accounts-keepalive-teardown:
 # basalt-server's reference app: the plist is installed and never loaded here. The basalt-server deploy creates
 # ~/.basalt-reference/current and loads the label on its first run, and reloads it when this file changes; until then a load
 # would crash-loop on the missing launch script. Mini only (the backend check mini-apps-setup uses), so the MacBook's setup skips it.
+# It also writes the file launch.sh reads the API token through (a reference, never the value): basalt-server's public
+# repo may not name one, so this is its only home besides the host.
 BASALT_REFERENCE_LABEL := com.jkrumm.basalt-reference
+BASALT_REFERENCE_ENV_LINE := API_TOKEN=op://mini/basalt-reference/API_TOKEN
 .PHONY: basalt-reference-setup
-basalt-reference-setup: ## Install the basalt-reference LaunchAgent plist without loading it (mini only)
+basalt-reference-setup: ## Install the basalt-reference env.tpl and LaunchAgent plist without loading it (mini only)
 	@BACKEND=$$(tr -d '[:space:]' < "$(HOME)/.config/secrets/backend" 2>/dev/null || echo ""); \
 	if [ "$$BACKEND" != "cache" ]; then \
 		echo "    · not the dev host (backend=$${BACKEND:-unset}) — basalt-reference skipped"; exit 0; fi; \
+	ENV_TPL="$(HOME)/.basalt-reference/env.tpl"; \
+	mkdir -p "$(HOME)/.basalt-reference" || exit 1; \
+	if [ "$$(cat "$$ENV_TPL" 2>/dev/null)" != "$(BASALT_REFERENCE_ENV_LINE)" ]; then \
+		( umask 077; printf '%s\n' "$(BASALT_REFERENCE_ENV_LINE)" > "$$ENV_TPL" ) || exit 1; \
+		echo "    ✓ $$ENV_TPL written"; \
+	fi; \
+	chmod 600 "$$ENV_TPL" || exit 1; \
 	SRC="$(DOTFILES_DIR)/launchd/$(BASALT_REFERENCE_LABEL).plist.template"; \
 	DST="$(LAUNCHAGENTS)/$(BASALT_REFERENCE_LABEL).plist"; \
 	mkdir -p "$(LAUNCHAGENTS)" "$(HOME)/Library/Logs"; \
@@ -4193,7 +4203,7 @@ help:
 	@echo "  make cargo-target-seed-test Hermetic suite for cargo-target-seed (the touch rule, key, clone, build, prune)"
 	@echo "  make smb-keepalive-test Hermetic suite for smb/smb-keepalive.sh (hung-stat remount path)"
 	@echo "  make jobrun-canary-setup     Dev-host only: load the 300s canary job (exits 1 unless config/jobrun-canary.json is healthy)"
-	@echo "  make basalt-reference-setup  Dev-host only: install the basalt-reference plist without loading it (the basalt-server deploy loads it)"
+	@echo "  make basalt-reference-setup  Dev-host only: install basalt-reference's env.tpl and plist, not loaded (the basalt-server deploy loads it)"
 	@echo "  make hooks-test         bun test hooks/ — run after any hook edit"
 	@echo "  make worktree-audit     List stale git worktrees across SourceRoot + IuRoot (read-only)"
 	@echo "  make worktree-prune     Remove the ones that are clean and fully merged into origin's default branch"

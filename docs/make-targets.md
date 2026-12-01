@@ -39,7 +39,7 @@ logs, missing programs and plaintext credentials.
 |-|-|
 | `make devhost-health-setup` / `-check` / `-teardown` | The 300 s composite heartbeat. `-check` runs it once, per-component. |
 | `make mini-apps-setup` / `-restart` / `-teardown` / `-check` / `-test` | The apps page control endpoint (`mini-apps/`, `com.jkrumm.mini-apps`, `127.0.0.1:7797`) and the 120 s idle stop (`com.jkrumm.mini-apps-idle`): start, stop and wake of registry services; `docs/mini-registry.md` §Apps page |
-| `make basalt-reference-setup` | Installs the `com.jkrumm.basalt-reference` plist for basalt-server's reference app on the dev host, never loads it: the basalt-server deploy creates `~/.basalt-reference/current` and loads the label |
+| `make basalt-reference-setup` | On the dev host, writes `~/.basalt-reference/env.tpl` (mode 600, the reference the app's `launch.sh` reads `API_TOKEN` through) and installs the `com.jkrumm.basalt-reference` plist for basalt-server's reference app, never loads it: the basalt-server deploy creates `~/.basalt-reference/current` and loads the label |
 | `make kuma-door-setup` / `-restart` / `-teardown` / `-gen` / `-check` | The Kuma door (`kuma-door/AGENTS.md`): one tailnet port Kuma pulls service health through; `-gen` writes the monitors from the registry |
 | `make drift-check-setup` / `-teardown` | Retires the old drift agent (run by `make setup`); drift is now a daily bounded side job of the heartbeat |
 | `make sudoers-install` / `sudoers-check` | The mini's root commands that need no password (`scripts/sudoers.d/factory-host`); install is the owner's, check is read-only and in the doctor. `docs/global-reference.md` §Root commands without a password |
