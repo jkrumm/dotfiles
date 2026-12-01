@@ -9,7 +9,7 @@
 # system_gib   the share no row covers: repos under 5 GiB, ~/.local rest, swap, snapshots and what du cannot read (Trash, Mail)
 volume: /System/Volumes/Data
 volume_gib: 894
-system_gib: 45
+system_gib: 40
 max_commit_pct: 80
 unknown_gib: 5
 scan_depth: 4
@@ -36,6 +36,7 @@ rows:
   - { path: ~/.local/state/agent-workflows, owner: agent-workflows, cap_gib: 8, class: history, enforced_by: "the owner: no sweep step yet (opencode, review-jobs, artifacts)" }
   - { path: ~/.local/state/basalt-upgrade-rehearsal, owner: basalt-ui, cap_gib: 8, class: build, enforced_by: "the owner: rehearsal trees and tarballs from the upgrade; no sweep step" }
   - { path: ~/.npm, owner: dotfiles, cap_gib: 5, class: cache, enforced_by: "sweep: pkg-caches (_cacache over 3 GB; _npx installs over 7 days old)" }
+  - { path: ~/.bun, owner: dotfiles, cap_gib: 6, class: cache, enforced_by: "sweep: pkg-caches (bun install cache over 5 GB, bun pm cache rm)" }
   - { path: ~/tmp, owner: dotfiles, cap_gib: 8, class: cache, enforced_by: "the owner's scratch" }
   - { path: ~/IuRoot, owner: dotfiles, cap_gib: 46, class: data, enforced_by: "the owner (.archive, clones)" }
   - { path: /opt/homebrew, owner: dotfiles, cap_gib: 30, class: data, enforced_by: "sweep: pkg-caches; Postgres data ~15" }
