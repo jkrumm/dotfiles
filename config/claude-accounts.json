@@ -88,7 +88,7 @@
       "enabled": true,
       "platform": {
         "creditUsd": 100,
-        "cycleDay": 30,
+        "cycleDay": 27,
         "headroomUsd": 2,
         "enabled": true,
         "apiKeyRef": "op://mini/claude-platform/API_KEY_ME2",
