@@ -218,7 +218,10 @@ another repo's plist, not measured to starve).
 
 A job installed by hand and never registered is exactly this FAIL: it turns the detail monitor DOWN until its row lands
 (2026-11-14: `kiri-sample`, `orb.corpus-extend`, `orb.corpus-obs`; 2026-11-15: `orb.site-record`). Register at install time, in the same commit as the
-architecture row.
+architecture row. A job that has to run before its row can land (the hour of use its budget is measured from) is submitted under
+`tmp.<repo>-<name>`: a WARN while loaded, never a FAIL, and removed once read. 2026-12-01 a measurement under
+`com.jkrumm.basalt-reference-measure` turned the detail monitor DOWN; Kuma then reads "No heartbeat in the time window" for what was
+a pushed `down`, so read the heartbeat before it in the monitor's history.
 
 ## Budgets
 

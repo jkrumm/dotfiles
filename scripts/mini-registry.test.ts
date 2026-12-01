@@ -324,6 +324,14 @@ describe("grade", () => {
     expect(g.drift.unknown_jobs).toEqual([])
   })
 
+  test("a loaded tmp. job warns and never fails the check", () => {
+    const g = grade(services, snap({ loaded: [{ pid: 1, status: 0, label: "tmp.dotfiles-measure" }] }))
+    expect(g.drift.unknown_jobs).toEqual([])
+    const f = findings(g.rows, g.drift)
+    expect(f.rc).toBe(2)
+    expect(f.lines.join("\n")).toContain("WARN temporary job loaded: tmp.dotfiles-measure")
+  })
+
   test("a program inside a worktree fails even when the job is registered", () => {
     const wt = plist("com.jkrumm.web", "/bin/bash /home/u/src/repo/.claude/worktrees/factory-1-1/run.sh")
     const g = grade(services, snap({ loaded: [{ pid: null, status: 0, label: "com.jkrumm.web" }], plists: [wt] }))
@@ -609,7 +617,7 @@ describe("run rules", () => {
       "{ name: wt, repo: d, kind: launchd, tier: core, label: com.jkrumm.wt, memory_mib: 50 }")
     const rules = gradeRules(services, snap({ loaded: [{ pid: 1, status: 0, label: "com.jkrumm.wt" }], plists: [plist("com.jkrumm.wt", "/r/.claude/worktrees/x/run.sh")] }))
     expect(rules.failures.map((b) => `${b.service}:${b.rule}`).sort()).toEqual(["colima-x:second-vm", "nobudget:no-budget", "wt:worktree-program"])
-    const f = findings([], { unknown_jobs: [], worktree_jobs: ["com.jkrumm.wt (/r/.claude/worktrees/x/run.sh)"], unknown_installed: [], missing: [], unknown_containers: [], unclaimed_doors: [], disabled: [] }, rules)
+    const f = findings([], { unknown_jobs: [], temp_jobs: [], worktree_jobs: ["com.jkrumm.wt (/r/.claude/worktrees/x/run.sh)"], unknown_installed: [], missing: [], unknown_containers: [], unclaimed_doors: [], disabled: [] }, rules)
     expect(f.lines.filter((l) => l.includes("worktree")).length).toBe(1)
   })
 

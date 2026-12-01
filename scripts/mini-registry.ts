@@ -90,6 +90,8 @@ export type ListedDebt = { repo: string; target: string; rule: string; plan: str
 export type Loaded = { services: Service[]; errors: string[]; listed: ListedDebt[] }
 
 const FAMILY = /^(com\.jkrumm\.|com\.iu\.|ai\.hermes\.|homebrew\.mxcl\.|sh\.brew\.|com\.colima\.)/
+// a hand-started job that is meant to be gone soon (a memory measurement): outside FAMILY so it never fails the check, still named
+const TEMP = /^tmp\./
 const NAME = /^[a-z0-9][a-z0-9.-]*$/
 const BREW = /^(sh\.brew|homebrew\.mxcl)\./
 // the namespace of Apple container ids, beside the Colima profile names of the Docker containers
@@ -587,6 +589,7 @@ export function stateOf(s: Service, snap: Snapshot): { state: State; mib: number
 
 export type Drift = {
   unknown_jobs: string[]
+  temp_jobs: string[]
   worktree_jobs: string[]
   unknown_installed: string[]
   missing: string[]
@@ -615,6 +618,7 @@ export function grade(services: Service[], snap: Snapshot): { rows: Row[]; drift
   const worktree = (path: string) => path.includes("/.claude/worktrees/")
   const drift: Drift = {
     unknown_jobs: snap.loaded.map((r) => r.label).filter((l) => inFamily(l) && !known.has(normalizeLabel(l))).sort(),
+    temp_jobs: snap.loaded.map((r) => r.label).filter((l) => TEMP.test(l)).sort(),
     worktree_jobs: snap.plists.filter((p) => inFamily(p.label) && worktree(p.program) && (snap.loaded.some((r) => r.label === p.label) || p.domain === "system")).map((p) => `${p.label} (${p.program})`).sort(),
     unknown_installed: snap.plists.filter((p) => inFamily(p.label) && !known.has(normalizeLabel(p.label)) && !snap.loaded.some((r) => r.label === p.label)).map((p) => p.label).sort(),
     // a manual compose service has no container while its project is down: that is its normal state, not drift
@@ -752,6 +756,7 @@ export function findings(rows: Row[], drift: Drift, rules?: RuleReport): { lines
   for (const r of rows.filter((r) => r.over)) lines.push(`WARN over budget: ${r.name} ${r.footprint_mib} MiB of ${r.budget_mib}`)
   // leftovers a person must not have to remember: `make mini-prune` lists them, `make mini-prune ARGS=--apply` removes them
   for (const c of drift.unknown_containers) lines.push(`WARN container the registry does not know: ${c} (register it, or make mini-prune)`)
+  for (const l of drift.temp_jobs) lines.push(`WARN temporary job loaded: ${l} (launchctl remove it once it has been read)`)
   for (const d of drift.disabled) lines.push(`WARN disabled but still installed: ${d} (make mini-prune removes the plist)`)
   const failed = lines.some((l) => l.startsWith("FAIL"))
   return { lines, rc: failed ? 1 : lines.length ? 2 : 0 }
@@ -1073,6 +1078,7 @@ export function renderTable(rows: Row[], drift: Drift, services: Service[], rule
   }
   out.push("", "DRIFT")
   section("loaded jobs the registry does not know", drift.unknown_jobs)
+  section("temporary jobs loaded", drift.temp_jobs)
   section("jobs whose program is inside a worktree", drift.worktree_jobs)
   section("installed, not loaded, not registered", drift.unknown_installed)
   section("registry entries with no plist or container", drift.missing)
