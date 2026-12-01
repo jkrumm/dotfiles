@@ -73,21 +73,6 @@ changes via `launcher/battery-limit.sh`, so the pause logic lives in one place).
 
 The managed keys are data in `dotfiles-private/libreget/download.json`; `scripts/libreget-settings.sh` merges only those keys into the app's settings file (the app keeps the rest). It quits and relaunches LibreGet around the write, backs the file up once a day, and `--check` only reads. Standalone, never in `make setup`, and refused on the mini.
 
-## LibreGet mover — `make libreget-mover-setup`
-
-LibreGet downloads to a local folder, never to the HomeLab Samba mount: downloads written there failed on the final rename
-(`Resource busy`, `Input/output error`, empty files) while the same downloads to local disk succeeded. `com.jkrumm.libreget-mover`
-runs `libreget/libreget-mover.sh` under `jobrun` (WatchPaths on the folder, a 300 s backstop, logs in `~/Library/Logs/libreget-mover.{log,err}`).
-Per finished video it skips yt-dlp in-progress names, format-split intermediates, files open by a process and files written in the
-last 60 s. A file moves as a hidden `.<name>.uploading` (no video extension, so the media scanner never sees a half file), is
-checked by size and sha256, is published with `mv -n` and is then deleted locally. A same-stem `.jpg` and yt-dlp's `.info.json` travel with it (an orphan sidecar goes next to its one server video). A name
-taken on the server by the same sha256 drops the local copy; by other content it gets ` (2)`. HomeLab unreachable is one
-`skipped` line and exit 0; any other failure exits 1 and leaves the local file. A lock dir keeps one run at a time.
-
-The paths are data in `dotfiles-private/libreget/mover.conf`; its `local_dir` must equal `default_output_dir` in
-`libreget/download.json` (the lint checks it). `make libreget-mover-test` is the hermetic suite; `make libreget-mover-teardown`
-unloads the agent and leaves the files.
-
 ## Runner mode — `make runner-mode-setup`
 
 The MacBook as a test runner for the software factory: while eligible it stays awake and offers step slots. `com.jkrumm.runner-mode`

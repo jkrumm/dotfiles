@@ -1143,42 +1143,6 @@ libreget-settings: ## MacBook only: merge the LibreGet download settings from do
 		echo "  ✗ libreget-settings refused: LibreGet is MacBook-only (this is the mini)"; exit 1; fi
 	@SECRETS_PRIVATE_REPO="$(SECRETS_PRIVATE_REPO)" bash $(DOTFILES_DIR)/scripts/libreget-settings.sh
 
-# LibreGet mover (MacBook only): finished downloads leave the local folder for the HomeLab over ssh, so no download
-# writes to the Samba mount. The folder is data in dotfiles-private (libreget/mover.conf); setup renders it into the
-# plist's WatchPaths, so no path lands in this repo.
-LIBREGET_MOVER_CONF := $(SECRETS_PRIVATE_REPO)/libreget/mover.conf
-.PHONY: libreget-mover-setup libreget-mover-teardown libreget-mover-test
-libreget-mover-setup: ## MacBook only: install + load the agent that moves finished LibreGet downloads to the HomeLab over ssh
-	@if [ "$$(tr -d '[:space:]' < "$(HOME)/.config/secrets/backend" 2>/dev/null || true)" = "cache" ]; then \
-		echo "  ✗ libreget-mover-setup refused: LibreGet is MacBook-only (this is the mini)"; exit 1; fi
-	@test -f "$(LIBREGET_MOVER_CONF)" || { echo "  ✗ $(LIBREGET_MOVER_CONF) missing (is dotfiles-private checked out?)"; exit 1; }
-	@LOCAL="$$(sed -n 's/^local_dir=//p' "$(LIBREGET_MOVER_CONF)")"; \
-	[ -n "$$LOCAL" ] || { echo "  ✗ local_dir missing in $(LIBREGET_MOVER_CONF)"; exit 1; }; \
-	chmod +x "$(DOTFILES_DIR)/libreget/libreget-mover.sh"; \
-	mkdir -p "$(LAUNCHAGENTS)" "$(HOME)/Library/Logs" "$$LOCAL" || exit 1; \
-	SRC="$(DOTFILES_DIR)/libreget/com.jkrumm.libreget-mover.plist.template"; \
-	DST="$(LAUNCHAGENTS)/com.jkrumm.libreget-mover.plist"; \
-	TMP="$$(mktemp)"; \
-	sed -e "s|__HOME__|$(HOME)|g" -e "s|__DOTFILES_DIR__|$(DOTFILES_DIR)|g" -e "s|__LIBREGET_LOCAL_DIR__|$$LOCAL|g" "$$SRC" > "$$TMP"; \
-	if [ ! -f "$$DST" ] || ! diff -q "$$TMP" "$$DST" >/dev/null 2>&1; then \
-		mv "$$TMP" "$$DST"; \
-		launchctl unload "$$DST" 2>/dev/null || true; \
-		launchctl load "$$DST"; \
-		echo "    ✓ com.jkrumm.libreget-mover (installed + loaded)"; \
-	else \
-		rm "$$TMP"; \
-		echo "    · com.jkrumm.libreget-mover (up to date)"; \
-	fi; \
-	echo "    ↳ local: $$LOCAL · server paths: $(LIBREGET_MOVER_CONF) · log: ~/Library/Logs/libreget-mover.log"
-libreget-mover-teardown: ## MacBook only: unload and remove the LibreGet mover agent (files in the local folder stay)
-	@PLIST="$(LAUNCHAGENTS)/com.jkrumm.libreget-mover.plist"; \
-	launchctl unload "$$PLIST" 2>/dev/null || true; \
-	rm -f "$$PLIST" "$(JOBRUN_STATE_DIR)/com.jkrumm.libreget-mover.json"; \
-	echo "  ✓ libreget-mover torn down (unloaded, plist and jobrun state removed; files in the local folder stay)"
-libreget-mover-test: ## Hermetic suite for libreget/libreget-mover.sh (ssh and lsof stubbed; no network)
-	@shellcheck -S warning $(DOTFILES_DIR)/libreget/libreget-mover.sh $(DOTFILES_DIR)/libreget/libreget-mover.test.sh
-	@/bin/bash $(DOTFILES_DIR)/libreget/libreget-mover.test.sh
-
 # Runner mode (MacBook): stays awake and offers factory step slots when switched on or at home on mains power.
 # docs/macbook.md §Runner mode. The sudo rule is its own target: only the owner can install it (admin via Self Service).
 RUNNER_MODE_LABEL := com.jkrumm.runner-mode
@@ -3518,8 +3482,6 @@ MINI_APPS_IDLE_LABEL := com.jkrumm.mini-apps-idle
 .PHONY: mini-apps-test mini-apps-setup mini-apps-restart mini-apps-teardown mini-apps-check
 # its own line: the long CHECK_SERIAL list is the line every other change edits
 CHECK_SERIAL += mini-apps-test
-# LibreGet mover: hermetic, ssh and lsof stubbed (its own line, like mini-apps-test)
-CHECK_SERIAL += libreget-mover-test
 # runner mode: hermetic, every system tool stubbed
 CHECK_SERIAL += runner-mode-test
 mini-apps-test: ## bun test for the apps page endpoint and the idle stop
@@ -4282,9 +4244,6 @@ help:
 	@echo "                        Add DAYS=N to also pause the daily 80% auto-reset for N days"
 	@echo "  make batt-status      Show the battery charge-limiter status"
 	@echo "  make libreget-settings  MacBook-only: merge the LibreGet download settings from dotfiles-private (quits and relaunches the app)"
-	@echo "  make libreget-mover-setup     MacBook-only: load the agent that moves finished LibreGet downloads to the HomeLab over ssh"
-	@echo "  make libreget-mover-teardown  MacBook-only: unload the LibreGet mover agent (files stay where they are)"
-	@echo "  make libreget-mover-test      Hermetic suite for libreget/libreget-mover.sh (ssh and lsof stubbed)"
 	@echo "  make runner-mode-setup        MacBook-only: runner mode (stay awake, offer factory step slots)"
 	@echo "  make runner-mode-teardown     MacBook-only: unload runner mode and stop its steps VM"
 	@echo "  make runner-mode-test         Hermetic suite for scripts/runner-mode.sh"
