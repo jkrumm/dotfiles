@@ -37,13 +37,14 @@ A new context starts at 1280x720 and `resize` is what sets 1600x1100, so run it 
 
 ```sh
 umask 077                                                    # the file holds a secret
-jq -n --arg o "$ORIGIN" --arg v "$TOKEN" '{cookies:[],origins:[{origin:$o,localStorage:[{name:"token",value:$v}]}]}' > state.json
+export TOKEN                                                 # jq reads it from the environment: argv shows in `ps`
+jq -n --arg o "$ORIGIN" '{cookies:[],origins:[{origin:$o,localStorage:[{name:"token",value:env.TOKEN}]}]}' > state.json
 playwright-cli -s=$S state-load state.json >/dev/null       # echoes only the file name; the origin must match the page's
 rm -f state.json
 playwright-cli -s=$S eval "() => localStorage.getItem('token')?.length"   # proves it landed: a length, never the value
 ```
 
-`$TOKEN` comes from the caller's environment or `$(secrets-run read <ref>)`, never typed into the command. A script file for `playwright-cli --raw -s=$S run-code --filename=seed.js` works the same way (`--raw` drops the echoed code). Never run `localstorage-list|get`, `cookie-list|get`, `state-save` or an `eval` that returns the value, and never put the value in a screenshot name, a report or a `requests` dump: a request header carries it, so read `requests` without `request <n>`/`request-headers`.
+`$ORIGIN` is the scheme and host of the page under test (`http://host:port`), and `token` is the key the app reads. `$TOKEN` comes from the caller's environment or `$(secrets-run read <ref>)`, never typed into the command. A script file for `playwright-cli --raw -s=$S run-code --filename=seed.js` works the same way (`--raw` drops the echoed code). Never run `localstorage-list|get`, `cookie-list|get`, `state-save` or an `eval` that returns the value, and never put the value in a screenshot name, a report or a `requests` dump: a request header carries it, so read `requests` without `request <n>`/`request-headers`.
 
 If `attach` is refused (Chrome was stopped between `ensure` and `attach`), run `shared-chrome ensure` once more and retry; if `ensure` itself fails, say so with the log path it prints and stop. Never launch Chrome another way.
 
