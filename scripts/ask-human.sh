@@ -585,7 +585,7 @@ push_request() {
   # login shell on the MacBook may print before the command runs.
   local out rc=0
   if [[ "$MAC_HOST" == local ]]; then
-    # Already on the MacBook (the MacBook's own keepalive asking for a re-login): no ssh self-loop, run the same
+    # Already on the MacBook (a session there, through ask-human-local.sh): no ssh self-loop, run the same
     # gui-run here. human-queue.sh refuses on the mini, which surfaces below as the usual "no response" (69).
     out="$(bash "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/human-queue.sh" gui-run < "$req_file" 2>/dev/null | tail -n 1)" || rc=$?
   else

@@ -260,7 +260,7 @@ mini|macbook` reaches the other one over ssh.
 
 ```
 claude-relogin me              # log in on this machine behind the scenes, approve in the browser, get a notification
-claude-relogin me --ask        # push an approval dialog to the MacBook; its one click starts the same thing
+claude-relogin me --ask        # wait until the MacBook is in use, then start the same thing; no dialog
 claude-relogin me --visible    # debugging: a Terminal window / core terminal that stays open, no notification
 claude-relogin me --dry-run    # print exactly what would run, run nothing
 ```

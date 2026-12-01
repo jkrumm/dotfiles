@@ -107,7 +107,7 @@ cmd_put() {
   local items=()
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      --into) [[ -n "${2:-}" ]] || bad_usage "--into takes a folder below the inbox"; into="$2"; shift 2 ;;
+      --into) [[ -n "${2:-}" ]] || bad_usage "--into takes a folder: below the inbox, ~/... or /..."; into="$2"; shift 2 ;;
       --help | -h) usage; return 0 ;;
       -*) bad_usage "unknown flag $1 (a file starting with - is written ./-name)" ;;
       *) items+=("$1"); shift ;;

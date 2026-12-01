@@ -724,6 +724,13 @@ assert_eq "...nothing escaped" "no" "$([ -e "$TMP/escape" ] || [ -e "$FH/Inbox/e
 ln -s "$FH/Private" "$FH/Inbox/mini/trap"
 evil "trap/planted" file
 assert_eq "a link already in the inbox is not written through" "126/no" "$FRC/$([ -e "$FH/Private/planted" ] && echo yes || echo no)"
+printf 'vier\n' >"$MINI/send/through.txt"
+mf put send/through.txt --into trap
+assert_eq "--into a link in the inbox is not followed" "126/no" "$MRC/$([ -e "$FH/Private/through.txt" ] && echo yes || echo no)"
+mv "$FH/Inbox" "$FH/Inbox.real" && ln -s "$FH/Downloads" "$FH/Inbox"
+mf put send/aaa-first.txt
+assert_eq "an inbox that is a link takes nothing" "126/no" "$MRC/$([ -e "$FH/Downloads/mini/aaa-first.txt" ] && echo yes || echo no)"
+rm "$FH/Inbox" && mv "$FH/Inbox.real" "$FH/Inbox"
 printf '\nnot a tar' >"$TMP/evil.tar"
 env SSH_ORIGINAL_COMMAND=file-put IUMAC_GATE_HOME="$FH" /bin/bash "$GATE" <"$TMP/evil.tar" >/dev/null 2>&1
 assert_eq "a broken stream fails" "1" "$?"

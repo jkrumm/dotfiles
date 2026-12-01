@@ -14,6 +14,7 @@ friends), the rest under sshd. Runs under /usr/bin/python3 (3.9).
 """
 
 import os
+import shutil
 import stat
 import sys
 import tarfile
@@ -235,18 +236,19 @@ class Serve:
                 raise Stop("exists", "already there, a put never replaces: " + "/".join(parts[: index + 1]))
 
     def target(self, into):
-        """(where, folder) of a put: empty or relative is below the inbox, ~/... or absolute is that folder."""
+        """(where, base, below) of a put: empty or relative is below the inbox, ~/... or absolute is that folder.
+        base is created as named, links followed; every part below it is walked and a link there refuses."""
         if into == "~" or into.startswith("~/") or into.startswith("/"):
-            return "disk", os.path.normpath(self.expand(into))
+            return "disk", os.path.normpath(self.expand(into)), []
         parts = self.relative_parts(into) if into else []
-        return "inbox", os.path.join(self.home, INBOX, *parts)
+        return "inbox", self.home, INBOX.split("/") + parts
 
     def receive(self, stream):
         try:
             into = stream.readline(8192).decode("utf-8").rstrip("\n")
         except UnicodeDecodeError:
             raise Stop("badpath", "not UTF-8")
-        where, folder = self.target(into)
+        where, base, below = self.target(into)
 
         payload = os.path.join(self.stage, "payload")
         os.mkdir(payload, 0o700)
@@ -272,7 +274,7 @@ class Serve:
         if not os.listdir(payload):
             raise Stop("empty", "nothing to put", 1)
         with open(os.path.join(self.stage, "target"), "w", encoding="utf-8") as f:
-            f.write(folder)
+            f.write("\n".join([base] + below))
         self.note("where", where)
 
     @staticmethod
@@ -294,14 +296,22 @@ class Serve:
             raise
         except OSError:
             pass  # another volume, or a filesystem without hard links: an exclusive create
-        with open(staged, "rb") as source:
-            self.write_new(target, source)
+        made = False
+        try:
+            with open(staged, "rb") as source, open(target, "xb") as out:
+                made = True
+                shutil.copyfileobj(source, out, CHUNK)
+        except OSError:
+            # A half-written file would block the retry: a put never replaces.
+            if made:
+                os.unlink(target)
+            raise
         st = os.stat(staged)
         os.utime(target, (st.st_atime, st.st_mtime))
 
     def place(self):
         with open(os.path.join(self.stage, "target"), encoding="utf-8") as f:
-            base = f.read()
+            base, *below = f.read().split("\n")
         entries = list(self.staged(os.path.join(self.stage, "payload")))
         self.bytes = self.files = 0
         try:
@@ -309,6 +319,7 @@ class Serve:
                 os.makedirs(base, exist_ok=True)
             except (FileExistsError, NotADirectoryError):
                 raise Stop("exists", "not a folder, nothing is replaced: " + self.shown(base))
+            base = self.real_dirs(base, below)
             for parts, _staged, is_dir in entries:
                 self.conflict(base, parts, is_dir)
             for parts, staged, is_dir in entries:
