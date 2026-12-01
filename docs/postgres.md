@@ -204,6 +204,12 @@ that apps use: `postgres`, `shared`, `agent_workflows`, `weatherorb`, `weatheror
 | `pg_stat_statements.track` | `top` | a statement inside a function or trigger is timed within its caller, so no time is missed |
 | `pg_stat_statements.track_utility` | off | utility statements (`ALTER ROLE ... PASSWORD`) are stored with their literals; a slow DDL or `VACUUM` is therefore not counted |
 
+**The restart that loaded it:** 2026-12-01 17:55 CET, one-minute load 23.8. The five clients of `CLIENT_LABELS` were
+stopped, `pg_ctl -m fast stop`, the brew label kickstarted, the clients started: Postgres answered again after 1 s, and the
+whole window with the clients and the factory's `/health` took 5 s. The deploy locks of software-factory, agent-workflows and
+argo were held so that no deploy met a stopped database. The queue was not drained and stayed `run`: a lead's token may not
+set it, and a stopped factory admits nothing.
+
 The library loads at server start only: a change to `shared_preload_libraries` or `.max` is pending until a restart (the
 sequence of *Revert signal* below).
 
