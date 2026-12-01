@@ -191,6 +191,35 @@ nightly dump is proven. Both held on 2026-11-21.
   since the cutover; recovery is the nightly dump (`docs/recovery-drill.md`). `make pg-rollback-drill`
   and `make pg-cutover` need the old container and Athena's data directory and no longer run.
 
+## Statement statistics
+
+`pg_stat_statements` is preloaded (`shared_preload_libraries` in `cluster.yaml`, with `compute_query_id auto`), so every
+statement of every database is counted and timed. The extension, which gives a database the view, is declared in the databases
+that apps use: `postgres`, `shared`, `agent_workflows`, `weatherorb`, `weatherorb_dbos` and `fpp`. `athena` (retired),
+`spike_s1` and `weatherorb_accounts_test` have none; their statements are still counted. The VPS server takes the same later.
+
+| Setting | Value | Why |
+|-|-|-|
+| `pg_stat_statements.max` | 10000 | above the default 5000: agent_workflows has a schema per tenant, so one statement is many entries |
+| `pg_stat_statements.track` | `top` | a statement inside a function or trigger is timed within its caller, so no time is missed |
+| `pg_stat_statements.track_utility` | off | utility statements (`ALTER ROLE ... PASSWORD`) are stored with their literals; a slow DDL or `VACUUM` is therefore not counted |
+
+The library loads at server start only: a change to `shared_preload_libraries` or `.max` is pending until a restart (the
+sequence of *Revert signal* below).
+
+**Reading it:** `make pg-top-statements` (`scripts/pg-top-statements.ts`, reads only) prints per declared database the three
+statements with the most total execution time, one tab-separated line each: database, query id, calls, total ms, mean ms, the
+normalized statement cut to 200 characters. Comments, and any literal the server did not replace, are removed before printing.
+Exit 2 when the server cannot be read.
+
+The view has no time axis, so each run keeps the day's first copy of the counters (no statement text) in
+`~/.local/state/pg-statements/` and subtracts the newest copy at least 6.5 days old; older copies are deleted. Without one,
+the counters count since they started (stderr says which window it printed). Nothing is reset, so other readers of the view
+keep their data. The window is a week only when the finder ran about a week ago.
+
+For one statement by hand, in any database with the extension:
+`SELECT calls, total_exec_time, mean_exec_time, rows, query FROM pg_stat_statements WHERE queryid = <id>;`
+
 ## Settings
 
 Sized for a 32 GiB host shared with every agent, about 60 clients: `max_connections` 100,

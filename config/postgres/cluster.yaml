@@ -48,6 +48,16 @@ server:
     password_encryption: scram-sha-256
     TimeZone: Europe/Berlin
     log_timezone: Europe/Berlin
+    # Statement statistics (`make pg-top-statements`, docs/postgres.md §Statement statistics). The library
+    # loads at server start only: a change to it or to `.max` waits for a restart.
+    shared_preload_libraries: pg_stat_statements
+    compute_query_id: auto
+    # Above the default 5000: agent_workflows has one schema per tenant, so one statement is many entries.
+    pg_stat_statements.max: "10000"
+    # A statement inside a function or trigger is timed within the statement that called it, so `top` misses no time.
+    pg_stat_statements.track: top
+    # Utility statements (ALTER ROLE ... PASSWORD, SET) are stored with their literals, so they are not tracked.
+    pg_stat_statements.track_utility: "off"
   # pg_hba.conf, first match wins. TCP is password-only; peer maps the OS user
   # to the app roles named in `ident`.
   hba:
@@ -143,6 +153,7 @@ databases:
       modelpick: [CONNECT, CREATE]
       umami: [CONNECT]
     extensions:
+      pg_stat_statements: { schema: public }
       pgcrypto: { schema: umami }
     schemas:
       argo: { owner: "${USER}", privileges: { argo: [USAGE, CREATE] } }
@@ -173,6 +184,8 @@ databases:
       factory_ro: [CONNECT]
       usage: [CONNECT]
       usage_ro: [CONNECT]
+    extensions:
+      pg_stat_statements: { schema: public }
     # The timeouts are the backstop for a client that sets none; a client's startup parameter or SET wins.
     # What each is sized by: docs/postgres.md §Role timeouts.
     role_settings:
@@ -202,6 +215,8 @@ databases:
     privileges:
       PUBLIC: [TEMPORARY]
       argo_agw_ro: [CONNECT]
+    extensions:
+      pg_stat_statements: { schema: public }
     # 120 s is the longest limit an agw pool sets for itself (the journal's).
     role_settings:
       agent_workflows: { statement_timeout: 2min, idle_in_transaction_session_timeout: 60s }
@@ -240,6 +255,7 @@ databases:
     privileges:
       PUBLIC: [CONNECT, TEMPORARY]
     extensions:
+      pg_stat_statements: { schema: public }
       postgis: { schema: public }
       pg_trgm: { schema: public }
     schemas:
@@ -249,12 +265,16 @@ databases:
     locale: { provider: libc, locale: en_US.UTF-8 }
     privileges:
       PUBLIC: [CONNECT, TEMPORARY]
+    extensions:
+      pg_stat_statements: { schema: public }
     schemas:
       dbos: { owner: weatherorb_owner }
   # free-planning-poker v9's database (fpp-next.test), owned by its app role. PUBLIC gets no CONNECT, so only fpp and the superuser reach it.
   fpp:
     owner: fpp
     locale: { provider: libc, locale: en_US.UTF-8 }
+    extensions:
+      pg_stat_statements: { schema: public }
 
   weatherorb_accounts_test:
     owner: ${USER}

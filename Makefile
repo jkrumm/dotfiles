@@ -2304,7 +2304,7 @@ _colima-supervise:
 # The mini's one Postgres, as code: config/postgres/cluster.yaml, docs/postgres.md.
 # PG_ARGS passes flags through (`PG_ARGS="--port 5433"` before the cutover).
 PG_ARGS ?=
-.PHONY: pg-plan pg-apply pg-fresh-build pg-rollback-drill pg-cutover pg-process-type pg-process-type-test
+.PHONY: pg-plan pg-apply pg-top-statements pg-fresh-build pg-rollback-drill pg-cutover pg-process-type pg-process-type-test
 pg-process-type: ## Pin ProcessType Interactive in Postgres's brew plist (brew rewrites it on restart/upgrade; file only, never reloads)
 	@bash $(DOTFILES_DIR)/scripts/pg-process-type.sh converge
 
@@ -2317,6 +2317,9 @@ pg-plan: ## What pg-apply would change on the one Postgres (no secrets shown)
 
 pg-apply: ## Converge the one Postgres onto config/postgres/cluster.yaml (idempotent)
 	@bun $(DOTFILES_DIR)/scripts/pg-cluster.ts apply $(PG_ARGS)
+
+pg-top-statements: ## The three slowest statements per database over the last week, from pg_stat_statements (reads only)
+	@bun $(DOTFILES_DIR)/scripts/pg-top-statements.ts
 
 pg-fresh-build: ## Prove the declaration: a scratch cluster from it plus a restore of every database equals the live ones
 	@$(DOTFILES_DIR)/scripts/pg-cutover.sh fresh-build
@@ -4193,6 +4196,7 @@ help:
 	@echo "  make colima-status   Show service + VM status"
 	@echo "  make pg-plan         What pg-apply would change on the one Postgres (PG_ARGS passes flags)"
 	@echo "  make pg-apply        Converge the one Postgres onto config/postgres/cluster.yaml"
+	@echo "  make pg-top-statements  The three slowest statements per database over the last week"
 	@echo "  make pg-process-type Pin ProcessType Interactive in Postgres's brew plist (file only; the reload is docs/postgres.md)"
 	@echo "  make pg-fresh-build  Prove the declaration: scratch cluster + restore of every database equals live"
 	@echo "  make pg-rollback-drill  Cutover's switch with an injected failure (detached, drains the queue)"
