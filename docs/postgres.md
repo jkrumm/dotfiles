@@ -311,9 +311,10 @@ and its nine launchd jobs are disabled while V2 is built. Two signals move it ba
   go back to **1 GB** first, not straight to 2 GB.
 
 Either way: edit `shared_buffers` in `config/postgres/cluster.yaml`, `make pg-apply` (reports it
-pending), then one detached restart on the pattern of `scripts/pg-cutover.sh`: drain the factory's queue
-(`factory queue set drain`), stop its clients (`CLIENT_LABELS`), `pg_ctl -m fast stop`, kickstart the brew
-label, start the clients, `factory queue set run`. Never `launchctl kickstart -k` (a smart shutdown).
+pending), then one detached restart on the pattern of `scripts/pg-cutover.sh`, run by the owner or the
+orchestrator: they run `factory queue set drain`, stop the clients (`CLIENT_LABELS`), `pg_ctl -m fast stop`,
+kickstart the brew label, start the clients, then `factory queue set run`. A lead does not run it: it raises
+a Decision or defers until the orchestrator has drained the queue. Never `launchctl kickstart -k` (a smart shutdown).
 
 ## Process type
 
@@ -336,11 +337,12 @@ After a `brew services restart` (or an upgrade) that rewrote the file, run `make
 reload is the only way, `taskpolicy` on the running postmaster did not change its priority.
 
 **The reload is a host-lane step** (it stops the server every client waits on): only when the one-minute load is under 24
-(`uptime`), detached, on the pattern of `scripts/pg-cutover.sh` and of the `shared_buffers` restart in *Revert signal*:
-`factory queue set drain`; stop the clients (`CLIENT_LABELS` in `scripts/pg-cutover.sh`); `pg_ctl -m fast stop`;
+(`uptime`), detached, on the pattern of `scripts/pg-cutover.sh` and of the `shared_buffers` restart in *Revert signal*,
+run by the owner or the orchestrator: `factory queue set drain`; stop the clients (`CLIENT_LABELS` in `scripts/pg-cutover.sh`); `pg_ctl -m fast stop`;
 `launchctl bootout gui/$(id -u)/sh.brew.postgresql@18` and wait until `launchctl print` no longer finds it;
 `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/sh.brew.postgresql@18.plist`; wait for `pg_isready`; start the clients;
-`factory queue set run`. Never `launchctl kickstart -k` (a smart shutdown). The 2026-11-14 hand run took 77 s.
+`factory queue set run`. Never `launchctl kickstart -k` (a smart shutdown). The 2026-11-14 hand run took 77 s. A lead does not run this reload: it raises a Decision or
+defers until the orchestrator has drained the queue.
 
 Check: `ps -o pri= -p $(head -1 /opt/homebrew/var/postgresql@18/postmaster.pid)` and one backend
 (`ps -axo pri=,command= | grep 'postgres: '`) print 31, like `ps -o pri= -p $$` in a terminal.
