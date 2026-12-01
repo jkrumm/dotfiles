@@ -2,7 +2,8 @@
 // The mini's one Postgres as code: config/postgres/cluster.yaml is the declaration,
 // this tool converges a server onto it and proves copies. docs/postgres.md.
 //
-//   (every verb: --port N, and --socket-dir DIR --data-dir DIR to point it at a scratch cluster)
+//   (every verb: --config FILE for another server's declaration (default config/postgres/cluster.yaml),
+//    --port N, and --socket-dir DIR --data-dir DIR to point it at a scratch cluster)
 //   pg-cluster plan     [--port N] [--address] [--no-schemas]   what apply would do (no secrets shown)
 //   pg-cluster apply    [--port N] [--address] [--no-schemas]   converge; exit 1 on a failed statement
 //       --no-schemas: roles, databases and their privileges and settings only, the state a restore
@@ -22,16 +23,23 @@
 // Passwords are 1Password refs resolved through `secrets-run read`; a plaintext never reaches
 // the server or argv: apply sends a SCRAM verifier it computed, and skips a role whose
 // stored verifier already matches.
+//
+// A declaration with `server.managed: container` is a Postgres in a container on another host: plan,
+// apply and snapshot reach it through an ssh forward (server.tunnel) from a 0700 socket here, and no
+// data directory, brew service, address or client-auth file is touched. docs/postgres.md §A second server.
 
 import { SQL } from "bun"
 import { createHash, createHmac, pbkdf2Sync, randomBytes } from "node:crypto"
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { homedir, userInfo } from "node:os"
-import { join } from "node:path"
+import { basename, join } from "node:path"
 
 const CONFIG = join(import.meta.dir, "..", "config", "postgres", "cluster.yaml")
 const PG_BIN = "/opt/homebrew/opt/postgresql@18/bin"
 const IDENT = /^[a-z_][a-z0-9_]*$/
+const OP_REF = /^op:\/\/[^/]+\/[^/]+\/[^/]+$/
+// an ssh alias or a forward's target: one token that cannot be read as an option
+const HOSTNAME = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/
 
 // ---------------------------------------------------------------- declaration
 
@@ -49,8 +57,15 @@ export type DbDecl = {
   default_privileges?: DefaultPriv[]
 }
 export type RoleDecl = { password: string; connection_limit?: number }
+export type Tunnel = { ssh: string; address: string; port?: string }
 export type Decl = {
   server: {
+    // "container": a Postgres in a container on another host. service, data_dir, address, hba and
+    // ident belong to the host-managed server only; password, restart and tunnel to the container.
+    managed?: "container"
+    password?: string
+    restart?: string
+    tunnel?: Tunnel
     service: string
     data_dir: string
     superuser: string
@@ -78,9 +93,48 @@ export function expand(text: string, env: { HOME: string; USER: string }): strin
   return text.replaceAll("${HOME}", env.HOME).replaceAll("${USER}", env.USER)
 }
 
-export function loadDecl(text: string, env = { HOME: homedir(), USER: userInfo().username }): Decl {
-  const d = Bun.YAML.parse(expand(text, env)) as Decl
+// `vars:` names values that must not be written into a public file: ${NAME} in the declaration is
+// replaced by what its op:// ref reads. The error names the ref, never the value.
+function expandVars(text: string, resolve: (ref: string) => string | undefined): string {
+  if (!/^vars:/m.test(text)) return text
+  const { vars = {} } = Bun.YAML.parse(text.replace(/\$\{[A-Za-z_][A-Za-z0-9_]*\}/g, "x")) as { vars?: Record<string, string> }
+  for (const [name, ref] of Object.entries(vars)) {
+    if (!OP_REF.test(ref)) throw new Error(`vars.${name}: not an op:// ref`)
+    const value = resolve(ref)
+    if (value === undefined) throw new Error(`vars.${name}: ${ref} is not in the secrets cache`)
+    if (!/^[A-Za-z0-9_.-]+$/.test(value)) throw new Error(`vars.${name}: ${ref} is not a plain name`)
+    text = text.replaceAll(`\${${name}}`, () => value)
+  }
+  return text
+}
+
+function checkServer(s: Decl["server"], errors: string[]) {
+  const container = s.managed === "container"
+  if (s.managed !== undefined && !container) errors.push(`server.managed: ${s.managed} is not "container"`)
+  for (const k of ["password", "restart", "tunnel"] as const) if (!container && s[k] !== undefined) errors.push(`server.${k}: only for managed: container`)
+  if (!container) return
+  for (const k of ["service", "data_dir", "address", "hba", "ident"] as const) if (s[k] !== undefined) errors.push(`server.${k}: not for a container server`)
+  if (Object.keys(s.settings ?? {}).some((k) => k.toLowerCase() === "unix_socket_directories")) errors.push("server.settings.unix_socket_directories: not for a container server")
+  if (!s.restart) errors.push("server.restart: the command that restarts the container is missing")
+  if (s.password !== undefined && !OP_REF.test(s.password)) errors.push("server.password: not an op:// ref")
+  if (!s.tunnel) return
+  if (!s.password) errors.push("server.password: a tunnelled login needs the superuser's op:// ref")
+  if (!HOSTNAME.test(s.tunnel.ssh ?? "")) errors.push("server.tunnel.ssh: not an ssh host alias")
+  if (!s.tunnel.address) errors.push("server.tunnel.address: the command that prints the container's address is missing")
+}
+
+export function loadDecl(text: string, env = { HOME: homedir(), USER: userInfo().username }, resolve = secret, name = "cluster.yaml"): Decl {
+  const d = Bun.YAML.parse(expandVars(expand(text, env), resolve)) as Decl
   const errors: string[] = []
+  checkServer(d.server, errors)
+  if (d.server.managed === "container") {
+    d.server.settings ??= {}
+    d.server.address = {}
+    d.server.hba = []
+    d.server.ident = []
+  }
+  // apply would strip the attributes of a superuser declared as an app role
+  if (d.roles[d.server.superuser]) errors.push(`role ${d.server.superuser}: the superuser is not declared under roles`)
   const role = (r: string, where: string) => {
     if (r === "PUBLIC" || r === "pg_database_owner" || r === d.server.superuser) return
     if (!d.roles[r]) errors.push(`${where}: role ${r} is not declared`)
@@ -90,7 +144,7 @@ export function loadDecl(text: string, env = { HOME: homedir(), USER: userInfo()
   }
   for (const [name, r] of Object.entries(d.roles)) {
     if (!IDENT.test(name)) errors.push(`role ${name}: not a plain identifier`)
-    if (r.password !== "none" && !/^op:\/\/[^/]+\/[^/]+\/[^/]+$/.test(r.password)) errors.push(`role ${name}: password is neither none nor an op:// ref`)
+    if (r.password !== "none" && !OP_REF.test(r.password)) errors.push(`role ${name}: password is neither none nor an op:// ref`)
   }
   const refs = Object.values(d.roles).map((r) => r.password).filter((p) => p !== "none")
   for (const p of new Set(refs)) if (refs.filter((x) => x === p).length > 1) errors.push(`password ${p} is shared by two roles`)
@@ -110,7 +164,7 @@ export function loadDecl(text: string, env = { HOME: homedir(), USER: userInfo()
       else privs(dp.grant, dp.on, `default privileges in ${name}`)
     }
   }
-  if (errors.length) throw new Error(`cluster.yaml:\n  ${errors.join("\n  ")}`)
+  if (errors.length) throw new Error(`${name}:\n  ${errors.join("\n  ")}`)
   return d
 }
 
@@ -154,6 +208,8 @@ export type State = {
   databases: Record<string, DbState>
   auto_conf: Record<string, string> // lower-cased name -> value from postgresql.auto.conf
   running: Record<string, string> // lower-cased name -> current_setting
+  postmaster?: string[] // settings that need a restart (read for a container server)
+  restart_pending?: string[] // written to the config files, waiting for that restart (same)
 }
 
 const PROVIDER: Record<string, string> = { c: "libc", i: "icu", b: "builtin" }
@@ -187,7 +243,7 @@ export type Conn = { host: string; port: number; user: string; password?: string
 
 export function connect(c: Conn, database: string): SQL {
   const base = { username: c.user, database, max: 1, idleTimeout: 30, connectionTimeout: 15 }
-  if (c.host.startsWith("/")) return new SQL({ ...base, path: join(c.host, `.s.PGSQL.${c.port}`) } as never)
+  if (c.host.startsWith("/")) return new SQL({ ...base, path: join(c.host, `.s.PGSQL.${c.port}`), ...(c.password ? { password: c.password } : {}) } as never)
   return new SQL({ ...base, hostname: c.host, port: c.port, password: c.password } as never)
 }
 
@@ -219,7 +275,14 @@ async function readDb(sql: SQL): Promise<Omit<DbState, "owner" | "provider" | "c
   return { schemas, extensions, default_privileges }
 }
 
-export async function readState(c: Conn, dataDir: string | null, dbs: string[] | "all"): Promise<State> {
+// pg_file_settings reads the files as they are now, so this is exact before any reload.
+async function restartPending(sql: SQL): Promise<string[]> {
+  const rows = await sql`SELECT DISTINCT lower(name) AS name FROM pg_file_settings WHERE error = 'setting could not be applied' ORDER BY 1`
+  return rows.map((r: { name: string }) => r.name)
+}
+
+// container: the data directory is inside the container, so postgresql.auto.conf is read through SQL.
+export async function readState(c: Conn, dataDir: string | null, dbs: string[] | "all", container = false): Promise<State> {
   const sql = connect(c, "postgres")
   try {
     const roles: State["roles"] = {}
@@ -259,7 +322,10 @@ export async function readState(c: Conn, dataDir: string | null, dbs: string[] |
     }
     const autoPath = dataDir ? join(dataDir, "postgresql.auto.conf") : null
     const auto_conf = autoPath && existsSync(autoPath) ? parseAutoConf(readFileSync(autoPath, "utf8")) : {}
-    return { roles, databases, auto_conf, running }
+    if (!container) return { roles, databases, auto_conf, running }
+    const [{ conf }] = await sql`SELECT pg_read_file('postgresql.auto.conf', true) AS conf`
+    const postmaster = (await sql`SELECT lower(name) AS name FROM pg_settings WHERE context = 'postmaster'`).map((r: { name: string }) => r.name)
+    return { roles, databases, auto_conf: parseAutoConf(conf ?? ""), running, postmaster, restart_pending: await restartPending(sql) }
   } finally {
     await sql.close()
   }
@@ -314,6 +380,13 @@ export function converge(d: Decl, s: State, passwords: Record<string, string | u
   // server settings: ALTER SYSTEM writes postgresql.auto.conf; compare against that file
   const settings = { ...d.server.settings, ...(o.address ? d.server.address : {}) }
   for (const [k, v] of Object.entries(settings)) if (!sameSetting(k, s.auto_conf[k.toLowerCase()], v)) at("postgres", `ALTER SYSTEM SET ${k} = ${settingLiteral(k, v)}`, { outside_tx: true })
+  if (d.server.managed === "container") {
+    const planned = Object.entries(settings)
+      .map(([k, v]) => [k.toLowerCase(), v])
+      .filter(([k, v]) => s.postmaster?.includes(k) && !sameSetting(k, s.auto_conf[k], v) && s.running[k] !== v)
+      .map(([k]) => k)
+    p.restart = [...new Set([...(s.restart_pending ?? []), ...planned])].sort()
+  }
   if (!o.address) for (const [k, v] of Object.entries(d.server.address)) if (!sameSetting(k, s.auto_conf[k.toLowerCase()] ?? s.running[k.toLowerCase()], v)) p.drift.push(`address setting ${k} is not ${v} yet (applied by the cutover: pg-apply --address)`)
 
   // client auth files: only with the address, they change who can log in over TCP
@@ -322,7 +395,7 @@ export function converge(d: Decl, s: State, passwords: Record<string, string | u
   if (o.address) {
     if (o.hbaNow !== hba) p.files.push({ path: o.hbaPath, content: hba })
     if (o.identNow !== ident) p.files.push({ path: o.identPath, content: ident })
-  } else if (o.hbaNow !== hba || o.identNow !== ident) p.drift.push("pg_hba.conf / pg_ident.conf differ from the declaration (applied by the cutover: pg-apply --address)")
+  } else if (d.server.managed !== "container" && (o.hbaNow !== hba || o.identNow !== ident)) p.drift.push("pg_hba.conf / pg_ident.conf differ from the declaration (applied by the cutover: pg-apply --address)")
 
   // roles
   for (const [name, r] of Object.entries(d.roles)) {
@@ -537,6 +610,50 @@ export async function copy({ src, srcDb, dst, dstDb, keepDir, live }: CopyArgs):
   }
 }
 
+// ---------------------------------------------------------------- the forward to a container server
+
+const SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=30", "-o", "ControlMaster=no", "-o", "ControlPath=none"]
+
+// A unix socket here (0700 directory) forwarded to the container's address as the remote host sees it:
+// no port opens on either side, and the SQL client talks to it like to a local server. The remote
+// `cat` holds the session open and ends with our stdin, so the forward never outlives this process.
+export async function openTunnel(t: Tunnel): Promise<{ dir: string; port: number; close: () => void }> {
+  const port = Number(t.port ?? "5432")
+  const lookup = Bun.spawnSync([...SSH, "--", t.ssh, t.address], { stdin: "ignore", stdout: "pipe", stderr: "inherit" })
+  const address = lookup.stdout.toString().trim()
+  if (lookup.exitCode !== 0) throw new Error(`tunnel: "${t.address}" on ${t.ssh} exited ${lookup.exitCode}`)
+  if (!HOSTNAME.test(address)) throw new Error(`tunnel: "${t.address}" on ${t.ssh} did not print one address`)
+  // /tmp, not TMPDIR: a unix socket path holds about 100 characters
+  const dir = mkdtempSync("/tmp/pg-cluster-")
+  const child = Bun.spawn([...SSH, "-o", "ExitOnForwardFailure=yes", "-L", `${join(dir, `.s.PGSQL.${port}`)}:${address}:${port}`, "--", t.ssh, "echo ready; exec cat"], { stdin: "pipe", stdout: "pipe", stderr: "inherit" })
+  const close = () => { child.kill(); rmSync(dir, { recursive: true, force: true }) }
+  process.once("exit", close)
+  const reader = child.stdout.getReader()
+  let said = ""
+  while (!said.includes("ready")) {
+    const { value, done } = await reader.read()
+    if (done) { close(); throw new Error(`tunnel: ssh ${t.ssh} ended before the forward was up`) }
+    said += new TextDecoder().decode(value)
+  }
+  reader.releaseLock()
+  return { dir, port, close }
+}
+
+// Where the superuser logs in. A container declaration never falls back to this machine's socket:
+// it takes its tunnel, or the socket directory (snapshot: --host) the caller names.
+async function target(decl: Decl, one: (k: string, dflt?: string) => string | undefined, direct: string | undefined): Promise<{ su: Conn; close: () => void }> {
+  const user = decl.server.superuser
+  if (decl.server.managed !== "container") return { su: { host: one("socket-dir", "/tmp")!, port: Number(one("port", decl.server.address.port)), user }, close: () => {} }
+  const ref = decl.server.password
+  const password = ref ? secret(ref) : undefined
+  if (ref && password === undefined) throw new Error(`${ref} is not in the secrets cache`)
+  if (direct) return { su: { host: direct, port: Number(one("port", decl.server.tunnel?.port ?? "5432")), user, password }, close: () => {} }
+  if (!decl.server.tunnel) throw new Error("a container server needs server.tunnel in its declaration, or --socket-dir")
+  if (one("port") !== undefined) throw new Error("--port goes with --socket-dir; the tunnel's port is server.tunnel.port")
+  const t = await openTunnel(decl.server.tunnel)
+  return { su: { host: t.dir, port: t.port, user, password }, close: t.close }
+}
+
 // ---------------------------------------------------------------- CLI
 
 export function parseArgs(argv: string[]) {
@@ -560,15 +677,32 @@ function secret(ref: string): string | undefined {
 
 async function main() {
   const { cmd, one, flags } = parseArgs(process.argv.slice(2))
-  const decl = loadDecl(readFileSync(one("config", CONFIG)!, "utf8"))
-  const port = Number(one("port", decl.server.address.port))
+  if (!["plan", "apply", "snapshot", "copy"].includes(cmd)) {
+    console.error("usage: pg-cluster plan|apply|snapshot|copy (see the header of scripts/pg-cluster.ts)")
+    process.exit(2)
+  }
+  const config = one("config", CONFIG)!
+  const decl = loadDecl(readFileSync(config, "utf8"), undefined, secret, basename(config))
+  const container = decl.server.managed === "container"
+  if (container && cmd === "copy") throw new Error("copy is for the host-managed server; a container server takes plan, apply and snapshot")
+  if (container && (flags.address !== undefined || flags["data-dir"] !== undefined)) throw new Error("--address and --data-dir are for the host-managed server")
   // --socket-dir / --data-dir point the tool at a scratch cluster (the rehearsal's fresh build)
-  const su: Conn = { host: one("socket-dir", "/tmp")!, port, user: decl.server.superuser }
-  const dataDir = one("data-dir", decl.server.data_dir)!
+  const { su, close } = await target(decl, one, one("socket-dir") ?? (cmd === "snapshot" ? one("host") : undefined))
+  try {
+    await verb({ cmd, one, flags }, decl, su)
+  } finally {
+    close()
+  }
+}
+
+async function verb({ cmd, one, flags }: Pick<ReturnType<typeof parseArgs>, "cmd" | "one" | "flags">, decl: Decl, su: Conn) {
+  const container = decl.server.managed === "container"
+  const port = su.port
+  const dataDir = container ? "" : one("data-dir", decl.server.data_dir)!
 
   if (cmd === "plan" || cmd === "apply") {
     const address = flags.address !== undefined
-    const state = await readState(su, dataDir, Object.keys(decl.databases))
+    const state = await readState(su, container ? null : dataDir, Object.keys(decl.databases), container)
     const passwords: Record<string, string | undefined> = {}
     for (const [name, r] of Object.entries(decl.roles)) if (r.password !== "none") passwords[name] = secret(r.password)
     const hbaPath = join(dataDir, "pg_hba.conf")
@@ -578,10 +712,12 @@ async function main() {
     for (const st of plan.statements) console.log(`${cmd === "plan" ? "would run" : "run"} [${st.db}] ${st.shown ?? st.sql}`)
     for (const f of plan.files) console.log(`${cmd === "plan" ? "would write" : "write"} ${f.path}`)
     for (const dr of plan.drift) console.log(`drift: ${dr}`)
+    const restartLine = (names: string[]) => `restart pending for: ${names.join(", ")} (restart the container: ${decl.server.restart})`
     // a role whose secret is missing would be left without its password: never "in sync", and apply fails
     const missing = plan.drift.filter((d) => d.includes("is not in the secrets cache")).length
     if (cmd === "plan") {
       const pending = plan.statements.length + plan.files.length + missing
+      if (plan.restart.length) console.log(restartLine(plan.restart))
       console.log(pending === 0 ? "plan: in sync" : `plan: ${plan.statements.length} statements, ${plan.files.length} files, ${missing} missing secrets`)
       return
     }
@@ -606,7 +742,9 @@ async function main() {
           throw new Error(`hba/ident rejected, previous files restored: ${JSON.stringify(bad)}`)
         }
       }
-      const pending = await pg`SELECT name FROM pg_settings WHERE pending_restart`
+      const pending = container ? [] : await pg`SELECT name FROM pg_settings WHERE pending_restart`
+      const waiting = container ? await restartPending(pg) : []
+      if (waiting.length) console.log(restartLine(waiting))
       if (pending.length) console.log(`restart pending for: ${pending.map((r: { name: string }) => r.name).join(", ")} (brew services restart ${decl.server.service}, or the cutover)`)
     } finally {
       for (const s of byDb.values()) await s.close()
@@ -619,7 +757,9 @@ async function main() {
   if (cmd === "snapshot") {
     const host = one("host", su.host)!
     const ref = one("password-ref")
-    const c: Conn = { host, port, user: one("user", decl.server.superuser)!, password: ref ? secret(ref) : undefined }
+    const user = one("user", decl.server.superuser)!
+    // the declaration's password is the superuser's: another --user never gets it
+    const c: Conn = { host, port, user, password: ref ? secret(ref) : user === decl.server.superuser ? su.password : undefined }
     console.log(JSON.stringify(await snapshot(c, flags.db ?? "all"), null, 2))
     return
   }
@@ -636,9 +776,6 @@ async function main() {
     console.log(JSON.stringify(report, null, 2))
     process.exit(ok ? 0 : 1)
   }
-
-  console.error("usage: pg-cluster plan|apply|snapshot|copy (see the header of scripts/pg-cluster.ts)")
-  process.exit(2)
 }
 
 if (import.meta.main) main().catch((e) => { console.error(`pg-cluster: ${(e as Error).message}`); process.exit(1) })

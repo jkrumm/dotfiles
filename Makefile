@@ -2302,7 +2302,8 @@ _colima-supervise:
 	fi
 
 # The mini's one Postgres, as code: config/postgres/cluster.yaml, docs/postgres.md.
-# PG_ARGS passes flags through (`PG_ARGS="--port 5433"` before the cutover).
+# PG_ARGS passes flags through (`PG_ARGS="--port 5433"` before the cutover; `--config FILE` for
+# another server's declaration, docs/postgres.md §A second server).
 PG_ARGS ?=
 .PHONY: pg-plan pg-apply pg-top-statements pg-fresh-build pg-rollback-drill pg-cutover pg-process-type pg-process-type-test
 pg-process-type: ## Pin ProcessType Interactive in Postgres's brew plist (brew rewrites it on restart/upgrade; file only, never reloads)

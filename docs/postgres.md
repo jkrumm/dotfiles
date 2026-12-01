@@ -39,6 +39,68 @@ Rules the loader enforces: every role in a grant is declared, a password is an `
 `none`, no two roles share a ref, privileges are real privileges of their object type. Rules by
 convention: one role per app, least privilege, no app logs in as the superuser.
 
+## A second server (a container on another host)
+
+The same tool converges another Postgres from that server's own declaration, kept in the repo that owns
+its apps. This repo holds no second declaration.
+
+```bash
+make pg-plan PG_ARGS="--config /path/to/cluster.yaml"    # compare with the live server, change nothing
+make pg-apply PG_ARGS="--config /path/to/cluster.yaml"   # converge
+bun scripts/pg-cluster.ts snapshot --config /path/to/cluster.yaml
+```
+
+Give an absolute path: a relative one is read against the directory the command runs in.
+
+```yaml
+vars:                       # ${NAME} below, read through secrets-run: names a public file must not hold
+  SUPERUSER: op://<vault>/<item>/<field>
+server:
+  managed: container
+  superuser: ${SUPERUSER}
+  password: op://<vault>/<item>/<field>   # the superuser's
+  restart: <the make command that restarts the container>   # printed, never run
+  tunnel:
+    ssh: vps                # ssh alias of the container's host
+    address: <command run there that prints the container's address and nothing else>
+    port: "5432"            # optional
+  settings: {}
+roles: {}                   # as in config/postgres/cluster.yaml
+databases: {}
+```
+
+**How it connects.** Two ssh sessions per run (both with `BatchMode`, no shared control socket):
+
+```bash
+ssh -- vps '<server.tunnel.address>'
+ssh -o ExitOnForwardFailure=yes -L /tmp/pg-cluster-XXXXXX/.s.PGSQL.5432:<address>:5432 -- vps 'echo ready; exec cat'
+```
+
+The second forwards a unix socket in a new 0700 directory on the mini to the container's address on its
+host's Docker network, so the host publishes no port. The remote `cat` ends with the tool's stdin, so
+the forward does not outlive the run. Over that socket the tool logs in as the superuser with the
+password from `server.password`; it is never in argv or output, and role passwords still travel as
+SCRAM verifiers. The address is looked up each run because a recreated container gets a new one, and
+the command lives with the declaration so that Docker is called only through that repo's make target.
+Chosen over SQL piped into `docker exec -i … psql`: the forward keeps one query path, psql's text
+output would need a second reader.
+
+**What a container server leaves out.** No data directory, brew service, `address`, `hba`, `ident` or
+`unix_socket_directories` (declaring one is a load error), and `--address`, `--data-dir` and `copy` are
+refused. `plan` and `apply` converge roles, databases and their privileges and settings, role settings,
+schemas, extensions, default privileges and `ALTER SYSTEM` settings. A restart-only setting is written
+and reported as `restart pending for: … (restart the container: <server.restart>)`; `plan` keeps
+reporting it until the restart. Without `server.tunnel` a container declaration needs `--socket-dir`
+(a scratch cluster); it never falls back to the mini's own server.
+
+**Before the first apply on a live server, read the whole `plan`.** A role declared `password: none` has
+its password removed, so every role that logs in over the network needs its ref. Database privileges
+and the grants on declared schemas converge exactly: an undeclared grant is revoked, and `PUBLIC` loses
+`CONNECT` and `TEMPORARY` unless listed. Grants on existing tables and sequences are data and are not
+touched.
+
+Covered by `scripts/pg-cluster-container.test.ts` (a scratch cluster, stub `ssh` and `secrets-run`).
+
 ## Role timeouts
 
 `statement_timeout` and `idle_in_transaction_session_timeout` sit in `role_settings`, so a client that

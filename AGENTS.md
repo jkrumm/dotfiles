@@ -82,7 +82,7 @@ Each row holds the rule that applies before you read the file.
 | Caddy, `.test` doors, tailnet ACL, Codex and OpenCode config | `config/Caddyfile` is the one app registry; `make caddy-dns-build` after any `brew upgrade caddy`, which reverts the DNS module silently | `config/AGENTS.md` |
 | A job, container or door on the mini | Register it in the same commit as its plist; `make mini-ps` and `make doctor` fail on a breach | `config/mini/AGENTS.md`, `rules/run-on-mini.md`, skill `mini-service` |
 | Colima | `make colima-*` only, never bare `colima stop` or `brew services restart colima` | `colima/AGENTS.md` |
-| Postgres | One bare Homebrew server, never Docker; converge with `make pg-plan` / `make pg-apply` | `config/postgres/AGENTS.md`, `docs/postgres.md` |
+| Postgres | The mini's one bare Homebrew server, never Docker; `make pg-plan` / `make pg-apply` (`--config` for another server) | `config/postgres/AGENTS.md`, `docs/postgres.md` |
 | Brewfile | `brew install X`, `make brew-dump`, review the diff; auto-upgrade stays off | `docs/homebrew.md` |
 | Heartbeat, drift, boot posture | The doctor and heartbeat are read-only views; `pmset -a autorestart 1` must stay on, its absence is silent | `docs/devhost-health.md`, `docs/make-targets.md` |
 | The Kuma door | Monitors are generated, never hand-edited | `kuma-door/AGENTS.md` |

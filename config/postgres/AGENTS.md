@@ -6,5 +6,6 @@ schemas, extensions. `make pg-plan` / `make pg-apply` converge it (idempotent, n
 `make pg-fresh-build` proves a fresh cluster from it plus a restore equals the live one;
 `make pg-top-statements` prints the slowest statements per database;
 `scripts/pg-cutover.sh` is the rehearsed move onto it (`--detach`: it stops the factory's own
-database). Never Docker, never on the external SSD. `docs/postgres.md`.
+database). The mini's server is never Docker and never on the external SSD. `docs/postgres.md`.
+The tool also converges a container Postgres on another host from that server's own file (`--config`, `server.managed: container`, an ssh forward): `docs/postgres.md` §A second server.
 It runs at launchd's Interactive ProcessType (priority 31, not the throttled 20); brew drops the key on every restart/upgrade, so `make pg-process-type` re-pins the file (`make setup` runs it) and the reload is a host-lane step: `docs/postgres.md` §Process type.
