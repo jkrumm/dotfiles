@@ -2318,7 +2318,7 @@ pg-plan: ## What pg-apply would change on the one Postgres (no secrets shown)
 pg-apply: ## Converge the one Postgres onto config/postgres/cluster.yaml (idempotent)
 	@bun $(DOTFILES_DIR)/scripts/pg-cluster.ts apply $(PG_ARGS)
 
-pg-top-statements: ## The three slowest statements per database over the last week, from pg_stat_statements (reads only)
+pg-top-statements: ## The three slowest statements per database over the last week, from pg_stat_statements (reads the server only)
 	@bun $(DOTFILES_DIR)/scripts/pg-top-statements.ts
 
 pg-fresh-build: ## Prove the declaration: a scratch cluster from it plus a restore of every database equals the live ones

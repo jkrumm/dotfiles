@@ -130,6 +130,13 @@ databases:
     expect(readdirSync(state).sort()).toEqual(["2000-01-08.json", today])
   })
 
+  test("a state dir that cannot be written is a warning, not exit 2", () => {
+    const r = sh(["bun", SCRIPT, "--config", join(dir, "cluster.yaml"), "--socket-dir", dir, "--port", "5499", "--state-dir", join(dir, "cluster.yaml")])
+    expect(r.code).toBe(0)
+    expect(r.out).toContain("appdb\t")
+    expect(r.err).toContain("warning: no snapshot kept")
+  })
+
   test("exits 2 when the server cannot be read", () => {
     const r = sh(["bun", SCRIPT, "--config", join(dir, "cluster.yaml"), "--socket-dir", join(dir, "nowhere"), "--state-dir", join(dir, "state")])
     expect(r.code).toBe(2)

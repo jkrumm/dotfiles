@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 // The slowest statements of the mini's Postgres by total execution time over the last week, top three
-// per declared database (`make pg-top-statements`, docs/postgres.md §Statement statistics). Reads only.
+// per declared database (`make pg-top-statements`, docs/postgres.md §Statement statistics). Reads the
+// server only; the one thing it writes is its own copy of the counters in the state dir.
 //
 //   pg-top-statements [--config F] [--port N] [--socket-dir DIR] [--state-dir DIR]
 //
@@ -109,10 +110,22 @@ async function main() {
     await sql.close()
   }
   const now = new Date()
-  const { baseline, stale } = readBaseline(stateDir, now)
+  // past this point the server was read: a state dir that fails is a warning, not exit 2
+  const warn = (what: string, e: unknown) => console.error(`warning: ${what}: ${(e as Error).message}`)
+  let kept: ReturnType<typeof readBaseline> = { stale: [] }
+  try {
+    kept = readBaseline(stateDir, now)
+  } catch (e) {
+    warn("no snapshot read", e)
+  }
+  const { baseline, stale } = kept
   console.error(baseline ? `window: since the snapshot of ${baseline.taken_at}` : "window: since the counters started (no snapshot a week old yet)")
   for (const s of topStatements(entries, baseline, Object.keys(decl.databases))) console.log(line(s))
-  keepSnapshot(stateDir, snapshotOf(entries, now), stale)
+  try {
+    keepSnapshot(stateDir, snapshotOf(entries, now), stale)
+  } catch (e) {
+    warn("no snapshot kept", e)
+  }
 }
 
 if (import.meta.main)

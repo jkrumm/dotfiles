@@ -207,7 +207,7 @@ that apps use: `postgres`, `shared`, `agent_workflows`, `weatherorb`, `weatheror
 The library loads at server start only: a change to `shared_preload_libraries` or `.max` is pending until a restart (the
 sequence of *Revert signal* below).
 
-**Reading it:** `make pg-top-statements` (`scripts/pg-top-statements.ts`, reads only) prints per declared database the three
+**Reading it:** `make pg-top-statements` (`scripts/pg-top-statements.ts`, reads the server only and files nothing) prints per declared database the three
 statements with the most total execution time, one tab-separated line each: database, query id, calls, total ms, mean ms, the
 normalized statement cut to 200 characters. Comments, and any literal the server did not replace, are removed before printing.
 Exit 2 when the server cannot be read.
