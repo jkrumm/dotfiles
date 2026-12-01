@@ -42,7 +42,7 @@ TOOL_TIMEOUT=600
 UV_LOCK_WAIT="${DISK_SWEEP_UV_LOCK_TIMEOUT:-20}"
 
 # Cheap independent steps first, so a wedged Docker daemon cannot starve them of the job timeout.
-STEPS=(tmpdir node-cache pkg-caches lima-cache sim-runtimes simulators worktrees incremental seeds scratch docker colima-trim)
+STEPS=(tmpdir bun-tmp node-cache pkg-caches lima-cache sim-runtimes simulators worktrees incremental seeds scratch docker colima-trim)
 
 # Free KB on the volume holding $1; 0 when df cannot say, so the arithmetic below never breaks.
 free_kb() {
@@ -147,6 +147,21 @@ step_colima-trim() {
 # nothing is removed. Entries carrying the sunlnk flag are macOS daemon state (SIP-protected, rm
 # fails on them): never touched.
 
+# The machine's open files as lsof field output, one call. Non-zero when the set cannot be trusted: any non-zero
+# lsof exit means it may be incomplete (exit 1 = some files could not be listed), and an incomplete set would let
+# rm -rf take an open entry. On the mini lsof exits 0.
+open_files() {
+  local raw rc=0
+  raw=$(with_timeout 300 "$LSOF" -Fn 2>/dev/null) || rc=$?
+  [ "$rc" -eq 0 ] && grep -q '^n/' <<<"$raw" || return 1
+  printf '%s\n' "$raw"
+}
+
+# The top-level names under the resolved root $1 that something holds open, from open_files output $2.
+open_names() {
+  awk -v p="$1/" 'index($0, "n" p) == 1 {s = substr($0, length(p) + 2); sub(/\/.*/, "", s); if (s != "") print s}' <<<"$2" | sort -u
+}
+
 # One tmp root against the lsof output in $2. Counts into TMP_TOTAL and TMP_REMOVED; a failure is appended to
 # TMP_REASONS. Always returns 0, so one root's failure never stops the other.
 tmp_sweep_root() {
@@ -155,7 +170,7 @@ tmp_sweep_root() {
   if [ "${3:-}" = owned ]; then owner_args="-user $(id -u)"; fi
   root=$(cd "$1" 2>/dev/null && pwd -P) || { TMP_REASONS+="${TMP_REASONS:+; }cannot resolve $1"; return 0; }
   # lsof reports resolved paths (/private/var/...), so match against the resolved root.
-  open=$(awk -v p="$root/" 'index($0, "n" p) == 1 {s = substr($0, length(p) + 2); sub(/\/.*/, "", s); if (s != "") print s}' <<<"$raw" | sort -u) \
+  open=$(open_names "$root" "$raw") \
     || { TMP_REASONS+="${TMP_REASONS:+; }could not reduce the open-file set for $root — nothing removed"; return 0; }
   cand_list=$(mktemp) || { TMP_REASONS+="${TMP_REASONS:+; }mktemp"; return 0; }
   list=$(mktemp) || { rm -f "$cand_list"; TMP_REASONS+="${TMP_REASONS:+; }mktemp"; return 0; }
@@ -200,14 +215,8 @@ step_tmpdir() {
   [ -n "$root" ] && [ -d "$root" ] || { skip tmpdir "no tmp dir${root:+ at $root}"; return 0; }
   local shared=${DISK_SWEEP_SHARED_TMP-/private/tmp}
   shared=${shared%/}
-  local before after raw rc=0
-  # Any non-zero lsof exit means the open set may be incomplete (exit 1 = some files could not be
-  # listed), and an incomplete set would let rm -rf take an open entry. On the mini lsof exits 0.
-  raw=$(with_timeout 300 "$LSOF" -Fn 2>/dev/null) || rc=$?
-  if [ "$rc" -ne 0 ] || ! grep -q '^n/' <<<"$raw"; then
-    echo "tmpdir: FAILED: lsof gave no open-file set — nothing removed"
-    return 1
-  fi
+  local before after raw
+  raw=$(open_files) || { echo "tmpdir: FAILED: lsof gave no open-file set — nothing removed"; return 1; }
   before=$(free_kb "$HOME")
   TMP_TOTAL=0; TMP_REMOVED=0; TMP_REASONS=""
   tmp_sweep_root "$root" "$raw" any
@@ -218,6 +227,41 @@ step_tmpdir() {
     return 1
   fi
   echo "tmpdir: $TMP_REMOVED entries older than 3 days removed from $root${shared:+ and $shared}, $(delta "$before" "$after")"
+}
+
+# Bun extracts a package into $TMPDIR/.<hex>-<hex>.<name> and moves it into its cache. When the cache already
+# holds the package (every warm install of a local tarball, bun 1.4.2) the extraction stays behind for good
+# (2026-12-01: ~3000 of them, ~67 GiB in 29 h from one package's pack test), far inside the tmpdir step's 3 days.
+# An install is done with its extraction within seconds, so one untouched for an hour and held open by nothing is
+# abandoned. Runs daily and every 4 h (com.jkrumm.disk-sweep-fstrim).
+step_bun-tmp() {
+  [ -x "$LSOF" ] || { skip bun-tmp "$LSOF missing — cannot tell which entries are open"; return 0; }
+  local root=${DISK_SWEEP_TMPDIR:-$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null || true)}
+  root=${root%/}
+  [ -n "$root" ] && [ -d "$root" ] || { skip bun-tmp "no tmp dir${root:+ at $root}"; return 0; }
+  root=$(cd "$root" && pwd -P) || { echo "bun-tmp: FAILED: cannot resolve the tmp dir"; return 1; }
+  local before after raw open list entry name total removed
+  local shape='^\.[0-9a-f]{12,16}-[0-9A-F]+\..+$'
+  raw=$(open_files) || { echo "bun-tmp: FAILED: lsof gave no open-file set — nothing removed"; return 1; }
+  open=$(open_names "$root" "$raw") || { echo "bun-tmp: FAILED: could not reduce the open-file set — nothing removed"; return 1; }
+  before=$(free_kb "$HOME")
+  list=$(mktemp) || { echo "bun-tmp: FAILED: mktemp"; return 1; }
+  while IFS= read -r -d '' entry; do
+    name=${entry##*/}
+    [[ $name =~ $shape ]] || continue
+    case $'\n'"$open"$'\n' in *$'\n'"$name"$'\n'*) continue ;; esac
+    printf '%s\0' "$entry"
+  done < <(find "$root" -mindepth 1 -maxdepth 1 -type d -name '.*-*.*' -mmin +60 -print0 2>/dev/null) > "$list"
+  total=$(count_listed "$list")
+  xargs -0 rm -rf -- < "$list" || true # judged by the re-test below, not by rm's exit
+  removed=$(count_gone "$list")
+  rm -f "$list"
+  after=$(free_kb "$HOME")
+  if [ "$removed" -lt "$total" ]; then
+    echo "bun-tmp: FAILED: $removed of $total abandoned bun extraction(s) removed from $root ($((total - removed)) could not be), $(delta "$before" "$after")"
+    return 1
+  fi
+  echo "bun-tmp: $removed abandoned bun extraction(s) over an hour old removed from $root, $(delta "$before" "$after")"
 }
 
 # Node's compile cache (NODE_COMPILE_CACHE, under $TMPDIR) is rewritten all day, so the tmpdir step's directory

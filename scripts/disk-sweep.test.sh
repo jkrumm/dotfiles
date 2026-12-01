@@ -82,6 +82,24 @@ check "unremovable entry: step fails and says so" sh -c '[ "$1" -ne 0 ] && print
 check "unremovable entry: the removable one still went" test ! -e "$T3/gone"
 chflags nouchg "$T3/locked/f"
 
+# bun-tmp: only a directory named like bun's extraction, over an hour old and held by nothing, goes.
+BT="$TMP/buntmp-root"; mkdir -p "$BT"
+for d in .86d2d7f2052277a7-1.package .f36cce92bc4b469-1A.leakprobe .fbf7e9fb1eb56516-1.fresh .aaaabbbbccccdddd-2.held .hidden-dir.old 86d2d7f2052277a7-1.plain; do mkdir "$BT/$d"; echo x > "$BT/$d/f"; done
+echo x > "$BT/.0123456789abcdef-1.file"
+touch -t "$(date -v-2H +%Y%m%d%H%M)" "$BT"/.86d* "$BT"/.f36* "$BT"/.aaaa* "$BT"/.hidden-dir.old "$BT"/86d* "$BT"/.0123*
+BTR=$(cd "$BT" && pwd -P)
+printf '#!/bin/sh\necho p1; echo "n%s/.aaaabbbbccccdddd-2.held/f"\n' "$BTR" > "$FAKE/lsof-bun"; chmod +x "$FAKE/lsof-bun"
+out_bt=$(DISK_SWEEP_TMPDIR="$BT" DISK_SWEEP_LSOF="$FAKE/lsof-bun" bash "$HERE/disk-sweep.sh" bun-tmp 2>&1); rc_bt=$?
+check "bun-tmp: exit 0, two removed" sh -c '[ "$1" -eq 0 ] && printf "%s" "$2" | grep -q "^bun-tmp: 2 abandoned"' _ "$rc_bt" "$out_bt"
+check "bun-tmp: abandoned extractions gone" test ! -e "$BT/.86d2d7f2052277a7-1.package" -a ! -e "$BT/.f36cce92bc4b469-1A.leakprobe"
+check "bun-tmp: a fresh one stays" test -d "$BT/.fbf7e9fb1eb56516-1.fresh"
+check "bun-tmp: an open one stays" test -d "$BT/.aaaabbbbccccdddd-2.held"
+check "bun-tmp: other names and plain files stay" test -d "$BT/.hidden-dir.old" -a -d "$BT/86d2d7f2052277a7-1.plain" -a -f "$BT/.0123456789abcdef-1.file"
+mkdir "$BT/.1111222233334444-1.kept"; touch -t "$(date -v-2H +%Y%m%d%H%M)" "$BT/.1111222233334444-1.kept"
+printf '#!/bin/sh\nexit 1\n' > "$FAKE/lsof-bun-dead"; chmod +x "$FAKE/lsof-bun-dead"
+DISK_SWEEP_TMPDIR="$BT" DISK_SWEEP_LSOF="$FAKE/lsof-bun-dead" bash "$HERE/disk-sweep.sh" bun-tmp >/dev/null 2>&1; rc_bt2=$?
+check "bun-tmp: no open set: step fails, nothing removed" sh -c '[ "$1" -ne 0 ] && [ -d "$2/.1111222233334444-1.kept" ]' _ "$rc_bt2" "$BT"
+
 # node-cache: a compile-cache file not written for 3 days goes (nested too), a fresh one and the directories stay.
 NC="$TMP/nodecache-root"; mkdir -p "$NC/node-compile-cache/sub"
 echo x > "$NC/node-compile-cache/old-entry"; echo x > "$NC/node-compile-cache/sub/old2"; echo x > "$NC/node-compile-cache/fresh-entry"

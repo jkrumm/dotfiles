@@ -3015,11 +3015,11 @@ disk-budget-test:
 	@bun $(DOTFILES_DIR)/scripts/disk-budget.ts lint
 	@bun test $(DOTFILES_DIR)/scripts/disk-budget.test.ts
 
-# The 4-hourly fstrim (docs/disk.md): the sweep's colima-trim step alone, between the daily 04:40 runs.
+# The 4-hourly sweep (docs/disk.md): the bun-tmp and colima-trim steps, between the daily 04:40 runs.
 disk-sweep-fstrim-setup:
 	@mkdir -p "$(LAUNCHAGENTS)" "$(HOME)/Library/Logs"
 	@$(MAKE) --no-print-directory _render-plists PLISTS="com.jkrumm.disk-sweep-fstrim" PLIST_DIR="$(DOTFILES_DIR)/scripts"
-	@echo "    ↳ every 4 h at :15 → fstrim the Colima data disk; log: ~/Library/Logs/disk-sweep.log"
+	@echo "    ↳ every 4 h at :15 → abandoned bun extractions in \$$TMPDIR, fstrim the Colima data disk; log: ~/Library/Logs/disk-sweep.log"
 disk-sweep-fstrim-teardown:
 	@PLIST="$(LAUNCHAGENTS)/com.jkrumm.disk-sweep-fstrim.plist"; \
 	launchctl unload "$$PLIST" 2>/dev/null || true; \
@@ -4290,8 +4290,8 @@ help:
 	@echo "  make log-rotate-setup           Load the 15-min copytruncate rotation for this repo's LaunchAgent logs"
 	@echo "  make log-rotate-check           Run the rotation once on demand (for testing)"
 	@echo "  make log-rotate-teardown        Unload + remove the rotation agent"
-	@echo "  make disk-sweep-setup           Load the daily 04:40 disk sweep (docker, colima fstrim, tmp, package caches, Lima IPSWs, simulator runtimes, closed worktrees' build dirs, main checkouts' idle cargo incremental cache, cargo seeds, ~/cache scratch, sccache cap)"
-	@echo "  make disk-sweep-fstrim-setup    Load the 4-hourly fstrim of the Colima data disk (the sweep's colima-trim step alone)"
+	@echo "  make disk-sweep-setup           Load the daily 04:40 disk sweep (docker, colima fstrim, tmp, abandoned bun extractions, package caches, Lima IPSWs, simulator runtimes, closed worktrees' build dirs, main checkouts' idle cargo incremental cache, cargo seeds, ~/cache scratch, sccache cap)"
+	@echo "  make disk-sweep-fstrim-setup    Load the 4-hourly sweep (bun-tmp, and fstrim of the Colima data disk)"
 	@echo "  make claude-accounts-verify     Read-only proof every launcher/spawner lands on the intended Claude account"
 	@echo "  make claude-accounts-stamp      Run verify and, with no FAIL, record the Claude Code version as verified"
 	@echo "  make claude-accounts-e2e        Real per-account claude -p + ingest + break tests (a few Haiku tokens; ARGS=--subagent)"

@@ -40,7 +40,7 @@ rows:
   - { path: ~/tmp, owner: dotfiles, cap_gib: 8, class: cache, enforced_by: "the owner's scratch" }
   - { path: ~/IuRoot, owner: dotfiles, cap_gib: 46, class: data, enforced_by: "the owner (.archive, clones)" }
   - { path: /opt/homebrew, owner: dotfiles, cap_gib: 30, class: data, enforced_by: "sweep: pkg-caches; Postgres data ~15" }
-  - { path: /private/var, owner: dotfiles, cap_gib: 50, class: cache, enforced_by: "sweep: tmpdir, node-cache; log-rotate" }
+  - { path: /private/var, owner: dotfiles, cap_gib: 50, class: cache, enforced_by: "sweep: tmpdir, bun-tmp, node-cache; log-rotate" }
   - { path: /private/tmp, owner: dotfiles, cap_gib: 10, class: cache, enforced_by: "sweep: tmpdir (entries over 3 days)" }
   - { path: /Applications, owner: dotfiles, cap_gib: 18, class: data, enforced_by: "the owner" }
   - { path: /Library, owner: dotfiles, cap_gib: 10, class: data, enforced_by: "macOS" }

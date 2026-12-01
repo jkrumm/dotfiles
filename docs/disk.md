@@ -33,7 +33,7 @@ Caps are ceilings set above what each path measures today. `system_gib` (40) is 
 | `~/tmp` | dotfiles | 8 | cache | the owner's scratch |
 | `~/IuRoot` | dotfiles | 46 | data | the owner (.archive, clones) |
 | `/opt/homebrew` | dotfiles | 30 | data | sweep: pkg-caches; Postgres data ~15 |
-| `/private/var` | dotfiles | 50 | cache | sweep: tmpdir, node-cache; log-rotate |
+| `/private/var` | dotfiles | 50 | cache | sweep: tmpdir, bun-tmp, node-cache; log-rotate |
 | `/private/tmp` | dotfiles | 10 | cache | sweep: tmpdir (entries over 3 days) |
 | `/Applications` | dotfiles | 18 | data | the owner |
 | `/Library` | dotfiles | 10 | data | macOS |
@@ -55,11 +55,12 @@ Classes: `data` is state to keep, `cache` regenerates, `build` is build output a
 
 ## Sweeps
 
-`scripts/disk-sweep.sh` runs daily at 04:40 (`make disk-sweep-run` once); `com.jkrumm.disk-sweep-fstrim` runs its `colima-trim` every 4 h. Each step is one bounded rule and prints a `free space +N MB` line to `~/Library/Logs/disk-sweep.log`.
+`scripts/disk-sweep.sh` runs daily at 04:40 (`make disk-sweep-run` once); `com.jkrumm.disk-sweep-fstrim` runs its `bun-tmp` and `colima-trim` every 4 h. Each step is one bounded rule and prints a `free space +N MB` line to `~/Library/Logs/disk-sweep.log`.
 
 | Step | Removes |
 |-|-|
 | `tmpdir`, `node-cache` | top-level entries over 3 days in `$TMPDIR` and this user's `/private/tmp` that nothing holds open; stale node compile cache |
+| `bun-tmp` | bun's abandoned extraction dirs in `$TMPDIR` (`.<hex>-<n>.<name>`) over an hour old that nothing holds open. bun 1.4.2 leaves one per warm install of a local tarball (Issue 3993: ~67 GiB in 29 h) |
 | `pkg-caches` | uv prune (forced when a `uv run` holds the lock), `brew cleanup -s`, npm over 3 GB, npx installs (`~/.npm/_npx`) over 7 days old, bun over 5 GB |
 | `lima-cache`, `sim-runtimes`, `simulators` | Lima IPSWs a day old; all but the newest simulator runtime per platform, and the devices they orphaned |
 | `worktrees` | `target/` and `node_modules/` of a closed Issue's factory worktree (source stays) |
