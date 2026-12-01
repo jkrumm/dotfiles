@@ -18,8 +18,8 @@ set -euo pipefail
 # opens `ssh iumac` — the mini's own dedicated key, see
 # docs/remote-dev.md → *mini → iumac* — and sends the `gui-run`
 # verb, which runs `human-queue.sh gui-run` there and shows the exact request in a native
-# macOS dialog on the MacBook and only executes on a click. The one path with no
-# present human is a command of a class the owner granted (the gate's `auto-run`
+# macOS dialog on the MacBook and only executes on a click. The one request that
+# runs with no present human is a command of a class the owner granted (the gate's `auto-run`
 # verb, config/macbook-auto-classes.tsv). The dialog is a second gate next to the
 # typed-'yes' TTY gate `run` already requires, not a bypass of it: `gui-run` is
 # the human-approved path for work that needs the human, one

@@ -12,8 +12,8 @@ set -euo pipefail
 # (`ControlMaster`'d `Host mini`); no new credential, no inbound door opened on
 # the MacBook.
 #
-# The important property is in `run` (and now `gui-run`, below): the mini only
-# ever *proposes* a command string. This script prints it — or, for `gui-run`,
+# The important property is in `run` (and now `gui-run`, below): through this
+# queue the mini only ever *proposes* a command string. This script prints it — or, for `gui-run`,
 # shows it in a native dialog (control bytes stripped for display either way,
 # see print_req/printable — a raw ESC must never be able to make the shown text
 # differ from what would run) — and requires an explicit human act before
