@@ -23,11 +23,17 @@ Issue 1177 (*Mini lean*); this page is its first row, the registry and its verbs
 A tier is a promise the registry holds. For a dev server behind a tailnet door the host keeps it (§Apps page): the door
 starts it, the idle stop ends it.
 
-**One VM, always on, 3.5 GiB.** The mini runs one Colima VM, `default`. It is `core` and no profile verb stops it: the
+**One Colima VM, always on, 3.5 GiB.** The mini runs one Colima VM, `default`. It is `core` and no profile verb stops it: the
 import dashboard's nightly sandbox and test containers need it at any hour. The dashboard containers run in it on demand
 (`manual`, no profile): `make mini-profile NAME=work UP=0` reaches only the student-enrolment containers. The dev databases
 (`dev-db`) start in the same VM on demand. The VM's budget is its measured footprint times 1.1 (a vz guest cannot exceed its
-ceiling by much); its revert signal is an out-of-memory kill in the guest, answered by `COLIMA_MEMORY=4`, never by a second VM.
+ceiling by much); its revert signal is an out-of-memory kill in the guest, answered by `COLIMA_MEMORY=4`, never by a second Colima VM.
+
+**The one VM beside it is the VPN's.** The VPN sidecar runs under Apple `container`, one micro-VM per container (entry `vpn`,
+`kind: apple-container`, `core`; why: `vpn/docs/decisions/apple-container-runtime.md` in epos-tool-athena).
+`com.iu.prometheus-vpn-watcher` runs and recreates it, so no start or stop command is registered. Every `apple-container` entry
+is a `second-vm` breach until its row records an `exception`, so a further one is a recorded decision. The runtime's own jobs
+(`com.apple.container.*`) are outside the label families and have no rows.
 
 ## An entry
 
@@ -41,13 +47,13 @@ services:
 | Field | Meaning |
 |-|-|
 | `name`, `repo` | Unique name; the owner repo (a repo's own file defaults it to the directory) |
-| `kind` | `launchd`, `compose`, `vm`, `static`, `dev-server` |
+| `kind` | `launchd`, `compose`, `apple-container`, `vm`, `static`, `dev-server` |
 | `tier`, `profile` | A tier; a `manual` service may name a profile (`work`, `dev-db`) |
 | `needs` | `[vm]` is the Colima VM of the service's own profile, anything else a service name. `mini-up` starts what is not running first |
 | `memory_mib` | The budget, in MiB of physical footprint |
 | `door` | The Caddy registry name(s) it serves, as `scripts/lib/caddy-registry.py` yields them |
 | `label` | launchd label. A brew service matches `sh.brew.<n>` and `homebrew.mxcl.<n>`; `daemon: true` for `/Library/LaunchDaemons` (read with `launchctl print system/<label>`, `process:` names its process for the footprint) |
-| `container`, `project`, `vm` | A compose service: the container, its compose project, the Colima profile (`default` if omitted) |
+| `container`, `project`, `vm` | A compose service: the container, its compose project, the Colima profile (`default` if omitted). An `apple-container` service has only `container`, its id in `container ls` |
 | `ports` | TCP ports the service listens on (127.0.0.1 only): `ports: [4416, 4417]`. A port two registered services claim fails the check; a port no entry claims is not looked up |
 | `process_type` | `interactive`, for a `core` launchd service others wait on: `make mini-ps` and the check fail while it runs lower (§Process type) |
 | `shared_memory` | Postgres: every process's footprint counts the shared buffers again (below) |
@@ -79,7 +85,9 @@ footprint against its budget. A loaded interval job between runs is `stopped`; a
 
 - **Footprint** is the physical footprint, one `top -l 1 -stats pid,ppid,mem,command` pass, summed over the launchd
   job's process tree. Containers come from `docker stats` of each running Colima profile; a VM from its
-  `com.apple.Virtualization.VirtualMachine` process (the first one started after the profile's `limactl hostagent`).
+  `com.apple.Virtualization.VirtualMachine` process, and an Apple container by its own VM's (state and run-rule fields from
+  `container ls -a --format json`; when the runtime does not answer it reads `stopped`). Every guest is that same process, so the
+  disk image it holds open (`lsof`) says whose it is.
 - **Postgres** counts the shared buffers again in every process. A `shared_memory: true` service shows the largest
   process plus the others' private part, each capped at 32 MiB: an estimate, not a measurement.
 - **Drift** lists loaded jobs of the label families the registry does not know, jobs whose program path contains
@@ -89,11 +97,12 @@ footprint against its budget. A loaded interval job between runs is `stopped`; a
   through `scripts/lib/caddy-registry.py`, never a second list); its footprint is the process tree of that listener.
 - `FORMAT=json make mini-ps` is the same data for the apps page, with `can_start`, `can_stop` and `idle_minutes` per row.
 - **Leftovers are findings.** `mini-registry check` (so `make doctor` and the heartbeat) warns on a container no row names and on a
-  disabled job whose plist is still installed. A container counts by its name in any VM: one that runs in another VM than its row
-  declares is the `second-vm` rule's finding, not an unknown container.
+  disabled job whose plist is still installed. A Docker container counts by its name in any VM: one that runs in another VM than its row
+  declares is the `second-vm` rule's finding, not an unknown container. A running Apple container no row names is warned on as
+  `apple/<id>` (a stopped one holds no VM); Docker and Apple ids are separate namespaces.
 - **`make mini-prune`** lists what to remove, `make mini-prune ARGS=--apply` removes it: the plist of every `launchctl disable`d job
   in `~/Library/LaunchAgents` (registered or not: a retired job's row goes with it, its file stays) and every created or exited
-  container no row names (never a running one). A retired service ends here: delete its row and its map row, run the prune.
+  Docker container no row names (never a running one). A retired service ends here: delete its row and its map row, run the prune.
 
 The label families are `com.jkrumm.*`, `com.iu.*`, `ai.hermes.*`, `homebrew.mxcl.*`, `sh.brew.*` and `com.colima.*`.
 
@@ -226,9 +235,9 @@ The check is `ruleBreaches` in `scripts/mini-registry.ts`:
 |-|-|-|
 | `restart-policy` | `always` or `unless-stopped` on a compose container whose tier is not `core` | `docker inspect` |
 | `no-memory-limit` | a compose container with no `mem_limit` | `docker inspect` |
-| `port-binding` | a published port whose host address is not 127.0.0.1 | `docker inspect` |
-| `second-vm` | a `vm` entry for any Colima profile but `default` | the registry |
-| `shared-infrastructure` | a Postgres, Redis, Valkey, KeyDB or Memcached image in a compose container, a second native Postgres, a second native cache | `docker inspect`, the registry |
+| `port-binding` | a published port whose host address is not 127.0.0.1 | `docker inspect`, `container ls` |
+| `second-vm` | a `vm` entry for any Colima profile but `default`; an `apple-container` entry (the VPN's records an exception) | the registry |
+| `shared-infrastructure` | a Postgres, Redis, Valkey, KeyDB or Memcached image in a compose or Apple container, a second native Postgres, a second native cache | `docker inspect`, `container ls`, the registry |
 | `no-budget` | `memory_mib: 0` on anything but a `static` entry or a `oneshot` | the registry |
 | `worktree-program` | a loaded job whose program is inside `/.claude/worktrees/` | the plist |
 

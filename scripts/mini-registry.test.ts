@@ -5,7 +5,7 @@ import { join } from "node:path"
 import {
   type Container, type Plist, type Snapshot, footprint, findings, grade, loadAll, normalizeLabel, parseContainers, parseDisabled,
   canVerb, listenerPids, parseDoorPorts, parseListeners, startDetached, stopListeners,
-  debtLines, gradeRules, hostRefusal, parseInspect, pruneActions, parseLaunchctlList, parsePri, parseRegistry, parseTop, refusal, startOrder, stepFor, treePids, validate,
+  debtLines, gradeRules, hostRefusal, parseAppleContainers, parseOpenFiles, vmFootprint, parseInspect, pruneActions, parseLaunchctlList, parsePri, parseRegistry, parseTop, refusal, startOrder, stepFor, treePids, validate,
 } from "./mini-registry.ts"
 
 const HOME = "/home/u"
@@ -220,9 +220,14 @@ describe("registry parsing", () => {
     for (const d of ["argo-live", "brain", "rb", "linewatch", "fpp", "rollhook", "weatherorb-tiles"]) expect(doors).toContain(d)
   })
 
-  test("one VM, always on: the work stack is core, so the work profile's down verb never reaches them", () => {
+  test("one Colima VM, always on: the work stack is core, so the work profile's down verb never reaches them", () => {
     const { services } = loadAll()
     expect(services.filter((s) => s.kind === "vm").map((s) => s.name)).toEqual(["colima-default"])
+    // the one VM beside it is the VPN's Apple container, recorded as the second-vm exception
+    const apple = services.filter((s) => s.kind === "apple-container")
+    expect(apple.map((s) => s.name)).toEqual(["vpn"])
+    expect(apple[0].exception["second-vm"]).toBeDefined()
+    expect(apple[0].memory_mib).toBeGreaterThan(0)
     const core = ["vpn", "prometheus-vpn-watcher", "prometheus-dashboard-autodeploy",
       "prometheus-conduktor-token", "prometheus-epos-token", "tool-checkout-follow"]
     for (const n of core) expect(services.find((s) => s.name === n)?.tier).toBe("core")
@@ -630,6 +635,65 @@ describe("run rules", () => {
     expect(listed.length).toBeGreaterThan(0)
     const r = gradeRules(services, snap(), listed)
     expect(r.failures.filter((b) => b.rule !== "worktree-program").map((b) => `${b.service}:${b.rule}`)).toEqual([])
+  })
+})
+
+describe("apple containers: a VM per container", () => {
+  const ROW = (name: string, extra = "") => `  - { name: ${name}, repo: r, kind: apple-container, tier: core, container: sidecar, memory_mib: 500${extra} }`
+  const RECORDED = ', exception: { second-vm: "decided" }'
+  const services = (extra = RECORDED) => {
+    const r = parseRegistry(`services:\n${ROW("vpn", extra)}`, "t", undefined, HOME)
+    expect(r.errors).toEqual([])
+    return r.services
+  }
+  const LS = JSON.stringify([
+    { id: "sidecar", configuration: { image: { reference: "docker.io/library/vpn:local" }, resources: { memoryInBytes: 1073741824 }, publishedPorts: [{ hostAddress: "127.0.0.1" }] }, status: { state: "running" } },
+    { id: "buildkit", configuration: {}, status: { state: "stopped" } },
+  ])
+  const FILES = parseOpenFiles("p100\nfcwd\nn/Users/u/.colima/_lima/colima/disk\np101\nn/Users/u/Library/Application Support/com.apple.container/containers/sidecar/rootfs.ext4\n")
+  const PROCS = [{ pid: 100, ppid: 1, mib: 1376, cmd: "com.apple.Virtua" }, { pid: 101, ppid: 1, mib: 352, cmd: "com.apple.Virtua" }]
+  const live = (ls = LS) => snap({ apple: parseAppleContainers(ls)!.map((c) => ({ ...c, mib: vmFootprint(PROCS, FILES, `/com.apple.container/containers/${c.name}/`) })) })
+
+  test("each VM is told apart by the disk it holds open, whatever the pid order", () => {
+    expect(vmFootprint(PROCS, FILES, "/.colima/_lima/colima/")).toBe(1376)
+    expect(vmFootprint([...PROCS].reverse(), FILES, "/com.apple.container/containers/sidecar/")).toBe(352)
+    expect(vmFootprint(PROCS, FILES, "/com.apple.container/containers/side/")).toBeNull()
+  })
+
+  test("a running one has its VM's footprint against the budget; a stopped unnamed one is no drift", () => {
+    const g = grade(services(), live())
+    expect(g.rows[0]).toMatchObject({ state: "running", footprint_mib: 352, budget_mib: 500, over: false, can_start: false, can_stop: false })
+    expect(g.drift.unknown_containers).toEqual([])
+    expect(gradeRules(services(), live()).failures).toEqual([])
+  })
+
+  test("it is a VM beside Colima's: without an exception on its row that is a breach", () => {
+    expect(gradeRules(services(""), live()).failures.map((b) => b.rule)).toEqual(["second-vm"])
+  })
+
+  test("a port off loopback and a cache image are breaches as in compose", () => {
+    const open = LS.replace("127.0.0.1", "0.0.0.0").replace("docker.io/library/vpn:local", "valkey/valkey:8")
+    expect(gradeRules(services(), live(open)).failures.map((b) => b.rule).sort()).toEqual(["port-binding", "shared-infrastructure"])
+  })
+
+  test("a running container no row names is drift, and prune never touches it", () => {
+    const s = live(LS.replace('"stopped"', '"running"'))
+    const g = grade(services(), s)
+    expect(g.drift.unknown_containers).toEqual(["apple/buildkit"])
+    expect(pruneActions(services(), g.rows, s, g.drift)).toEqual([])
+  })
+
+  test("a Docker container of the same name is another container", () => {
+    const s = snap({ apple: [], containers: new Map([["default", [{ name: "sidecar", project: "", state: "running", mib: 1 }]]]) })
+    expect(grade(services(), s).drift.unknown_containers).toEqual(["default/sidecar"])
+    const both = parseRegistry(`services:\n${ROW("vpn")}\n  - { name: docker-side, repo: r, kind: compose, tier: core, container: sidecar, memory_mib: 1 }`, "t", undefined, HOME).services
+    expect(validate(both)).toEqual([])
+  })
+
+  test("absent only when the list answered; a silent runtime reads as stopped", () => {
+    expect(grade(services(), snap({ apple: [] })).rows[0].state).toBe("absent")
+    expect(grade(services(), snap()).rows[0].state).toBe("stopped")
+    expect(parseAppleContainers("XPC connection error")).toBeNull()
   })
 })
 

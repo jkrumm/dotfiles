@@ -265,7 +265,8 @@ Rationale for every one of these: `docs/macbook.md`.
 ## Service registry and tiers
 
 `config/mini/services.yaml` lists every launchd job, container, VM and dev-server door on the mini with its owner repo,
-tier, memory budget and start/stop verbs; a repo adds its own in a `mini-services.yaml` at its root. `make mini-ps` shows
+tier, memory budget and start/stop verbs; a repo adds its own in a `mini-services.yaml` at its root. The mini has two
+VMs: Colima's `default`, and the VPN's Apple `container` micro-VM, run by `com.iu.prometheus-vpn-watcher`. `make mini-ps` shows
 tier, state and footprint against budget, plus drift (an unregistered loaded job, a program inside a worktree). Format,
 verbs and grading: [`mini-registry.md`](mini-registry.md).
 

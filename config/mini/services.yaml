@@ -4,7 +4,7 @@
 #
 #   name        unique
 #   repo        owner repo under ~/SourceRoot or ~/IuRoot
-#   kind        launchd | compose | vm | static | dev-server
+#   kind        launchd | compose | apple-container | vm | static | dev-server
 #   tier        core (always on) | on-demand (starts on the first request) | manual (a profile starts it)
 #   profile     work | dev-db — for a manual service
 #   needs       [vm] is the Colima VM of the service's own profile; else a service name
@@ -12,7 +12,7 @@
 #   ports       TCP ports it listens on (127.0.0.1); two services claiming one fail the check
 #   door        the Caddy registry name(s) it serves, as scripts/lib/caddy-registry.py yields them
 #   label       launchd label (a brew service matches sh.brew.<n> and homebrew.mxcl.<n>); daemon: true for /Library/LaunchDaemons
-#   container   compose container name (vm: the Colima profile, default if omitted)
+#   container   compose container name or Apple container id (vm: the Colima profile, default if omitted)
 #   idle_minutes  a dev server stops after this long with no request to its door (default 30; mini-apps/idle.ts)
 #   start/stop  the owner's command; a launchd job without one gets launchctl bootstrap/bootout, a service with
 #               neither refuses the verb. status: the owner's own status command, for the apps page
@@ -94,10 +94,10 @@ services:
   - { name: maxvnodes, repo: dotfiles, kind: launchd, tier: core, label: com.jkrumm.maxvnodes, daemon: true, memory_mib: 0, note: "root one-shot at boot (sysctl)", oneshot: true }
   - { name: colima-docker-socket, repo: dotfiles, kind: launchd, tier: core, label: com.colima.docker-socket, daemon: true, memory_mib: 0, note: "root one-shot at boot (/var/run/docker.sock link)", oneshot: true }
   - { name: external-volume-unlock, repo: dotfiles, kind: launchd, tier: core, label: com.jkrumm.external-volume-unlock, memory_mib: 50, note: "installed by make setup once attached=true (docs/external-ssd.md); 120 s, StartOnMount" }
-  - { name: colima-default, repo: dotfiles, kind: vm, tier: core, vm: default, start: "make -C ~/SourceRoot/dotfiles colima-start", stop: "make -C ~/SourceRoot/dotfiles colima-stop", memory_mib: 3950, note: "the one VM, always on, 3.5 GiB (COLIMA_MEMORY=3.5): the import dashboard's nightly sandbox and test containers run in it. A vz guest keeps what it touched, so its footprint is about its ceiling (measured 4110 MiB at 4 GiB, 2026-12-01); the budget is the 3.5 GiB footprint of about 3600 MiB times 1.1. An out-of-memory kill in the guest is answered by COLIMA_MEMORY=4, never by a second VM" }
+  - { name: colima-default, repo: dotfiles, kind: vm, tier: core, vm: default, start: "make -C ~/SourceRoot/dotfiles colima-start", stop: "make -C ~/SourceRoot/dotfiles colima-stop", memory_mib: 3950, note: "the one Colima VM, always on, 3.5 GiB (COLIMA_MEMORY=3.5): the import dashboard's nightly sandbox and test containers run in it. A vz guest keeps what it touched, so its footprint is about its ceiling (measured 4110 MiB at 4 GiB, 2026-12-01); the budget is the 3.5 GiB footprint of about 3600 MiB times 1.1. An out-of-memory kill in the guest is answered by COLIMA_MEMORY=4, never by a second Colima VM" }
+  - { name: vpn, repo: epos-tool-athena, kind: apple-container, tier: core, container: prometheus-vpn, memory_mib: 530, exception: { second-vm: "the VPN runs under Apple container since 2026-11-24 (epos-tool-athena vpn/docs/decisions/apple-container-runtime.md), one micro-VM for this one container" }, note: "core: colleagues reach the VPN. com.iu.prometheus-vpn-watcher (VPN_RUNTIME=container) runs and recreates it, so no verb is registered. The footprint is the VM's Virtualization process: 352 MiB on 2026-12-01 under a 1024 MiB ceiling, budget 1.5x" }
   - { name: dashboard-api, repo: prometheus-stack, kind: compose, tier: manual, container: dashboard-api, project: dashboard, needs: [vm], memory_mib: 1500, note: "manual since 2026-11-22: the public instance is off (Funnel too); no start or stop verb registered, because the runtime worktree's make up starts the public instance" }
   - { name: dashboard-ui, repo: prometheus-stack, kind: compose, tier: manual, container: dashboard-ui, project: dashboard, needs: [vm], memory_mib: 32 }
-  - { name: vpn, repo: prometheus-stack, kind: compose, tier: core, container: prometheus-vpn, project: vpn, needs: [vm], memory_mib: 64, debt: { no-memory-limit: "work repo, no factory project: prometheus-stack mem_limit" }, note: "core: colleagues reach the VPN, so it runs always" }
   - { name: mariadb, repo: vps, kind: compose, tier: manual, profile: dev-db, container: mariadb, project: vps, needs: [vm], start: "make -C ~/SourceRoot/vps dev-mariadb-up", stop: "make -C ~/SourceRoot/vps dev-mariadb-down", memory_mib: 200, debt: { no-memory-limit: issue_1296 } }
   - { name: redis, repo: vps, kind: compose, tier: manual, profile: dev-db, container: redis, project: vps, needs: [vm], start: "make -C ~/SourceRoot/vps dev-redis-up", stop: "make -C ~/SourceRoot/vps dev-redis-down", memory_mib: 64, exception: { shared-infrastructure: "the dev stack mirrors production (manual dev-db profile)" } }
   - { name: clickstack, repo: vps, kind: compose, tier: manual, profile: dev-db, container: clickstack, project: vps, needs: [vm], door: hyperdx, start: "make -C ~/SourceRoot/vps clickstack-up", stop: "make -C ~/SourceRoot/vps clickstack-down", memory_mib: 1500, debt: { no-memory-limit: issue_3046 } }

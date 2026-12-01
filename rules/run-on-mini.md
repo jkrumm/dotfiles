@@ -45,7 +45,8 @@ footprint after an hour of use, read from `make mini-ps` (`top`'s mem column sum
 
 ## Never on the mini
 
-- A second Postgres, a second VM or Colima profile, a Postgres or cache image in a compose service (`shared-infrastructure`).
+- A second Postgres, or a Postgres or cache image in a compose or Apple container (`shared-infrastructure`).
+- A second Colima profile or another VM (`second-vm`). The one VM beside Colima is the VPN's Apple `container` micro-VM (entry `vpn`, its `exception` records why); another `apple-container` entry needs a Decision first.
 - `restart: always` or `unless-stopped` on an `on-demand` or `manual` service.
 - A KeepAlive agent that polls in a loop: a schedule is a schedule.
 - A job whose program lives in a worktree.
@@ -68,7 +69,7 @@ footprint after an hour of use, read from `make mini-ps` (`top`'s mem column sum
 
 `make mini-ps` and `make doctor` (the heartbeat component `check_registry`) grade every registered service. A breach with no record
 FAILs, naming service and rule: `restart-policy`, `no-memory-limit`, `port-binding`, `second-vm`, `shared-infrastructure`,
-`no-budget`, `worktree-program`. The check reads containers through `docker inspect`, so a compose file is judged once its
+`no-budget`, `worktree-program`. The check reads containers through `docker inspect` and `container ls`, so a compose file is judged once its
 container exists; the factory's weekly hygiene probe reads the files.
 
 A breach that exists today is recorded once on the entry: `debt: { <rule>: <plan row or issue> }`, or `exception: { <rule>: <reason> }`

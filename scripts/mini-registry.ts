@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// The mini's service registry: every launchd job, compose container, VM, static door and dev server on
+// The mini's service registry: every launchd job, compose and Apple container, VM, static door and dev server on
 // the Mac mini with its tier, memory budget and start/stop verbs. docs/mini-registry.md.
 //
 //   mini-registry ps    [--format table|json]    tier, state, footprint against budget, drift
@@ -27,7 +27,7 @@ const HOST_FILE = join(DOTFILES, "config", "mini", "services.yaml")
 const REPO_FILE = "mini-services.yaml"
 const CHECK_DEADLINE_MS = 30000
 
-export const KINDS = ["launchd", "compose", "vm", "static", "dev-server"] as const
+export const KINDS = ["launchd", "compose", "apple-container", "vm", "static", "dev-server"] as const
 export const TIERS = ["core", "on-demand", "manual"] as const
 export const PROFILES = ["work", "dev-db"] as const
 // the window an on-demand dev server stays up with no request to its door
@@ -59,7 +59,7 @@ export type Service = {
   // launchd: the label (a brew service matches either sh.brew.<n> or homebrew.mxcl.<n>); daemon: a system-domain job
   label?: string
   daemon?: boolean
-  // compose: the container name and the Colima profile whose VM runs it
+  // compose: the container name and the Colima profile whose VM runs it; apple-container: the container id
   container?: string
   project?: string
   vm?: string
@@ -92,6 +92,8 @@ export type Loaded = { services: Service[]; errors: string[]; listed: ListedDebt
 const FAMILY = /^(com\.jkrumm\.|com\.iu\.|ai\.hermes\.|homebrew\.mxcl\.|sh\.brew\.|com\.colima\.)/
 const NAME = /^[a-z0-9][a-z0-9.-]*$/
 const BREW = /^(sh\.brew|homebrew\.mxcl)\./
+// the namespace of Apple container ids, beside the Colima profile names of the Docker containers
+const APPLE = "apple"
 
 // ---------------------------------------------------------------- registry
 
@@ -175,6 +177,7 @@ export function parseRegistry(text: string, source: string, repoDefault?: string
     if (kind === "launchd" && !s.label) err("a launchd service needs a label")
     if (kind === "compose" && !s.container) err("a compose service needs a container")
     if (kind === "compose" && !s.vm) s.vm = "default"
+    if (kind === "apple-container" && !s.container) err("an apple-container service needs a container")
     if (kind === "vm" && !s.process && !s.vm) err("a vm service needs vm: <colima profile>")
     services.push(s)
   }
@@ -200,7 +203,8 @@ export function validate(services: Service[]): string[] {
       labels.set(key, s.name)
     }
     if (s.container) {
-      const key = `${s.vm}/${s.container}`
+      // Docker and Apple's runtime are two namespaces
+      const key = `${s.kind === "apple-container" ? APPLE : s.vm}/${s.container}`
       if (containers.has(key)) errors.push(`container ${key} registered by ${containers.get(key)} and ${s.name}`)
       containers.set(key, s.name)
     }
@@ -413,6 +417,42 @@ export function parseListeners(out: string): Map<number, number[]> {
   return byPort
 }
 
+// `container ls -a --format json` (Apple container): one micro-VM per container. null when the output is not its list.
+export function parseAppleContainers(out: string): Container[] | null {
+  type Entry = {
+    id?: string
+    configuration?: { image?: { reference?: string }; resources?: { memoryInBytes?: number }; publishedPorts?: { hostAddress?: string }[] }
+    status?: { state?: string }
+  }
+  let rows: unknown
+  try { rows = JSON.parse(out) } catch { return null }
+  if (!Array.isArray(rows)) return null
+  return (rows as Entry[]).filter((r) => r.id).map((r) => ({
+    name: r.id!, project: "", state: r.status?.state ?? "", mib: null,
+    // the runtime has no restart policy: whoever runs the container restarts it
+    image: r.configuration?.image?.reference, restart: "no",
+    limit_mib: Math.round((r.configuration?.resources?.memoryInBytes ?? 0) / 1048576),
+    bind_hosts: (r.configuration?.publishedPorts ?? []).map((p) => p.hostAddress ?? ""),
+  }))
+}
+
+// The footprint of the VM that has a file under `dir` open: every guest is the same XPC process, and its disk image is what
+// tells a Colima VM from an Apple container's. `files` is `lsof -Fpn` over those processes.
+export function vmFootprint(procs: Proc[], files: Map<number, string[]>, dir: string): number | null {
+  return procs.find((p) => files.get(p.pid)?.some((f) => f.includes(dir)))?.mib ?? null
+}
+
+// `lsof -Fpn`: the names (paths and addresses) each process holds open.
+export function parseOpenFiles(out: string): Map<number, string[]> {
+  const byPid = new Map<number, string[]>()
+  let pid = 0
+  for (const line of out.split("\n")) {
+    if (line.startsWith("p")) pid = Number(line.slice(1))
+    else if (line.startsWith("n") && pid) byPid.set(pid, [...(byPid.get(pid) ?? []), line.slice(1)])
+  }
+  return byPid
+}
+
 export type Plist = { label: string; path: string; program: string; domain: "gui" | "system"; processType?: string }
 
 // `ps -axo pid=,pri=`: the scheduler priority of every process.
@@ -435,6 +475,7 @@ export type Snapshot = {
   systemRunning: Set<string>
   vms: Map<string, { running: boolean; mib: number }>
   containers: Map<string, Container[]> // by colima profile; a profile with a stopped VM is absent
+  apple?: Container[] // Apple containers, mib = their VM's footprint; undefined when `container ls` did not answer
   doors: string[]
   // the Caddyfile's door -> upstream port, and the pids listening on a port: a dev server is running when its door's port has a listener
   doorPorts?: Map<string, number>
@@ -482,6 +523,7 @@ function plistFileOf(s: Service, snap: Snapshot): Plist | undefined {
 }
 
 function containerFor(s: Service, snap: Snapshot): Container | undefined {
+  if (s.kind === "apple-container") return snap.apple?.find((c) => c.name === s.container)
   return snap.containers.get(s.vm ?? "default")?.find((c) => c.name === s.container)
 }
 
@@ -517,9 +559,10 @@ export function stateOf(s: Service, snap: Snapshot): { state: State; mib: number
     if (row.pid == null) return { state: "stopped", mib: null }
     return { state: "running", mib: footprint(treePids(row.pid, snap.procs), s.shared_memory) }
   }
-  if (s.kind === "compose") {
+  if (s.kind === "compose" || s.kind === "apple-container") {
     const c = containerFor(s, snap)
-    if (!c) return { state: snap.containers.has(s.vm ?? "default") ? "absent" : "stopped", mib: null }
+    const listed = s.kind === "compose" ? snap.containers.has(s.vm ?? "default") : snap.apple !== undefined
+    if (!c) return { state: listed ? "absent" : "stopped", mib: null }
     return { state: c.state === "running" ? "running" : "stopped", mib: c.mib }
   }
   if (s.kind === "vm") {
@@ -582,8 +625,12 @@ export function grade(services: Service[], snap: Snapshot): { rows: Row[]; drift
   }
   // A container is known by its name: one that runs in another VM than its row declares is the second-vm rule's finding (the VM-merge
   // Issues track it), not an unknown container.
-  const registered = new Set(services.filter((s) => s.container).map((s) => s.container))
-  for (const [vm, list] of snap.containers) for (const c of list) if (!registered.has(c.name)) drift.unknown_containers.push(`${vm}/${c.name}`)
+  const registered = (apple: boolean) => new Set(services.filter((s) => s.container && (s.kind === "apple-container") === apple).map((s) => s.container))
+  const docker = registered(false)
+  for (const [vm, list] of snap.containers) for (const c of list) if (!docker.has(c.name)) drift.unknown_containers.push(`${vm}/${c.name}`)
+  // only a running Apple container holds a VM; a stopped one (the image builder) holds nothing
+  const apple = registered(true)
+  for (const c of snap.apple ?? []) if (c.state === "running" && !apple.has(c.name)) drift.unknown_containers.push(`${APPLE}/${c.name}`)
   drift.unknown_containers.sort()
   return { rows, drift }
 }
@@ -615,7 +662,8 @@ export function ruleBreaches(services: Service[], snap: Snapshot): Breach[] {
   for (const s of services) {
     if (s.memory_mib === 0 && s.kind !== "static" && !s.oneshot) add(s, "no-budget", "memory_mib is 0 (set 1.5 times the footprint after an hour of use)")
     if (s.kind === "vm" && (s.vm ?? "default") !== "default") add(s, "second-vm", `Colima profile ${s.vm}: the mini runs one VM, the default`)
-    if (s.kind === "compose") {
+    if (s.kind === "apple-container") add(s, "second-vm", "an Apple container is a VM of its own beside the Colima VM")
+    if (s.kind === "compose" || s.kind === "apple-container") {
       const c = containerFor(s, snap)
       if (c?.restart !== undefined) {
         if (/^(always|unless-stopped)$/.test(c.restart) && s.tier !== "core") add(s, "restart-policy", `restart ${c.restart} on a ${s.tier} service: only a core service restarts itself`)
@@ -673,7 +721,7 @@ export function gradeRules(services: Service[], snap: Snapshot, listed: ListedDe
 // Whether the probes could have seen the breach: a container rule needs the container inspected.
 function judgeable(s: Service, rule: Rule, snap: Snapshot): boolean {
   if (["restart-policy", "no-memory-limit", "port-binding"].includes(rule)) return containerFor(s, snap)?.restart !== undefined
-  if (rule === "shared-infrastructure" && s.kind === "compose") return containerFor(s, snap)?.image !== undefined
+  if (rule === "shared-infrastructure" && (s.kind === "compose" || s.kind === "apple-container")) return containerFor(s, snap)?.image !== undefined
   return true
 }
 
@@ -850,17 +898,17 @@ const INSPECT_FORMAT = "{{.Name}}|{{.Config.Image}}|{{.HostConfig.RestartPolicy.
 
 const COLIMA_VMS: Record<string, string> = { default: "colima" }
 
-async function readVms(procs: Proc[], vmNames: string[]): Promise<Map<string, { running: boolean; mib: number }>> {
-  const vz = procs.filter((p) => p.cmd.startsWith("com.apple.Virtua")).sort((a, b) => a.pid - b.pid)
+const vzProcs = (procs: Proc[]) => procs.filter((p) => p.cmd.startsWith("com.apple.Virtua"))
+
+function readVms(procs: Proc[], files: Map<number, string[]>, vmNames: string[]): Map<string, { running: boolean; mib: number }> {
   const out = new Map<string, { running: boolean; mib: number }>()
   for (const name of vmNames) {
     const dir = join(HOME, ".colima", "_lima", COLIMA_VMS[name] ?? `colima-${name}`)
     const pidFile = join(dir, "ha.pid")
     const ha = existsSync(pidFile) ? Number(readFileSync(pidFile, "utf8").trim()) : 0
     const alive = ha > 0 && procs.some((p) => p.pid === ha && p.cmd.startsWith("limactl"))
-    // the VM's XPC process is the first one started after its hostagent (the only link between them)
-    const vm = alive ? vz.find((p) => p.pid > ha) : undefined
-    out.set(name, { running: alive, mib: vm?.mib ?? 0 })
+    const mib = alive ? vmFootprint(vzProcs(procs), files, `/.colima/_lima/${basename(dir)}/`) : null
+    out.set(name, { running: alive, mib: mib ?? 0 })
   }
   return out
 }
@@ -869,7 +917,7 @@ export async function snapshot(services: Service[], { withDoors }: { withDoors: 
   const uid = process.getuid?.() ?? 501
   const docker = process.env.DOCKER_BIN ?? "/opt/homebrew/bin/docker"
   const needDoors = withDoors || services.some((s) => s.kind === "dev-server" && s.doors.length)
-  const [top, pri, list, disabled, plists, doors, lsof] = await Promise.all([
+  const [top, pri, list, disabled, plists, doors, lsof, appleLs] = await Promise.all([
     run(["/usr/bin/top", "-l", "1", "-stats", "pid,ppid,mem,command"], {}, 25000),
     run(["/bin/ps", "-axo", "pid=,pri="]),
     run(["/bin/launchctl", "list"]),
@@ -879,10 +927,17 @@ export async function snapshot(services: Service[], { withDoors }: { withDoors: 
       ? run(["/usr/bin/python3", "-I", join(DOTFILES, "scripts", "lib", "caddy-registry.py"), "--caddyfile", join(DOTFILES, "config", "Caddyfile"), "--caddy-bin", process.env.CADDY_BIN ?? "/opt/homebrew/bin/caddy", "--quiet"])
       : Promise.resolve({ out: "", rc: 0 }),
     needDoors ? run(["/usr/sbin/lsof", "-nP", "-iTCP", "-sTCP:LISTEN", "-Fpn"]) : Promise.resolve({ out: "", rc: 0 }),
+    run([process.env.CONTAINER_BIN ?? "/opt/homebrew/bin/container", "ls", "-a", "--format", "json"]),
   ])
   const procs = parseTop(top.out)
   const vmNames = [...new Set(services.filter((s) => s.kind === "vm").map((s) => s.vm!))]
-  const vms = await readVms(procs, vmNames)
+  const vz = vzProcs(procs).map((p) => p.pid)
+  // lsof exits 1 when any pid is gone by now; what it did print still counts
+  const files = parseOpenFiles(vz.length ? (await run(["/usr/sbin/lsof", "-nP", "-p", vz.join(","), "-Fpn"])).out : "")
+  const vms = readVms(procs, files, vmNames)
+  const apple = appleLs.rc === 0
+    ? parseAppleContainers(appleLs.out)?.map((c) => ({ ...c, mib: vmFootprint(vzProcs(procs), files, `/com.apple.container/containers/${c.name}/`) }))
+    : undefined
   const systemRunning = new Set<string>()
   await Promise.all(plists.filter((p) => p.domain === "system").map(async (p) => {
     const r = await run(["/bin/launchctl", "print", `system/${p.label}`])
@@ -906,7 +961,7 @@ export async function snapshot(services: Service[], { withDoors }: { withDoors: 
     containers.set(name, list)
   }))
   return {
-    uid, procs, pri: parsePri(pri.out), loaded: parseLaunchctlList(list.out), disabled: parseDisabled(disabled.out), plists, systemRunning, vms, containers,
+    uid, procs, pri: parsePri(pri.out), loaded: parseLaunchctlList(list.out), disabled: parseDisabled(disabled.out), plists, systemRunning, vms, containers, apple,
     doors: doors.out.split("\n").map((l) => l.split("\t")[0]).filter(Boolean),
     doorPorts: parseDoorPorts(doors.out), listeners: parseListeners(lsof.out),
   }
@@ -1011,7 +1066,7 @@ export function renderTable(rows: Row[], drift: Drift, services: Service[], rule
   }
   out.push("PRI is `ps -o pri=` of the main process: 31 = launchd ProcessType Interactive (a terminal's too), 20 = no ProcessType, lower = Background.")
   const shared = services.filter((s) => s.shared_memory).map((s) => s.name)
-  out.push("", "Footprint is the physical footprint (top MEM), summed over a job's process tree; containers by docker stats; a VM by its Virtualization process.")
+  out.push("", "Footprint is the physical footprint (top MEM), summed over a job's process tree; compose containers by docker stats; a VM and an Apple container by their Virtualization process.")
   if (shared.length) out.push(`${shared.join(", ")}: every process's footprint counts the shared buffers again, so this is the largest process plus the others' private part, each capped at ${PRIVATE_CAP_MIB} MiB (an estimate).`)
   const section = (title: string, list: string[]) => {
     if (list.length) out.push("", `${title} (${list.length})`, ...list.map((l) => `  ${l}`))
