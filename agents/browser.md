@@ -31,6 +31,20 @@ playwright-cli -s=$S detach                                  # last step, always
 
 A new context starts at 1280x720 and `resize` is what sets 1600x1100, so run it before the first screenshot and read the size back from the PNG, not from the flag. Reach for `snapshot` to find refs before `click|fill|type <ref>`, and `console` and `requests` for errors; do not guess flags.
 
+## Seeding a secret (bearer, token, cookie)
+
+`playwright-cli` prints the code it ran, so `localstorage-set`, `sessionstorage-set`, `cookie-set`, `fill` and an inline `run-code`/`eval` write the value into the tool output, and a literal in the command line puts it in the transcript too. Keep the value out of both: read it from the environment or `secrets-run read <ref>` inside the shell, write it to a `0600` file in your scratch directory, load that, and never read it back.
+
+```sh
+umask 077                                                    # the file holds a secret
+jq -n --arg o "$ORIGIN" --arg v "$TOKEN" '{cookies:[],origins:[{origin:$o,localStorage:[{name:"token",value:$v}]}]}' > state.json
+playwright-cli -s=$S state-load state.json >/dev/null       # echoes only the file name; the origin must match the page's
+rm -f state.json
+playwright-cli -s=$S eval "() => localStorage.getItem('token')?.length"   # proves it landed: a length, never the value
+```
+
+`$TOKEN` comes from the caller's environment or `$(secrets-run read <ref>)`, never typed into the command. A script file for `playwright-cli --raw -s=$S run-code --filename=seed.js` works the same way (`--raw` drops the echoed code). Never run `localstorage-list|get`, `cookie-list|get`, `state-save` or an `eval` that returns the value, and never put the value in a screenshot name, a report or a `requests` dump: a request header carries it, so read `requests` without `request <n>`/`request-headers`.
+
 If `attach` is refused (Chrome was stopped between `ensure` and `attach`), run `shared-chrome ensure` once more and retry; if `ensure` itself fails, say so with the log path it prints and stop. Never launch Chrome another way.
 
 ## chrome-devtools CLI (performance, Lighthouse, CSS)

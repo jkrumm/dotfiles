@@ -31,6 +31,8 @@ Not for basalt-ui's own layout and quality suites (they start their own Chrome i
 4. **Evaluate** JS or take a snapshot if DOM inspection is needed
 5. **Detach**: closes the agent's context
 
+**Auth:** to seed a bearer, token or cookie, the agent follows its "Seeding a secret" section (`state-load` from a `0600` file; never `localstorage-set` or an inline literal, which echo the value into the transcript). Pass the secret as an environment variable or a `secrets-run` ref, never as text in the skill argument.
+
 ## Output Format
 
 Return a concise findings report to the main agent:
