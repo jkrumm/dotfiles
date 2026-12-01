@@ -142,17 +142,18 @@ run_script DEVHOST_COMPONENTS="check_claude_auth" DEVHOST_COMPONENT_TIMEOUT=1 DE
   CLAUDE_BIN="$TMP/claude-slow" DEVHOST_CLAUDE_ACCOUNTS_REGISTRY="$TMP/none-registry.json"
 assert_contains "past its own bound it still fails as a hung tool" "check_claude_auth timed out after 1s" "$(/usr/bin/grep 'push/detail' "$TMP/curl.log")"
 
-echo "budget spent: remaining components are not run, graded WARN, never FAIL, the push still goes out"
-run_script DEVHOST_COMPONENTS="check_obsidian check_agents_md_flag" DEVHOST_COMPONENT_TIMEOUT=30 DEVHOST_HEARTBEAT_BUDGET=0 STUB_OBSIDIAN_HANG=1
+echo "budget spent: a component the budget skipped is WARN, never FAIL, and keeps its failure streak"
+run_script DEVHOST_COMPONENTS="check_obsidian check_agents_md_flag" DEVHOST_COMPONENT_TIMEOUT=30 DEVHOST_HEARTBEAT_BUDGET=1 STUB_OBSIDIAN_HANG=1
 composite=$(/usr/bin/grep 'push/detail' "$TMP/curl.log")
-assert_contains "push is up" "status=up" "$composite"
-assert_contains "not run is a WARN" "WARN: check_obsidian not run (heartbeat budget spent)" "$composite"
 assert_contains "later component not run is a WARN" "WARN: check_agents_md_flag not run (heartbeat budget spent)" "$composite"
-assert_eq "no FAIL in the summary" 0 "$(printf '%s' "$composite" | /usr/bin/grep -c 'FAIL:')"
+case "$composite" in *"FAIL: check_agents_md_flag"*) bad "later component is never a FAIL" "$composite" ;; *) ok "later component is never a FAIL" ;; esac
 (( ELAPSED < 20 )) && ok "bounded runtime (${ELAPSED}s)" || bad "bounded runtime" "took ${ELAPSED}s"
 run_script DEVHOST_COMPONENTS="check_obsidian" DEVHOST_HEARTBEAT_BUDGET=0
-assert_contains "zero budget runs nothing" "check_obsidian not run (heartbeat budget spent)" "$(/usr/bin/grep 'push/detail' "$TMP/curl.log")"
-assert_contains "zero budget: not run is WARN, the detail push is up" "status=up" "$(/usr/bin/grep 'push/detail' "$TMP/curl.log")"
+assert_contains "zero budget runs nothing, as a WARN" "WARN: check_obsidian not run (heartbeat budget spent)" "$(/usr/bin/grep 'push/detail' "$TMP/curl.log")"
+assert_contains "zero budget: the detail push is up" "status=up" "$(/usr/bin/grep 'push/detail' "$TMP/curl.log")"
+printf '2\n' > "$TMP/state/fail-check_obsidian"
+run_script DEVHOST_COMPONENTS="check_obsidian" DEVHOST_HEARTBEAT_BUDGET=0
+assert_eq "a not-run component keeps its failure streak" 2 "$(cat "$TMP/state/fail-check_obsidian")"
 
 echo "exit 75 (undelivered) only when a push was not delivered; exit 1 when no push URL resolves"
 run_script DEVHOST_COMPONENTS="check_obsidian" STUB_CURL_FAIL=1

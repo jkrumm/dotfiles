@@ -1675,10 +1675,12 @@ for component in $components; do
   # loaded host cannot page on a component it never checked. The push below is always reached. Each run gets at
   # most the budget that is left.
   rc=0
+  not_run=0
   elapsed=$(( SECONDS - script_start ))
   if (( elapsed >= HEARTBEAT_BUDGET )); then
     detail="$component not run (heartbeat budget spent)"
     rc=2
+    not_run=1
   else
     budget_left=$(( HEARTBEAT_BUDGET - elapsed ))
     component_timeout=$COMPONENT_TIMEOUT
@@ -1698,7 +1700,8 @@ for component in $components; do
   fi
   if (( rc == 2 )); then
     details+=("WARN: $detail")
-    rm -f "$streak_file" 2>/dev/null || true
+    # Not checked is not a pass: a not-run component keeps the failure streak it had (no reset under overload).
+    (( not_run )) || rm -f "$streak_file" 2>/dev/null || true
     continue
   fi
 
