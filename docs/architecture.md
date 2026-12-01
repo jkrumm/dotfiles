@@ -77,6 +77,7 @@ which validates geometry before it delivers.
 | Repo | Purpose |
 |-|-|
 | `image-gateway` | the Tauri studio — a GUI app belongs on the machine with a human at it; it generates through agw's image door on the mini (the VPS gateway is retired) |
+| `basalt-server` | Public monorepo for the backend standard: the npm packages `basalt-config` and `basalt-server` and a reference app. A factory project shipped by pull request; nothing published or deployed yet |
 | `basalt-ui` | followed image-gateway when the studio consumed it as a `file:` dependency; every consumer now pins the published npm version, so this placement is convenience, not a requirement |
 | `tinycast-extensions` | the personal Tinycast extension (TickTick, Claude usage, Netgear M2) — Tinycast and the router's LAN both live here |
 

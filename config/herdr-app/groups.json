@@ -48,6 +48,7 @@
         "shutterflow",
         "rollhook",
         "basalt-ui",
+        "basalt-server",
         "weatherorb",
         "ntfy-mac",
         "free-planning-poker",
