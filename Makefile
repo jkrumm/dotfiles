@@ -147,6 +147,7 @@ setup:
 	@$(MAKE) --no-print-directory _setup-usage-tracker
 	@$(MAKE) --no-print-directory jobrun-canary-setup
 	@$(MAKE) --no-print-directory mini-apps-setup
+	@$(MAKE) --no-print-directory basalt-reference-setup
 	@$(MAKE) --no-print-directory log-rotate-setup
 	@$(MAKE) --no-print-directory disk-sweep-setup
 	@$(MAKE) --no-print-directory disk-sweep-fstrim-setup
@@ -1740,6 +1741,27 @@ claude-accounts-keepalive-teardown:
 	launchctl unload "$$PLIST" 2>/dev/null || true; \
 	rm -f "$$PLIST" "$(JOBRUN_STATE_DIR)/com.jkrumm.claude-accounts-keepalive.json"; \
 	echo "  ✓ claude-accounts-keepalive torn down (unloaded, plist and jobrun state removed)"
+
+# basalt-server's reference app: the plist is installed and never loaded here. The basalt-server deploy creates
+# ~/.basalt-reference/current and loads the label on its first run, and reloads it when this file changes; until then a load
+# would crash-loop on the missing launch script. Mini only (the backend check mini-apps-setup uses), so the MacBook's setup skips it.
+BASALT_REFERENCE_LABEL := com.jkrumm.basalt-reference
+.PHONY: basalt-reference-setup
+basalt-reference-setup: ## Install the basalt-reference LaunchAgent plist without loading it (mini only)
+	@BACKEND=$$(tr -d '[:space:]' < "$(HOME)/.config/secrets/backend" 2>/dev/null || echo ""); \
+	if [ "$$BACKEND" != "cache" ]; then \
+		echo "    · not the dev host (backend=$${BACKEND:-unset}) — basalt-reference skipped"; exit 0; fi; \
+	SRC="$(DOTFILES_DIR)/launchd/$(BASALT_REFERENCE_LABEL).plist.template"; \
+	DST="$(LAUNCHAGENTS)/$(BASALT_REFERENCE_LABEL).plist"; \
+	mkdir -p "$(LAUNCHAGENTS)" "$(HOME)/Library/Logs"; \
+	TMP="$$(mktemp)"; \
+	sed -e "s|__HOME__|$(HOME)|g" "$$SRC" > "$$TMP" || { rm -f "$$TMP"; exit 1; }; \
+	plutil -lint "$$TMP" >/dev/null || { rm -f "$$TMP"; echo "    ✗ the rendered plist is invalid"; exit 1; }; \
+	if [ -f "$$DST" ] && diff -q "$$TMP" "$$DST" >/dev/null 2>&1; then \
+		rm -f "$$TMP"; echo "    · $(BASALT_REFERENCE_LABEL) (up to date, not loaded by setup)"; \
+	else \
+		mv "$$TMP" "$$DST"; echo "    ✓ $(BASALT_REFERENCE_LABEL) (installed, not loaded: the basalt-server deploy loads it)"; \
+	fi
 
 .PHONY: _setup-gitignore
 _setup-gitignore:
@@ -4171,6 +4193,7 @@ help:
 	@echo "  make cargo-target-seed-test Hermetic suite for cargo-target-seed (the touch rule, key, clone, build, prune)"
 	@echo "  make smb-keepalive-test Hermetic suite for smb/smb-keepalive.sh (hung-stat remount path)"
 	@echo "  make jobrun-canary-setup     Dev-host only: load the 300s canary job (exits 1 unless config/jobrun-canary.json is healthy)"
+	@echo "  make basalt-reference-setup  Dev-host only: install the basalt-reference plist without loading it (the basalt-server deploy loads it)"
 	@echo "  make hooks-test         bun test hooks/ — run after any hook edit"
 	@echo "  make worktree-audit     List stale git worktrees across SourceRoot + IuRoot (read-only)"
 	@echo "  make worktree-prune     Remove the ones that are clean and fully merged into origin's default branch"

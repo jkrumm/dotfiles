@@ -275,6 +275,15 @@ linewatch.test {
 	reverse_proxy localhost:7731
 }
 
+# basalt-reference — the reference app of basalt-server (~/SourceRoot/basalt-server/apps/reference): the first server
+# every Elysia candidate runs on. Native under launchd from ~/.basalt-reference/current (plist
+# launchd/com.jkrumm.basalt-reference.plist.template, installed by `make basalt-reference-setup`), its own database in
+# the mini's Postgres. Tailnet-only, no public door; 502 until its first deploy loads the service.
+basalt-reference.test {
+	import local
+	reverse_proxy localhost:7741
+}
+
 # brain — the Obsidian vault reader (basalt-ui-obsidian demo app). Reads
 # ~/SourceRoot/brain at build time and serves it as an offline-first PWA.
 # Tailnet-only by design: the vault carries private health data and there is

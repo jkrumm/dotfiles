@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.jkrumm.basalt-reference</string>
+  <!-- basalt-server's reference app (the first server every Elysia candidate runs on). Installed by
+       `make basalt-reference-setup` but NOT loaded: the basalt-server deploy creates the release directory and
+       `current` symlink below and loads this label on its first run, so a missing launch script never crash-loops.
+       Release layout: ~/.basalt-reference/releases/<sha>, `current` -> the live one. launch.sh derives GIT_SHA from the
+       release directory name, reads DATABASE_URL and the tokens through secrets-run and checks Postgres first; the plist
+       carries no secret. -->
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/zsh</string>
+    <string>__HOME__/.basalt-reference/current/scripts/launch.sh</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PORT</key><string>7741</string>
+    <key>HOST</key><string>127.0.0.1</string>
+    <key>APP_ENV</key><string>prod</string>
+    <!-- Peer login over the unix socket as the role basalt_reference (no password, config/postgres/cluster.yaml). The app's
+         postgres-js client reads PGHOST and PGUSER when DATABASE_URL names neither: launch.sh sets DATABASE_URL=postgres:///basalt_reference.
+         A URL with the socket path in its host does not work, postgres-js does not decode it. -->
+    <key>PGHOST</key><string>/tmp</string>
+    <key>PGUSER</key><string>basalt_reference</string>
+    <!-- launchd hands agents a minimal PATH: bun, secrets-run (~/.local/bin) and Homebrew (pg_isready) must be on it. -->
+    <key>PATH</key><string>__HOME__/.local/bin:__HOME__/.bun/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <!-- A fail-closed exit 78 (bad config, Postgres down) retries every minute, not every 10 s. -->
+  <key>ThrottleInterval</key><integer>60</integer>
+  <key>StandardOutPath</key><string>__HOME__/Library/Logs/basalt-reference.out.log</string>
+  <key>StandardErrorPath</key><string>__HOME__/Library/Logs/basalt-reference.err.log</string>
+</dict>
+</plist>

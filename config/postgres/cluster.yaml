@@ -64,6 +64,7 @@ server:
     - local all ${USER} trust
     - local athena athena_owner,athena_app peer map=athena
     - local fpp fpp peer map=fpp
+    - local basalt_reference basalt_reference peer map=basalt_reference
     - local weatherorb,weatherorb_dbos weatherorb_owner,weatherorb_spots_ro peer map=weatherorb
     # weatherorb's tests: the superuser creates weatherorb_<suite>_test_<id> scratch databases,
     # the spots tests then log in to them as the app roles
@@ -74,6 +75,7 @@ server:
     - athena ${USER} athena_owner
     - athena ${USER} athena_app
     - fpp ${USER} fpp
+    - basalt_reference ${USER} basalt_reference
     - weatherorb ${USER} weatherorb_owner
     - weatherorb ${USER} weatherorb_spots_ro
 
@@ -117,6 +119,11 @@ roles:
   # free-planning-poker v9's dev stack (fpp-next.test): its API logs in as the OS user by peer over the socket.
   fpp:
     connection_limit: 20
+    password: none
+  # basalt-server's reference app (basalt-reference.test), by peer over the socket as the OS user. The data is disposable.
+  # 10 is the app's pool of 10 (apps/reference/src/db/client.ts) plus the two single-connection migration sessions at boot, which never overlap it.
+  basalt_reference:
+    connection_limit: 10
     password: none
   # Owns a schema of the prod mirror in `postgres`; nothing logs in as it here.
   modelpick:
@@ -275,6 +282,18 @@ databases:
     locale: { provider: libc, locale: en_US.UTF-8 }
     extensions:
       pg_stat_statements: { schema: public }
+
+  # basalt-server's reference app (the first server every Elysia candidate runs on, basalt-reference.test). One schema,
+  # `reference`, holds the tables and the migration journal. PUBLIC gets no CONNECT, so only the role and the superuser reach it.
+  # The data is disposable: the nightly dump takes it with the rest, no restore drill is kept for it.
+  basalt_reference:
+    owner: basalt_reference
+    locale: { provider: libc, locale: en_US.UTF-8 }
+    settings: { TimeZone: Etc/UTC }
+    role_settings:
+      basalt_reference: { search_path: reference, statement_timeout: 30s, idle_in_transaction_session_timeout: 60s }
+    schemas:
+      reference: { owner: basalt_reference }
 
   weatherorb_accounts_test:
     owner: ${USER}
