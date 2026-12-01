@@ -508,6 +508,15 @@ dashboard's on-demand API was killed twice on 2026-11-23 (child exit -9) and the
 guest `available` 11 MiB with the SE local stack and an e2e stack beside it). The nightly sandbox alone is limited to 2200 MiB, so
 2.5 GiB could not hold it next to any other container. Host at the change: 32 GB, 60 % free.
 
+**Lowered (2026-12-01, issue 3957).** The ceiling 4 → **3.5 GiB**, to bring the factory's tenant class (launchd jobs and VMs)
+under its 6144 MiB budget: 6306 MiB mean over 7 days, 6436 over 24 h, the VM about 4170 of it, which is its ceiling (the guest
+used 1.0 GiB and held 2.9 GiB of page cache). About 500 MiB comes back. What changed since 2026-11-24: the VPN sidecar left the
+VM for Apple `container` (its own VM, outside this class), and no dashboard container is up. The load left is the nightly
+sandbox: a 2400 MiB limit, logged peaks of 1226 to 1976 MiB from 2026-11-26 to 2026-12-01. With about 400 MiB for the guest
+itself, 3.5 GiB leaves about 1 GiB for test containers at that peak (one Postgres and SeaweedFS test stack used 0.6 GiB), and
+about 0.6 GiB if the sandbox reaches its limit. The sandbox runs with a lowered OOM score, so the kernel takes a test container
+first. Revert signal: a guest OOM kill (a sandbox step ending `exit -9` or 137, `colima ssh -- sudo dmesg`) goes back to 4 GiB.
+
 ## Upstream drift
 
 `make brew-upgrade` asserts its own invariants and the heartbeat fails loudly on

@@ -33,7 +33,7 @@ SECRETS_PRIVATE_REPO ?= $(HOME)/SourceRoot/dotfiles-private
 # CPU is time-shared (free when idle). Bump for heavy stacks:
 #   COLIMA_MEMORY=10 make colima-restart
 # Defaults key on the secrets-backend marker, like brew-upgrade.sh: the dev host
-# (cache) runs the real stacks and gets 4/4/60 (VZ never balloons memory back: 16 held ~16 GB resident, 12 kept swap at 22 %, 6 held 6.1 GB resident while the guest used 1.5 GB and kept 4.4 GB as page cache the host cannot reclaim; 4 on 2026-11-13, docs/devhost-health.md §Memory budget); the MacBook (op) rarely runs
+# (cache) runs the real stacks and gets 4/3.5/60, CPU/memory/disk (VZ never balloons memory back: 16 held ~16 GB resident, 12 kept swap at 22 %, 6 held 6.1 GB resident while the guest used 1.5 GB and kept 4.4 GB as page cache the host cannot reclaim; 3.5 since 2026-12-01, docs/devhost-health.md §Memory budget); the MacBook (op) rarely runs
 # Docker and gets 2/4/30. colima-restart writes cpu/memory back into the
 # persisted colima.yaml, so a single machine-agnostic default would silently
 # resize the other machine on its next restart.
@@ -44,7 +44,7 @@ COLIMA_MEMORY ?= 4
 COLIMA_DISK   ?= 30
 else
 COLIMA_CPU    ?= 4
-COLIMA_MEMORY ?= 4
+COLIMA_MEMORY ?= 3.5
 COLIMA_DISK   ?= 60
 endif
 
