@@ -20,7 +20,7 @@
     <string>colima-trim</string>
     <string>bun-tmp</string>
   </array>
-  <!-- --timeout 1800: lsof is bounded at 300 s and fstrim at 600 s (scripts/disk-sweep.sh); the job's deadline sits above both and the removal. -->
+  <!-- --timeout 1800: lsof is bounded at 300 s and fstrim at 600 s (scripts/disk-sweep.sh); the job's deadline sits above both and a normal removal. A backlog removal may be cut off; the next run resumes it. -->
   <key>EnvironmentVariables</key>
   <dict>
     <key>PATH</key><string>__HOME__/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
