@@ -223,7 +223,8 @@ observe() { # what status and the blocked check read, after evaluate
   SLOTS=0
   SLOTS_WHY=off
   if [ "$STATE_NOW" = serving ]; then
-    if [ "$LID" = true ] || [ "$IDLE" -ge "$IDLE_SECONDS_FULL" ]; then
+    # Input decides, not the lid: docked with the lid shut the owner is still typing.
+    if [ "$IDLE" -ge "$IDLE_SECONDS_FULL" ]; then
       SLOTS=$SLOTS_IDLE
       SLOTS_WHY=idle
     else

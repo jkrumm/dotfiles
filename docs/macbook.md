@@ -106,7 +106,7 @@ The MacBook as a test runner for the software factory: while eligible it stays a
 | on battery, any mode | `disablesleep 0` within one tick; unplugged with the lid already shut, `pmset sleepnow` |
 | not eligible, or the agent stops | `disablesleep 0`; the VM stops once it runs no container, after 30 min at the latest |
 
-**Slots:** 4 with the lid closed or after 10 min without input, 2 while the Mac is in use, 0 unless the state is `serving`.
+**Slots:** 4 after 10 min without input, 2 while the Mac is in use (also docked with the lid closed), 0 unless the state is `serving`.
 
 **The sudo rule** (`scripts/sudoers.d/runner-mode`, two exact `pmset` lines): open Self Service, get admin, then
 `make -C ~/SourceRoot/dotfiles runner-sudoers-install`. The MDM may remove it again; the state is then `blocked` and a
