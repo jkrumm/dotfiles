@@ -90,7 +90,7 @@ footprint against its budget. A loaded interval job between runs is `stopped`; a
   disk image it holds open (`lsof`) says whose it is.
 - **Postgres** counts the shared buffers again in every process. A `shared_memory: true` service shows the largest
   process plus the others' private part, each capped at 32 MiB: an estimate, not a measurement.
-- **Drift** lists loaded jobs of the label families the registry does not know, jobs whose program path contains
+- **Drift** lists loaded jobs of the label families the registry does not know, loaded `tmp.` jobs, jobs whose program path contains
   `/.claude/worktrees/`, plists installed but neither loaded nor registered, registry entries with no plist or
   container (a manual compose service whose project is down is normal, not drift), containers the registry does not know, doors no service claims, and disabled leftovers whose plist is still installed.
 - **A dev server** is `running` when a process listens on the port of one of its doors (the port comes from `config/Caddyfile`
@@ -207,7 +207,8 @@ another repo's plist, not measured to starve).
 
 | Finding | `make doctor` | Heartbeat `check_registry` (detail monitor, routed to dotfiles at the factory door) |
 |-|-|-|
-| a loaded job the registry does not know | FAIL | FAIL, the factory files an Issue |
+| a loaded job of our label families the registry does not know | FAIL | FAIL, the factory files an Issue |
+| a loaded `tmp.` job (a hand-started measurement) | WARN | WARN (named in the message) |
 | a job whose program is inside a worktree | FAIL | FAIL |
 | a registry that does not parse or validate | FAIL | FAIL |
 | a service running below its declared `process_type`, or whose plist lost it | FAIL | FAIL |
