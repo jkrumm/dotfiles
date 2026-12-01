@@ -7,15 +7,15 @@ paths: ["**/*.tsx", "**/*.jsx", "**/*.html", "**/*.css"]
 
 Pick the first row that matches the repo or artifact. Rows are mutually exclusive.
 
-## basalt-ui 2.x (package.json depends on `basalt-ui` ^2)
+## basalt-ui 2.x (package.json depends on `basalt-ui` ^2; today: shutterflow, email-gateway)
 
 - Authority: the shipped `.claude/rules/basalt-*.md`, the `basalt-design`, `basalt-charts` and
   `basalt-app` skills, the `basalt-design-reviewer` subagent and its `AGENTS.md` block.
 - These supersede `/dataviz`, `/frontend-design`, `visx-charts.md` and the memoization advice
   in `react-best-practices.md`. Charts are TanStack Charts (`@tanstack/charts`).
-- The React Compiler is on: no manual `useMemo`, `useCallback` or `memo` for performance.
+- The React Compiler is on only where the repo's build config loads `babel-plugin-react-compiler`; there: no manual `useMemo`, `useCallback` or `memo` for performance.
 
-## basalt-ui 1.x (today: shutterflow, email-gateway, image-gateway)
+## basalt-ui 1.x (today: image-gateway)
 
 - basalt's 1.x shipped rules apply.
 - Charts are visx per `visx-charts.md` until the repo migrates to 2.x.
