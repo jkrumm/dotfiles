@@ -37,9 +37,9 @@ AllowUsers __USER__
 AuthorizedKeysFile __HOME__/.ssh/authorized_keys
 StrictModes yes
 
-# The mini's key is a forced command: it serves the fixed verbs and the
-# usage-tracker rsync pulls only, and overrides sftp/scp for that key. The
-# subsystem stays declared for any other key installed here.
+# The mini's key is a forced command, but its gate runs what it does not know as a
+# shell command, so scp's sftp request reaches this subsystem's program through
+# it. Nothing here limits a pty or forwarding.
 Subsystem sftp /usr/libexec/sftp-server
 
 LogLevel VERBOSE

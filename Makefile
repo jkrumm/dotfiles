@@ -669,12 +669,13 @@ _setup-appearance-sync:
 # first (see config/ssh/authorized_keys.iumac's header and
 # dotfiles-private/docs/access-model.md).
 #
-# The .iumac key is a FORCED-COMMAND key: `restrict,command="... iumac-gate.sh"`
-# pins every connection to the verb gate in scripts/iumac-gate.sh (no pty, no
-# forwarding, no agent). After installing it the recipe self-tests the exact
-# path the key line names (~/SourceRoot/dotfiles/scripts/iumac-gate.sh; tests
-# override it with IUMAC_GATE_SELFTEST_PATH): `true` must exit 0, `id` must be
-# refused with 126. On failure it undoes exactly what THIS run did, read from
+# The .iumac key is a FORCED-COMMAND key: `command="... iumac-gate.sh"` sends
+# every connection to the dispatcher in scripts/iumac-gate.sh: a known verb runs
+# its fixed action, anything else runs in the login shell (pty and forwarding
+# allowed). After installing it the recipe self-tests the exact path the key line
+# names (~/SourceRoot/dotfiles/scripts/iumac-gate.sh; tests override it with
+# IUMAC_GATE_SELFTEST_PATH): `true` must exit 0, `id -un` must print the user.
+# On failure it undoes exactly what THIS run did, read from
 # AUTHORIZED_KEYS_SYNC_RESULT: restore the backup it made, remove the file it
 # created, or leave an already-installed file alone and fail.
 #
@@ -700,9 +701,9 @@ authorized-keys:
 	if [ "$$IUMAC" = 1 ]; then \
 		GATE="$${IUMAC_GATE_SELFTEST_PATH:-$$HOME/SourceRoot/dotfiles/scripts/iumac-gate.sh}"; \
 		SSH_ORIGINAL_COMMAND=true /bin/bash "$$GATE" >/dev/null 2>&1; OKRC=$$?; \
-		SSH_ORIGINAL_COMMAND=id /bin/bash "$$GATE" >/dev/null 2>&1; DENYRC=$$?; \
-		if [ "$$OKRC" != 0 ] || [ "$$DENYRC" != 126 ]; then \
-			echo "    ✗ iumac gate self-test failed at $$GATE (true -> $$OKRC, id -> $$DENYRC): the key line names that exact path, so run this from / pull ~/SourceRoot/dotfiles first"; \
+		IDOUT=$$(SSH_ORIGINAL_COMMAND='id -un' /bin/bash "$$GATE" </dev/null 2>/dev/null); IDRC=$$?; \
+		if [ "$$OKRC" != 0 ] || [ "$$IDRC" != 0 ] || [ "$$(printf '%s\n' "$$IDOUT" | tail -n 1)" != "$$(id -un)" ]; then \
+			echo "    ✗ iumac gate self-test failed at $$GATE (true -> $$OKRC, id -un -> $$IDRC): the key line names that exact path, so run this from / pull ~/SourceRoot/dotfiles first"; \
 			read -r KIND ARG < "$$RESULT"; \
 			case "$$KIND" in \
 				backup) $(DOTFILES_DIR)/scripts/authorized-keys-sync.sh --rollback-to "$$ARG" "$(HOME)/.ssh/authorized_keys"; echo "    ↳ authorized_keys rolled back to the backup this run made" ;; \
@@ -711,7 +712,7 @@ authorized-keys:
 			esac; \
 			exit 1; \
 		fi; \
-		echo "    ✓ iumac gate self-test (true allowed, id refused)"; \
+		echo "    ✓ iumac gate self-test (true exits 0, id -un prints the user)"; \
 	fi
 	@echo "    ✓ authorized_keys ($$(grep -cE '^(ssh-|restrict|command=|no-|from=)' "$(HOME)/.ssh/authorized_keys" 2>/dev/null) trusted key(s))"
 

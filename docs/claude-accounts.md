@@ -87,7 +87,7 @@ lanes, `loginBrowser`, enabled flags, `platform` blocks). Field semantics and va
 `make claude-accounts-verify` (`pick/*`, `plan/*`) loads it with the live release. What is specific here:
 
 - `enabled` stays false until an account's login exists, so a new account ships dark (§Operate, Adding an account).
-- `host`: this setup's two machines. The mini reaches the MacBook over `ssh iumac` (fixed gate verbs), the MacBook the
+- `host`: this setup's two machines. The mini reaches the MacBook over `ssh iumac` (gate verbs), the MacBook the
   mini over `ssh mini`, both preferring the herdr-core. `reloginAsk` runs `scripts/claude-relogin.sh`, `wake` pushes through
   `scripts/ask-human.sh` and notifies, `afterAdd` runs `make claude-accounts-setup`.
 - `platform`: read by the agent-workflows gateway only (§Operate, Platform).

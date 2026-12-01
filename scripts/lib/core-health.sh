@@ -57,7 +57,7 @@ for m in json.load(sys.stdin).get("machines",[]):
     now=$(/bin/date +%s)
     if [[ -n "${v:-}" && "${at:-0}" =~ ^[0-9]+$ ]] && (( now - at < ttl )); then echo "$v"; return 0; fi
   fi
-  # iumac accepts fixed verbs only (its gate runs hc --version for `hc-version`)
+  # iumac's gate runs hc --version for `hc-version`
   local remote_cmd
   if [[ "$host" == iumac ]]; then
     remote_cmd="hc-version"

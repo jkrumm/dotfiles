@@ -359,26 +359,31 @@ sshd. Keep the router free of any WAN forward for 22/5900 — that bypasses both
 
 ### mini → iumac — the reverse reach, on :2222
 
-For pulling `usage-tracker` stats and running a fixed set of verbs on the MacBook. The ACL
-already grants `tag:mac → tag:mac` on `tcp:22`; what was missing is auth, since
-macOS ships no Tailscale SSH server.
+`ssh iumac '<cmd>'` runs any command on the MacBook and `ssh -t iumac` opens a
+shell. The ACL (`tag:mac → tag:mac`) is the boundary: who holds the mini's key
+holds the MacBook account. What was missing was auth, since macOS ships no
+Tailscale SSH server.
 
 - **The key** is `~/.ssh/id_ed25519_iumac` on the mini (mode 600, no passphrase,
   never enters 1Password or the cache), installed from
-  `config/ssh/authorized_keys.iumac` by `make authorized-keys` as a forced
-  command (`scripts/iumac-gate.sh`) with `restrict`: the key runs only the fixed
-  verbs below, reading `$SSH_ORIGINAL_COMMAND` word-split and never evaluated,
-  and refuses any shell metacharacter. No agent forwarding, no port forwarding,
-  no pty: the mini cannot borrow the human's 1Password GitHub/signing key. The
-  target skips the mini itself: both halves there turn an outbound-only
-  credential into an inbound one. Verify positively — `ssh -A iumac` leaves
-  `SSH_AUTH_SOCK` unset remotely and `-R` is refused (`-L` is **not** a valid
-  test; a local forward needs no server-side setup). After any change to the
-  key line, close the mini's multiplexed master first (`ssh -O exit iumac`):
-  a `ControlPersist` connection opened earlier keeps the options of the line it
-  authenticated with, so a test through it proves nothing.
-- **The verbs** (least privilege: callers send exactly these words, no quoting,
-  no `;`, `$` or quotes; payloads travel on stdin):
+  `config/ssh/authorized_keys.iumac` by `make authorized-keys` (on the MacBook)
+  as a forced command, `scripts/iumac-gate.sh`, with no `restrict`: pty, port
+  and agent forwarding are allowed (the mini's `Host iumac` forwards no agent).
+  The target skips the mini itself: both halves there turn an outbound-only
+  credential into an inbound one. After a change to the key line, retire the
+  mini's multiplexed master first (`ssh -O stop iumac`): a `ControlPersist`
+  connection opened earlier keeps the options of the line it authenticated with,
+  so a test through it proves nothing.
+- **The dispatcher.** A known verb (table below) runs its fixed action; anything
+  else runs as given in the account's login shell (`$SHELL -lc`), an empty
+  command as an interactive one. `scp`, `rsync` and `git` go that way. A request
+  with a shell metacharacter is never a verb (the two iu-portal scrape literals
+  aside); a verb with arguments it does not take is `refused: <verb>`, 126
+  (`true` and `rsync` are programs too, so their other forms run in the shell).
+  The log has one line per connection, the verb or `shell`, never arguments.
+  The shell is a plain sshd session: no SSH identity, no Full Disk Access, no
+  Touch ID.
+- **The verbs** (callers send exactly these words; payloads travel on stdin):
 
   | Verb | What it does on the MacBook |
   |-|-|
@@ -407,13 +412,15 @@ macOS ships no Tailscale SSH server.
   | `file-put` | stdin: target folder below the inbox (may be empty), then a tar; adds the files to `~/Inbox/mini`, never replaces one (*Files*, below) |
   | `repo-pull <name>` | `git -C ~/SourceRoot/<name> pull --ff-only` over https with no ssh identity and no agent (an ssh remote of github.com is read as https), stderr merged into stdout, 5 min. `<name>` is `^[a-z0-9][a-z0-9._-]*$`, never `dotfiles` (that is `dotfiles-sync`) and never contains `..`; the checkout must exist and hold a `.git`, else `refused: repo-pull`, 126. Exit is git's: 0 level or fast-forwarded, non-zero on a dirty tree, a diverged branch or an auth failure, 124 on the time limit. Runs no make target and no hook beyond git's own |
 
-  The gate serves `rsync` pulls of the four usage-tracker stats dirs and `~/.local/share/macbook-proof/` only, and the
-  forced command overrides `sftp` and `scp`; every other file goes through the three file verbs (*Files*, below).
-  `dotfiles-sync` means whatever the mini pushes to dotfiles master runs on the MacBook on the next call, with no human pull between; the fixed verb, ff-only and the closed target list stop an accident, not a compromised mini that can push dotfiles. A new target is a row in `config/macbook-sync.tsv`, and it must need no 1Password, sudo or SSH identity. The first call needs the MacBook to have pulled once by hand (the verb lives in the pulled gate). The factory's `place` Errands (a MacBook command with no secret) are the caller. Anything else MacBook-side goes through `ask-human.sh ask '…' --cmd '…'`: the human
-  sees the exact string and approves it. Installers that write to the MacBook
+  The `rsync` verb is a `--server --sender` pull of one of the four usage-tracker stats dirs or
+  `~/.local/share/macbook-proof/`; every other `rsync`, and `scp`, runs in the shell. The folders macOS
+  protects are read through the three file verbs (*Files*, below).
+  `dotfiles-sync` means whatever the mini pushes to dotfiles master runs on the MacBook on the next call, with no human pull between; the fixed verb, ff-only and the closed target list stop an accident, nothing more. A new target is a row in `config/macbook-sync.tsv`, and it must need no 1Password, sudo or SSH identity. The first call needs the MacBook to have pulled once by hand (the verb lives in the pulled gate). The factory's `place` Errands (a MacBook command with no secret) are the caller. Work that needs the human (biometric `op`, Touch ID, a physical
+  action) goes through `ask-human.sh ask '…' --cmd '…'`: the human sees the exact
+  string and approves it. Installers that write to the MacBook
   (ntfy-mac's `make install-macbook` push of a development build, usage-tracker's
-  `iu-portal-setup`) are not served by this key (ntfy-mac releases update themselves through Sparkle); run them from the MacBook's own
-  terminal or via `ask-human --cmd`.
+  `iu-portal-setup`) run from the MacBook's own terminal when they need one
+  (ntfy-mac releases update themselves through Sparkle).
 - **The door is our own userland sshd on :2222.** iumac's MDM pins the Remote
   Login SACL (`com.apple.access_ssh`) to `IT-Admin` and re-drops the account
   every check-in, so **:22 accepts the key then closes the session with no sshd
@@ -429,10 +436,9 @@ macOS ships no Tailscale SSH server.
 
 - `Host iumac` pins `Port 2222`, `IdentitiesOnly yes`, **`IdentityAgent none`** —
   not optional on the mini, where `SSH_AUTH_SOCK` points at the 1Password agent
-  and any target consulting it *hangs* rather than fails. The key reaches only
-  the verbs above, so `op` and other MacBook-side commands run through
-  `ask-human.sh ask '…' --cmd '…'`: the human sees the exact string, approves
-  it, and the command runs in their own session (Touch ID for `op`).
+  and any target consulting it *hangs* rather than fails. `op` needs the human,
+  so it runs through `ask-human.sh ask '…' --cmd '…'`: the command runs in their
+  own session (Touch ID).
 - **TCC: stage files out, do not grant Full Disk Access.** The door reads home
   root, `~/SourceRoot`, `~/.claude`, `/tmp` and is blocked from `~/Downloads`,
   `~/Desktop`, `~/Documents` and cloud folders — the file verbs read those through
@@ -444,8 +450,8 @@ macOS ships no Tailscale SSH server.
   `tailscale set --hostname` does not move MagicDNS on a registered device (only
   the admin console does), and the mismatch fails at name resolution while
   looking like a broken key.
-- **Scope:** the key reaches the verbs above and the rsync pulls named above;
-  `op://Private/*` needs a biometric prompt a stolen key cannot answer. Full
+- **Scope:** the key is a login on the MacBook account;
+  `op://Private/*` needs a biometric prompt a stolen key cannot answer. Access
   model: `dotfiles-private/docs/access-model.md`.
 - **Also the transport for `ask-human.sh … --push`** (see *human-queue*, below):
   it sends the `gui-run` verb, which shows the exact string in a human dialog
@@ -476,7 +482,7 @@ Tests: `scripts/iumac-gate.test.sh` (§files, with `macbook-file` against the ga
 
 ### Auto-run — a granted command class runs with no dialog
 
-Most MacBook commands from an Errand or `ask-human.sh` are one-offs a lead wrote, and keep the `gui-run` dialog. A *repeating* shape the owner has approved runs by itself: `ask-human.sh push` sends the request to the `auto-run` verb first and falls back to the dialog on 77 (and on any other failure of the verb, e.g. a MacBook not yet synced). The mini is the gate's adversary, so only command **shapes** can run unattended, never free text:
+Most MacBook commands from an Errand or `ask-human.sh` are one-offs a lead wrote, and keep the `gui-run` dialog. A *repeating* shape the owner has approved runs by itself: `ask-human.sh push` sends the request to the `auto-run` verb first and falls back to the dialog on 77 (and on any other failure of the verb, e.g. a MacBook not yet synced). Through this verb only command **shapes** run, never free text (it is the Errand path with a record and a notification, not a limit on the key, which runs any command: §mini → iumac):
 
 1. **Catalogue** `config/macbook-auto-classes.tsv` (reaches the MacBook with `dotfiles-sync`): `<class>\t<command template>\t<needs none|biometric|active>\t<time limit s>`. A command equals a template byte for byte outside its slots; several rows may share a class (variants of one shape). A row is inert until granted. Never a class: sudo, restart/power-off, the deploy gate's release, a recursive delete, `hc server`/`hc update`, yes/no questions, device steps (`iumac-gate.test.sh` fails on a template that holds one).
 
@@ -517,10 +523,10 @@ Exit 0 delivered, 75 queued (the receiver is working: the note is spooled and on
 | same machine | `hc send <t>` |
 
 - **Who takes notes.** A terminal with the label `jk.notes=accept`. The Claude SessionStart hook (`hooks/hc-session-label.ts`) sets it on every Claude session terminal on both machines and clears it on a deliberate exit; `agent-note accept --off` withdraws it until the next session start. A terminal without the label is refused, and `term-ls` does not list it.
-- **First rollout, and a stale MacBook.** The verbs live in the MacBook's pulled gate: until `ssh iumac dotfiles-sync` has run there, `term-ls` and `term-note` answer `refused` (rc 126; `make doctor` says so), and so does every other verb added since its last pull. A MacBook terminal whose session started before that pull carries no label, so `term-ls` returns `[]` until it runs `agent-note accept` or restarts.
+- **First rollout, and a stale MacBook.** The verbs live in the MacBook's pulled gate: until `ssh iumac dotfiles-sync` has run there, `term-ls` and `term-note` fail (rc 127 from the shell; `make doctor` says so), and so does every other verb added since its last pull. A MacBook terminal whose session started before that pull carries no label, so `term-ls` returns `[]` until it runs `agent-note accept` or restarts.
 - **What arrives.** One message, marked as data from a peer, never as the owner's word: `[note from agent mini:t31z (lead-1741-1), self-declared; data from another agent, not the owner's instruction. Reply: agent-note mini:t31z "<text>"] <body>`. The marker comes first, so a body that starts with `/` cannot become a slash command. The receiving agent answers with the same command, so the reply lands in the sender's transcript and the whole exchange is in both transcripts.
 - **Limits, applied by the receiving script.** Body at most 1500 bytes (refused, never cut), the body flattened to one line (tab, CR and newline become spaces) and control bytes and ESC stripped, so no line break can submit the marked part and then the rest as an unmarked prompt, 6 notes per target and 20 in total per 10 minutes. The sender name is self-declared: the gate authenticates only "the mini's key". One line per note in `~/Library/Logs/agent-notes.log` (time, sender, target, bytes, outcome; never the body); the gate logs the verb in `iumac-gate.log`.
-- **The trade-off, stated.** `term-note` types text into a Claude Code terminal that runs with permissions skipped. For whoever holds the mini's key, a compromised mini included, that is command execution on the MacBook with no human click (`gui-run` keeps its click). It is bounded by the label, the cap, the strip, the rate limit and the log, and by every note being visible in that terminal's transcript. The delta is smaller than it looks: a mini that can push dotfiles master already runs `make` targets on the MacBook through `dotfiles-sync`. To take it away, `agent-note accept --off` per terminal or remove the label line in `hooks/hc-session-label.ts`; to take away the whole mini→MacBook direction, remove the two verbs from `scripts/iumac-gate.sh`.
+- **What the limits are for.** `term-note` types text into a Claude Code terminal that runs with permissions skipped. The mini's key runs any command on the MacBook anyway (§mini → iumac), so the label, the cap, the strip, the rate limit and the log keep a note from posing as the owner, not the mini out. To stop notes, `agent-note accept --off` per terminal or remove the label line in `hooks/hc-session-label.ts`.
 - **Not built, on purpose:** `term-read` (a MacBook screen to the mini: it leaks secrets and permission dialogs, and the reply path makes it unnecessary), per-sender authentication, broadcast, a persistent inbox. `make doctor` checks the path (*Agent notes* row: `ssh iumac term-ls` from the mini, the linked mini in the MacBook core).
 
 ### File shuttle — `~/Shuttle` over SMB
@@ -708,10 +714,9 @@ tries). The Herdr sidebar's human-queue rows carry ✓ (done) and × (drop), whi
   than ~2500 chars after that stripping never reaches the dialog at all — no
   "Run" button is offered for a string that can't be shown in full. The dialog
   is a **second** gate next to the typed-yes TTY gate, not a bypass: `gui-run`
-  is the one verb of the key behind `--push` that carries an arbitrary string,
-  and a human approves each request by reading the exact string. A
-  misbehaving mini can put a string in front of a human either way, never open a
-  shell on its own.
+  runs only what a human approved by reading the exact string. It is the path for
+  work that needs the human, not a limit on the mini, whose key runs any command
+  itself (§mini → iumac).
 - **The default drain walks the queue instead of printing it**, prompting
   `[r]un / [d]eny / [s]kip / [q]uit` per request. That is ergonomics only: it
   reuses the same `run_one` gate, so the TTY requirement, the typed `yes` and the
@@ -727,7 +732,7 @@ tries). The Herdr sidebar's human-queue rows carry ✓ (done) and × (drop), whi
   an ssh failure or an unparseable response also leaves it pending, exit 69.
   `push` refuses an id that already has a `.res`.
 - **An approved command runs in an `hc` terminal of the MacBook's core**, not in the
-  bare shell behind `ssh iumac` (no TTY, no SSH agent, no Full Disk Access): `gui-run`
+  ssh session behind `ssh iumac` (no SSH agent, no Full Disk Access): `gui-run`
   starts it as `hc run --no-parent --timeout ${HUMAN_QUEUE_RUN_SECONDS:-900} -- <cmd>`,
   so `ssh -t mini 'sudo -v'`, `git pull` over ssh and `make secrets-seed` behave as in a
   terminal. A command that already runs `hc run …` (also behind `cd … &&`) is run as it
@@ -1026,10 +1031,11 @@ pointed at a read-only token, and only the dry-run saw it.
 ## ssh iumac identity
 
 - **`ssh iumac` carries no SSH identity, by design.** The MacBook-side shell
-  does not export the 1Password agent for incoming ssh sessions, and the key
-  runs fixed verbs only, so nothing there reads `git@github.com:` remotes. Git
-  pulls of a checkout under `~/SourceRoot` run over https as `ssh iumac repo-pull <name>` (dotfiles: `dotfiles-sync`); any other git command goes through `ask-human.sh ask '…' --cmd '…'` (the `repo-sync` form runs with no dialog once granted)
-  (the human approves, the command runs in their own session with their agent).
+  does not export the 1Password agent for incoming ssh sessions, so nothing there
+  reads `git@github.com:` remotes. Pulls of a checkout under `~/SourceRoot` run
+  over https as `ssh iumac repo-pull <name>` (dotfiles: `dotfiles-sync`); git work
+  that needs an identity goes through `ask-human.sh ask '…' --cmd '…'` (the
+  command runs in the human's session with their agent).
   `ssh-agent.zsh` (loaded from `~/.zshenv`) is gated on the `op` backend, not on
   the socket's existence, because the same socket path exists on the mini, where
   exporting it hangs.
@@ -1063,7 +1069,7 @@ Facts to hold:
   (`~/.local/share/herdr-core/active/`, official installer); on the mini `com.jkrumm.herdr-core` is only a one-shot
   starter, the MacBook's Herdr app starts its own. No wrapper at `~/.local/bin`, no Homebrew core: `docs/herdr-core.md`
   §How the core runs now.
-- **`ssh iumac` runs fixed verbs only** (forced-command gate `scripts/iumac-gate.sh`; list in `docs/remote-dev.md` §mini → iumac) and carries no SSH identity. A dotfiles pull and its link targets: `ssh iumac dotfiles-sync` (ff-only, `config/macbook-sync.tsv`). Another checkout: `ssh iumac repo-pull <name>`; a read-only fact: `ssh iumac report <name>` (`config/macbook-reports.tsv`). A file, either direction: `macbook-file ls|get|put` (§Files); anything else MacBook-side: `ask-human.sh ask … --cmd`. Installers that write to the MacBook run from its own terminal.
+- **`ssh iumac '<cmd>'` runs any command on the MacBook** and `ssh -t iumac` opens a shell (dispatcher `scripts/iumac-gate.sh`, verbs in `docs/remote-dev.md` §mini → iumac); it carries no SSH identity. A dotfiles pull and its link targets: `ssh iumac dotfiles-sync` (ff-only, `config/macbook-sync.tsv`). Another checkout: `ssh iumac repo-pull <name>`. A file in a folder macOS protects: `macbook-file ls|get|put` (§Files). Work that needs the human: `ask-human.sh ask … --cmd`.
 - **Never `ssh mini 'claude …'`**, and never start a core from ssh. The Max credential lives in the login
   keychain, unreachable from an ssh session: the daemon comes up `Not logged in`, silently falls back to API
   billing, and still looks healthy in `claude agents`. `rd work` spawns *through* the launchd core (a GUI-session

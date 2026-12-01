@@ -125,10 +125,10 @@ assert_eq "installs and parses" "0" "$rc"
 line="$(grep -F "$IUMAC_BLOB" "$T")"
 assert_eq "key line exactly once" "1" "$(grep -cF "$IUMAC_BLOB" "$T")"
 assert_eq "key blob unchanged" "1" "$(ssh-keygen -l -f "$T" | grep -c 'mini->iumac')"
-case "$line" in restrict,*) ok "starts with restrict" ;; *) bad "starts with restrict" "$line" ;; esac
+case "$line" in command=*) ok "starts with command=" ;; *) bad "starts with command=" "$line" ;; esac
 case "$line" in *'command="/bin/bash \"$HOME/SourceRoot/dotfiles/scripts/iumac-gate.sh\""'*) ok "forced command to the gate" ;; *) bad "forced command to the gate" "$line" ;; esac
-case "$line" in *pty*) bad "no pty option" "$line" ;; *) ok "no pty option" ;; esac
-case "$line" in *"restrict"*"ssh-ed25519 $IUMAC_BLOB"*) ok "options precede the key" ;; *) bad "options precede the key" ;; esac
+case "$line" in *restrict*) bad "no restrict option" "$line" ;; *) ok "no restrict option" ;; esac
+case "$line" in command=*"ssh-ed25519 $IUMAC_BLOB"*) ok "options precede the key" ;; *) bad "options precede the key" ;; esac
 
 echo "== result file and --rollback-to"
 T="$TMP/t7/authorized_keys"

@@ -381,7 +381,7 @@ section_claude_account_version() {
        else
          warn "claude-account version" "mini $mini, MacBook ${mac:-nothing}: ssh iumac claude-account-sync"
        fi ;;
-    126) warn "claude-account version" "the MacBook gate has no account-version yet — ssh iumac dotfiles-sync" ;;
+    126 | 127) warn "claude-account version" "the MacBook gate has no account-version yet — ssh iumac dotfiles-sync" ;;
     *) info "claude-account version" "mini $mini; the MacBook did not answer (rc=$rc): off, asleep or off the tailnet" ;;
   esac
 }
@@ -669,7 +669,7 @@ section_agent_notes() {
          else
            warn "mini → MacBook" "term-ls answered with something that is not a list"
          fi ;;
-      126) warn "mini → MacBook" "the MacBook gate has no term-ls yet — ssh iumac dotfiles-sync" ;;
+      126 | 127) warn "mini → MacBook" "the MacBook gate has no term-ls yet — ssh iumac dotfiles-sync" ;;
       *) warn "mini → MacBook" "ssh iumac term-ls failed (rc=$rc): the MacBook is off, asleep or off the tailnet" ;;
     esac
   else

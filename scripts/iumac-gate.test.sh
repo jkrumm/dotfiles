@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # iumac-gate.test.sh — regression harness for scripts/iumac-gate.sh, the forced
-# command behind the mini->iumac key, plus the ssh-agent.zsh rule that an
+# command behind the mini->iumac key (verbs, and the shell everything else goes
+# to), plus the ssh-agent.zsh rule that an
 # incoming ssh session never gets the local 1Password socket.
 #
 # Hermetic: IUMAC_GATE_HOME points at a temp tree of stub scripts that record
 # their argv, cwd, stdin and SSH_AUTH_SOCK; IUMAC_GATE_RSYNC and PATH stubs
-# stand in for rsync, osascript and open. No network, no real ssh, nothing
+# stand in for rsync, osascript and open, and SHELL is a stub except in the
+# real-shell section. No network, no real ssh, nothing
 # outside the temp dir is touched.
 #
 # Usage: scripts/iumac-gate.test.sh   (exit 0 = all pass)
@@ -65,6 +67,9 @@ mkstub "$H/.bun/bin/bun" bun
 mkstub "$BIN/osascript" osascript
 mkstub "$BIN/open" open
 mkstub "$BIN/rsync-stub" rsync
+# The fallback's shell: sshd sets SHELL, here it records what it was asked to run.
+mkstub "$BIN/shell-stub" shell
+export SHELL="$BIN/shell-stub"
 mkdir -p "$H/.local/share/iu-portal/tool"
 
 reset() { rm -f "$REC"/* "$MARK"; }
@@ -91,6 +96,12 @@ expect_refused() { # <label> <command> [stdin]
   assert_eq "refused rc 126: $1" "126" "$RC"
   if [[ ! -e "$REC/calls" && ! -e "$MARK" ]]; then ok "nothing executed: $1"; else bad "nothing executed: $1" "calls=[$(calls)]"; fi
   case "$ERR" in refused*) ok "stderr says refused: $1" ;; *) bad "stderr says refused: $1" "[$ERR]" ;; esac
+}
+
+expect_shell() { # <label> <command> — not a verb: the shell gets the command exactly as given
+  run_gate "$2"
+  assert_eq "shell: $1: rc" "0" "$RC"
+  assert_eq "shell: $1: runs as given" "shell|-lc|$2" "$(calls)"
 }
 
 echo "== allowed verbs"
@@ -148,7 +159,7 @@ expect_allowed "rsync 3.x bundle" "rsync --server --sender -logDtpre.iLsfxCIvu -
   "rsync|--server|--sender|-logDtpre.iLsfxCIvu|--delete|--timeout=60|.|.codex/sessions/2026/11/"
 expect_allowed "rsync: the macbook-proof reports" "rsync --server --sender -vlogDtpre.iLsfxCIvu . .local/share/macbook-proof/" \
   "rsync|--server|--sender|-vlogDtpre.iLsfxCIvu|.|.local/share/macbook-proof/"
-expect_refused "rsync: beside the macbook-proof root" "rsync --server --sender -vlogDtpre.iLsfxCIvu . .local/share/macbook-proof/../"
+expect_shell "rsync beside the macbook-proof root" "rsync --server --sender -vlogDtpre.iLsfxCIvu . .local/share/macbook-proof/../"
 expect_allowed "rsync 3.x bundle with -z" "rsync --server --sender -vlogDtprze.iLsfxCIvu . .local/share/usage-tracker/" \
   "rsync|--server|--sender|-vlogDtprze.iLsfxCIvu|.|.local/share/usage-tracker/"
 expect_allowed "rsync codex sessions root" "rsync --server --sender -vlogDtpr . .codex/sessions/" "rsync|--server|--sender|-vlogDtpr|.|.codex/sessions/"
@@ -200,7 +211,7 @@ expect_refused "report upper-case" "report Say-hi"
 expect_refused "report path name" "report ../x"
 expect_refused "report name with dot" "report say.hi"
 expect_refused "report leading dash" "report -x"
-expect_refused "report chained" "report say-hi; id"
+expect_shell "report chained" "report say-hi; id"
 run_gate "report nope"; assert_contains "report unknown: stderr names the verb" "refused: report" "$ERR"
 mv "$H/SourceRoot/dotfiles/config/macbook-reports.tsv" "$H/SourceRoot/dotfiles/config/macbook-reports.tsv.off"
 expect_refused "report with no table" "report say-hi"
@@ -273,22 +284,9 @@ expect_refused "repo-pull leading dot" "repo-pull .git"
 expect_refused "repo-pull leading dash" "repo-pull -x"
 expect_refused "repo-pull no name" "repo-pull"
 expect_refused "repo-pull two names" "repo-pull alpha beta"
-expect_refused "repo-pull chained" "repo-pull alpha; id"
+expect_shell "repo-pull chained" "repo-pull alpha; id"
 
-echo "== refused"
-expect_refused "empty command" ""
-expect_refused "id" "id"
-expect_refused "true; touch" "true; touch $MARK"
-expect_refused "true && touch" "true && touch $MARK"
-expect_refused "true | cat" "true | cat"
-expect_refused "command substitution" 'true $(touch '"$MARK"')'
-expect_refused "backticks" 'true `touch '"$MARK"'`'
-expect_refused "redirect" "true > $MARK"
-expect_refused "quotes" "true 'x'"
-expect_refused "backslash" 'true \x'
-expect_refused "newline" $'true\ntouch '"$MARK"
-expect_refused "scrape lookalike" 'cd ~/.local/share/iu-portal/tool && bun scrape.ts daily monthly --other'
-expect_refused "true extra arg" "true x"
+echo "== refused: a verb with arguments it does not take"
 expect_refused "gui-run extra" "gui-run extra"
 expect_refused "notify extra" "notify x"
 expect_refused "open-url arg" "open-url https://example.com"
@@ -306,49 +304,60 @@ expect_refused "account-usage extra" "account-usage --raw"
 expect_refused "hc-version extra" "hc-version x"
 expect_refused "dotfiles-sync argument" "dotfiles-sync --run"
 expect_refused "dotfiles-sync branch argument" "dotfiles-sync main"
-expect_refused "dotfiles-sync chained" "dotfiles-sync; id"
 expect_refused "herdr-glance-sync argument" "herdr-glance-sync now"
-expect_refused "herdr-glance-sync chained" "herdr-glance-sync; id"
 expect_refused "claude-account-sync argument" "claude-account-sync now"
-expect_refused "claude-account-sync chained" "claude-account-sync; id"
 expect_refused "account-version argument" "account-version --json"
 expect_refused "term-ls argument" "term-ls --all"
-expect_refused "term-ls chained" "term-ls; id"
 expect_refused "term-note target as argument" "term-note t7"
-expect_refused "term-note chained" "term-note; id"
-expect_refused "term-note substitution" 'term-note $(id)'
-expect_refused "term-read is not a verb" "term-read t7"
-expect_refused "hc send over the gate" "hc send t7 id"
-expect_refused "bash -c" "bash -c id"
-expect_refused "sh" "sh"
-expect_refused "op read" "op read x"
-expect_refused "git pull" "git pull"
-expect_refused "cat authorized_keys" "cat .ssh/authorized_keys"
-expect_refused "rsync --log-file" "rsync --server --sender -logDtpre.iLsfxCIvu --log-file=/tmp/x . .claude/projects/"
-expect_refused "rsync --files-from" "rsync --server --sender -logDtpr --files-from=/etc/passwd . .claude/projects/"
-expect_refused "rsync --copy-links" "rsync --server --sender --copy-links -r . .claude/projects/"
-expect_refused "rsync --rsync-path" "rsync --server --sender --rsync-path=id -r . .claude/projects/"
-expect_refused "rsync --temp-dir" "rsync --server --sender --temp-dir=/tmp -r . .claude/projects/"
-expect_refused "rsync --partial-dir" "rsync --server --sender --partial-dir=.x -r . .claude/projects/"
-expect_refused "rsync --write-batch" "rsync --server --sender --write-batch=/tmp/b -r . .claude/projects/"
-expect_refused "rsync bad timeout" "rsync --server --sender --timeout=1x -r . .claude/projects/"
-expect_refused "rsync source .ssh/" "rsync --server --sender -logDtpr . .ssh/"
-expect_refused "rsync source /etc/" "rsync --server --sender -logDtpr . /etc/"
-expect_refused "rsync source traversal" "rsync --server --sender -logDtpr . .claude/projects/../../.ssh/"
-expect_refused "rsync source without trailing slash" "rsync --server --sender -logDtpr . .claude/projects"
-expect_refused "rsync source codex bad date" "rsync --server --sender -logDtpr . .codex/sessions/2026/1/"
-expect_refused "rsync two sources" "rsync --server --sender -logDtpr . .claude/projects/ .claude/logs/"
-expect_refused "rsync no source" "rsync --server --sender -logDtpr ."
-expect_refused "rsync -L bundle" "rsync --server --sender -vLogDtpr . .claude/projects/"
-expect_refused "rsync -k bundle" "rsync --server --sender -vlkr . .claude/projects/"
-expect_refused "rsync -K bundle" "rsync --server --sender -vlKr . .claude/projects/"
-expect_refused "rsync -f bundle" "rsync --server --sender -vlfr . .claude/projects/"
-expect_refused "rsync -T bundle" "rsync --server --sender -vlTr . .claude/projects/"
-expect_refused "rsync bare -e" "rsync --server --sender -vlr -e . .claude/projects/"
-expect_refused "rsync receiver form" "rsync --server -logDtpre.iLsfxCIvu . .claude/projects/"
-expect_refused "rsync wrong suffix" "rsync --server --sender -logDtpre.i-Lsf . .claude/projects/"
-expect_refused "rsync extra option after path" "rsync --server --sender -logDtpr . .claude/projects/ --log-file=/tmp/x"
-expect_refused "rsync glob source" "rsync --server --sender -logDtpr . .claude/*"
+
+echo "== shell fallback: everything that is not a verb"
+run_gate ""
+assert_eq "shell: empty command: rc" "0" "$RC"
+assert_eq "shell: empty command is an interactive login shell" "shell|-l" "$(calls)"
+expect_shell "id" "id"
+assert_eq "shell: keeps the agent socket the connection brought" "/tmp/fake-agent.sock" "$(cat "$REC/shell.sock")"
+env -u SSH_AUTH_SOCK SSH_ORIGINAL_COMMAND=id IUMAC_GATE_HOME="$H" /bin/bash "$GATE" </dev/null
+assert_eq "shell: no socket on the connection, none in the shell" "unset" "$(cat "$REC/shell.sock")"
+expect_shell "chained after true" "true; touch $MARK"
+expect_shell "&&" "true && touch $MARK"
+expect_shell "pipe" "echo a | tr a b"
+expect_shell "command substitution" 'true $(date)'
+expect_shell "backticks" 'true `date`'
+expect_shell "redirect" "true > $MARK"
+expect_shell "quotes" "printf '%s' 'a b'"
+expect_shell "backslash" 'true \x'
+expect_shell "newline" $'true\nid'
+expect_shell "scrape lookalike" 'cd ~/.local/share/iu-portal/tool && bun scrape.ts daily monthly --other'
+expect_shell "true with an argument" "true x"
+expect_shell "a verb name chained" "dotfiles-sync; id"
+expect_shell "term-note substitution" 'term-note $(id)'
+expect_shell "hc beyond the version verb" "hc send t7 id"
+expect_shell "op" "op read x"
+expect_shell "git" "git pull"
+expect_shell "scp's sftp subsystem" "/usr/libexec/sftp-server"
+expect_shell "git over ssh" "git-upload-pack 'SourceRoot/dotfiles'"
+expect_shell "rsync from another folder" "rsync --server --sender -logDtpr . .ssh/"
+expect_shell "rsync from /etc" "rsync --server --sender -logDtpr . /etc/"
+expect_shell "rsync traversal" "rsync --server --sender -logDtpr . .claude/projects/../../.ssh/"
+expect_shell "rsync without the trailing slash" "rsync --server --sender -logDtpr . .claude/projects"
+expect_shell "rsync two sources" "rsync --server --sender -logDtpr . .claude/projects/ .claude/logs/"
+expect_shell "rsync receiver form" "rsync --server -logDtpre.iLsfxCIvu . .claude/projects/"
+expect_shell "bare rsync" "rsync"
+
+echo "== shell fallback: a real shell"
+# real_gate <command> [stdin] — the gate with /bin/bash as the login shell and an empty HOME; OUT and RC
+real_gate() {
+  OUT="$(printf '%s' "${2:-}" | env HOME="$H" SHELL=/bin/bash SSH_ORIGINAL_COMMAND="$1" IUMAC_GATE_HOME="$H" /bin/bash "$GATE" 2>/dev/null)"
+  RC=$?
+}
+OUT=""
+real_gate 'id -un; uname -s'; assert_eq "real: id and uname" "0/$(id -un)
+$(uname -s)" "$RC/$OUT"
+real_gate 'echo a | tr a b'; assert_eq "real: a pipe" "0/b" "$RC/$OUT"
+real_gate 'true'; assert_eq "real: true" "0/" "$RC/$OUT"
+real_gate 'exit 7'; assert_eq "real: the command's own exit code" "7" "$RC"
+real_gate 'cat -' "from the caller"; assert_eq "real: stdin passthrough" "0/from the caller" "$RC/$OUT"
+real_gate '' 'echo typed'; assert_eq "real: an empty command is a shell reading its input" "0/typed" "$RC/$OUT"
 
 echo "== decision log"
 echo "== auto-run"
@@ -475,7 +484,7 @@ chmod 666 "$CONSENT"
 expect_auto_refused "world-writable consent file" 77 "$SEED"
 chmod 600 "$CONSENT"
 expect_refused "auto-run with an argument" "auto-run now"
-expect_refused "auto-run chained" "auto-run; id"
+expect_shell "auto-run chained" "auto-run; id"
 
 echo "== auto-run: the screen"
 expect_auto_refused "locked screen, biometric class" 75 "$SEED" "$IOREG_LOCKED"
@@ -508,6 +517,9 @@ run_gate "gui-run topsecret-id-123"
 if [[ -f "$LOGF" ]]; then
   case "$(cat "$LOGF")" in *topsecret-id-123*) bad "log: no arguments" ;; *) ok "log: no arguments" ;; esac
   assert_contains "log: refusals recorded" "refuse" "$(cat "$LOGF")"
+  run_gate "echo topsecret-cmd-456; id"
+  assert_contains "log: a shell connection is one line" " shell allow" "$(tail -n 1 "$LOGF")"
+  case "$(cat "$LOGF")" in *topsecret-cmd-456*) bad "log: never the shell command" ;; *) ok "log: never the shell command" ;; esac
 else
   bad "log file written" "missing $LOGF"
 fi
@@ -546,7 +558,7 @@ gate_out "in-use" "$IOREG_BROKEN"; assert_eq "in-use: nothing readable: locked, 
 reset; GOUT="$(SSH_ORIGINAL_COMMAND=in-use IUMAC_GATE_HOME="$H" IUMAC_GATE_IOREG="$IOREG_IDLE" IUMAC_GATE_ACTIVE_MAX=1000 PATH="$BIN:$PATH" /bin/bash "$GATE" 2>/dev/null)"
 assert_eq "in-use: the threshold is IUMAC_GATE_ACTIVE_MAX" "active" "$GOUT"
 expect_refused "in-use with an argument" "in-use now"
-expect_refused "in-use chained" "in-use; id"
+expect_shell "in-use chained" "in-use; id"
 
 CAT="$H/SourceRoot/dotfiles/config/macbook-auto-classes.tsv"
 mkdir -p "$H/SourceRoot/dotfiles/config" "$H/.config/jk"

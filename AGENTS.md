@@ -45,7 +45,8 @@ Agents run on the mini and outlive the MacBook. The stack is Tailscale (reach), 
 - Commands take a repo name, never a path; the host resolves it.
 - An agent reaches an agent on the other machine with `agent-note <mini|macbook>:<terminal> "<text>"` (reply the same way), never by asking the owner to carry it: skill `/remote-dev`, `docs/remote-dev.md` §Agent notes. `ask-human` works from a MacBook session too.
 - A file on the MacBook (list, fetch, drop into its `~/Inbox/mini`) is `macbook-file ls|get|put`, never an `ask-human` request: `docs/remote-dev.md` §Files.
-- Work that needs a present human (biometric `op`, an ACL push): `ask-human ask "…" [--cmd … | --need secret|hands|place]`, which pushes a dialog to the MacBook. `ssh iumac` runs fixed verbs only. Detail: `docs/remote-dev.md` §human-queue.
+- `ssh iumac '<cmd>'` runs any command on the MacBook; `ssh -t iumac` opens a shell.
+- Work that needs a present human (biometric `op`, Touch ID, a physical action, an ACL push): `ask-human ask "…" [--cmd … | --need secret|hands|place]`, which pushes a dialog to the MacBook. Detail: `docs/remote-dev.md` §human-queue.
 - Work for another repo goes through `factory issue new` (skill `factory`); an edit in this tree goes to `@implementer`.
 
 ## Secrets

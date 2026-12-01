@@ -93,7 +93,7 @@ Never `tailscale serve` for a dev server (issue #18827 drops WebSockets every
 | Anything a mini-side agent/LaunchAgent reads | put it **on the mini** — the SMB mount is client-side and dies with the MacBook |
 | Text to an agent on the other machine | `agent-note <mini|macbook>:<terminal> "<text>"`: delivered as a marked note, the reply comes back the same way, no owner step (`agent-note ls` lists who takes notes; exit 75 = queued until the receiver is idle). Never ask the owner to carry a message |
 | A file on the MacBook, either direction | `macbook-file ls [<path>] [--depth N] [--newer MIN]` · `get <path> [<dir>]` · `put <file>… [--into <folder>]` (into its `~/Inbox/mini`, never replaces). No dialog, never an Errand or a hand-written `rsync`/`find` line; paths from the MacBook's home or under `/Volumes` (`dotfiles/docs/remote-dev.md` §Files) |
-| Anything else MacBook-side | `ssh iumac` runs fixed verbs only (`op` and installers are not among them): it goes through `ask-human ask … --cmd …`; a read-only fact is `ssh iumac report <name>`, a pull of another checkout `ssh iumac repo-pull <name>` (dialog, then Touch ID) |
+| A command on the MacBook | `ssh iumac '<cmd>'` runs any command, `ssh -t iumac` opens a shell (no SSH identity: pull a checkout with `ssh iumac repo-pull <name>`). Work that needs the human (biometric `op`, Touch ID, a physical action) goes through `ask-human ask … --cmd …` |
 
 If the SMB mount fails, check `SMB-NT` before suspecting the tailnet — see
 `dotfiles/docs/remote-dev.md` §File shuttle for the deterministic check.

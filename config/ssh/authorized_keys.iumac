@@ -1,5 +1,5 @@
 # mini -> iumac — dedicated key for the mini's reverse reach into the MacBook
-# (fixed verbs and the usage-tracker rsync pulls, via scripts/iumac-gate.sh). Kept OUT of
+# (any command, via scripts/iumac-gate.sh). Kept OUT of
 # config/ssh/authorized_keys and in this file instead, because it must be
 # installed on the MacBook (iumac) ONLY, never on the mini itself: the mini
 # holds the matching PRIVATE key on disk (~/.ssh/id_ed25519_iumac), so
@@ -14,17 +14,11 @@
 # to tell the two machines apart, rather than a second, independent hostname
 # check that could drift from that one.
 #
-# FORCED COMMAND, NO PTY. `restrict` turns off pty allocation, port, agent and
-# X11 forwarding and user-rc; nothing is re-enabled. `command=` pins every
-# connection this key makes to scripts/iumac-gate.sh, a verb gate: it reads
-# the requested command from $SSH_ORIGINAL_COMMAND, never evaluates it, and
-# runs only the fixed operations the mini needs — a reachability probe, the
-# human-queue dialog, notifications and URL opens, claude re-login, account
-# snapshots, the iu-portal scrape and usage-tracker's rsync pulls — each with
-# validated arguments. Anything else (shells, git, op, installers) is refused
-# with exit 126. Least privilege: the mini's outbound credential carries
-# exactly the operations it is used for. The gate also drops the 1Password
-# agent socket before it runs anything.
+# FORCED COMMAND, NOTHING RESTRICTED. `ssh iumac '<cmd>'` runs any command on
+# the MacBook and `ssh -t iumac` opens a shell (pty, port and agent forwarding
+# and user-rc are on). `command=` still sends every connection this key makes to
+# scripts/iumac-gate.sh, a dispatcher: a known verb runs its one fixed action
+# with validated arguments, anything else runs as given in the login shell.
 #
 # sshd runs the command through the user's shell, so $HOME expands there; the
 # escaped quotes keep the path one word.
@@ -34,4 +28,4 @@
 # self-tests the gate afterwards; `make authorized-keys-rollback` restores the
 # previous file. No `from=`: source restriction is the tailnet ACL's job (only
 # tag:mac reaches tcp:22), and a Tailscale IP must not enter git.
-restrict,command="/bin/bash \"$HOME/SourceRoot/dotfiles/scripts/iumac-gate.sh\"" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIABPkPsMROlF6nF0127jSEkNFlJ+Iqtkpy0T3nuMEOoJ mini->iumac
+command="/bin/bash \"$HOME/SourceRoot/dotfiles/scripts/iumac-gate.sh\"" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIABPkPsMROlF6nF0127jSEkNFlJ+Iqtkpy0T3nuMEOoJ mini->iumac

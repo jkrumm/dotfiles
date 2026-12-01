@@ -124,7 +124,7 @@ mini and outlive the MacBook. Map: `docs/architecture.md`; reach table, traps
 (core restart, never `ssh mini 'claude …'`), human-queue: dotfiles `AGENTS.md` §Machines &
 remote dev and `docs/remote-dev.md`. The Herdr app (MacBook) shows the mini's terminals; `rd` puts work on it.
 A file on the MacBook (scan, folder, result) is never a request: `macbook-file ls|get|put` (reads its granted folders, adds to its `~/Inbox/mini`; no dialog).
-Any other MacBook command goes through `ask-human ask … --cmd` in an auto-run form (no dialog once granted): `ls -la ~/…`, `find ~/… -maxdepth N -type f -mtime -N`, `<tool> --version`, `tail -n N ~/Library/Logs/…` (joined by `;`), `git -C ~/SourceRoot/<repo> pull --ff-only && make -C ~/SourceRoot/<repo> macbook-sync`, `make -C ~/SourceRoot/<repo> macbook-proof`, `open 'https://…'`.
+A MacBook command is `ssh iumac '<cmd>'` (`ssh -t iumac`: a shell); `ask-human` is for work that needs the human (biometric `op`, Touch ID, a physical action).
 `/remote-dev` for this stack, `make doctor` when it's broken.
 
 ## Secrets

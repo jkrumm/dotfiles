@@ -6,10 +6,9 @@
 # private key on disk — every identity comes from 1Password — so a local job
 # that runs git needs the agent socket exported here.
 #
-# An INCOMING ssh session never gets it. The mini's key into this machine runs
-# only the verbs scripts/iumac-gate.sh allows, none of which needs a git
-# identity; the session is cut off from the local agent by design (least
-# privilege), and the gate unsets SSH_AUTH_SOCK itself as well.
+# An INCOMING ssh session never gets it: a login from the mini is cut off from
+# the local agent by design, and the iumac-gate.sh verbs unset SSH_AUTH_SOCK as
+# well.
 #
 # GATED ON THE `op` BACKEND, NOT ON THE SOCKET EXISTING. The socket path exists
 # on the MINI too — the desktop app has run there — and exporting it on a

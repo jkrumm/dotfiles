@@ -1,35 +1,43 @@
 #!/bin/bash
-# iumac-gate.sh — the forced command behind the mini->iumac key.
+# iumac-gate.sh — the forced command behind the mini->iumac key: a dispatcher with a shell fallback.
 #
 # config/ssh/authorized_keys.iumac pins this script with `command=`, so every
 # connection that key makes lands here with the requested command in
-# $SSH_ORIGINAL_COMMAND. The key's job is a short list of named operations
-# (reachability probe, human-queue dialogs, notifications, claude re-login (with its callback-port forward and its code dialog),
-# account snapshots, a granted catalogue command with no dialog (auto-run), a dotfiles pull with its link targets, the Herdr glance and claude-account pulls, agent notes (term-ls, term-note), a read-only report, a repo fast-forward,
-# usage-tracker and macbook-proof pulls, listing, fetching and dropping files in granted folders); this gate maps each verb to its one
-# fixed action and refuses everything else. Least privilege: the mini's
-# outbound credential can do what the mini needs and no more.
+# $SSH_ORIGINAL_COMMAND. A known verb runs its one fixed action (reachability
+# probe, human-queue dialogs, notifications, claude re-login with its
+# callback-port forward and code dialog, account snapshots, auto-run, a dotfiles
+# pull, the Herdr glance and claude-account pulls, agent notes, a read-only
+# report, a repo fast-forward, usage-tracker and macbook-proof pulls, listing,
+# fetching and dropping files in granted folders). Anything else runs as given:
+# `ssh iumac '<cmd>'` runs any command in the login shell, and an empty command
+# (`ssh -t iumac`) opens an interactive one. This is not an access boundary: the
+# tailnet ACL decides who reaches the door.
 #
 # Rules:
-#   - the original command is never evaluated: it is split into words with
-#     `read -ra` and dispatched on word 1; arguments are validated, never run;
-#   - any shell metacharacter in the raw string refuses the request, for every
-#     verb (the two iu-portal scrape literals are matched verbatim first);
-#   - unknown verb or unexpected arity -> "refused: <verb>" on stderr, exit 126;
-#   - the 1Password agent socket is never inherited (unset first);
-#   - one log line per decision (verb + allow/refuse only, never arguments or
-#     stdin; a file transfer adds direction and root, never a file name) in
-#     ~/Library/Logs/iumac-gate.log.
+#   - a request is a verb only when it holds no shell metacharacter (the two
+#     iu-portal scrape literals are matched verbatim first) and word 1 names one;
+#     it is then split with `read -ra`, its arguments validated, never evaluated;
+#   - a verb with arguments it does not take -> "refused: <verb>" on stderr,
+#     exit 126 (`true` and `rsync` are also programs: any other form of them
+#     goes to the shell);
+#   - a verb never inherits an agent socket (unset first); the shell keeps the
+#     one the connection brought (`ssh -A`);
+#   - one log line per connection (verb or `shell`, allow/refuse, never
+#     arguments or stdin; a file transfer adds direction and root, never a file
+#     name) in ~/Library/Logs/iumac-gate.log.
 #
 # Test seams (tests only; sshd never sets them): IUMAC_GATE_HOME replaces $HOME
 # for every path below so a temp tree of stub scripts can stand in for the real
 # repo; IUMAC_GATE_RSYNC / IUMAC_GATE_GIT replace the rsync and git binaries; IUMAC_GATE_IOREG replaces ioreg (the auto-run lock probe); IUMAC_GATE_REPORT_TIMEOUT /
 # IUMAC_GATE_PULL_TIMEOUT replace the `report` (60 s) and `repo-pull` (300 s) limits; IUMAC_GATE_SSH / IUMAC_GATE_MINI_HOST /
 # IUMAC_GATE_LSOF stand in for the ssh binary, its mini alias and lsof of `login-forward`, IUMAC_GATE_FORWARD_MAX (3600 s) is its
-# helper timeout, IUMAC_GATE_HC / IUMAC_GATE_PYTHON stand in for hc and /usr/bin/python3 of the file verbs, IUMAC_GATE_DIALOG_SECONDS (900) the one of `login-code`, IUMAC_GATE_ACTIVE_MAX (300 s) the input idle time
+# helper timeout, SHELL (which sshd sets) is the fallback's shell, IUMAC_GATE_HC / IUMAC_GATE_PYTHON stand in for hc and /usr/bin/python3 of the file verbs, IUMAC_GATE_DIALOG_SECONDS (900) the one of `login-code`, IUMAC_GATE_ACTIVE_MAX (300 s) the input idle time
 # under which the MacBook counts as in use.
 #
 # Runs on the MacBook under /bin/bash 3.2: no associative arrays, no mapfile.
+
+# Verbs run without an agent socket; run_shell puts back the one the connection brought.
+AGENT_SOCK="${SSH_AUTH_SOCK-}"
 unset SSH_AUTH_SOCK
 
 H="${IUMAC_GATE_HOME:-$HOME}"
@@ -48,21 +56,19 @@ log() { # <verb> <allow|refuse> — best effort, never fails the command
   } >/dev/null 2>&1 || true
 }
 
-# A verb name that is safe to print and log, whatever the caller sent.
-safe_verb() {
-  local v="${1:-}"
-  case "$v" in
-    '' | *[!A-Za-z0-9._-]*) printf '?' ;;
-    *) printf '%s' "${v:0:32}" ;;
-  esac
+refuse() { # <verb> — a known verb with arguments it does not take
+  log "$1" refuse
+  printf 'refused: %s\n' "$1" >&2
+  exit 126
 }
 
-refuse() { # <verb>
-  local v
-  v="$(safe_verb "${1:-}")"
-  log "$v" refuse
-  printf 'refused: %s\n' "$v" >&2
-  exit 126
+# Anything that is not a verb runs as given; an empty command is an interactive login shell.
+run_shell() {
+  log shell allow
+  [ -z "$AGENT_SOCK" ] || export SSH_AUTH_SOCK="$AGENT_SOCK"
+  local sh="${SHELL:-/bin/zsh}"
+  [ -n "$raw" ] || exec "$sh" -l
+  exec "$sh" -lc "$raw"
 }
 
 # run_limited <seconds> <command...> — run it with stderr merged into stdout, stdin closed, a time limit and the output
@@ -103,11 +109,7 @@ run_limited() {
   rm -f "$out"
 }
 
-if [ -z "$raw" ]; then
-  log "(none)" refuse
-  echo "refused" >&2
-  exit 126
-fi
+[ -n "$raw" ] || run_shell
 
 # --- iu-portal scrape (usage-tracker): exact literals, they contain `&&` ----
 SCRAPE='cd ~/.local/share/iu-portal/tool && bun scrape.ts daily monthly'
@@ -121,21 +123,16 @@ if [ "$raw" = "$SCRAPE" ] || [ "$raw" = "$SCRAPE --no-latest" ]; then
   exec bun scrape.ts daily monthly --no-latest
 fi
 
-# --- universal metacharacter rule -------------------------------------------
+# --- a shell command is never a verb ------------------------------------------
 nl=$'\n'
 cr=$'\r'
 case "$raw" in
-  *[\;\&\|\`\$\(\)\<\>\\\"\']* | *"$nl"* | *"$cr"*)
-    read -ra _w <<<"${raw%%[[:space:]]*}"
-    refuse "${_w[0]:-}"
-    ;;
+  *[\;\&\|\`\$\(\)\<\>\\\"\']* | *"$nl"* | *"$cr"*) run_shell ;;
 esac
 
 read -ra words <<<"$raw"
 verb="${words[0]:-}"
 argc=${#words[@]}
-
-[ -n "$verb" ] || refuse ""
 
 # --- auto-run ----------------------------------------------------------------------------------------------
 # `auto-run`: one request JSON on stdin (the same file `gui-run` gets); when its command matches a template (byte for byte outside its slots) of
@@ -463,7 +460,7 @@ RELOGIN_ID_RE='^[a-z0-9_-]+$'
 
 case "$verb" in
   true)
-    [ "$argc" -eq 1 ] || refuse "$verb"
+    [ "$argc" -eq 1 ] || run_shell
     log "$verb" allow
     exit 0
     ;;
@@ -728,42 +725,14 @@ end run' | osascript - "Claude login $acct: paste the code from the page" "Appro
     ;;
 
   rsync)
-    # usage-tracker's pull: `rsync --server --sender <opts> . <source>`. Seen
-    # from openrsync (macOS /usr/bin/rsync, protocol 29):
+    # usage-tracker's pull, run with the system rsync from $HOME: `rsync --server --sender <opts> . <usage root>`.
+    # Seen from openrsync (macOS /usr/bin/rsync, protocol 29):
     #   rsync --server --sender --delete-before -g -l -o -p -D -r -t --dirs . .claude/projects/
-    # and from rsync 3.x: a single bundle such as -logDtpre.iLsfxCIvu. Filters
-    # (--include/--exclude) travel over the protocol, not argv.
-    [ "$argc" -ge 6 ] || refuse "$verb"
-    [ "${words[1]}" = "--server" ] && [ "${words[2]}" = "--sender" ] || refuse "$verb"
-    i=3
-    while [ "$i" -lt "$argc" ] && [ "${words[$i]}" != "." ]; do
-      tok="${words[$i]}"
-      case "$tok" in
-        --delete | --delete-before | --delete-during | --dirs | --ignore-errors | --numeric-ids) ;;
-        --timeout=*) [[ "${tok#--timeout=}" =~ ^[0-9]+$ ]] || refuse "$verb" ;;
-        --*) refuse "$verb" ;;
-        -*)
-          # Short-flag bundle, optionally with rsync 3's `e.<capabilities>`
-          # suffix. Letters that take an argument or follow/rewrite paths are
-          # refused: L k K (symlink following), T B M f F (argument-taking
-          # filters/dirs), C, e (outside the suffix). z (compression) stays:
-          # real clients send it with -z and it touches no file.
-          flags="$tok"
-          suffix=""
-          case "$tok" in *e.*) flags="${tok%%e.*}"; suffix="e.${tok#*e.}" ;; esac
-          [[ "$flags" =~ ^-[a-zA-Z0-9]+$ ]] || refuse "$verb"
-          case "${flags#-}" in *[LkKTBMfFCe]*) refuse "$verb" ;; esac
-          if [ -n "$suffix" ]; then [[ "$suffix" =~ ^e\.[A-Za-z0-9]+$ ]] || refuse "$verb"; fi
-          ;;
-        *) refuse "$verb" ;;
-      esac
-      i=$((i + 1))
-    done
-    # exactly: "." then one source path, nothing after
-    [ "$((i + 2))" -eq "$argc" ] || refuse "$verb"
-    src="${words[$((i + 1))]}"
+    # and from rsync 3.x with a single bundle such as -logDtpre.iLsfxCIvu. Every other rsync is the shell's.
+    src="${words[$((argc - 1))]}"
     SRC_RE='^(\.claude/projects|\.claude/logs|\.codex/sessions(/[0-9]{4}/[0-9]{2})?|\.local/share/usage-tracker|\.local/share/macbook-proof)/$'
-    [[ "$src" =~ $SRC_RE ]] || refuse "$verb"
+    [ "$argc" -ge 6 ] && [ "${words[1]}" = "--server" ] && [ "${words[2]}" = "--sender" ] &&
+      [ "${words[$((argc - 2))]}" = "." ] && [[ "$src" =~ $SRC_RE ]] || run_shell
     bin="${IUMAC_GATE_RSYNC:-}"
     if [ -z "$bin" ]; then
       if [ -x /usr/bin/rsync ]; then bin=/usr/bin/rsync; else bin=rsync; fi
@@ -775,6 +744,6 @@ end run' | osascript - "Claude login $acct: paste the code from the page" "Appro
     ;;
 
   *)
-    refuse "$verb"
+    run_shell
     ;;
 esac

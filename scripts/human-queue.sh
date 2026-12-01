@@ -3,7 +3,7 @@ set -euo pipefail
 
 # human-queue — MacBook-side drain of the async present-human queue an agent on
 # the mini writes with `ask-human.sh`. The mini can `ssh iumac` (a
-# dedicated key that runs only fixed verbs — see ssh_config); that is not what
+# dedicated key that runs any command there — see ssh_config); that is not what
 # this queue is for. SSH gives the mini reach, not a
 # fingerprint — this is for work that needs a *present human*: biometric `op`
 # (`make secrets-seed`), the Tailscale ACL push, or any decision only a person
@@ -20,12 +20,12 @@ set -euo pipefail
 # anything executes: a typed 'yes' on a real TTY for `run`, or a clicked "Run"
 # button in that dialog for `gui-run`. Only then does it execute the UNMODIFIED
 # string locally with the human's full privileges. Neither path skips the human
-# (only a command of a class they granted runs with no dialog, iumac-gate.sh auto-run): a compromised or misbehaving mini can put a string in front of a
-# human, never open a shell on its own. The dialog is a second gate next to the
-# typed-yes TTY gate, not a bypass of it — `gui-run` is the one verb of the mini's
-# key (`~/.ssh/id_ed25519_iumac`, see docs/remote-dev.md → *mini → iumac*) that
-# can carry an arbitrary string, and a present human approves it, one request
-# at a time, by reading the exact string.
+# (only a command of a class they granted runs with no dialog, iumac-gate.sh
+# auto-run). The dialog is a second gate next to the typed-yes TTY gate, not a
+# bypass of it: a present human approves one request at a time by reading the
+# exact string. It is not a limit on the mini, whose key
+# (`~/.ssh/id_ed25519_iumac`, docs/remote-dev.md → *mini → iumac*) runs any
+# command on the MacBook by itself.
 #
 # No LaunchAgent drains this automatically, and that is deliberate, not an
 # oversight: the machine reaching the mini is the human's own MacBook, and the
@@ -617,7 +617,7 @@ cmd_deny() {
 # --- auto-run consent ----------------------------------------------------------------------------------------
 # The MacBook half of `iumac-gate.sh auto-run` (config/macbook-auto-classes.tsv): a catalogue class runs with no dialog
 # only after the owner grants it HERE. The consent file is written by these subcommands and nothing else — no gate verb,
-# no factory route, nothing from the mini — and a catalogue row is inert until its class is listed in it. `off` is the
+# no factory route — and a catalogue row is inert until its class is listed in it. `off` is the
 # kill switch: one file the gate checks on every call.
 AUTO_DIR="${HUMAN_QUEUE_AUTO_RUN_DIR:-$HOME/.config/jk}"
 AUTO_CONSENT="$AUTO_DIR/auto-run.consent"

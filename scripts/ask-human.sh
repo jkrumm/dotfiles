@@ -3,8 +3,8 @@ set -euo pipefail
 
 # ask-human — enqueue present-human work from the mini (or any machine with no
 # path back to a human). The mini can `ssh iumac` (dedicated key, see
-# ssh_config) for a fixed set of verbs; SSH gives it reach, not a fingerprint. This channel is for what actually still needs a
-# *present human*: biometric `op` (`make secrets-seed`), the Tailscale ACL
+# ssh_config) and run any command there; SSH gives it reach, not a fingerprint.
+# This channel is for what actually still needs a *present human*: biometric `op` (`make secrets-seed`), the Tailscale ACL
 # push, or any decision only a person can make. Before this, an agent on the
 # mini signalled blocked-on-human work by editing prose handover docs, which
 # the human might not read for days.
@@ -15,14 +15,14 @@ set -euo pipefail
 # approval itself — the DEFAULT since 2026-09-15 (owner: "I don't ever want to
 # hear again it needs me; execute it yourself, I'm here and can approve"):
 # `ask` pushes right away (or `push <id>` for an already-enqueued request) and
-# opens `ssh iumac` — the mini's own dedicated key, which runs only fixed
-# verbs, see docs/remote-dev.md → *mini → iumac* — and sends the `gui-run`
+# opens `ssh iumac` — the mini's own dedicated key, see
+# docs/remote-dev.md → *mini → iumac* — and sends the `gui-run`
 # verb, which runs `human-queue.sh gui-run` there and shows the exact request in a native
 # macOS dialog on the MacBook and only executes on a click. The one path with no
 # present human is a command of a class the owner granted (the gate's `auto-run`
 # verb, config/macbook-auto-classes.tsv). The dialog is a second gate next to the
 # typed-'yes' TTY gate `run` already requires, not a bypass of it: `gui-run` is
-# the human-approved path for anything beyond the key's fixed verbs, one
+# the human-approved path for work that needs the human, one
 # request at a time. The result lands back here either way (written
 # locally by `push`, or written by `human-queue.sh` over ssh after a manual
 # drain) for a waiting agent to pick up. No new credential beyond what already
@@ -566,7 +566,7 @@ pending_where() {
 # Triggers the approval itself. A request with a command goes to the gate's `auto-run` verb first (a granted catalogue
 # class runs with no dialog, see docs/remote-dev.md → Auto-run): 77 falls back to the dialog, 75 (a biometric class on a
 # locked screen) leaves the request pending with no dialog. Otherwise: ssh to the MacBook (its own dedicated key,
-# which runs only fixed verbs — see docs/remote-dev.md → *mini → iumac*; no
+# see docs/remote-dev.md → *mini → iumac*; no
 # agent forwarding, so this borrows no other credential) and send the `gui-run`
 # verb, which runs `human-queue.sh gui-run` there, piping the request's OWN .req file to it over stdin — never
 # as a command-string argument, same reason write_result on the MacBook side
