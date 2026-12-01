@@ -12,7 +12,7 @@
 # compatible, renaming or removing one bumps the schema.
 #
 # Runs under /bin/bash 3.2. Test seams (tests only): RUNNER_MODE_NOW (epoch), RUNNER_MODE_INTERVAL,
-# RUNNER_MODE_MAX_TICKS, SUDO_BIN; every tool is found on PATH first.
+# RUNNER_MODE_MAX_TICKS, RUNNER_MODE_BOUND, SUDO_BIN; every tool is found on PATH first.
 set -u
 
 export PATH="${PATH:+$PATH:}$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
@@ -44,13 +44,22 @@ BLOCKED_NOTIFY_AFTER=120
 NOTIFY_EVERY=86400
 FACTORY_UNSEEN_AFTER=900
 SUDO_RECHECK=60
+VM_BOUND="${RUNNER_MODE_BOUND:-15}" # one colima or docker question
 
 die() { echo "runner-mode: $*" >&2; exit 1; }
 now() { echo "${RUNNER_MODE_NOW:-$(date +%s)}"; }
 iso() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 log() { echo "$(iso) $*"; }
-# A hung VM or daemon must not hang the loop: SIGALRM ends the call.
-bounded() { perl -e 'alarm shift @ARGV; exec @ARGV or exit 127' "$@"; }
+# bounded <seconds> <cmd...> — a hung VM or daemon must not stall the loop that releases sleep. The command's process group
+# is SIGKILLed: colima and docker are Go binaries and ignore SIGALRM, so an alarm inherited across exec ends nothing.
+bounded() {
+  perl -e '
+    my $s = shift; my $pid = fork; defined $pid or exit 125;
+    if (!$pid) { setpgrp(0, 0); exec @ARGV; exit 127 }
+    $SIG{ALRM} = sub { kill "KILL", -$pid; waitpid $pid, 0; exit 124 };
+    alarm $s; waitpid $pid, 0; exit($? & 127 ? 128 + ($? & 127) : $? >> 8);
+  ' "$@"
+}
 read_file() { [ -r "$1" ] && head -n 1 "$1" 2>/dev/null; }
 write_file() { mkdir -p "$(dirname "$1")" && printf '%s\n' "$2" >"$1.tmp.$$" && mv "$1.tmp.$$" "$1"; }
 age_of() { # <file holding an epoch> — seconds since, empty when there is none
@@ -121,7 +130,7 @@ vm_read() {
   VM_MEMORY_NOW=$VM_MEMORY_GIB
   VM_ARCH=$(uname -m)
   [ "$VM_ARCH" = arm64 ] && VM_ARCH=aarch64
-  line=$(bounded 20 colima list --json 2>/dev/null | jq -r --arg p "$PROFILE" \
+  line=$(bounded "$VM_BOUND" colima list --json 2>/dev/null | jq -r --arg p "$PROFILE" \
     'select(.name == $p) | "\(.status) \(.cpus) \(.memory / 1073741824 | floor) \(.arch)"' 2>/dev/null | head -n 1)
   [ -n "$line" ] || return 0
   local status
@@ -133,7 +142,7 @@ vm_read() {
 # Running containers in the steps VM; empty (and false) when docker does not answer.
 vm_containers() {
   local out
-  out=$(bounded 10 docker -H "$SOCKET" ps -q 2>/dev/null) || return 1
+  out=$(bounded "$VM_BOUND" docker -H "$SOCKET" ps -q 2>/dev/null) || return 1
   if [ -z "$out" ]; then echo 0; else printf '%s\n' "$out" | wc -l | tr -d ' '; fi
 }
 
@@ -268,7 +277,7 @@ status() {
 }
 
 notify() { # <title> <message>
-  ntfy-mac notify --title "$1" --message "$2" --priority 4 >/dev/null 2>&1 \
+  bounded 15 ntfy-mac notify --title "$1" --message "$2" --priority 4 >/dev/null 2>&1 \
     || osascript -e "display notification \"$2\" with title \"$1\"" >/dev/null 2>&1 || true
 }
 

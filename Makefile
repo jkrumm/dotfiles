@@ -4287,6 +4287,7 @@ help:
 	@echo "  make libreget-mover-test      Hermetic suite for libreget/libreget-mover.sh (ssh and lsof stubbed)"
 	@echo "  make runner-mode-setup        MacBook-only: runner mode (stay awake, offer factory step slots)"
 	@echo "  make runner-mode-teardown     MacBook-only: unload runner mode and stop its steps VM"
+	@echo "  make runner-mode-test         Hermetic suite for scripts/runner-mode.sh"
 	@echo "  make runner-sudoers-install   MacBook-only, owner with admin: the two passwordless pmset lines"
 	@echo "  make runner-sudoers-check     Read-only: those lines run without a password"
 	@echo ""

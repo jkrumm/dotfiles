@@ -42,6 +42,7 @@ What links where, and what is rendered or copied instead. Edit at either end of 
 | `scripts/astra.sh` | `~/.local/bin/astra` | One-shot Responses call at `reasoning.mode="pro"` — `docs/codex.md` |
 | `scripts/keyprobe.py` | `~/.local/bin/keyprobe` | Raw-byte key probe — the only unambiguous test that Caps-Lock-as-Hyper works. Run it in a **bare** terminal. |
 | `skills/img/scripts/imgcli` | `~/.local/bin/imgcli` | `/img` CLI |
+| `scripts/runner-mode.sh` | `~/.local/bin/runner-mode` | MacBook only (`make runner-mode-setup`): the MacBook as a factory test runner (`docs/macbook.md` §Runner mode) |
 | `scripts/hl` | `~/.local/bin/hl` | HomeLab files over S3 — rclone with an env-defined `homelab:` remote + `presign`/`mount`; key per machine (`docs/storage.md` §HomeLab files) |
 | `scripts/cargo-target-seed.sh` | `~/.local/bin/cargo-target-seed` | The one warm-cargo-`target/` tool for every Rust repo (`key`/`clone`/`build`/`jobs`; seeds under `~/cache/<repo>/seed`; the touch rule lives only here) — `docs/cargo-target-seed.md` |
 | `~/.software-factory/current/packages/accounts/bin/claude-account.ts` (mini) · `~/.local/share/claude-account/claude-account` (MacBook, `scripts/claude-account-sync.sh`) | `~/.local/bin/claude-account` | The factory's accounts package: account picker + quota cache over the registry (`make claude-account-link`); `claude-account expiry` says when each login ends — `docs/claude-accounts.md` §Package |

@@ -173,6 +173,16 @@ eq "no second start meanwhile" 1 "$(calls '^colima start')"
 rm "$W/vm-slow"; settle
 eq "serving once it is up" '"serving"' "$(field .state)"
 
+echo "a hung docker"
+world; rm_ on >/dev/null; tick
+cp "$STUB/docker" "$TMP/docker.ok"
+stub docker "trap '' ALRM; sleep 30" # a Go binary: the alarm does not end it
+began=$(date +%s)
+got=$(RUNNER_MODE_BOUND=1 rm_ status --json | jq -c .slots.inUse)
+eq "status answers anyway" 0 "$got"
+[ $(($(date +%s) - began)) -lt 15 ] && ok "within the time limit" || bad "within the time limit"
+cp "$TMP/docker.ok" "$STUB/docker"
+
 echo "stopping the agent"
 world; rm_ on >/dev/null
 PATH="$STUB:$PATH" RUNNER_MODE_NOW="$NOW" RUNNER_MODE_INTERVAL=30 /bin/bash "$HERE/runner-mode.sh" watch >"$TMP/watch.log" 2>&1 &
