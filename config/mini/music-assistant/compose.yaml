@@ -1,0 +1,22 @@
+# Music Assistant, the home's audio backbone (docs/music-assistant.md). The official image, because its Spotify provider credentials
+# ship only in the official builds. It needs the players' layer 2 segment (mDNS and uPnP discovery; players fetch streams from the
+# server's own LAN address), so it runs with host networking in the Colima VM, which has a bridged LAN interface (colima/AGENTS.md §Network).
+# Start and stop: make music-up / make music-down, from the main checkout (never a worktree). Core: it must keep answering after a VM restart.
+name: music-assistant
+services:
+  music-assistant:
+    image: ghcr.io/music-assistant/server:2.10.15
+    container_name: music-assistant
+    restart: unless-stopped
+    network_mode: host
+    mem_limit: 700m
+    volumes:
+      - music-assistant-data:/data
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8095/info', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+volumes:
+  music-assistant-data:

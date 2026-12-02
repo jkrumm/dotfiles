@@ -42,11 +42,15 @@ ifeq ($(SECRETS_BACKEND),op)
 COLIMA_CPU    ?= 2
 COLIMA_MEMORY ?= 4
 COLIMA_DISK   ?= 30
+COLIMA_NETWORK_MODE ?= shared
 else
 COLIMA_CPU    ?= 4
 COLIMA_MEMORY ?= 3.5
 COLIMA_DISK   ?= 60
+# bridged = the VM has its own address on the LAN (colima/AGENTS.md §Network); needs colima/vmnet-install.sh once.
+COLIMA_NETWORK_MODE ?= bridged
 endif
+COLIMA_NETWORK_IF ?= en0
 
 # Collie — phone web-UI control surface for the herd: upstream's compiled Bun
 # bridge, standalone under its own LaunchAgent, driving herdr-core
@@ -893,7 +897,7 @@ _setup-git-headless:
 # runs every suite and lists all the failures. A suite joins CHECK_SLOW when it runs past ~30 s; every one is hermetic
 # (its own mktemp dir), which is what makes the parallel lane and the early stop safe. A later section adds its suite
 # with `CHECK_SERIAL += <target>`.
-CHECK_SERIAL := mini-registry-lint context-load-check cli-refs-check architecture-check-test colima-mounts-test colima-dns-test colima-mounts-check-test secrets-lint hooks-test swapout-rate-test backup-1password-test opbackup-seed-test brain-backup-test brew-service-test pg-process-type-test launchd-restarts-test agent-refresh-test caddy-registry-test caddy-tailnet-test tailscale-serve-test rd-test log-rotate-test doctor-test fseventsd-watch-test sudoers-test spotlight-test disk-sweep-test disk-budget-test doctor-signals-test hc-reap-test browser-reap-test claude-project-mcp-test herdr-glance-sync-test claude-account-sync-test herdr-app-keys-test kuma-door-test lenses-test archify-test tcc-check-test herdr-core-test bun-bin-test planned-restart-test host-waste-test github-config-test secrets-rotate-test secrets-seed-test secrets-reseal-request-test op-service-account-test opbackup-auto-test agent-note-test paper-link-test macbook-sync-test authorized-keys-sync-test deploy-guard-test colima-socket-test volume-gate-test cargo-target-seed-test check-run-test
+CHECK_SERIAL := mini-registry-lint context-load-check cli-refs-check architecture-check-test colima-mounts-test colima-network-test colima-dns-test colima-mounts-check-test secrets-lint hooks-test swapout-rate-test backup-1password-test opbackup-seed-test brain-backup-test brew-service-test pg-process-type-test launchd-restarts-test agent-refresh-test caddy-registry-test caddy-tailnet-test tailscale-serve-test rd-test log-rotate-test doctor-test fseventsd-watch-test sudoers-test spotlight-test disk-sweep-test disk-budget-test doctor-signals-test hc-reap-test browser-reap-test claude-project-mcp-test herdr-glance-sync-test claude-account-sync-test herdr-app-keys-test kuma-door-test lenses-test archify-test tcc-check-test herdr-core-test bun-bin-test planned-restart-test host-waste-test github-config-test secrets-rotate-test secrets-seed-test secrets-reseal-request-test op-service-account-test opbackup-auto-test agent-note-test paper-link-test macbook-sync-test authorized-keys-sync-test deploy-guard-test colima-socket-test volume-gate-test cargo-target-seed-test check-run-test
 CHECK_SLOW := devhost-heartbeat-test claude-launcher-test ext-mirror-test smb-keepalive-test jobs-test iumac-gate-test brew-upgrade-test storage-status-test human-queue-test drift-check-test
 # GNU make's idiom for "was -k given": the single-letter flags are the first word of MAKEFLAGS.
 CHECK_KEEP_GOING = $(findstring k,$(firstword -$(MAKEFLAGS)))
@@ -2313,6 +2317,13 @@ colima-restart:
 			echo "    mounts: $$(bash $(DOTFILES_DIR)/colima/apply-mounts.sh "$(HOME)/.colima/default/colima.yaml" $(DOTFILES_DIR)/colima/mounts.mini.txt) (colima/mounts.mini.txt)"; \
 		fi; \
 		echo "    resolver step: $$(bash $(DOTFILES_DIR)/colima/apply-provision.sh "$(HOME)/.colima/default/colima.yaml" $(DOTFILES_DIR)/colima/vm-dns-guest.sh) (colima/vm-dns-guest.sh)"; \
+		if [ "$(COLIMA_NETWORK_MODE)" = bridged ] && ! bash $(DOTFILES_DIR)/colima/vmnet-install.sh check >/dev/null 2>&1; then \
+			echo "  ✗ bridged network mode needs the root pieces first (owner: colima/vmnet-install.sh install); VM left as it was"; exit 1; \
+		fi; \
+		echo "    network: $$(bash $(DOTFILES_DIR)/colima/apply-network.sh "$(HOME)/.colima/default/colima.yaml" $(COLIMA_NETWORK_MODE) $(COLIMA_NETWORK_IF)) ($(COLIMA_NETWORK_MODE) on $(COLIMA_NETWORK_IF))"; \
+		if [ -f "$(HOME)/.colima/_lima/colima/colima.yaml" ]; then \
+			bash $(DOTFILES_DIR)/colima/apply-network.sh "$(HOME)/.colima/_lima/colima/colima.yaml" $(COLIMA_NETWORK_MODE) $(COLIMA_NETWORK_IF) >/dev/null; \
+		fi; \
 	fi
 	@if [ -z "$$($(BREW_SERVICE) plist colima 2>/dev/null)" ]; then \
 		brew services start colima >/dev/null 2>&1 || true; \
@@ -3163,6 +3174,23 @@ storage-status-test: ## Hermetic test for storage-status.sh (fake mount table, h
 colima-mounts-test: ## The mini VM's mounts writer (colima/apply-mounts.sh) against a temp colima.yaml
 	@shellcheck -S warning $(DOTFILES_DIR)/colima/apply-mounts.sh $(DOTFILES_DIR)/colima/apply-mounts.test.sh
 	@/bin/bash $(DOTFILES_DIR)/colima/apply-mounts.test.sh
+
+.PHONY: colima-network-test
+colima-network-test: ## The VM's network writer (colima/apply-network.sh) against a temp colima.yaml
+	@shellcheck -S warning $(DOTFILES_DIR)/colima/apply-network.sh $(DOTFILES_DIR)/colima/apply-network.test.sh $(DOTFILES_DIR)/colima/vmnet-install.sh
+	@/bin/bash $(DOTFILES_DIR)/colima/apply-network.test.sh
+
+# Music Assistant (config/mini/music-assistant/compose.yaml) in the Colima VM. Never from a worktree: the container outlives it.
+.PHONY: music-up music-down
+music-up: ## Mini: start Music Assistant in the Colima VM (host networking, needs the bridged VM)
+	@bash $(DOTFILES_DIR)/colima/network-check.sh
+	@docker compose -f $(DOTFILES_DIR)/config/mini/music-assistant/compose.yaml up -d --wait
+music-down: ## Mini: stop Music Assistant (its /data volume stays)
+	@docker compose -f $(DOTFILES_DIR)/config/mini/music-assistant/compose.yaml down
+
+.PHONY: colima-network-check
+colima-network-check: ## Mini: the VM has its own LAN address and a host-network container sees mDNS players (run-and-exit)
+	@bash $(DOTFILES_DIR)/colima/network-check.sh
 
 .PHONY: colima-dns-test
 colima-dns-test: ## The default VM's resolver derivation (colima/vm-dns*.sh, apply-provision.sh) against temp files and stubs

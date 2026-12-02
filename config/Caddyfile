@@ -104,6 +104,13 @@ hyperdx.test {
 	reverse_proxy localhost:7707
 }
 
+# Music Assistant (compose in the Colima VM with host networking, config/mini/music-assistant/compose.yaml); Colima forwards its
+# guest port 8095 to this loopback port. Players reach the stream server on the VM's own LAN address, not through this door.
+music.test {
+	import local
+	reverse_proxy localhost:8095
+}
+
 # basalt-ui marketing site (apps/marketing, Astro) on :7711. Moved off 7710,
 # which it shared with the playground below — both `dev` scripts hard-coded
 # 7710, so whichever started second killed the first (`npx kill-port 7710`
