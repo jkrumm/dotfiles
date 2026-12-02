@@ -1788,6 +1788,9 @@ basalt-reference-setup: ## Install the basalt-reference env.tpl and LaunchAgent 
 # Dokumente share's mount on this host; the attachment export writes Eingang/Mail below it through `hc exec`), never a value. The
 # Google OAuth client (op://mini/google-mail-oauth, served by the mini's service account) is in the file as well, with the key the
 # core encrypts the Google refresh token with (op://mini/mail-core/GOOGLE_TOKEN_KEY: 32 random bytes in base64).
+# MAIL_CORE_TOKEN_SESSION is the owner-session bearer (the name must stay `session`: launch.sh derives it from the variable): the VPS
+# app's cleanup page forwards as that caller, the only one that may execute or dismiss a batch. The VPS reaches the core through
+# the `tailscale serve` row on :8797 (dotfiles-private/tailscale-serve.mini.conf, ACL grant tag:vps -> tag:devhost tcp:8797).
 MAIL_CORE_LABEL := com.jkrumm.mail-core
 define MAIL_CORE_ENV
 IMAP_HOST=homelab
@@ -1809,6 +1812,7 @@ GOOGLE_TOKEN_KEY=op://mini/mail-core/GOOGLE_TOKEN_KEY
 IMAP_TLS_INSECURE=true
 MAIL_CORE_TOKEN_AGENT=op://mini/mail-core/AGENT_TOKEN
 MAIL_CORE_TOKEN_ARGO=op://mini/mail-core/ARGO_TOKEN
+MAIL_CORE_TOKEN_SESSION=op://mini/mail-core/SESSION_TOKEN
 DOCUMENTS_DIR=$(HOME)/HomeLab/SSD/Dokumente
 LLM_BASE_URL=op://common/anthropic/OPENAI_BASE_URL
 LLM_API_KEY=op://common/anthropic/API_KEY
