@@ -19,7 +19,7 @@ release text is derived from commit subjects, and the one who knows the effect w
 `bunx changie new --kind <Added|Changed|Fixed|Removed|Security> --body "<one sentence>" --interactive=false`
 
 It writes `.changes/unreleased/<Kind>-<time>.yaml`. One file per change, so parallel leads never conflict on a shared notes
-file. `changie` is pinned to one version per repo, and the gate, a lead's shell and the notes step all run that pin; how a JS repo or one without `package.json` pins it is in `release-reference.md` §Pinning changie. A brew install can be another version than the one a release runs.
+file. `changie` is pinned per repo, and the gate, a lead's shell and the notes step all run that pin, never a brew install (`release-reference.md` §Pinning changie).
 
 The sentence is for a user of the product, in present tense, without file names, Issue numbers or internal names:
 
@@ -36,16 +36,15 @@ Such a commit says so with the trailer `Changelog: none`, and the gate exits 0 f
 
 The gate (`scripts/check-fragment.sh`) fails a branch whose `feat` or `fix` commits change the product paths it lists and that adds no fragment; the message names the command above. It runs in the repo's local check: `make check`, or `make check-fast` where `checks:` tiers exist (`SKILL.md`). CI has no base branch to compare, so the release refusal in §Cutting a release backstops it. The added-fragment diff uses `--no-renames`: a pruned fragment and a similar new one are not a rename.
 
-The parse check needs no base ref, so it is a line in `make check` itself, not in the gate script: `<pinned changie> batch 999.0.0 --dry-run >/dev/null` (rollhook's `check-fragment` target). It fails a fragment that does not parse, such as an unquoted `: ` in its body (`mapping values are not allowed`), on the branch that added it, not at the next release. CI runs `make check` (`ci.md` rule 1), so it covers CI with no second step.
-
+The parse check needs no base ref, so it is a line in `make check` itself, not in the gate script: `<pinned changie> batch 999.0.0 --dry-run >/dev/null` (rollhook's `check-fragment` target). It fails a fragment that does not parse, such as an unquoted `: ` in its body (`mapping values are not allowed`), on the branch that added it, not at the next release.
 ## A release someone wants to read
 
 A reader decides in the first two lines whether a release matters to them. So a minor or major release opens with a lead:
 one to three sentences on what the release is about for its user, written by whoever cuts it, from the fragments and
-nothing else. A patch has none, and neither has an app's unattended release. The lead is `.changes/unreleased/lead.md`. The notes step passes it as `--header-path lead.md`, relative to the unreleased directory: a path with `.changes/` in it prints nothing. `.changie.yaml` sets `afterVersion: 0`, so the lead sits under its heading as the example shows. The shape:
+nothing else, under a title. A patch has neither, and nor has an app's unattended release. The lead is `.changes/unreleased/lead.md`. The notes step passes `--header-path lead.md`, relative to the unreleased directory (a path with `.changes/` prints nothing), and `afterVersion: 0` puts the lead right under its heading:
 
 ```
-## 1.23.0 - 2026-12-04
+## 1.23.0 - 2026-12-04 — Deploys wait for a healthy container
 Deploys now wait for the new container to be healthy, and a failed one says which check failed.
 
 ### Added
@@ -54,10 +53,15 @@ Deploys now wait for the new container to be healthy, and a failed one says whic
 * A failed deploy names the health check that failed instead of "timeout".
 ```
 
-The heading comes from `versionFormat` in `.changie.yaml`, not from this example: a repo whose headings are `## [v1.2.3](compare) (date)` keeps that shape through `{{.PreviousVersion}}`, so its compare links and any page that parses the file carry on.
+The heading is `versionFormat` in `.changie.yaml`: a repo with `## [v1.2.3](compare) (date)` headings keeps them through `{{.PreviousVersion}}`, so a page that parses the file carries on.
+
+The title is the first line of `lead.md`, `# <title>`: a few words a user would repeat. The notes step moves it onto the
+heading after the date, and `releaseNameTemplate` in `.releaserc.json` names the GitHub release from that heading
+(`v1.23.0 — …`), as basalt-ui `scripts/release-plugin.ts` does.
 
 The lead names the one or two changes most users will meet, in the product's own words, without "this release" boilerplate,
-version numbers or thanks. Within a kind, the change most users meet comes first. Run a lead through `/prose`.
+version numbers or thanks; a major's title and lead celebrate what the user can now build, not the stack under it. Within a
+kind, the change most users meet comes first. Run a lead through `/prose`.
 
 ## Cutting a release
 
