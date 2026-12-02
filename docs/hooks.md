@@ -43,22 +43,24 @@ live from `dotfiles/hooks/`, so an edit takes effect on the next tool call (a *n
 
 ### Software-factory hooks
 
-Six events call the `factory` CLI (software-factory repo) for sessions `rd` spawned: `SessionStart`,
-`UserPromptSubmit`, `Stop`, `StopFailure` (no matcher: every error type; the server tells a rate limit from the rest), `Notification` (matchers `permission_prompt`,
-`idle_prompt`, `quota_auto_resume_fired|stale|disabled`) and `SessionEnd`. Each runs
+Five events call the `factory` CLI (software-factory repo) for sessions `rd` spawned: `SessionStart`,
+`UserPromptSubmit`, `Stop`, `StopFailure` (no matcher: every error type; the server tells a rate limit from the rest)
+and `SessionEnd`. Each runs
 
 ```sh
 [ -n "$FACTORY_SESSION" ] && command -v factory >/dev/null && factory hook <event>; exit 0
 ```
 
-with `<event>` = `session-start`, `user-prompt-submit`, `stop`, `stop-failure`, `notification`, `session-end`.
+with `<event>` = `session-start`, `user-prompt-submit`, `stop`, `stop-failure`, `session-end`.
 `rd work` sets `FACTORY_SESSION=<agent name>` at spawn (`docs/remote-dev.md`), so without it nothing runs and
 the owner's own sessions never see the hooks; without `factory` on `PATH`, or when it fails, the command still
 exits 0, so a session is never blocked. The source is the software-factory repo,
 `integrations/claude-code/hooks.json` (the contract lives in that directory's README); this repo carries no copy.
-`_render-settings` appends each event's entries to the rendered `settings.json` after the template merge, via the jq
-merge in the Makefile (`FACTORY_DIR`, default `~/SourceRoot/software-factory`): entries identical to the factory's
-are subtracted first, so a re-render never duplicates them, and the other hooks stay. `make setup` renders into
+`_render-settings` syncs each event's entries into the rendered `settings.json` after the template merge, via the jq
+merge in the Makefile (`FACTORY_DIR`, default `~/SourceRoot/software-factory`): every entry carrying a `factory hook`
+command is subtracted from every event first — an event `hooks.json` no longer has leaves nothing behind, so a dropped
+event does not linger on a host that rendered the old file — then the current entries are appended, so a re-render never
+duplicates them and the other hooks stay. `make setup` renders into
 `~/.claude` and into every account dir in `config/claude-accounts.json` (`claude-accounts-setup` →
 `_render-settings`). With `hooks.json` missing the render prints `factory hooks not installed: <path> missing` and <!-- cli-refs: ignore -->
 still succeeds, without the factory hooks. The template wins on merge, so a hand-added live hook is dropped on the

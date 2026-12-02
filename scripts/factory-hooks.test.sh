@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # factory-hooks.test — the software-factory hooks (source: $FACTORY_DIR/integrations/claude-code/hooks.json, never the
-# template): registered for every event and matcher, once each, rendered into every account dir by the real
-# `_render-settings` merge (fresh dir, a dir with a stale settings.json, a re-render), existing hooks untouched, a
-# missing hooks.json = warning and the render still succeeds without them, and the hook command itself never blocks or fails a session
+# template): registered for every event it carries, once each, rendered into every account dir by the real
+# `_render-settings` merge (fresh dir, a dir still carrying a factory event hooks.json dropped, a re-render), existing
+# hooks untouched, a missing hooks.json = warning and the render still succeeds without them, and the hook command
+# itself never blocks or fails a session
 # (no FACTORY_SESSION = nothing runs; no `factory` on PATH or a failing `factory` = still exit 0; a send-back from `factory hook stop` (rc 2) exits 2).
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -25,7 +26,7 @@ expect_hook() {
     "$(hook_cmd "$1" "$2" "${4:--}" | sed -n 's/.*factory hook \([a-z-]*\);.*/\1/p')" "$5"
 }
 
-# The factory checkout when present, else a fixture of the same shape (the six entries) in the temp dir.
+# The factory checkout when present, else a fixture of the same shape (the five entries) in the temp dir.
 FACTORY_DIR="${FACTORY_DIR:-$HOME/SourceRoot/software-factory}"
 if [ -f "$FACTORY_DIR/integrations/claude-code/hooks.json" ]; then
   echo "factory hooks: $FACTORY_DIR (real checkout)"
@@ -39,7 +40,6 @@ else
       SessionStart: [one("session-start")], UserPromptSubmit: [one("user-prompt-submit")],
       Stop: [e(null; ($stop | gsub("\\\\\""; "\"")))],
       StopFailure: [e(null;($g | gsub("\\\\\""; "\"")) + " && factory hook stop-failure; exit 0")],
-      Notification: [e("permission_prompt|idle_prompt|quota_auto_resume_fired|quota_auto_resume_stale|quota_auto_resume_disabled"; ($g | gsub("\\\\\""; "\"")) + " && factory hook notification; exit 0")],
       SessionEnd: [one("session-end")]}}' >"$FACTORY_DIR/integrations/claude-code/hooks.json"
   echo "factory hooks: fixture in $FACTORY_DIR (no checkout found)"
 fi
@@ -47,18 +47,19 @@ HOOKS_JSON="$FACTORY_DIR/integrations/claude-code/hooks.json"
 render() { make -s -C "$ROOT" _render-settings SETTINGS_DIR="$1" DOTFILES_DIR="$ROOT" FACTORY_DIR="${2:-$FACTORY_DIR}" 2>&1; }
 
 # 1. The real merge, into a fresh dir and over a stale settings.json that carries an old hook set
-#    (including the factory entries the template used to hold inline).
+#    (including a factory event, Notification, that hooks.json no longer has).
 echo "render: fresh dir, merge over a stale settings.json, a re-render"
 mkdir -p "$TMP/fresh" "$TMP/stale"
-jq '{model: "opus", hooks: ({Stop: [{hooks: [{type: "command", command: "echo stale"}]}]} * .hooks)}' "$HOOKS_JSON" >"$TMP/stale/settings.json"
+jq '{model: "opus", hooks: ({Stop: [{hooks: [{type: "command", command: "echo stale"}]}], Notification: [{matcher: "permission_prompt|idle_prompt", hooks: [{type: "command", command: "[ -n \"$FACTORY_SESSION\" ] && factory hook notification; exit 0"}]}]} * .hooks)}' "$HOOKS_JSON" >"$TMP/stale/settings.json"
 for d in fresh stale; do
   render "$TMP/$d" >/dev/null && ok "$d: _render-settings ran" || bad "$d: _render-settings failed"
 done
 render "$TMP/stale" >/dev/null && ok "stale: second render ran" || bad "stale: second render failed"
 is "stale: the merge kept the live model" "$(jq -r .model "$TMP/stale/settings.json")" "opus"
 is "stale: template hooks replace the stale ones" "$(jq -r '[.hooks.Stop[].hooks[].command] | map(select(. == "echo stale")) | length' "$TMP/stale/settings.json")" "0"
+is "stale: a factory event hooks.json dropped leaves no entry behind" "$(jq -r '.hooks.Notification // "absent"' "$TMP/stale/settings.json")" "absent"
 
-# 2. Every event/matcher, in both renders.
+# 2. Every factory event, in both renders.
 for d in fresh stale; do
   f="$TMP/$d/settings.json"
   expect_hook "$f" SessionStart - "" session-start
@@ -66,12 +67,9 @@ for d in fresh stale; do
   expect_hook "$f" Stop - "" stop
   expect_hook "$f" StopFailure - "" stop-failure
   expect_hook "$f" SessionEnd - "" session-end
-  for m in permission_prompt idle_prompt quota_auto_resume_fired quota_auto_resume_stale quota_auto_resume_disabled; do
-    is "$d: Notification matcher covers $m" \
-      "$(jq -r --arg m "$m" '[.hooks.Notification[] | select((.matcher // "") | split("|") | index($m))] | length' "$f")" "1"
-  done
-  is "$d: Notification -> factory hook notification" \
-    "$(jq -r '.hooks.Notification[].hooks[].command' "$f" | sed -n 's/.*factory hook \([a-z-]*\);.*/\1/p')" "notification"
+  # no factory entry survives under an event hooks.json no longer keeps
+  is "$d: no factory entry under a dropped event" \
+    "$(jq -r --slurpfile f "$HOOKS_JSON" '[.hooks | to_entries[] | select(.key as $k | ($f[0].hooks | has($k)) | not) | .value[] | .hooks[]? | (.command // "") | select(contains("factory hook"))] | length' "$f")" "0"
   # exactly the factory's entries, once each (identical entries are not duplicated by a re-render or a stale copy)
   is "$d: factory events carry exactly the hooks.json entries" \
     "$(jq -c --slurpfile f "$HOOKS_JSON" '[. as $s | $f[0].hooks | keys[] as $e | ([$s.hooks[$e][]? | select(any(.hooks[]?; (.command // "") | contains("factory hook")))] | length)]' "$f")" \

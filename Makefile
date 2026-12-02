@@ -1639,18 +1639,19 @@ _render-settings:
 		|| { rm -f "$$tmp"; exit 1; }; \
 		echo "    ✓ $(SETTINGS_DIR)/settings.json merged (template applied, allow + model/effort preserved, deny + defaultMode from template)"; \
 	fi
-	@# The six factory hooks come from the factory checkout, not the template: appended per event, each entry once
-	@# (identical entries are subtracted first, so a re-render or a stale inline copy never duplicates). Missing = warn, go on.
+	@# The factory hooks come from the factory checkout, not the template. Every entry carrying a `factory hook` command
+	@# is subtracted from every event first — an event hooks.json no longer keeps leaves nothing behind — then the current
+	@# entries are appended once each, so a re-render or a stale inline copy never duplicates. Missing = warn, go on.
 	@hooks="$(FACTORY_DIR)/integrations/claude-code/hooks.json"; \
 	if [ ! -f "$$hooks" ]; then \
 		echo "    ! factory hooks not installed: $$hooks missing"; \
 	else \
 		tmp=$$(mktemp "$(SETTINGS_DIR)/.settings.XXXXXX") || exit 1; \
-		jq --slurpfile f "$$hooks" '.hooks = reduce ($$f[0].hooks | keys[]) as $$e ((.hooks // {}); .[$$e] = (((.[$$e] // []) - $$f[0].hooks[$$e]) + $$f[0].hooks[$$e]))' \
+		jq --slurpfile f "$$hooks" '.hooks = (((.hooks // {}) | with_entries(.value |= map(select(any(.hooks[]?; (.command // "") | contains("factory hook")) | not))) | with_entries(select(.value | length > 0))) | reduce ($$f[0].hooks | keys[]) as $$e (.; .[$$e] = (((.[$$e] // []) - $$f[0].hooks[$$e]) + $$f[0].hooks[$$e])))' \
 			"$(SETTINGS_DIR)/settings.json" > "$$tmp" \
 		&& mv "$$tmp" "$(SETTINGS_DIR)/settings.json" \
 		|| { rm -f "$$tmp"; exit 1; }; \
-		echo "    ✓ factory hooks appended from $$hooks"; \
+		echo "    ✓ factory hooks synced from $$hooks"; \
 	fi
 
 # One dir per registry account that has one (config/claude-accounts.json): shared
