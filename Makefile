@@ -1785,7 +1785,7 @@ basalt-reference-setup: ## Install the basalt-reference env.tpl and LaunchAgent 
 # this file changes; until then a load would crash-loop on the missing launch script. Mini only (the backend check
 # mini-apps-setup uses), so the MacBook's setup skips it. It also writes the env.tpl launch.sh reads through secrets-run: op://
 # references and the Bridge address (the homelab's tailnet name, tcp:1143 granted to tag:devhost), never a value. The Google
-# OAuth client (op://common/google-mail-oauth/CLIENT_ID, CLIENT_SECRET) joins the file when the owner has created the item.
+# OAuth client (op://mini/google-mail-oauth, served by the mini's service account) is in the file as well.
 MAIL_CORE_LABEL := com.jkrumm.mail-core
 define MAIL_CORE_ENV
 IMAP_HOST=homelab
@@ -1800,6 +1800,9 @@ IMAP_USER_4=op://vps/email-gateway/IMAP_USER_4
 IMAP_PASSWORD_4=op://vps/email-gateway/IMAP_PASSWORD_4
 GMAIL_IMAP_USER=op://vps/email-gateway/GMAIL_IMAP_USER
 GMAIL_IMAP_APP_PASSWORD=op://vps/email-gateway/GMAIL_IMAP_APP_PASSWORD
+GOOGLE_CLIENT_ID=op://mini/google-mail-oauth/CLIENT_ID
+GOOGLE_CLIENT_SECRET=op://mini/google-mail-oauth/CLIENT_SECRET
+GOOGLE_REDIRECT_URL=op://mini/google-mail-oauth/REDIRECT_URL
 endef
 export MAIL_CORE_ENV
 .PHONY: mail-core-setup
