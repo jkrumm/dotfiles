@@ -66,7 +66,7 @@ which validates geometry before it delivers.
 | `shutterflow` | The photography app (Tauri desktop app on a Rust core, plus the share server at `shutterflow.app`); photo-flow is discontinued. A factory project | developed, gated and released here, with a lab of sample photos in `~/ShutterflowLab`; the owner's library and his installed app live on the MacBook only (shutterflow `docs/decisions/0059`, `docs/engineering/dev-host.md`) |
 | `email-gateway` | The gateway for all personal mail — Proton via the homelab's Bridge, Resend, later Gmail; send, sync, classify, read. Renamed from `bun-email-api` 2026-09-27; target in its `docs/vision.md` | container on the VPS (RollHook) |
 | `basalt-ui-obsidian` | Obsidian plugin building the brain reader | |
-| `home` | Apple Home control + diagnostics: HomeClaw (App Store Catalyst app, must run in the GUI session) and its `homeclaw-cli`, wrapped for agents and Tinycast | HomeClaw in `/Applications`; MacBook reaches it over SSH |
+| `home` | Apple Home control + diagnostics via HomeClaw (`homeclaw-cli`), plus TVs and audio. See the [home skill](../skills/home/SKILL.md) for commands. | HomeClaw in `/Applications` must run in the GUI session; MacBook reaches it over SSH |
 | `free-planning-poker`, `jkrumm.com`, `kobo-mods`, `rollhook`, `rollhook-action`, `modelpick`, `rb`, `usage-tracker`, `linewatch` | see each repo's own `AGENTS.md` | |
 | `weatherorb` | weather/wave service, 11 templated LaunchAgents + 2 mother agents (legacy pattern, retired at weatherorb's next wave boundary) | the 11 are templated in `weatherorb/ops`, `make launchd-install` (idempotent; `FORCE=1` bounces all) |
 | `dispatch-scratch` | disposable dispatch test target | by design |

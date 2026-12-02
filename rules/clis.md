@@ -4,7 +4,7 @@ description: The CLIs an agent on this machine uses, what each is for, and the c
 
 # CLIs on this machine
 
-Before using a CLI for something this table or a skill does not spell out, run its list command; before writing a flag, run that verb's help.
+For uses not covered here or in a skill, run the list command. Before writing a flag, run the verb's help.
 
 | CLI | For | Lists everything | Skill |
 |-|-|-|-|
@@ -19,6 +19,6 @@ Before using a CLI for something this table or a skill does not spell out, run i
 | `paper` | scan (with the owner at the scanner), inbox and review decisions, the document index, print a file or a filed document | `paper --help` | documents |
 | `jobrun` | run and record a scheduled job | `jobrun --help` | mini-service |
 | `shared-chrome` | the one headless Chrome | `shared-chrome --help` | browse |
-| `home` | Apple Home: lights, scenes, accessories | `home --help` | home |
+| `home` | Apple Home, TVs and audio | `home --help` | [home](../skills/home/SKILL.md) |
 | `epx` | IuRoot work only: tickets, code index, wiki, read-only databases and logs | `epx schema --index` | none |
 | `playwright-cli`, `chrome-devtools` | page checks, screenshots, traces; reached through `/browse` | `playwright-cli --help`, `chrome-devtools --help` | browse |
