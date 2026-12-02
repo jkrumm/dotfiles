@@ -1784,9 +1784,10 @@ basalt-reference-setup: ## Install the basalt-reference env.tpl and LaunchAgent 
 # loaded here. The email-gateway deploy creates ~/.mail-core/current and loads the label on its first run, and reloads it when
 # this file changes; until then a load would crash-loop on the missing launch script. Mini only (the backend check
 # mini-apps-setup uses), so the MacBook's setup skips it. It also writes the env.tpl launch.sh reads through secrets-run: op://
-# references and the Bridge address (the homelab's tailnet name, tcp:1143 granted to tag:devhost), never a value. The Google
-# OAuth client (op://mini/google-mail-oauth, served by the mini's service account) is in the file as well, with the key the core
-# encrypts the Google refresh token with (op://mini/mail-core/GOOGLE_TOKEN_KEY: 32 random bytes in base64).
+# references, the Bridge address (the homelab's tailnet name, tcp:1143 granted to tag:devhost) and the documents root (the
+# Dokumente share's mount on this host; the attachment export writes Eingang/Mail below it through `hc exec`), never a value. The
+# Google OAuth client (op://mini/google-mail-oauth, served by the mini's service account) is in the file as well, with the key the
+# core encrypts the Google refresh token with (op://mini/mail-core/GOOGLE_TOKEN_KEY: 32 random bytes in base64).
 MAIL_CORE_LABEL := com.jkrumm.mail-core
 define MAIL_CORE_ENV
 IMAP_HOST=homelab
@@ -1808,6 +1809,7 @@ GOOGLE_TOKEN_KEY=op://mini/mail-core/GOOGLE_TOKEN_KEY
 IMAP_TLS_INSECURE=true
 MAIL_CORE_TOKEN_AGENT=op://mini/mail-core/AGENT_TOKEN
 MAIL_CORE_TOKEN_ARGO=op://mini/mail-core/ARGO_TOKEN
+DOCUMENTS_DIR=$(HOME)/HomeLab/SSD/Dokumente
 LLM_BASE_URL=op://common/anthropic/OPENAI_BASE_URL
 LLM_API_KEY=op://common/anthropic/API_KEY
 LLM_MODEL=gpt-6-luna

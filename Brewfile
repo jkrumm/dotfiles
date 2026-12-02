@@ -129,6 +129,8 @@ brew "starship"
 brew "terminal-notifier"
 # OCR (Optical Character Recognition) engine
 brew "tesseract"
+# Adds a searchable text layer to scanned PDFs (mail-core's attachment export; tesseract is its engine)
+brew "ocrmypdf"
 # Terminal multiplexer — deliberate fallback if herdr-core (pre-1.0) breaks.
 brew "tmux"
 # Validating, recursive, caching DNS resolver
