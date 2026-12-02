@@ -1,5 +1,5 @@
 ---
-description: Which frontend guidance applies where — basalt-ui 2.x consumers, basalt-ui 1.x apps, standalone HTML reports and one-off visualizations, non-basalt React apps
+description: Which frontend guidance applies where — basalt-ui 3.x and 2.x consumers, basalt-ui 1.x apps, standalone HTML reports and one-off visualizations, non-basalt React apps
 paths: ["**/*.tsx", "**/*.jsx", "**/*.html", "**/*.css"]
 ---
 
@@ -7,7 +7,7 @@ paths: ["**/*.tsx", "**/*.jsx", "**/*.html", "**/*.css"]
 
 Pick the first row that matches the repo or artifact. Rows are mutually exclusive.
 
-## basalt-ui 2.x (package.json depends on `basalt-ui` ^2; today: shutterflow, email-gateway)
+## basalt-ui 3.x or 2.x (package.json depends on `basalt-ui` ^3 or ^2)
 
 - Authority: the shipped `.claude/rules/basalt-*.md`, the `basalt-design`, `basalt-charts` and
   `basalt-app` skills, the `basalt-design-reviewer` subagent and its `AGENTS.md` block.
@@ -24,7 +24,7 @@ Pick the first row that matches the repo or artifact. Rows are mutually exclusiv
 
 - Use the bundled `/dataviz` skill, but with basalt's look so every output reads as one system.
 - Colours and type come from basalt's tokens, not `/dataviz`'s placeholder palette:
-  - `bunx basalt-ui tokens:css` emits the CSS variables: `--vx-*` on 2.x (latest release), `--basalt-*` from 3.0 (on master, unreleased). Read the prefix off the installed version's output.
+  - `bunx basalt-ui tokens:css` emits the CSS variables: `--basalt-*` on 3.x (latest), `--vx-*` on 2.x. Read the prefix off the installed version's output.
   - `bunx basalt-ui fonts:css` emits the font faces.
 - Keep basalt's restraint: no decorative gradients, no "bold aesthetic".
 - Every number carries a unit and context.
@@ -40,7 +40,7 @@ Pick the first row that matches the repo or artifact. Rows are mutually exclusiv
 
 - `web-platform.md` (IME-safe Enter, autofill, validation timing, top-layer motion, view transitions,
   reduced motion, colour scheme) is distilled from GoogleChrome/modern-web-guidance. It sits below
-  basalt: in a basalt 2.x app the shipped rules and Base UI primitives win, and the
+  basalt: in a basalt 2.x or 3.x app the shipped rules and Base UI primitives win, and the
   `modern-web-guidance` skill is not run (its "execute first" mandate would route around
   `basalt/import-boundary`).
 - Standalone HTML reports take `web-platform.md` for the platform facts and basalt's tokens for the look.
