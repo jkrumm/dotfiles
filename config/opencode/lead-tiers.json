@@ -1,5 +1,16 @@
 {
-  "_": "Tier words for scripts/oc-lead: the Claude role ladder translated to the gateway's GPT rows on Argo's combined index (/models; AA intelligence, cost a task): light = haiku high (30.0, $0.16) -> Terra medium (38.1, $0.17, the owner's 'easy tier'); lead = sonnet high (41.5) -> Sol low (40.6, $0.18, leaner than Terra high); strong = opus high (51.8) -> Sol medium (52.4, $0.41). `open` is the light rung, the only word the factory sends today (its open role row, effort high); `open-lead` and `open-strong` wait for the factory to start lead and strong rows on OpenCode. In each word the factory's `high` is the rung's effort; one word lower or higher moves one step. `provider/model` must be a row of opencode.json. Record: modelpick repo, docs/decisions/agent-gateway-tiers.md §2026-12-02.",
+  "_": "Tier words for scripts/oc-lead: the Claude role ladder translated to the gateway's GPT rows on Argo's combined index (/models; AA intelligence, cost a task): light = haiku high (30.0, $0.16) -> Terra medium (38.1, $0.17, the owner's 'easy tier'); lead = sonnet high (41.5) -> Sol low (40.6, $0.18, leaner than Terra high); strong = opus high (51.8) -> Sol medium (52.4, $0.41). `open-light` is the light rung; `open` is the same row under the word the factory sends today (its `open` role row, effort high) and goes once Issue 4402 renames that row; `open-lead` and `open-strong` wait for 4402 to start lead and strong rows on OpenCode. In each word the factory's `high` is the rung's effort; one word lower or higher moves one step. `provider/model` must be a row of opencode.json. Record: modelpick repo, docs/decisions/agent-gateway-tiers.md §2026-12-02.",
+  "open-light": {
+    "model": "iu-responses/gpt-6.1-terra",
+    "efforts": {
+      "none": "low",
+      "low": "low",
+      "medium": "low",
+      "high": "medium",
+      "xhigh": "high",
+      "max": "xhigh"
+    }
+  },
   "open": {
     "model": "iu-responses/gpt-6.1-terra",
     "efforts": {
