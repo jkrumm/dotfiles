@@ -172,7 +172,7 @@ The interactive start has no `--model` flag, so `oc-lead` sets everything throug
 
 | What | How |
 |-|-|
-| Model | `--tier` maps through `config/opencode/lead-tiers.json`, the one place. `open` is modelpick's pick for unattended implementation (`AGENT_OC_IMPLEMENT`, `agent-gateway-tiers.md`): `iu/deepseek-v4.1-flash`. An unknown word exits 64 and lists the words. Re-check modelpick before editing the row; a test fails when the model is not a row of `opencode.json` |
+| Model | `--tier` maps through `config/opencode/lead-tiers.json`, the one place. `open` is modelpick's pick for unattended implementation (`AGENT_OC_IMPLEMENT` in the modelpick repo's `docs/decisions/agent-gateway-tiers.md`); the row names the model. An unknown word exits 64 and lists the words. Re-check modelpick before editing the row; a test fails when the model is not a row of `opencode.json` |
 | Effort | `--effort` becomes the row's `reasoningEffort` (`none`, `high`, `max`; `low`/`medium` mean `high`, `xhigh` means `max`). A `variant` key in the config does not reach the session on 2.0.32; the setting does (checked against a capture server) |
 | Attribution | `x-agw-session` (`FACTORY_SESSION`) and `x-agw-project` (the repo behind the worktree) on every request of `iu`, `iu-responses` and `iu-anthropic`; the gateway's record then carries both. No header when `FACTORY_SESSION` is unset |
 | Providers | `disabled_providers: ["opencode"]`: an id the config lacks fails instead of reaching OpenCode's free route with the whole system prompt |

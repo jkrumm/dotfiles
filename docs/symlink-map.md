@@ -39,6 +39,7 @@ What links where, and what is rendered or copied instead. Edit at either end of 
 | `scripts/macbook-file.sh` | `~/.local/bin/macbook-file` | List, fetch and drop files on the MacBook from the mini (`docs/remote-dev.md` §Files) |
 | `scripts/agent-note.sh` | `~/.local/bin/agent-note` | Agent to agent across the mini and the MacBook (`docs/remote-dev.md` §Agent notes) |
 | `~/SourceRoot/paper/bin/paper` (checkout of the `paper` repo, cloned or fast-forwarded by `scripts/paper-link.sh`) | `~/.local/bin/paper` | The scanner, printer and document-inbox CLI on both Macs (`make paper-link`, the repo's own `make install`); on the MacBook `~/.config/paper/config.json` sets `host` to the mini. Retires the old `~/.local/bin/print` link (`rules/clis.md`, skill `documents`) |
+| `scripts/oc-lead` | `~/.local/bin/oc-lead` | Starts a factory lead on OpenCode, one executable for herdr-core (`docs/opencode.md` §A factory lead) |
 | `scripts/astra.sh` | `~/.local/bin/astra` | One-shot Responses call at `reasoning.mode="pro"` — `docs/codex.md` |
 | `scripts/keyprobe.py` | `~/.local/bin/keyprobe` | Raw-byte key probe — the only unambiguous test that Caps-Lock-as-Hyper works. Run it in a **bare** terminal. |
 | `skills/img/scripts/imgcli` | `~/.local/bin/imgcli` | `/img` CLI |
