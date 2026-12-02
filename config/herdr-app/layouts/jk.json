@@ -167,7 +167,7 @@
               "id": "glance-bar",
               "type": "block",
               "size": {
-                "px": 608
+                "px": 735
               },
               "content": {
                 "mod": "jk-glance",
