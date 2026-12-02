@@ -1,6 +1,6 @@
 {
   "$schema": "https://opencode.ai/config.json",
-  "model": "iu-responses/gpt-6.1-terra",
+  "model": "iu-responses/gpt-6.2-sol",
   "autoupdate": false,
   "share": "disabled",
   "permission": "allow",
@@ -204,7 +204,7 @@
             "output": 10
           },
           "settings": {
-            "reasoningEffort": "medium"
+            "reasoningEffort": "low"
           },
           "variants": [
             {

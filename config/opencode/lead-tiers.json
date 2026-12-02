@@ -1,14 +1,14 @@
 {
-  "_": "Tier words for scripts/oc-lead. `open` is the open seat for unattended implementation; `provider/model` must be a row of opencode.json. `efforts` maps the effort word a caller passes to the row's reasoningEffort. Since 2026-12-02 the seat runs GPT-6.1 Terra, not deepseek-v4.1-flash: Artificial Analysis puts Terra medium at intelligence 38.1 for $0.17 a task (between Sonnet 5.5 medium and high) against DeepSeek high's 28.7 for $0.46, and DeepSeek spends about 5x Haiku's tokens on a CursorBench task (modelpick repo, docs/decisions/agent-gateway-tiers.md §2026-12-02). The factory files open seats at `high`, which runs Terra medium; `xhigh` runs Terra high (42.5, Sonnet-high level, $0.26).",
+  "_": "Tier words for scripts/oc-lead. `open` is the open seat for unattended implementation; `provider/model` must be a row of opencode.json. `efforts` maps the effort word a caller passes to the row's reasoningEffort. Since 2026-12-02 the seat runs GPT-6.2 Sol at low, picked on Argo's combined index (/models: 50 % intelligence rank, 50 % coding rank against 60 % cost, 30 % time, 10 % tokens): Sol low scores above Terra medium (AA intelligence 40.6 vs 38.1, Sonnet-high level) at a leaner index (half the tokens, two thirds of the time, the same $0.18 a task); deepseek-v4.1-flash high was 28.7 at $0.46 (modelpick repo, docs/decisions/agent-gateway-tiers.md §2026-12-02). The factory files open seats at `high`, which runs Sol low; `xhigh` runs Sol medium (52.4, Opus-high level), `max` Sol high.",
   "open": {
-    "model": "iu-responses/gpt-6.1-terra",
+    "model": "iu-responses/gpt-6.2-sol",
     "efforts": {
       "none": "low",
       "low": "low",
-      "medium": "medium",
-      "high": "medium",
-      "xhigh": "high",
-      "max": "xhigh"
+      "medium": "low",
+      "high": "low",
+      "xhigh": "medium",
+      "max": "high"
     }
   }
 }
