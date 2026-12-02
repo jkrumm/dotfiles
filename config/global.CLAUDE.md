@@ -87,7 +87,7 @@ inline.
   `hooks/model-discipline.ts` denies a Fable worker and any `fork` from Fable/Opus.
   Raise a worker only for novel hard logic, and say why.
 - **Development runs on the Max subscriptions only** — Herdr sessions, `rd work`,
-  every implementation session. Near the limit: the picker switches account, else pause
+  every implementation session; the one exception is a factory lead on OpenCode (`oc-lead`, the open model through the gateway). Near the limit: the picker switches account, else pause
   (`rd` refuses to spill); never IU API tokens. The agw inference gateway holds the IU and Claude API tokens for
   `agw`, OpenCode, Hermes, `oc` and modelpick; Codex (`cx`/`cxa`/`astra`) keeps the IU key in its launcher; use the launchers, never hand-rolled Keychain creds. No headless `claude -p` anywhere
   (`docs/agent-platform.md` lists the only exception); `hooks/iu-model-guard.ts` still

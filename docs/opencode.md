@@ -38,7 +38,7 @@ caching works (95–98% hits in real episodes). Headless `opencode run` auto-**r
 any `ask` permission and that ends the session — workers must set every prompting
 permission to `allow`/`deny` (`deny` returns an error and the run continues).
 `--pure` hangs; don't use it. Concurrent starts can hit `database is locked` on the
-shared `opencode.db` — retry. agent-workflows' agent steps are NOT on this lane: its OpenCode host drives its own
+shared `opencode.db` — retry (a factory lead has its own database file, §A factory lead). agent-workflows' agent steps are NOT on this lane: its OpenCode host drives its own
 server over HTTP, configured by that process (`packages/opencode-host` in agent-workflows).
 
 **Parity with Claude Code (2026-10-04, guards 2026-11-22).** Same tools, same shell and write guards, same agents. The hooks own each policy; a plugin feeds the hook the Claude Code payload and turns a deny into a thrown error, so there is one policy per guard, never a copy. Fail closed everywhere: under `permission: allow` the guards are the only stop, so a crash, a non-zero exit, a timeout (10 s, or the hook's `timeout`), unparsable output or an unreadable `~/.claude/settings.json` blocks the call.
@@ -56,7 +56,7 @@ The guard list is not written down in the plugin: it is the PreToolUse groups of
 | `web-fetch-route` | a route to `agw web read`, not a guard |
 | `model-discipline`, `iu-model-guard` | they judge Claude Code's Agent tool and prompt; `opencode.json` declares no Opus or Fable id |
 | `nested-agents`, SessionStart/End, UserPromptSubmit, `permission-allow` | context injection and session plumbing, not stops; `permission: allow` replaces the permission prompt |
-| session-env guards | the hooks run with the shared service's environment, not the session's, so `review-bypass-guard` (keyed on `FACTORY_SESSION`) and `test-slot`'s `FACTORY_SLOT_ACTIVE` check see none of it. OpenCode is not a factory lead (`rd` refuses it), so nothing relies on it yet |
+| session-env guards | the hooks run with the shared service's environment, not the session's, so `review-bypass-guard` (keyed on `FACTORY_SESSION`) and `test-slot`'s `FACTORY_SLOT_ACTIVE` check see none of it. a factory lead started by `oc-lead` runs a private server (`--standalone`), whose shell tool and hooks do see the session's environment (§A factory lead); `oc` stays on the shared service |
 
 Agents: `agent/{implementer,verifier,browser}.md` are rendered from `agents/` (frontmatter differs,
 body is verbatim, so `browser` carries the playwright-cli and `chrome-devtools` CLI instructions for the shared Chrome; `reviewer`, `review-verifier`, `Explore` and `general-purpose` are Claude Code only and skipped via `SKIP` in the script). Instructions stay the always-on rules plus the four small
@@ -151,3 +151,36 @@ happily with no model, no provider, no rules. `make status` lists all three
 opencode links for exactly this; run it when `oc` looks unconfigured.
 
 **v2 schema (2026-10-14).** `opencode.json` uses the v2 keys (`providers` with `package`/`settings`, model `cost.cache.read`, variants as an array, `agents.title`). The `providers` block is hand-maintained against `agw routes`. `iu-anthropic` (Haiku 5.5, native `/anthropic` leg) appends `/v1` to the `IU_ANTHROPIC_BASE` that `_oc_env` exports.
+
+## A factory lead
+
+A factory lead may run on OpenCode on an open model through the gateway; every other agent session stays on the
+subscriptions (`docs/agent-platform.md`). The factory's profile starts it with one executable, a plain bash script on
+PATH (`make setup` links `~/.local/bin/oc-lead`), because herdr-core starts a program by argv and `oc` is a zsh function:
+
+```
+oc-lead --tier open --effort high --session ses_<id> "<prompt>"
+```
+
+It reads the `oc` door token as `_oc_env` does (the token never rides an argv; no token means exit 69, so the mini only),
+then execs `opencode --standalone --auto --session <id> --prompt <prompt>`. `--standalone` is the point: the private
+server's shell tool and hooks inherit the terminal's environment (`FACTORY_SESSION`, `FACTORY_ROLE`, PATH), which the shared
+service never does. `--session` creates the session when unknown and continues it when known, so a restart resumes with the
+same line; OpenCode requires the id to start with `ses`. Exit codes: 64 usage, 66 a plugin directory missing, 69 no token.
+
+The interactive start has no `--model` flag, so `oc-lead` sets everything through `OPENCODE_CONFIG_CONTENT` (never written to disk):
+
+| What | How |
+|-|-|
+| Model | `--tier` maps through `config/opencode/lead-tiers.json`, the one place. `open` is modelpick's pick for unattended implementation (`AGENT_OC_IMPLEMENT`, `agent-gateway-tiers.md`): `iu/deepseek-v4.1-flash`. An unknown word exits 64 and lists the words. Re-check modelpick before editing the row; a test fails when the model is not a row of `opencode.json` |
+| Effort | `--effort` becomes the row's `reasoningEffort` (`none`, `high`, `max`; `low`/`medium` mean `high`, `xhigh` means `max`). A `variant` key in the config does not reach the session on 2.0.32; the setting does (checked against a capture server) |
+| Attribution | `x-agw-session` (`FACTORY_SESSION`) and `x-agw-project` (the repo behind the worktree) on every request of `iu`, `iu-responses` and `iu-anthropic`; the gateway's record then carries both. No header when `FACTORY_SESSION` is unset |
+| Providers | `disabled_providers: ["opencode"]`: an id the config lacks fails instead of reaching OpenCode's free route with the whole system prompt |
+| Plugins | each directory of `OC_LEAD_PLUGINS` (colon-separated) loads as a plugin, beside the global guards |
+| Database | `OPENCODE_DB` is `<OC_LEAD_DB_DIR, default ~/.local/share/opencode/lead>/<session>.db`: no `database is locked` between concurrent leads, and a resume finds its history by the same id |
+
+Verified on the mini: a TUI session started through it under `FACTORY_SESSION=probe` printed `probe` from the shell tool, and
+the gateway's record has rows with `lane_detail.caller = oc`, `session = probe` and the repo. What the factory's
+profile still has to supply (hooks into the factory, notes, cost reads, the reviewer step) is in the spike's Report,
+`factory project plan software-factory` row `ren-opencode-by-hand`. `scripts/oc-lead.test.sh` (`make oc-lead-test`) covers
+the argv, the gateway variables, the database path, the config and that no token is on an argv.

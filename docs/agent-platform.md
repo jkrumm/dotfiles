@@ -113,7 +113,8 @@ state: `docs/claude-accounts.md` §Platform; where the keys live: `docs/architec
 The one exception is the Codex lane (`cx`, `cxa`, `astra`): its launcher still resolves the personal IU key itself
 (`config/zsh/codex.zsh`) and codex calls IU directly.
 
-Development sessions still run on the Max subscriptions only (`rd`, Herdr); the gateway serves workflow steps, review,
+Development sessions still run on the Max subscriptions only (`rd`, Herdr), with one exception: a factory lead may run
+on OpenCode on the open model through the gateway (`oc-lead`, `docs/opencode.md` §A factory lead). The gateway serves workflow steps, review,
 research, Hermes and `oc`.
 
 ## Hermes — the front door

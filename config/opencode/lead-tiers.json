@@ -1,0 +1,14 @@
+{
+  "_": "Tier words for scripts/oc-lead. `open` is the open model modelpick's decision for unattended implementation names (docs/decisions/agent-gateway-tiers.md, AGENT_OC_IMPLEMENT); `provider/model` must be a row of opencode.json. `efforts` maps the effort word a caller passes to the row's reasoningEffort; the row's variants (high, max, none) are the values.",
+  "open": {
+    "model": "iu/deepseek-v4.1-flash",
+    "efforts": {
+      "none": "none",
+      "low": "high",
+      "medium": "high",
+      "high": "high",
+      "xhigh": "max",
+      "max": "max"
+    }
+  }
+}

@@ -1444,6 +1444,11 @@ _setup-scripts:
 	@$(MAKE) --no-print-directory _link \
 		SRC="$(DOTFILES_DIR)/scripts/agent-note.sh" \
 		DST="$(HOME)/.local/bin/agent-note"
+	@# oc-lead: a factory lead on OpenCode as one executable (docs/opencode.md §A factory lead)
+	@chmod +x $(DOTFILES_DIR)/scripts/oc-lead
+	@$(MAKE) --no-print-directory _link \
+		SRC="$(DOTFILES_DIR)/scripts/oc-lead" \
+		DST="$(HOME)/.local/bin/oc-lead"
 	@$(MAKE) --no-print-directory paper-link || echo "    ✗ paper-link failed — run: make paper-link"
 	@# hl: HomeLab files over S3 (rclone + an env-defined remote; key per machine)
 	@chmod +x $(DOTFILES_DIR)/scripts/hl
@@ -2835,6 +2840,13 @@ agent-note-test: ## agent-note (mini <-> MacBook notes) and the MacBook ask-huma
 	@chmod +x $(DOTFILES_DIR)/scripts/agent-note.test.sh $(DOTFILES_DIR)/scripts/ask-human-local.test.sh
 	@$(DOTFILES_DIR)/scripts/agent-note.test.sh
 	@$(DOTFILES_DIR)/scripts/ask-human-local.test.sh
+
+.PHONY: oc-lead-test
+oc-lead-test: ## oc-lead (a factory lead on OpenCode): argv, gateway env, config content, hermetic
+	@shellcheck -S warning $(DOTFILES_DIR)/scripts/oc-lead $(DOTFILES_DIR)/scripts/oc-lead.test.sh
+	@chmod +x $(DOTFILES_DIR)/scripts/oc-lead.test.sh
+	@$(DOTFILES_DIR)/scripts/oc-lead.test.sh
+CHECK_SERIAL += oc-lead-test
 
 .PHONY: iumac-gate-test macbook-sync-test authorized-keys-sync-test
 iumac-gate-test:

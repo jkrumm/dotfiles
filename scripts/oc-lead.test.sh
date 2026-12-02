@@ -1,0 +1,130 @@
+#!/usr/bin/env bash
+# oc-lead.test.sh — hermetic harness for scripts/oc-lead.
+#
+# HOME, XDG_* and PATH are scratch; `opencode` is a stub that records its argv and the environment oc-lead handed
+# it, then exits. Never starts a real OpenCode and never reaches the gateway.
+#
+# Usage: scripts/oc-lead.test.sh   (exit 0 = all pass)
+
+set -u
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+LEAD="$HERE/oc-lead"
+TIERS="$HERE/../config/opencode/lead-tiers.json"
+OPENCODE_JSON="$HERE/../config/opencode/opencode.json"
+
+pass=0
+fail=0
+ok()   { printf '  \033[32mok\033[0m   %s\n' "$1"; pass=$((pass + 1)); }
+bad()  { printf '  \033[31mFAIL\033[0m %s\n' "$1"; [[ -n "${2:-}" ]] && printf '         %s\n' "$2"; fail=$((fail + 1)); }
+assert_eq() { if [[ "$2" == "$3" ]]; then ok "$1"; else bad "$1" "expected [$2] got [$3]"; fi; }
+assert_contains() { case "$3" in *"$2"*) ok "$1" ;; *) bad "$1" "[$3] does not contain [$2]" ;; esac; }
+assert_not_contains() { case "$3" in *"$2"*) bad "$1" "[$3] contains [$2]" ;; *) ok "$1" ;; esac; }
+
+command -v jq >/dev/null || { echo "✗ jq not found"; exit 2; }
+
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/oc-lead-test.XXXXXX")" || exit 2
+trap 'rm -rf "$TMP"' EXIT
+mkdir -p "$TMP/bin" "$TMP/home/.agent-workflows/data" "$TMP/home/.config/secrets" "$TMP/work" "$TMP/plug1" "$TMP/plug2"
+TOKEN="tok-secret-4257"
+printf 'other=nope\noc=%s\n' "$TOKEN" >"$TMP/home/.agent-workflows/data/door-tokens"
+printf 'cache' >"$TMP/home/.config/secrets/backend"
+
+cat >"$TMP/bin/opencode" <<'EOF'
+#!/usr/bin/env bash
+: >"$STUB_OUT.argv"
+for a in "$@"; do printf '%s\n' "$a" >>"$STUB_OUT.argv"; done
+{
+  echo "IU_KEY_IS_TOKEN=$([[ ${IU_KEY-} == "$STUB_TOKEN" ]] && echo yes || echo no)"
+  echo "IU_ANTHROPIC_BASE=${IU_ANTHROPIC_BASE-}"
+  echo "IU_OPENAI_BASE=${IU_OPENAI_BASE-}"
+  echo "OTEL_RESOURCE_ATTRIBUTES=${OTEL_RESOURCE_ATTRIBUTES-}"
+  echo "OPENCODE_DB=${OPENCODE_DB-}"
+  echo "FACTORY_SESSION=${FACTORY_SESSION-}"
+  echo "PWD=$PWD"
+} >"$STUB_OUT.env"
+printf '%s' "${OPENCODE_CONFIG_CONTENT-}" >"$STUB_OUT.config"
+EOF
+chmod +x "$TMP/bin/opencode"
+
+run() { # run oc-lead hermetically; stdout+stderr in $out, exit code in $rc
+  out=$(cd "$TMP/work" && env -i PATH="$TMP/bin:/usr/bin:/bin:/opt/homebrew/bin" HOME="$TMP/home" XDG_DATA_HOME="$TMP/data" \
+    XDG_CONFIG_HOME="$TMP/home/.config" STUB_OUT="$TMP/out" STUB_TOKEN="$TOKEN" "$@" 2>&1)
+  rc=$?
+}
+argv() { cat "$TMP/out.argv"; }
+cfg() { jq -r "$1" "$TMP/out.config"; }
+cfgc() { jq -c "$1" "$TMP/out.config"; }
+
+echo "usage errors"
+run "$LEAD" --tier nope --effort high --session s x
+assert_eq "unknown tier exits 64" 64 "$rc"
+assert_contains "unknown tier names open" open "$out"
+run "$LEAD" --tier open --effort bogus --session ses_a x
+assert_eq "unknown effort exits 64" 64 "$rc"
+assert_contains "unknown effort names the words" "max" "$out"
+run "$LEAD" --tier open --effort high --session s x
+assert_eq "session id without ses prefix exits 64" 64 "$rc"
+run "$LEAD" --tier open --effort high --session ses_a
+assert_eq "no prompt exits 64" 64 "$rc"
+run "$LEAD" --tier open --effort high x
+assert_eq "no session exits 64" 64 "$rc"
+run "$LEAD" --tier open --effort high --session ses_a --bogus x
+assert_eq "unknown flag exits 64" 64 "$rc"
+
+echo "start line"
+rm -f "$TMP"/out.*
+run env FACTORY_SESSION=probe "$LEAD" --tier open --effort max --session ses_probe1 "Say hi -- now"
+assert_eq "exec succeeds" 0 "$rc"
+assert_eq "argv is the fixed line" $'--standalone\n--auto\n--session\nses_probe1\n--prompt\nSay hi -- now' "$(argv)"
+assert_not_contains "no token on argv" "$TOKEN" "$(argv)"
+env_dump=$(cat "$TMP/out.env")
+assert_contains "IU_KEY is the door token" "IU_KEY_IS_TOKEN=yes" "$env_dump"
+assert_contains "anthropic base is the local gateway" "IU_ANTHROPIC_BASE=http://127.0.0.1:7794/anthropic" "$env_dump"
+assert_contains "openai base derived" "IU_OPENAI_BASE=http://127.0.0.1:7794/openai/v1" "$env_dump"
+assert_contains "telemetry attributes name the host" "host.name=mini" "$env_dump"
+assert_contains "database is per session, named by its id" "OPENCODE_DB=$TMP/data/opencode/lead/ses_probe1.db" "$env_dump"
+assert_contains "session environment is kept" "FACTORY_SESSION=probe" "$env_dump"
+assert_not_contains "token not in the config" "$TOKEN" "$(cat "$TMP/out.config")"
+assert_eq "the data directory is private" 700 "$(stat -f %Lp "$TMP/data/opencode/lead" 2>/dev/null || stat -c %a "$TMP/data/opencode/lead")"
+
+echo "config content"
+assert_eq "model from the tier" "$(jq -r .open.model "$TIERS")" "$(cfg .model)"
+assert_eq "effort word max" max "$(cfg '.providers.iu.models["deepseek-v4.1-flash"].settings.reasoningEffort')"
+assert_eq "the opencode provider is disabled" '["opencode"]' "$(cfgc .disabled_providers)"
+assert_eq "session header" probe "$(cfg '.providers.iu.headers["x-agw-session"]')"
+assert_eq "project header is the directory without a repo" work "$(cfg '.providers.iu.headers["x-agw-project"]')"
+assert_eq "the other iu providers carry the headers" probe "$(cfg '.providers["iu-responses"].headers["x-agw-session"]')"
+assert_eq "no plugins by default" '[]' "$(cfgc .plugins)"
+run env FACTORY_SESSION=probe "$LEAD" --tier open --effort medium --session ses_probe2 p
+assert_eq "effort medium maps to high" high "$(cfg '.providers.iu.models["deepseek-v4.1-flash"].settings.reasoningEffort')"
+run "$LEAD" --tier open --effort none --session ses_probe3 p
+assert_eq "no FACTORY_SESSION: no session header" null "$(cfg '.providers.iu.headers["x-agw-session"]')"
+assert_eq "effort none" none "$(cfg '.providers.iu.models["deepseek-v4.1-flash"].settings.reasoningEffort')"
+
+echo "repo header from a worktree"
+git init -q "$TMP/some-repo" && git -C "$TMP/some-repo" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
+git -C "$TMP/some-repo" worktree add -q "$TMP/some-repo-wt" -b wt >/dev/null 2>&1
+out=$(cd "$TMP/some-repo-wt" && env -i PATH="$TMP/bin:/usr/bin:/bin:/opt/homebrew/bin" HOME="$TMP/home" STUB_OUT="$TMP/out" STUB_TOKEN="$TOKEN" "$LEAD" --tier open --effort high --session ses_wt p 2>&1)
+assert_eq "worktree names its repo" some-repo "$(cfg '.providers.iu.headers["x-agw-project"]')"
+
+echo "plugins"
+run env OC_LEAD_PLUGINS="$TMP/plug1:$TMP/plug2" "$LEAD" --tier open --effort high --session ses_pl p
+assert_eq "each directory is a plugin" "[\"$TMP/plug1\",\"$TMP/plug2\"]" "$(cfgc .plugins)"
+run env OC_LEAD_PLUGINS="$TMP/missing" "$LEAD" --tier open --effort high --session ses_pl p
+assert_eq "a missing plugin directory exits 66" 66 "$rc"
+
+echo "no door token"
+rm "$TMP/home/.agent-workflows/data/door-tokens"
+run "$LEAD" --tier open --effort high --session ses_nt p
+assert_eq "no token exits 69" 69 "$rc"
+assert_not_contains "message carries no secret" "$TOKEN" "$out"
+
+echo "tier map"
+model=$(jq -r .open.model "$TIERS")
+assert_eq "the tier's model is a row of opencode.json" true \
+  "$(jq --arg p "${model%%/*}" --arg m "${model#*/}" '.providers[$p].models | has($m)' "$OPENCODE_JSON")"
+
+echo
+echo "passed $pass, failed $fail"
+((fail == 0))

@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+# oc-lead — start a factory lead on OpenCode: one executable, no zsh, so herdr-core can run it by argv.
+#
+#   oc-lead --tier <word> --effort <word> --session <id> <prompt>
+#
+# Resolves the gateway environment the way `oc` does (_oc_env in config/zsh/claude.zsh): the door token of
+# caller `oc` from ~/.agent-workflows/data/door-tokens, the local inference gateway as base. The token travels in
+# the environment only, never on an argv. Then it execs OpenCode with a private server (--standalone, so the
+# shell tool keeps this process's environment, FACTORY_SESSION included), auto-approved permissions, the session
+# (created, or continued when its database already holds it) and the prompt.
+#
+# What it adds to the config, as OPENCODE_CONFIG_CONTENT (nothing is written to disk):
+#   - model and reasoningEffort: the tier word's model from config/opencode/lead-tiers.json, the effort word's value
+#   - x-agw-session (FACTORY_SESSION) and x-agw-project (the repo) on every request of the three iu providers
+#   - disabled_providers: opencode, so an id the config lacks fails instead of reaching OpenCode's free route
+#   - plugins: each directory of OC_LEAD_PLUGINS (colon-separated)
+# Its own database file per session, named by the id: no "database is locked" between concurrent leads, and a
+# resume finds its history by the same id.
+#
+# Exit: 64 usage (unknown tier or effort, bad session id, no prompt), 66 a plugin directory missing,
+# 69 no door token. Env: OC_LEAD_DB_DIR (database directory), OC_LEAD_PLUGINS.
+set -euo pipefail
+
+here="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+tiers="$here/../config/opencode/lead-tiers.json"
+
+die() { printf 'oc-lead: %s\n' "$2" >&2; exit "$1"; }
+usage() { die 64 "usage: oc-lead --tier <word> --effort <word> --session <id> <prompt>"; }
+
+tier="" effort="" session=""
+while (($#)); do
+  case $1 in
+    --tier) (($# >= 2)) || usage; tier=$2; shift 2 ;;
+    --effort) (($# >= 2)) || usage; effort=$2; shift 2 ;;
+    --session) (($# >= 2)) || usage; session=$2; shift 2 ;;
+    --) shift; break ;;
+    --*) usage ;;
+    *) break ;;
+  esac
+done
+prompt="$*"
+
+model=$(jq -r --arg t "$tier" '.[$t].model // empty' "$tiers" 2>/dev/null || true)
+if [[ -z "$tier" || -z "$model" || "$tier" == _ ]]; then
+  words=$(jq -r 'del(._) | keys | join(", ")' "$tiers")
+  die 64 "unknown tier '$tier'; the tier words are: $words"
+fi
+reasoning=$(jq -r --arg t "$tier" --arg e "$effort" '.[$t].efforts[$e] // empty' "$tiers")
+if [[ -z "$reasoning" ]]; then
+  words=$(jq -r --arg t "$tier" '.[$t].efforts | keys | join(", ")' "$tiers")
+  die 64 "unknown effort '$effort' for tier $tier; the effort words are: $words"
+fi
+[[ "$session" =~ ^ses[A-Za-z0-9_.-]*$ ]] || die 64 "session id '$session' must start with 'ses' (OpenCode's rule) and hold only letters, digits, _ . -"
+[[ -n "$prompt" ]] || usage
+
+# Gateway environment, as _oc_env on the mini: the token is read, never passed on an argv.
+tokens="$HOME/.agent-workflows/data/door-tokens"
+key=""
+if [[ -r "$tokens" ]]; then
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ "$line" == oc=* ]] && key=${line#oc=}
+  done <"$tokens"
+fi
+[[ -n "$key" ]] || die 69 "no 'oc' door token in $tokens: this runs on the mini only"
+base=http://127.0.0.1:7794/anthropic
+
+backend=""
+marker="${XDG_CONFIG_HOME:-$HOME/.config}/secrets/backend"
+[[ -r "$marker" ]] && backend=$(<"$marker")
+host=""
+case $backend in cache) host=mini ;; op) host=macbook ;; esac
+
+plugins='[]'
+if [[ -n "${OC_LEAD_PLUGINS:-}" ]]; then
+  IFS=: read -r -a dirs <<<"$OC_LEAD_PLUGINS"
+  for d in "${dirs[@]}"; do
+    [[ -z "$d" ]] && continue
+    [[ -d "$d" ]] || die 66 "OC_LEAD_PLUGINS: '$d' is not a directory"
+    plugins=$(jq -c --arg d "$d" '. + [$d]' <<<"$plugins")
+  done
+fi
+
+# The repo behind a worktree: the parent of the shared git dir, else the directory's own name.
+repo=""
+if common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null); then
+  repo=$(basename "$(dirname "$common")")
+fi
+[[ -n "$repo" ]] || repo=$(basename "$PWD")
+
+# The gateway's header filter: printable ASCII, 1 to 200 characters, no space at either end.
+headers='{}'
+for pair in "x-agw-session=${FACTORY_SESSION:-}" "x-agw-project=$repo"; do
+  value=${pair#*=}
+  [[ "$value" =~ ^[\ -~]{1,200}$ && "$value" != " "* && "$value" != *" " ]] || continue
+  headers=$(jq -c --arg k "${pair%%=*}" --arg v "$value" '. + {($k): $v}' <<<"$headers")
+done
+
+config=$(jq -cn --arg model "$model" --arg reasoning "$reasoning" --argjson headers "$headers" --argjson plugins "$plugins" '
+  ($model | split("/")) as $m
+  | { model: $model, disabled_providers: ["opencode"], plugins: $plugins,
+      providers: (
+        {iu: {}, "iu-responses": {}, "iu-anthropic": {}}
+        | map_values({headers: $headers})
+        | .[$m[0]].models = {($m[1]): {settings: {reasoningEffort: $reasoning}}}
+      ) }')
+
+dbdir="${OC_LEAD_DB_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/opencode/lead}"
+mkdir -p "$dbdir"
+chmod 700 "$dbdir"
+
+export IU_KEY="$key" IU_ANTHROPIC_BASE="$base" IU_OPENAI_BASE="${base%/anthropic}/openai/v1"
+export OTEL_RESOURCE_ATTRIBUTES="service.namespace=opencode,deployment.environment.name=prod${host:+,host.name=$host}"
+export OPENCODE_DB="$dbdir/$session.db" OPENCODE_CONFIG_CONTENT="$config"
+
+exec opencode --standalone --auto --session "$session" --prompt "$prompt"
