@@ -182,5 +182,5 @@ The interactive start has no `--model` flag, so `oc-lead` sets everything throug
 Verified on the mini: a TUI session started through it under `FACTORY_SESSION=probe` printed `probe` from the shell tool, and
 the gateway's record has rows with `lane_detail.caller = oc`, `session = probe` and the repo. What the factory's
 profile still has to supply (hooks into the factory, notes, cost reads, the reviewer step) is in the spike's Report,
-`factory project plan software-factory` row `ren-opencode-by-hand`. `scripts/oc-lead.test.sh` (`make oc-lead-test`) covers
+`factory plan show software-factory` row `ren-opencode-by-hand`. `scripts/oc-lead.test.sh` (`make oc-lead-test`) covers
 the argv, the gateway variables, the database path, the config and that no token is on an argv.

@@ -68,7 +68,7 @@ Give every filing a `--key` when a retry could run it twice. State every edge yo
 
 - `factory issue list`, `factory read chain` (what blocks what), `factory issue show <id>`. Nothing polls: the factory wakes a
   lead (`factory issue defer`), and the owner reads Needs you.
-- An edge was wrong: `factory planning after` / `factory planning unafter` on the open Issue. A plan row: edit the row
+- An edge was wrong: `factory plan after` / `factory plan unafter` on the open Issue. A plan row: edit the row
   and push.
 - A note to a running lead: `factory issue note <id> <text>`.
 - A filed Issue is corrected with `factory issue amend <id> --set <key>=<value> --reason "..."` (or `--facts @file`), never by a restating note, never by closing and filing again. The plan steward may add its own `steward` fact to a waiting Issue; it changes no word of yours.
@@ -81,7 +81,7 @@ Asked to optimise a chain, a queue or its seats:
 2. Seats: hold each not-started node with a filed seat against the table in "The seat". Lower an Issue with
    `factory issue seat <id> --role lead` (refused once a lead started; `--tier`/`--effort` name a row-less seat); for an
    unfiled row, edit or delete its `seat` in that repo's `docs/plan.yaml` and push.
-3. Edges: an `after` stays only where the node needs the other's output. `factory planning unafter --issue <id> --after <id>`
+3. Edges: an `after` stays only where the node needs the other's output. `factory plan unafter --issue <id> --after <id>`
    frees an Issue; a row loses the entry in `docs/plan.yaml`.
 4. Report one table: node, seat before and after, edge removed, and why for each node left on opus.
 
