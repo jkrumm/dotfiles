@@ -17,6 +17,12 @@ An unattended app commits nothing back: a detached release's commit would race t
 - **Plain text:** `.changie.yaml` has `versionFormat: ''`, `kindFormat: '{{.Kind}}'` and `changeFormat: '- {{.Body}}'`: no headings.
 - **A failed base lookup stops the release.**
 
+## The GitHub release step
+
+Configure `@semantic-release/github` with `"successComment": false` and `"releasedLabels": false`. Its success step looks up
+the pull request of every released commit to comment on and label it: on basalt-ui 3.0.0 (2,815 commits) that held the
+release run for over 25 minutes after npm already served the version, and on a repo with one owner the comments carry nothing.
+
 ## Adopting it in a repo that has releases
 
 Keep the existing `CHANGELOG.md` entries by splitting them into `.changes/<version>.md`, one file per version, text verbatim. Not the header template and not one legacy file: the header sits above the new entries, and a footer is per version. Rollhook's 39 files (`.changes/1.0.0.md` to `1.22.0.md`) reproduce its `CHANGELOG.md` through `changie merge` (`diff -B` identical). Add the fragment line to the repo's `AGENTS.md`
