@@ -18,7 +18,7 @@ rows:
 
   - key: std-release-notes-basalt-ui
     repo: basalt-ui
-    after: [std-release-notes-learnings, "basalt-ui:rc-release"]
+    after: [std-release-notes-learnings]
     after_needs: shipped
     title: "Release notes after 3.0.0: a changie fragment with each user-visible change feeds releases/next.md"
     facts:
