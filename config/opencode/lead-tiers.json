@@ -1,14 +1,14 @@
 {
-  "_": "Tier words for scripts/oc-lead. `open` is the open model modelpick's decision for unattended implementation names (modelpick repo, docs/decisions/agent-gateway-tiers.md, AGENT_OC_IMPLEMENT); `provider/model` must be a row of opencode.json. `efforts` maps the effort word a caller passes to the row's reasoningEffort; the row's variants (high, max, none) are the values.",
+  "_": "Tier words for scripts/oc-lead. `open` is the open seat for unattended implementation; `provider/model` must be a row of opencode.json. `efforts` maps the effort word a caller passes to the row's reasoningEffort. Since 2026-12-02 the seat runs GPT-6.2 Sol, not deepseek-v4.1-flash: Artificial Analysis puts Sol medium at intelligence 52.4 for $0.41 a task against DeepSeek high's 28.7 for $0.46, and DeepSeek spends about 5x Haiku's tokens on a CursorBench task (modelpick repo, docs/decisions/agent-gateway-tiers.md §2026-12-02). The factory files open seats at `high`, which runs Sol medium: high adds 2.4 points for 38 % more cost a task.",
   "open": {
-    "model": "iu/deepseek-v4.1-flash",
+    "model": "iu-responses/gpt-6.2-sol",
     "efforts": {
-      "none": "none",
-      "low": "high",
-      "medium": "high",
-      "high": "high",
-      "xhigh": "max",
-      "max": "max"
+      "none": "low",
+      "low": "low",
+      "medium": "medium",
+      "high": "medium",
+      "xhigh": "high",
+      "max": "xhigh"
     }
   }
 }

@@ -27,8 +27,8 @@ wire split follow agent-workflows' route table (`wire` per route). **This file's
 hand-written and can drift from it** — `agw routes` owns ids, limits and rates; re-check there
 before editing a row. `iu` declares the rest of the
 roster: the default model is the `model` key in `config/opencode/opencode.json`
-(a DeepSeek id, **not** served on the Anthropic route), with the other DeepSeek,
-GLM, Gemini, Kimi and MiniMax ids declared alongside it;
+(GPT-6.2 Sol on `iu-responses` at medium since 2026-12-02; DeepSeek flash spent several times the tokens for half
+the intelligence), with the DeepSeek, GLM, Gemini, Kimi and MiniMax ids still declared on `iu`;
 `iu-responses` holds the GPT ids (`agw routes` lists them) — context windows, prices and `reasoningEffort` variants
 come from **modelpick** (`GET /api/efficiency` on `:7727`, shown on Argo `/models`;
 `metric_snapshot` for the frontier ids), so re-check there before editing a row.
@@ -172,8 +172,8 @@ The interactive start has no `--model` flag, so `oc-lead` sets everything throug
 
 | What | How |
 |-|-|
-| Model | `--tier` maps through `config/opencode/lead-tiers.json`, the one place. `open` is modelpick's pick for unattended implementation (`AGENT_OC_IMPLEMENT` in the modelpick repo's `docs/decisions/agent-gateway-tiers.md`); the row names the model. An unknown word exits 64 and lists the words. Re-check modelpick before editing the row; a test fails when the model is not a row of `opencode.json` |
-| Effort | `--effort` becomes the row's `reasoningEffort` (`none`, `high`, `max`; `low`/`medium` mean `high`, `xhigh` means `max`). A `variant` key in the config does not reach the session on 2.0.32; the setting does (checked against a capture server) |
+| Model | `--tier` maps through `config/opencode/lead-tiers.json`, the one place. `open` is GPT-6.2 Sol since 2026-12-02 (the factory's `high` runs Sol `medium`; the why is in the file's `_` and modelpick's `docs/decisions/agent-gateway-tiers.md` §2026-12-02); the row names the model. An unknown word exits 64 and lists the words. Re-check modelpick before editing the row; a test fails when the model is not a row of `opencode.json` |
+| Effort | `--effort` becomes the row's `reasoningEffort` through the tier's `efforts` map (on Sol: `none`/`low` → `low`, `medium`/`high` → `medium`, `xhigh` → `high`, `max` → `xhigh`). A `variant` key in the config does not reach the session on 2.0.32; the setting does (checked against a capture server) |
 | Attribution | `x-agw-session` (`FACTORY_SESSION`) and `x-agw-project` (the repo behind the worktree) on every request of `iu`, `iu-responses` and `iu-anthropic`; the gateway's record then carries both. No header when `FACTORY_SESSION` is unset |
 | Providers | `disabled_providers: ["opencode"]`: an id the config lacks fails instead of reaching OpenCode's free route with the whole system prompt |
 | Plugins | each directory of `OC_LEAD_PLUGINS` (colon-separated) loads as a plugin, beside the global guards |

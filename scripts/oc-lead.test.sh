@@ -90,17 +90,19 @@ assert_eq "the data directory is private" 700 "$(stat -f %Lp "$TMP/data/opencode
 
 echo "config content"
 assert_eq "model from the tier" "$(jq -r .open.model "$TIERS")" "$(cfg .model)"
-assert_eq "effort word max" max "$(cfg '.providers.iu.models["deepseek-v4.1-flash"].settings.reasoningEffort')"
+OPEN=$(jq -r .open.model "$TIERS"); OP=${OPEN%%/*}; OM=${OPEN#*/}
+eff() { cfg ".providers[\"$OP\"].models[\"$OM\"].settings.reasoningEffort"; }
+assert_eq "effort word max" "$(jq -r .open.efforts.max "$TIERS")" "$(eff)"
 assert_eq "the opencode provider is disabled" '["opencode"]' "$(cfgc .disabled_providers)"
 assert_eq "session header" probe "$(cfg '.providers.iu.headers["x-agw-session"]')"
 assert_eq "project header is the directory without a repo" work "$(cfg '.providers.iu.headers["x-agw-project"]')"
 assert_eq "the other iu providers carry the headers" probe "$(cfg '.providers["iu-responses"].headers["x-agw-session"]')"
 assert_eq "no plugins by default" '[]' "$(cfgc .plugins)"
-run env FACTORY_SESSION=probe "$LEAD" --tier open --effort medium --session ses_probe2 p
-assert_eq "effort medium maps to high" high "$(cfg '.providers.iu.models["deepseek-v4.1-flash"].settings.reasoningEffort')"
+run env FACTORY_SESSION=probe "$LEAD" --tier open --effort high --session ses_probe2 p
+assert_eq "effort word high" "$(jq -r .open.efforts.high "$TIERS")" "$(eff)"
 run "$LEAD" --tier open --effort none --session ses_probe3 p
 assert_eq "no FACTORY_SESSION: no session header" null "$(cfg '.providers.iu.headers["x-agw-session"]')"
-assert_eq "effort none" none "$(cfg '.providers.iu.models["deepseek-v4.1-flash"].settings.reasoningEffort')"
+assert_eq "effort word none" "$(jq -r .open.efforts.none "$TIERS")" "$(eff)"
 
 echo "repo header from a worktree"
 git init -q "$TMP/some-repo" && git -C "$TMP/some-repo" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
