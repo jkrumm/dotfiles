@@ -2317,12 +2317,15 @@ colima-restart:
 			echo "    mounts: $$(bash $(DOTFILES_DIR)/colima/apply-mounts.sh "$(HOME)/.colima/default/colima.yaml" $(DOTFILES_DIR)/colima/mounts.mini.txt) (colima/mounts.mini.txt)"; \
 		fi; \
 		echo "    resolver step: $$(bash $(DOTFILES_DIR)/colima/apply-provision.sh "$(HOME)/.colima/default/colima.yaml" $(DOTFILES_DIR)/colima/vm-dns-guest.sh) (colima/vm-dns-guest.sh)"; \
-		if [ "$(COLIMA_NETWORK_MODE)" = bridged ] && ! bash $(DOTFILES_DIR)/colima/vmnet-install.sh check >/dev/null 2>&1; then \
-			echo "  ✗ bridged network mode needs the root pieces first (owner: colima/vmnet-install.sh install); VM left as it was"; exit 1; \
-		fi; \
-		echo "    network: $$(bash $(DOTFILES_DIR)/colima/apply-network.sh "$(HOME)/.colima/default/colima.yaml" $(COLIMA_NETWORK_MODE) $(COLIMA_NETWORK_IF)) ($(COLIMA_NETWORK_MODE) on $(COLIMA_NETWORK_IF))"; \
-		if [ -f "$(HOME)/.colima/_lima/colima/colima.yaml" ]; then \
-			bash $(DOTFILES_DIR)/colima/apply-network.sh "$(HOME)/.colima/_lima/colima/colima.yaml" $(COLIMA_NETWORK_MODE) $(COLIMA_NETWORK_IF) >/dev/null; \
+		if [ "$(SECRETS_BACKEND)" != op ]; then \
+			if [ "$(COLIMA_NETWORK_MODE)" = bridged ] && ! bash $(DOTFILES_DIR)/colima/vmnet-install.sh check >/dev/null 2>&1; then \
+				echo "  ✗ bridged network mode needs the root pieces first (owner: colima/vmnet-install.sh install); VM left as it was"; exit 1; \
+			fi; \
+			net=$$(bash $(DOTFILES_DIR)/colima/apply-network.sh "$(HOME)/.colima/default/colima.yaml" $(COLIMA_NETWORK_MODE) $(COLIMA_NETWORK_IF)) || exit 1; \
+			echo "    network: $$net ($(COLIMA_NETWORK_MODE) on $(COLIMA_NETWORK_IF))"; \
+			if [ -f "$(HOME)/.colima/_lima/colima/colima.yaml" ]; then \
+				bash $(DOTFILES_DIR)/colima/apply-network.sh "$(HOME)/.colima/_lima/colima/colima.yaml" $(COLIMA_NETWORK_MODE) $(COLIMA_NETWORK_IF) >/dev/null || exit 1; \
+			fi; \
 		fi; \
 	fi
 	@if [ -z "$$($(BREW_SERVICE) plist colima 2>/dev/null)" ]; then \
@@ -3183,7 +3186,7 @@ colima-network-test: ## The VM's network writer (colima/apply-network.sh) agains
 # Music Assistant (config/mini/music-assistant/compose.yaml) in the Colima VM. Never from a worktree: the container outlives it.
 .PHONY: music-up music-down
 music-up: ## Mini: start Music Assistant in the Colima VM (host networking, needs the bridged VM)
-	@bash $(DOTFILES_DIR)/colima/network-check.sh
+	@bash $(DOTFILES_DIR)/colima/network-check.sh --address-only
 	@docker compose -f $(DOTFILES_DIR)/config/mini/music-assistant/compose.yaml up -d --wait
 music-down: ## Mini: stop Music Assistant (its /data volume stays)
 	@docker compose -f $(DOTFILES_DIR)/config/mini/music-assistant/compose.yaml down
@@ -4352,6 +4355,9 @@ help:
 	@echo "  make container-install|container-measure|container-stop|container-teardown   Apple's container, the trial's second candidate (expanded, never installed)"
 	@echo "  make colima-restart  Apply COLIMA_CPU/MEMORY, converge the plist, bootout+bootstrap (restarts the VM)"
 	@echo "  make colima-status   Show service + VM status"
+	@echo "  make colima-network-check   Mini: the VM has its own LAN address and a host-network container sees mDNS players"
+	@echo "  make colima-network-test    The network writer (colima/apply-network.sh) against a temp colima.yaml"
+	@echo "  make music-up|music-down    Mini: start / stop Music Assistant in the Colima VM (host networking, bridged VM)"
 	@echo "  make pg-plan         What pg-apply would change on the one Postgres (PG_ARGS passes flags)"
 	@echo "  make pg-apply        Converge the one Postgres onto config/postgres/cluster.yaml"
 	@echo "  make pg-top-statements  The three slowest statements per database over the last week"

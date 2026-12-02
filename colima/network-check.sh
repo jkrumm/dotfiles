@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # Prove the default VM's bridged network: the guest has its own address on the host's LAN segment, and multicast reaches a
 # container with host networking (a one-shot browse for AirPlay players, run-and-exit). Read-only; exit 1 names what is missing.
-#   network-check.sh [<compose.yaml>]   the image to browse with is the one the compose file pins
+#   network-check.sh [--address-only] [<compose.yaml>]   the image to browse with is the one the compose file pins; --address-only
+#   stops after the address check (what `make music-up` gates on: players asleep must not keep the service down)
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+address_only=0
+if [ "${1:-}" = --address-only ]; then address_only=1; shift; fi
 compose="${1:-$here/../config/mini/music-assistant/compose.yaml}"
 iface="${COLIMA_NETWORK_IF:-en0}"
 image=$(sed -n 's/^ *image: *//p' "$compose" | head -1)
@@ -19,6 +22,7 @@ if [ "${host_ip%.*}" != "${vm_ip%.*}" ]; then
   exit 1
 fi
 echo "  ✓ the VM has $vm_ip on the segment of $iface ($host_ip)"
+[ "$address_only" -eq 0 ] || exit 0
 
 found=$(docker run --rm -i --network host --entrypoint python3 "$image" - <<'PY'
 import time

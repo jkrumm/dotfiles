@@ -1,4 +1,4 @@
-# Music Assistant, the home's audio backbone (docs/music-assistant.md). The official image, because its Spotify provider credentials
+# Music Assistant, the home's audio backbone. The official image, because its Spotify provider credentials
 # ship only in the official builds. It needs the players' layer 2 segment (mDNS and uPnP discovery; players fetch streams from the
 # server's own LAN address), so it runs with host networking in the Colima VM, which has a bridged LAN interface (colima/AGENTS.md §Network).
 # Start and stop: make music-up / make music-down, from the main checkout (never a worktree). Core: it must keep answering after a VM restart.

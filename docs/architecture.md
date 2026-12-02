@@ -93,7 +93,7 @@ row and `scripts/lib/brew-service.sh` resolves whichever exists.
 
 | Label | Schedule | What |
 |-|-|-|
-| `sh.brew.colima` | KeepAlive | Docker VM, bounded-retry wrapper — **supervised boot path** |
+| `sh.brew.colima` | KeepAlive | Docker VM, bounded-retry wrapper — **supervised boot path**; on the mini bridged onto `en0` (own LAN address on `col0`, `colima/AGENTS.md` §Network), which is what lets the `music-assistant` compose container (core, host networking, 8095 behind the door `music.test`, `make music-up`) see the home's mDNS players |
 | `com.colima.docker-socket` | daemon (root) | `/var/run/docker.sock` symlink at boot |
 | `com.jkrumm.maxvnodes` | daemon (root), RunAtLoad one-shot | `sysctl -w kern.maxvnodes=526336` (2x stock) at boot — the issue 1059 trial, see §kern.maxvnodes trial; `make maxvnodes-status`, rollback `make maxvnodes-teardown` |
 | `sh.brew.caddy` | daemon (root) | local HTTPS + tailnet doors |
