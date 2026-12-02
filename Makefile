@@ -1803,8 +1803,19 @@ GMAIL_IMAP_APP_PASSWORD=op://vps/email-gateway/GMAIL_IMAP_APP_PASSWORD
 GOOGLE_CLIENT_ID=op://mini/google-mail-oauth/CLIENT_ID
 GOOGLE_CLIENT_SECRET=op://mini/google-mail-oauth/CLIENT_SECRET
 GOOGLE_REDIRECT_URL=op://mini/google-mail-oauth/REDIRECT_URL
+IMAP_TLS_INSECURE=true
+MAIL_CORE_TOKEN_AGENT=op://mini/mail-core/AGENT_TOKEN
+MAIL_CORE_TOKEN_ARGO=op://mini/mail-core/ARGO_TOKEN
+LLM_BASE_URL=op://common/anthropic/OPENAI_BASE_URL
+LLM_API_KEY=op://common/anthropic/API_KEY
+LLM_MODEL=gpt-6-luna
 endef
 export MAIL_CORE_ENV
+# The `mail` CLI's token: the agent key, read-only (the CLI runs `secrets-run export` on this file when MAIL_TOKEN is unset).
+define MAIL_CORE_CLI_ENV
+MAIL_TOKEN=op://mini/mail-core/AGENT_TOKEN
+endef
+export MAIL_CORE_CLI_ENV
 .PHONY: mail-core-setup
 mail-core-setup: ## Install the mail-core env.tpl and LaunchAgent plist without loading it (mini only)
 	@BACKEND=$$(tr -d '[:space:]' < "$(HOME)/.config/secrets/backend" 2>/dev/null || echo ""); \
@@ -1817,6 +1828,12 @@ mail-core-setup: ## Install the mail-core env.tpl and LaunchAgent plist without 
 		echo "    ✓ $$ENV_TPL written"; \
 	fi; \
 	chmod 600 "$$ENV_TPL" || exit 1; \
+	CLI_TPL="$(HOME)/.mail-core/cli.env.tpl"; \
+	if [ "$$(cat "$$CLI_TPL" 2>/dev/null)" != "$$MAIL_CORE_CLI_ENV" ]; then \
+		( umask 077; printf '%s\n' "$$MAIL_CORE_CLI_ENV" > "$$CLI_TPL" ) || exit 1; \
+		echo "    ✓ $$CLI_TPL written"; \
+	fi; \
+	chmod 600 "$$CLI_TPL" || exit 1; \
 	SRC="$(DOTFILES_DIR)/launchd/$(MAIL_CORE_LABEL).plist.template"; \
 	DST="$(LAUNCHAGENTS)/$(MAIL_CORE_LABEL).plist"; \
 	mkdir -p "$(LAUNCHAGENTS)" "$(HOME)/Library/Logs"; \
