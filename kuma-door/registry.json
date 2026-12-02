@@ -6,6 +6,7 @@
     { "name": "agw-audio", "url": "http://127.0.0.1:7792/health", "title": "Agent Workflows Audio" },
     { "name": "agw-gateway", "url": "http://127.0.0.1:7794/health", "title": "Agent Workflows Gateway" },
     { "name": "brain-web", "url": "http://127.0.0.1:7733/", "title": "Brain Web" },
+    { "name": "mail-core", "url": "http://127.0.0.1:7742/health", "title": "Mail Core" },
     { "name": "walkingpad", "url": "http://127.0.0.1:7706/status", "title": "WalkingPad" }
   ]
 }

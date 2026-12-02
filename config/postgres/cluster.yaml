@@ -65,6 +65,7 @@ server:
     - local athena athena_owner,athena_app peer map=athena
     - local fpp fpp peer map=fpp
     - local basalt_reference basalt_reference peer map=basalt_reference
+    - local mail mail,mail_read peer map=mail
     - local weatherorb,weatherorb_dbos weatherorb_owner,weatherorb_spots_ro peer map=weatherorb
     # weatherorb's tests: the superuser creates weatherorb_<suite>_test_<id> scratch databases,
     # the spots tests then log in to them as the app roles
@@ -76,6 +77,8 @@ server:
     - athena ${USER} athena_app
     - fpp ${USER} fpp
     - basalt_reference ${USER} basalt_reference
+    - mail ${USER} mail
+    - mail ${USER} mail_read
     - weatherorb ${USER} weatherorb_owner
     - weatherorb ${USER} weatherorb_spots_ro
 
@@ -124,6 +127,17 @@ roles:
   # 10 is the app's pool of 10 (apps/reference/src/db/client.ts) plus the two single-connection migration sessions at boot, which never overlap it.
   basalt_reference:
     connection_limit: 10
+    password: none
+  # The mail core's service role (mail.<domain>, launchd com.jkrumm.mail-core; email-gateway's mail-core process), by peer over
+  # the socket as the OS user. Owns database `mail`. Pool sized with the app (row mail-core); 10 leaves room for the two
+  # single-connection migration sessions at boot, which never overlap it.
+  mail:
+    connection_limit: 10
+    password: none
+  # Read-only role for the views agents and Argo read (`mail` schema): CONNECT and USAGE are declared here, the SELECT
+  # grant on each view is the app's migration. Never owns anything; peer login, no password.
+  mail_read:
+    connection_limit: 5
     password: none
   # Owns a schema of the prod mirror in `postgres`; nothing logs in as it here.
   modelpick:
@@ -294,6 +308,21 @@ databases:
       basalt_reference: { search_path: reference, statement_timeout: 30s, idle_in_transaction_session_timeout: 60s }
     schemas:
       reference: { owner: basalt_reference }
+
+  # The mail core's database (row mail-host; the app and its schema are row mail-core). One schema, `mail`, holds the tables,
+  # the views and the migration journal. PUBLIC gets no CONNECT, so only the two roles and the superuser reach it. Unlike
+  # basalt_reference this is real data (every account's mail index): the nightly dump takes it with the rest.
+  mail:
+    owner: mail
+    locale: { provider: libc, locale: en_US.UTF-8 }
+    settings: { TimeZone: Etc/UTC }
+    privileges:
+      mail_read: [CONNECT]
+    role_settings:
+      mail: { search_path: mail, statement_timeout: 30s, idle_in_transaction_session_timeout: 60s }
+      mail_read: { search_path: mail, statement_timeout: 15s, idle_in_transaction_session_timeout: 30s }
+    schemas:
+      mail: { owner: mail, privileges: { mail_read: [USAGE] } }
 
   weatherorb_accounts_test:
     owner: ${USER}

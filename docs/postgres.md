@@ -29,6 +29,7 @@ never stop it, so its data never moves there.
 | `usage_test_<12 hex>` | superuser | usage-tracker's tests (`src/pg/testing.ts`): created and dropped per run, the harness refuses any other name (`assertScratchName`), undeclared (reported as drift) | unix socket in `/tmp`, as the OS user, no password |
 | `weatherorb_accounts_test` | superuser | weatherorb's accounts test | moves to a test container (weatherorb issue 1131) |
 | `fpp` | `fpp` | free-planning-poker v9's dev stack (`fpp-next.test`) | peer over `/tmp` (0700) |
+| `mail` | `mail` | the mail core (launchd `com.jkrumm.mail-core`, door `mail.test`): schema `mail` holds its tables, the views agents and Argo read and the migration journal; real data, the nightly dump takes it; `mail_read` has CONNECT and USAGE only, the SELECT grant per view is the app's migration | peer over `/tmp` (0700) as `mail` (service) or `mail_read` (views); the client reads `PGHOST=/tmp` and `PGUSER=mail` from the plist, `DATABASE_URL=postgres:///mail` |
 | `basalt_reference` | `basalt_reference` | basalt-server's reference app (launchd `com.jkrumm.basalt-reference`, door `basalt-reference.test`): schema `reference` holds its tables and migration journal; the data is disposable, the nightly dump takes it with the rest and no restore drill covers it | peer over `/tmp` (0700); the client reads `PGHOST=/tmp` and `PGUSER=basalt_reference` from the plist, `DATABASE_URL=postgres:///basalt_reference` |
 
 The superuser is the OS user that ran initdb. It logs in only over the unix sockets (trust; both
@@ -115,6 +116,7 @@ The superuser (backups, apply, copy) has none.
 | `factory` | 30 s / 60 s | the pool starts with the same two; the migration runner sets `statement_timeout` to 0 inside its transaction |
 | `usage` | 10 min / 5 min | usage-tracker sets neither: `reprice` is one statement over every record, its migrations rewrite them, and `repair --dry-run --full` reads transcripts inside one transaction. 10 min is the ingest job's deadline. agw's gateway and middleware set 20 s |
 | `agent_workflows` | 2 min / 60 s | every agw pool sets its own statement limit, 2 min at most; its transactions run only SQL |
+| `mail` | 30 s / 60 s | the default pair for a service pool; a bulk backfill sets its own limit inside its transaction. `mail_read` has 15 s / 30 s: it serves interactive reads |
 | `basalt_reference` | 30 s / 60 s | the serving pool starts with the same two (`apps/reference/src/db/client.ts`). Its two boot-migration connections set neither, so the 30 s applies to a migration statement and to the wait for the migration lock |
 
 The roles of the `postgres` database and `argo_agw_ro` have none: their clients were not checked.

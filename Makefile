@@ -148,6 +148,7 @@ setup:
 	@$(MAKE) --no-print-directory jobrun-canary-setup
 	@$(MAKE) --no-print-directory mini-apps-setup
 	@$(MAKE) --no-print-directory basalt-reference-setup
+	@$(MAKE) --no-print-directory mail-core-setup
 	@$(MAKE) --no-print-directory log-rotate-setup
 	@$(MAKE) --no-print-directory disk-sweep-setup
 	@$(MAKE) --no-print-directory disk-sweep-fstrim-setup
@@ -1777,6 +1778,52 @@ basalt-reference-setup: ## Install the basalt-reference env.tpl and LaunchAgent 
 		rm -f "$$TMP"; echo "    · $(BASALT_REFERENCE_LABEL) (up to date, not loaded by setup)"; \
 	else \
 		mv "$$TMP" "$$DST"; echo "    ✓ $(BASALT_REFERENCE_LABEL) (installed, not loaded: the basalt-server deploy loads it)"; \
+	fi
+
+# The mail core (row mail-host; the app is email-gateway's mail-core process, row mail-core): the plist is installed and never
+# loaded here. The email-gateway deploy creates ~/.mail-core/current and loads the label on its first run, and reloads it when
+# this file changes; until then a load would crash-loop on the missing launch script. Mini only (the backend check
+# mini-apps-setup uses), so the MacBook's setup skips it. It also writes the env.tpl launch.sh reads through secrets-run: op://
+# references and the Bridge address (the homelab's tailnet name, tcp:1143 granted to tag:devhost), never a value. The Google
+# OAuth client (op://common/google-mail-oauth/CLIENT_ID, CLIENT_SECRET) joins the file when the owner has created the item.
+MAIL_CORE_LABEL := com.jkrumm.mail-core
+define MAIL_CORE_ENV
+IMAP_HOST=homelab
+IMAP_PORT=1143
+IMAP_USER=op://vps/email-gateway/IMAP_USER
+IMAP_PASSWORD=op://vps/email-gateway/IMAP_PASSWORD
+IMAP_USER_2=op://vps/email-gateway/IMAP_USER_2
+IMAP_PASSWORD_2=op://vps/email-gateway/IMAP_PASSWORD_2
+IMAP_USER_3=op://vps/email-gateway/IMAP_USER_3
+IMAP_PASSWORD_3=op://vps/email-gateway/IMAP_PASSWORD_3
+IMAP_USER_4=op://vps/email-gateway/IMAP_USER_4
+IMAP_PASSWORD_4=op://vps/email-gateway/IMAP_PASSWORD_4
+GMAIL_IMAP_USER=op://vps/email-gateway/GMAIL_IMAP_USER
+GMAIL_IMAP_APP_PASSWORD=op://vps/email-gateway/GMAIL_IMAP_APP_PASSWORD
+endef
+export MAIL_CORE_ENV
+.PHONY: mail-core-setup
+mail-core-setup: ## Install the mail-core env.tpl and LaunchAgent plist without loading it (mini only)
+	@BACKEND=$$(tr -d '[:space:]' < "$(HOME)/.config/secrets/backend" 2>/dev/null || echo ""); \
+	if [ "$$BACKEND" != "cache" ]; then \
+		echo "    · not the dev host (backend=$${BACKEND:-unset}) — mail-core skipped"; exit 0; fi; \
+	ENV_TPL="$(HOME)/.mail-core/env.tpl"; \
+	mkdir -p "$(HOME)/.mail-core" || exit 1; \
+	if [ "$$(cat "$$ENV_TPL" 2>/dev/null)" != "$$MAIL_CORE_ENV" ]; then \
+		( umask 077; printf '%s\n' "$$MAIL_CORE_ENV" > "$$ENV_TPL" ) || exit 1; \
+		echo "    ✓ $$ENV_TPL written"; \
+	fi; \
+	chmod 600 "$$ENV_TPL" || exit 1; \
+	SRC="$(DOTFILES_DIR)/launchd/$(MAIL_CORE_LABEL).plist.template"; \
+	DST="$(LAUNCHAGENTS)/$(MAIL_CORE_LABEL).plist"; \
+	mkdir -p "$(LAUNCHAGENTS)" "$(HOME)/Library/Logs"; \
+	TMP="$$(mktemp)"; \
+	sed -e "s|__HOME__|$(HOME)|g" "$$SRC" > "$$TMP" || { rm -f "$$TMP"; exit 1; }; \
+	plutil -lint "$$TMP" >/dev/null || { rm -f "$$TMP"; echo "    ✗ the rendered plist is invalid"; exit 1; }; \
+	if [ -f "$$DST" ] && diff -q "$$TMP" "$$DST" >/dev/null 2>&1; then \
+		rm -f "$$TMP"; echo "    · $(MAIL_CORE_LABEL) (up to date, not loaded by setup)"; \
+	else \
+		mv "$$TMP" "$$DST"; echo "    ✓ $(MAIL_CORE_LABEL) (installed, not loaded: the email-gateway deploy loads it)"; \
 	fi
 
 .PHONY: _setup-gitignore
@@ -4217,6 +4264,7 @@ help:
 	@echo "  make smb-keepalive-test Hermetic suite for smb/smb-keepalive.sh (hung-stat remount path)"
 	@echo "  make jobrun-canary-setup     Dev-host only: load the 300s canary job (exits 1 unless config/jobrun-canary.json is healthy)"
 	@echo "  make basalt-reference-setup  Dev-host only: install basalt-reference's env.tpl and plist, not loaded (the basalt-server deploy loads it)"
+	@echo "  make mail-core-setup         Dev-host only: install mail-core's env.tpl and plist, not loaded (the email-gateway deploy loads it)"
 	@echo "  make hooks-test         bun test hooks/ — run after any hook edit"
 	@echo "  make worktree-audit     List stale git worktrees across SourceRoot + IuRoot (read-only)"
 	@echo "  make worktree-prune     Remove the ones that are clean and fully merged into origin's default branch"

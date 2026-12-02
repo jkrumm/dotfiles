@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.jkrumm.mail-core</string>
+  <!-- The mail core: the one process that syncs, stores and serves every mail account (concept "Mail: one home, every
+       account, an API agents can work with"; built in the email-gateway repo, row mail-core). Installed by
+       `make mail-core-setup` but NOT loaded: the email-gateway deploy creates the release directory and `current`
+       symlink below and loads this label on its first run, so a missing launch script never crash-loops.
+       Release layout: ~/.mail-core/releases/<sha>, `current` -> the live one. launch.sh derives GIT_SHA from the
+       release directory name, sets DATABASE_URL, checks Postgres and reads the mail credentials through secrets-run from the
+       host file ~/.mail-core/env.tpl (references and plain values, mode 600, written by the same make target); the plist
+       carries no secret. -->
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/zsh</string>
+    <string>__HOME__/.mail-core/current/scripts/launch.sh</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PORT</key><string>7742</string>
+    <key>HOST</key><string>127.0.0.1</string>
+    <key>APP_ENV</key><string>prod</string>
+    <!-- Peer login over the unix socket as the role mail (no password, config/postgres/cluster.yaml); the read-only role
+         mail_read is for the views other readers use. The app's postgres-js client reads PGHOST and PGUSER when DATABASE_URL
+         names neither: launch.sh sets DATABASE_URL=postgres:///mail. A URL with the socket path in its host does not work,
+         postgres-js does not decode it. -->
+    <key>PGHOST</key><string>/tmp</string>
+    <key>PGUSER</key><string>mail</string>
+    <!-- launchd hands agents a minimal PATH: bun, secrets-run (~/.local/bin) and Homebrew (pg_isready) must be on it. -->
+    <key>PATH</key><string>__HOME__/.local/bin:__HOME__/.bun/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <!-- A fail-closed exit 78 (bad config, Postgres down) retries every minute, not every 10 s. -->
+  <key>ThrottleInterval</key><integer>60</integer>
+  <key>StandardOutPath</key><string>__HOME__/Library/Logs/mail-core.out.log</string>
+  <key>StandardErrorPath</key><string>__HOME__/Library/Logs/mail-core.err.log</string>
+</dict>
+</plist>

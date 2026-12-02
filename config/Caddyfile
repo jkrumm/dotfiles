@@ -284,6 +284,18 @@ basalt-reference.test {
 	reverse_proxy localhost:7741
 }
 
+# mail — the mail core (com.jkrumm.mail-core, :7742, loopback; email-gateway's mail-core process, plist
+# launchd/com.jkrumm.mail-core.plist.template, installed by `make mail-core-setup`): every mail account synced into the
+# mini's Postgres (database `mail`) and served as one API for agents and Argo, plus the Google OAuth callback
+# (/oauth/google/callback). Tailnet-only, no public door: `mail.test` and its tailnet twin, and the extra FQDN door
+# `mail.<domain>` (machine-local ~/.config/caddy-tailnet.hosts, docs/remote-dev.md) that the Google redirect URI names;
+# its DNS record stays on the VPS container's door until row mail-core's cutover.
+# 502 until the email-gateway deploy loads the service.
+mail.test {
+	import local
+	reverse_proxy localhost:7742
+}
+
 # brain — the Obsidian vault reader (basalt-ui-obsidian demo app). Reads
 # ~/SourceRoot/brain at build time and serves it as an offline-first PWA.
 # Tailnet-only by design: the vault carries private health data and there is
