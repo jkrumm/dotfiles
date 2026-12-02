@@ -1,6 +1,17 @@
 {
-  "_": "Tier words for scripts/oc-lead. `open` is the open seat for unattended implementation; `provider/model` must be a row of opencode.json. `efforts` maps the effort word a caller passes to the row's reasoningEffort. Since 2026-12-02 the seat runs GPT-6.2 Sol at low, picked on Argo's combined index (/models: 50 % intelligence rank, 50 % coding rank against 60 % cost, 30 % time, 10 % tokens): Sol low scores above Terra medium (AA intelligence 40.6 vs 38.1, Sonnet-high level) at a leaner index (half the tokens, two thirds of the time, the same $0.18 a task); deepseek-v4.1-flash high was 28.7 at $0.46 (modelpick repo, docs/decisions/agent-gateway-tiers.md §2026-12-02). The factory files open seats at `high`, which runs Sol low; `xhigh` runs Sol medium (52.4, Opus-high level), `max` Sol high.",
+  "_": "Tier words for scripts/oc-lead: the Claude role ladder translated to the gateway's GPT rows on Argo's combined index (/models; AA intelligence, cost a task): light = haiku high (30.0, $0.16) -> Terra medium (38.1, $0.17, the owner's 'easy tier'); lead = sonnet high (41.5) -> Sol low (40.6, $0.18, leaner than Terra high); strong = opus high (51.8) -> Sol medium (52.4, $0.41). `open` is the light rung, the only word the factory sends today (its open role row, effort high); `open-lead` and `open-strong` wait for the factory to start lead and strong rows on OpenCode. In each word the factory's `high` is the rung's effort; one word lower or higher moves one step. `provider/model` must be a row of opencode.json. Record: modelpick repo, docs/decisions/agent-gateway-tiers.md §2026-12-02.",
   "open": {
+    "model": "iu-responses/gpt-6.1-terra",
+    "efforts": {
+      "none": "low",
+      "low": "low",
+      "medium": "low",
+      "high": "medium",
+      "xhigh": "high",
+      "max": "xhigh"
+    }
+  },
+  "open-lead": {
     "model": "iu-responses/gpt-6.2-sol",
     "efforts": {
       "none": "low",
@@ -9,6 +20,17 @@
       "high": "low",
       "xhigh": "medium",
       "max": "high"
+    }
+  },
+  "open-strong": {
+    "model": "iu-responses/gpt-6.2-sol",
+    "efforts": {
+      "none": "low",
+      "low": "low",
+      "medium": "low",
+      "high": "medium",
+      "xhigh": "high",
+      "max": "xhigh"
     }
   }
 }

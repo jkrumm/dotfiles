@@ -18,12 +18,13 @@ SRC = Path(__file__).resolve().parent.parent / "agents"
 DST = Path.home() / ".config" / "opencode" / "agent"
 # Claude Code only (Agent tool, review-job protocol): never rendered, and pruned if an earlier run did.
 SKIP = {"reviewer.md", "review-verifier.md", "Explore.md", "general-purpose.md"}
-# Claude alias -> (opencode.json row, reasoningEffort). haiku high (AA 30.0, $0.16 a task) -> Terra low (29.4,
-# $0.07, leaner on the combined index); sonnet -> Sol low (40.6, Sonnet 5.5 high's rung). modelpick repo,
-# docs/decisions/agent-gateway-tiers.md §2026-12-02.
+# Claude alias -> (opencode.json row, reasoningEffort), the same rung on Argo's combined index: haiku high (AA 30.0,
+# $0.16 a task) -> Terra low (29.4, $0.07); sonnet high (41.5) -> Sol low (40.6); opus high (51.8) -> Sol medium (52.4).
+# modelpick repo, docs/decisions/agent-gateway-tiers.md §2026-12-02.
 OPEN_SEAT = {
     "haiku": ("iu-responses/gpt-6.1-terra", "low"),
     "sonnet": ("iu-responses/gpt-6.2-sol", "low"),
+    "opus": ("iu-responses/gpt-6.2-sol", "medium"),
 }
 MARK = "<!-- rendered from dotfiles/agents by scripts/opencode-agents.py — edit the source -->"
 

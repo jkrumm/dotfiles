@@ -123,9 +123,11 @@ assert_eq "no token exits 69" 69 "$rc"
 assert_not_contains "message carries no secret" "$TOKEN" "$out"
 
 echo "tier map"
-model=$(jq -r .open.model "$TIERS")
-assert_eq "the tier's model is a row of opencode.json" true \
-  "$(jq --arg p "${model%%/*}" --arg m "${model#*/}" '.providers[$p].models | has($m)' "$OPENCODE_JSON")"
+for word in $(jq -r 'del(._) | keys[]' "$TIERS"); do
+  model=$(jq -r --arg w "$word" '.[$w].model' "$TIERS")
+  assert_eq "tier $word: its model is a row of opencode.json" true \
+    "$(jq --arg p "${model%%/*}" --arg m "${model#*/}" '.providers[$p].models | has($m)' "$OPENCODE_JSON")"
+done
 
 echo
 echo "passed $pass, failed $fail"

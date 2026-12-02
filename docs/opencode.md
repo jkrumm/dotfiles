@@ -58,7 +58,7 @@ The guard list is not written down in the plugin: it is the PreToolUse groups of
 | `nested-agents`, SessionStart/End, UserPromptSubmit, `permission-allow` | context injection and session plumbing, not stops; `permission: allow` replaces the permission prompt |
 | session-env guards | the hooks run with the shared service's environment, not the session's, so `review-bypass-guard` (keyed on `FACTORY_SESSION`) and `test-slot`'s `FACTORY_SLOT_ACTIVE` check see none of it. a factory lead started by `oc-lead` runs a private server (`--standalone`), whose shell tool and hooks do see the session's environment (§A factory lead); `oc` stays on the shared service |
 
-Agents: `agent/{implementer,verifier,browser}.md` are rendered from `agents/` (frontmatter differs; a Claude `model` alias maps through `OPEN_SEAT` in `scripts/opencode-agents.py`, haiku → Terra low, sonnet → Sol low, so a subagent does not inherit the lead's model;
+Agents: `agent/{implementer,verifier,browser}.md` are rendered from `agents/` (frontmatter differs; a Claude `model` alias maps through `OPEN_SEAT` in `scripts/opencode-agents.py`, haiku → Terra low, sonnet → Sol low, opus → Sol medium, so a subagent does not inherit the lead's model;
 body is verbatim, so `browser` carries the playwright-cli and `chrome-devtools` CLI instructions for the shared Chrome; `reviewer`, `review-verifier`, `Explore` and `general-purpose` are Claude Code only and skipped via `SKIP` in the script). Instructions stay the always-on rules plus the four small
 stack-agnostic lazy ones — the stack rules (`dockerfile`, `elysia`, `react-*`,
 `tanstack-*`, `visx-charts`, `makefile-conventions`, ~40k chars) are **not** listed
@@ -172,8 +172,8 @@ The interactive start has no `--model` flag, so `oc-lead` sets everything throug
 
 | What | How |
 |-|-|
-| Model | `--tier` maps through `config/opencode/lead-tiers.json`, the one place. `open` is GPT-6.2 Sol since 2026-12-02 (the factory's `high` runs Sol `low`; the why is in the file's `_` and modelpick's `docs/decisions/agent-gateway-tiers.md` §2026-12-02); the row names the model. An unknown word exits 64 and lists the words. Re-check modelpick before editing the row; a test fails when the model is not a row of `opencode.json` |
-| Effort | `--effort` becomes the row's `reasoningEffort` through the tier's `efforts` map (on Sol: `none` to `high` → `low`, `xhigh` → `medium`, `max` → `high`). A `variant` key in the config does not reach the session on 2.0.32; the setting does (checked against a capture server) |
+| Model | `--tier` maps through `config/opencode/lead-tiers.json`, the one place. The words follow the Claude role ladder (since 2026-12-02): `open` is the light rung, Terra `medium` at the factory's `high`; `open-lead` is Sol `low`, `open-strong` Sol `medium` (the why is in the file's `_` and modelpick's `docs/decisions/agent-gateway-tiers.md` §2026-12-02); the row names the model. An unknown word exits 64 and lists the words. Re-check modelpick before editing the row; a test fails when the model is not a row of `opencode.json` |
+| Effort | `--effort` becomes the row's `reasoningEffort` through the tier's `efforts` map (the factory's `high` is the rung's effort; a word lower or higher moves one step). A `variant` key in the config does not reach the session on 2.0.32; the setting does (checked against a capture server) |
 | Attribution | `x-agw-session` (`FACTORY_SESSION`) and `x-agw-project` (the repo behind the worktree) on every request of `iu`, `iu-responses` and `iu-anthropic`; the gateway's record then carries both. No header when `FACTORY_SESSION` is unset |
 | Providers | `disabled_providers: ["opencode"]`: an id the config lacks fails instead of reaching OpenCode's free route with the whole system prompt |
 | Plugins | each directory of `OC_LEAD_PLUGINS` (colon-separated) loads as a plugin, beside the global guards |
