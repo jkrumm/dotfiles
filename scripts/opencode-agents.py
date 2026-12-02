@@ -5,8 +5,9 @@ OpenCode rejects Claude's frontmatter outright — `tools` must be an object, `c
 a hex/theme name — and one invalid file fails the whole config load, so the agents
 cannot be symlinked. This keeps the body (the actual brief) verbatim and rewrites
 the frontmatter: `description` kept, `mode: subagent`, `tools` as the object form,
-`model`/`effort`/`color`/`permissionMode` dropped (the model is the session's — a
-Claude alias means nothing on the IU provider; permission is global `allow`).
+`color`/`permissionMode` dropped (permission is global `allow`). A Claude alias in
+`model` maps through OPEN_SEAT to the gateway row and effort of the same rung on
+Argo's combined index (/models); an alias without a row leaves the session's model.
 Rendered files carry a marker; anything without it is left alone.
 """
 import re
@@ -17,6 +18,13 @@ SRC = Path(__file__).resolve().parent.parent / "agents"
 DST = Path.home() / ".config" / "opencode" / "agent"
 # Claude Code only (Agent tool, review-job protocol): never rendered, and pruned if an earlier run did.
 SKIP = {"reviewer.md", "review-verifier.md", "Explore.md", "general-purpose.md"}
+# Claude alias -> (opencode.json row, reasoningEffort). haiku high (AA 30.0, $0.16 a task) -> Terra low (29.4,
+# $0.07, leaner on the combined index); sonnet -> Sol low (40.6, Sonnet 5.5 high's rung). modelpick repo,
+# docs/decisions/agent-gateway-tiers.md §2026-12-02.
+OPEN_SEAT = {
+    "haiku": ("iu-responses/gpt-6.1-terra", "low"),
+    "sonnet": ("iu-responses/gpt-6.2-sol", "low"),
+}
 MARK = "<!-- rendered from dotfiles/agents by scripts/opencode-agents.py — edit the source -->"
 
 
@@ -30,6 +38,9 @@ def render(text: str, name: str) -> str:
         raise ValueError(f"{name}: frontmatter has no `description` — OpenCode needs one")
     tools = [t.strip().lower() for t in fm.get("tools", "").split(",") if t.strip()]
     out = ["---", f"description: {fm['description']}", "mode: subagent"]
+    seat = OPEN_SEAT.get(fm.get("model", "").strip())
+    if seat:
+        out += [f"model: {seat[0]}", f"reasoningEffort: {seat[1]}"]
     if tools:
         out.append("tools:")
         out += [f"  {t}: true" for t in tools]

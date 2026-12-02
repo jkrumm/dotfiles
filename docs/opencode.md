@@ -58,7 +58,7 @@ The guard list is not written down in the plugin: it is the PreToolUse groups of
 | `nested-agents`, SessionStart/End, UserPromptSubmit, `permission-allow` | context injection and session plumbing, not stops; `permission: allow` replaces the permission prompt |
 | session-env guards | the hooks run with the shared service's environment, not the session's, so `review-bypass-guard` (keyed on `FACTORY_SESSION`) and `test-slot`'s `FACTORY_SLOT_ACTIVE` check see none of it. a factory lead started by `oc-lead` runs a private server (`--standalone`), whose shell tool and hooks do see the session's environment (§A factory lead); `oc` stays on the shared service |
 
-Agents: `agent/{implementer,verifier,browser}.md` are rendered from `agents/` (frontmatter differs,
+Agents: `agent/{implementer,verifier,browser}.md` are rendered from `agents/` (frontmatter differs; a Claude `model` alias maps through `OPEN_SEAT` in `scripts/opencode-agents.py`, haiku → Terra low, sonnet → Sol low, so a subagent does not inherit the lead's model;
 body is verbatim, so `browser` carries the playwright-cli and `chrome-devtools` CLI instructions for the shared Chrome; `reviewer`, `review-verifier`, `Explore` and `general-purpose` are Claude Code only and skipped via `SKIP` in the script). Instructions stay the always-on rules plus the four small
 stack-agnostic lazy ones — the stack rules (`dockerfile`, `elysia`, `react-*`,
 `tanstack-*`, `visx-charts`, `makefile-conventions`, ~40k chars) are **not** listed
