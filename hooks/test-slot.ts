@@ -11,8 +11,8 @@
  * A Bash command that *invokes* a test runner in command position (vitest, jest, pytest,
  * `bun test`, `npm test`, `make check`, `go test`, ...; quoted text is data, see
  * docker-makefile.ts) is rewritten, not denied. So is a whole-project static check (2026-12-03: load
- * 50 to 296 from typechecks beside the slots): `tsc`/`tsgo` and a `typecheck`, `check-*`, `pre`,
- * `pre:static` or `lint-everything` package script, none of them naming a source file or watching,
+ * 50 to 296 from typechecks beside the slots): `tsc`/`tsgo` and a `typecheck`, `type-check`, `tsc`,
+ * `check-*`, `pre`, `pre:static` or `lint-everything` package script, none of them naming a source file or watching,
  * and `make typecheck`/`static`. They book as "<repo> static". The rewrite:
  *
  *     factory slot run [--quick] --name <repo> -- env FACTORY_SLOT_ACTIVE=1 VITEST_MAX_WORKERS=<n> … sh -c '<command>'
@@ -73,7 +73,7 @@ const TEST_SCRIPT = /^(test|tests|check|e2e)([-:_].+)?$/;
 const MAKE_TARGET = /^([a-z0-9]+[-_])?(check|test|tests|e2e)([-:_].+)?$/;
 const STATIC_TARGET = /^(([a-z0-9]+[-_])?type-?check([-_].+)?|static)$/;
 /** A package script that typechecks or checks the whole project (`check` alone is a test script). */
-const STATIC_SCRIPT = /^(type-?check([-:_].+)?|check[-:_].+|tsc|pre|pre:static|static|lint-everything)$/;
+const STATIC_SCRIPT = /^(type-?check([-:_].+)?|check[-:_].+|tsc|pre|pre:static|lint-everything)$/;
 /** Package manager flags before the script name that take the next word (`-w` only for npm: pnpm's is boolean). */
 const MANAGER_VALUE_FLAGS = new Set(["--cwd", "--dir", "-C", "--prefix", "--filter", "-F", "--workspace"]);
 /** Compiler calls that check nothing, or never end and would hold the slot. */
@@ -143,9 +143,9 @@ function packageScript(manager: string, args: string[]): { script: string; rest:
   return null;
 }
 
-/** A whole-project static check, or null when this one names its files or watches. */
+/** A whole-project static check, or null when this one names its files. */
 function staticRun(words: string[]): TestRun | null {
-  return words.includes("--watch") || namesSourceFile(words) ? null : { runner: "static", args: null, raw: true };
+  return namesSourceFile(words) ? null : { runner: "static", args: null, raw: true };
 }
 
 /** The test run or static check this simple command is, else null. */
@@ -166,7 +166,9 @@ function testRun(simple: string[]): TestRun | null {
   if (name === "tsc" || name === "tsgo") return args.some((a) => TSC_NO_CHECK.has(a)) ? null : staticRun(args);
   if (["bun", "npm", "pnpm", "yarn"].includes(name)) {
     const call = packageScript(name, args);
-    if (call && STATIC_SCRIPT.test(call.script)) return call.script.includes("watch") ? null : staticRun(call.rest);
+    // A watcher never ends and would hold the slot; after an npm script `-w` names a workspace.
+    const watches = call && (call.script.includes("watch") || call.rest.includes("--watch") || (name !== "npm" && call.rest.includes("-w")));
+    if (call && STATIC_SCRIPT.test(call.script)) return watches ? null : staticRun(call.rest);
   }
 
   switch (name) {
