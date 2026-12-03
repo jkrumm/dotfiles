@@ -3270,7 +3270,7 @@ host-waste-check: ## The dev host's waste checks, one line each (orphaned sleeps
 host-waste-test:
 	@shellcheck -S warning $(DOTFILES_DIR)/scripts/host-waste-check.sh $(DOTFILES_DIR)/scripts/host-waste-check.test.sh
 	@/bin/bash $(DOTFILES_DIR)/scripts/host-waste-check.test.sh
-photos-analysis-off: ## Dev host: keep Photos analysis (mediaanalysisd) off; the nightly export reads the library without it
+photos-analysis-off: ## Dev host: keep Photos analysis (mediaanalysisd, photoanalysisd) off; the nightly export reads the library without it
 	@BACKEND=$$(tr -d '[:space:]' < "$(HOME)/.config/secrets/backend" 2>/dev/null || echo ""); \
 	if [ "$$BACKEND" != "cache" ]; then echo "    · not the dev host (backend=$${BACKEND:-unset}) — photos analysis left alone"; exit 0; fi; \
 	out=$$(bash $(DOTFILES_DIR)/scripts/host-waste-check.sh fix-mediaanalysisd) || { echo "    ✗ $$out"; exit 1; }; echo "    ✓ $$out"; \
@@ -4487,8 +4487,11 @@ help:
 	@echo "  make browser-reap-setup         Load the 30-min reaper for orphaned Playwright/puppeteer Chrome trees (browser-reap-run ARGS=--dry-run, browser-reap-teardown)"
 	@echo "  make host-waste-check          Host waste checks, one line each (orphaned sleeps, tailscaled CPU, Photos analysis, sshd); photos-analysis-off keeps mediaanalysisd off"
 	@echo "  make host-waste-test           Hermetic suite for host-waste-check.sh (ps, launchctl, tailscale stubs)"
-	@echo "  make photos-analysis-off       Dev host: disable Photos analysis (mediaanalysisd); make setup runs it"
+	@echo "  make photos-analysis-off       Dev host: disable Photos analysis (mediaanalysisd, photoanalysisd); make setup runs it"
 	@echo "  make host-cpu SECS=300         The host daemons' CPU in cores over a window (Photos analysis, Spotlight, XProtect, tailscaled, rclone, kernel_task)"
+	@echo "  make host-churn MINUTES=60     System CPU share, fseventsd cores and the busiest processes from the recorder's rows; host-churn-setup installs it (docs/remote-dev.md File churn)"
+	@echo "  make vps-steps-trim            Empty the VPS step bun cache if its disk is over 75 %; ARGS=--dry-run; vps-steps-trim-setup runs it hourly"
+	@echo "  make steps-host-check          MacBook: Spotlight off for ~/.factory-steps, the steps VM's disk, the folder's size (read-only)"
 	@echo "  make ext-mirror-setup           Load the 05:00 mirror of the HomeLab onto the external volume (mini; -run, -status, -test, -teardown)"
 	@echo "  make disk-sweep-run             Run the sweep once now (deletes; every step, docker included)"
 	@echo "  make disk-sweep-teardown        Unload + remove the disk-sweep agent"

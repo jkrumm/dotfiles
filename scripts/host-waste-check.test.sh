@@ -40,7 +40,7 @@ cat > "$TMP/launchctl" <<STUB
 #!/bin/sh
 case "\$1" in
   print-disabled) cat "$TMP/\${STUB_SCENARIO:-calm}/disabled.txt" ;;
-  disable) echo "\$2" > "$TMP/disabled.arg"; exit "\${STUB_DISABLE_RC:-0}" ;;
+  disable) echo "\$2" > "$TMP/disabled.arg"; echo "\$2" >> "$TMP/disabled.all"; exit "\${STUB_DISABLE_RC:-0}" ;;
 esac
 STUB
 # kill records its arguments; top answers kernel_task's TIME, 1:00:00 then 1:00:40 (40 s apart)
@@ -74,7 +74,7 @@ printf '\t"com.apple.other" => enabled\n' > "$TMP/busy/disabled.txt"
 printf 'Ss    /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd\n' > "$TMP/busy/comm.txt"
 { for _ in $(seq 1 15); do echo 'sshd-session: jk [postauth]'; echo 'sshd-session: jk@notty'; done; } > "$TMP/busy/args.txt"
 
-run() { local scenario=$1; shift; rm -f "$TMP/ps.n" "$TMP/ts.n" "$TMP/disabled.arg"
+run() { local scenario=$1; shift; rm -f "$TMP/ps.n" "$TMP/ts.n" "$TMP/disabled.arg" "$TMP/disabled.all"
   out=$(env STUB_SCENARIO="$scenario" PS_BIN="$TMP/ps" LAUNCHCTL_BIN="$TMP/launchctl" TAILSCALE_BIN="$TMP/tailscale" \
     HOST_WASTE_SLEEP_BIN="$TMP/sleep" TAILSCALED_WINDOW=10 bash "$HERE/host-waste-check.sh" "$@" 2>&1); rc=$?; }
 
@@ -165,6 +165,7 @@ check "a limit of 10 turns the same 15 into a WARN (2)" rc_is 2
 echo "fix-mediaanalysisd"
 run calm fix-mediaanalysisd
 check "disables the user-domain agent" grep -q "gui/[0-9]*/com.apple.mediaanalysisd" "$TMP/disabled.arg"
+check "...and photoanalysisd, the coordinator, first" bash -c "head -1 '$TMP/disabled.all' | grep -q 'gui/[0-9]*/com.apple.photoanalysisd' && grep -q 'com.apple.mediaanalysisd' '$TMP/disabled.all'"
 check "...exit 0 and names the undo" has "undo: launchctl enable"
 out=$(env STUB_DISABLE_RC=1 LAUNCHCTL_BIN="$TMP/launchctl" bash "$HERE/host-waste-check.sh" fix-mediaanalysisd 2>&1); rc=$?
 check "a refused disable is a failure (1)" rc_is 1
