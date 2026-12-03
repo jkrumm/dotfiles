@@ -128,6 +128,50 @@ describe("the rewrite", () => {
   });
 });
 
+describe("whole-project static checks", () => {
+  const dir = mkdtempSync(`${tmpdir()}/slot-static-`);
+  writeFileSync(`${dir}/Makefile`, "check-fast:\n\tfactory slot run -- bun test\n");
+
+  test.each([
+    "bun run typecheck", "npm run typecheck", "pnpm run typecheck", "bun run pre",
+    "bun run pre:static", "bun run check-types", "bun run lint-everything", "tsgo --noEmit",
+    "tsc --noEmit", "npx tsc -p tsconfig.json", "pnpm exec tsgo --noEmit",
+    "tsgo --noEmit > typecheck.log", "tsc --noEmit 2>errors.log", "bun run typecheck > output.log",
+  ])("%s takes a static slot even in a slotted project", (command) => {
+    const out = run(command, { cwd: dir })!;
+    expect(out.command).toContain(`--name '${dir.split("/").pop()} static'`);
+    expect(out.quick).toBe(false);
+  });
+
+  test("make targets retain the project exemption", () => {
+    left("make check-fast", { cwd: dir });
+    left("make typecheck", { cwd: dir });
+    left("make static", { cwd: dir });
+    left("make -C static build");
+    left("make -f static build");
+    expect(run("make typecheck")!.command).toContain("--name 'tmp static'");
+    expect(run("make static")!.command).toContain("--name 'tmp static'");
+  });
+
+  test.each([
+    "oxlint src/file.ts", "tsc src/file.ts", "tsgo --noEmit src/file.ts",
+    "bun run typecheck src/file.ts", "bun run check-types src/file.ts",
+    "tsgo --noEmit > output.log src/file.ts",
+  ])("%s is a single-file check", (command) => left(command, { cwd: dir }));
+
+  test("explicit and active slots are never wrapped", () => {
+    left("factory slot run -- bun run typecheck", { cwd: dir });
+    left("bun run typecheck", { cwd: dir, env: { FACTORY_SLOT_ACTIVE: "1" } });
+    left("FACTORY_SLOT_ACTIVE=1 bun run typecheck", { cwd: dir });
+  });
+
+  test("static segments and mixed chains do not take the quick lane", () => {
+    expect(run("echo start && bun run typecheck && echo done", { cwd: dir })!.command)
+      .toContain("&& factory slot run --name '");
+    expect(run("bun test a.test.ts || bun run typecheck", { cwd: dir })!.quick).toBe(false);
+  });
+});
+
 describe("make -C names the directory the run is booked to", () => {
   const tree = () => {
     const root = mkdtempSync(`${tmpdir()}/slot-`);

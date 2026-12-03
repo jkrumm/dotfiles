@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 
 /**
- * PreToolUse hook: put test runners through the factory's test slot.
+ * PreToolUse hook: put test runners and whole-project static checks through the factory's test slot.
  *
  * 2026-11-05/06: load reached 346 on 12 cores, largely from vitest and pytest runs in
  * sessions that never passed through `factory slot run`. The factory admits its own leads
@@ -27,7 +27,7 @@
  * each hold one and wait on the other until the 45-minute limit):
  *   - the session is already inside a slot (`FACTORY_SLOT_ACTIVE`);
  *   - the command already calls `factory slot run` or `agw` (`agw check` takes its own slot);
- *   - the project's Makefile or package.json already says `slot run` or `agw check`
+ *   - for test runs and make targets, the project's Makefile or package.json says `slot run` or `agw check`
  *     (software-factory's `make test` and the like). The project is the directory the run
  *     executes in, make's `-C` included; that directory also names the slot.
  *
@@ -65,6 +65,8 @@ const TEST_SCRIPT = /^(test|tests|check|e2e)([-:_].+)?$/;
 // One optional word prefix (`ui-check`, `api-test`): a monorepo/IuRoot Makefile scopes its gates by area, and the
 // 2026-11-11 load-212 incident was three `make ui-check` (vitest, 12 workers each) running outside any slot.
 const MAKE_TARGET = /^([a-z0-9]+[-_])?(check|test|tests|e2e)([-:_].+)?$/;
+const STATIC_SCRIPT = /^(typecheck|pre|pre:static|check[-:_].+|lint-everything)$/;
+const COMPILER_VALUE_FLAGS = new Set(["-p", "--project", "--outDir", "--rootDir", "--target", "-t", "--module", "-m", "--lib", "--types", "--jsx", "--moduleResolution"]);
 
 function basename(token: string): string {
   return token.split("/").pop() ?? token;
@@ -84,6 +86,36 @@ const fromProgram = (args: string[]): string[] => {
   const at = args.findIndex((a) => !a.startsWith("-"));
   return at === -1 ? [] : args.slice(at);
 };
+
+/** Whole-project static checks; named files remain outside the slot. */
+function staticRun(simple: string[]): "raw" | "make" | "file" | null {
+  const tokens = unwrapWrappers(simple);
+  const name = basename(tokens[0] ?? "");
+  const args: string[] = [];
+  for (let i = 1; i < tokens.length; i++) {
+    if (/^\d*[<>]/.test(tokens[i])) {
+      if (/[<>]$/.test(tokens[i])) i++;
+    } else args.push(tokens[i]);
+  }
+  if (RUNNERS.has(name)) return staticRun(fromProgram(args));
+  if (name === "tsc" || name === "tsgo") {
+    for (let i = 0; i < args.length; i++) {
+      if (COMPILER_VALUE_FLAGS.has(args[i])) i++;
+      else if (!args[i].startsWith("-")) return "file";
+    }
+    return "raw";
+  }
+  if (["bun", "npm", "pnpm", "yarn"].includes(name)) {
+    const positional = args.filter((a) => !a.startsWith("-"));
+    if (["x", "exec", "dlx"].includes(positional[0] ?? "")) return staticRun(fromProgram(after(args, positional[0])));
+    if (positional[0] !== "run" || !STATIC_SCRIPT.test(positional[1] ?? "")) return null;
+    return after(args, positional[1]).some((a) => !a.startsWith("-") && (/\.[a-z\d]+$/i.test(a) || a.includes("/"))) ? "file" : "raw";
+  }
+  if (name === "make" || name === "gmake") {
+    return makeInvocation(args).targets.some((a) => a === "typecheck" || a === "static") ? "make" : null;
+  }
+  return null;
+}
 
 /** A package script run: only a `test…` script may take the quick lane (`check` and `e2e` are whole gates). */
 function scriptRun(runner: string, script: string, args: string[]): TestRun {
@@ -205,6 +237,7 @@ function namedFiles(args: string[]): number | null {
 export function isQuick(body: string): boolean {
   let total = 0;
   for (const simple of splitIntoCommands(body)) {
+    if (staticRun(simple) === "raw" || staticRun(simple) === "make") return false;
     const run = testRun(simple);
     if (!run) {
       // A runner further in (`then make check`, `caffeinate bun test`) is one nobody judged: keep the line.
@@ -275,7 +308,7 @@ export function rewrite(
   const simples = splitIntoCommands(command);
   if (simples.some(takesOwnSlot)) return null;
 
-  if (!simples.some((simple) => testRunner(simple) !== null)) return null;
+  if (!simples.some((simple) => staticRun(simple) === "raw" || staticRun(simple) === "make" || testRunner(simple) !== null)) return null;
 
   const segments = splitChain(command);
   if (segments && segments.length > 1) return rewriteSegments(segments, opts);
@@ -322,10 +355,14 @@ function runDir(simple: string[], dir: string, env: Record<string, string | unde
  */
 function needsSlot(body: string, dir: string, env: Record<string, string | undefined>): { dir: string; runner: string } | null {
   for (const simple of splitIntoCommands(body)) {
-    const runner = testRunner(simple);
+    const prefix = simple.slice(0, simple.length - unwrapWrappers(simple).length);
+    if (prefix.some((token) => /^FACTORY_SLOT_ACTIVE=.+/.test(token))) continue;
+    const staticKind = staticRun(simple);
+    if (staticKind === "file") continue;
+    const runner = staticKind ? "static" : testRunner(simple);
     if (runner === null) continue;
     const target = runDir(simple, dir, env);
-    if (!existsSync(target) || !projectHasSlot(target)) return { dir: target, runner };
+    if (staticKind === "raw" || !existsSync(target) || !projectHasSlot(target)) return { dir: target, runner };
   }
   return null;
 }
