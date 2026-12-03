@@ -16,7 +16,7 @@ scan_depth: 4
 scan: ["~", /private, /opt, /Applications, /Library]
 
 rows:
-  - { path: ~/SourceRoot/weatherorb, owner: weatherorb, cap_gib: 115, class: data, enforced_by: "the app (retention); a blend round in flight adds ~22 GiB" }
+  - { path: ~/SourceRoot/weatherorb, owner: weatherorb, cap_gib: 107, class: data, enforced_by: "the app (retention); a blend round in flight adds ~22 GiB" }
   - { path: ~/orb, owner: weatherorb, cap_gib: 8, class: data, enforced_by: "the owner: releases, units and the data/ tree here; the live data root is /Volumes/orb-data, not counted; no sweep step" }
   - { path: ~/cache/weatherorb, owner: weatherorb, cap_gib: 40, class: build, enforced_by: "sweep: scratch, seeds" }
   - { path: ~/SourceRoot/shutterflow, owner: shutterflow, cap_gib: 50, class: build, enforced_by: "sweep: worktrees, incremental; a live lead bounds its own target/" }
@@ -42,6 +42,6 @@ rows:
   - { path: ~/IuRoot, owner: dotfiles, cap_gib: 46, class: data, enforced_by: "the owner (.archive, clones)" }
   - { path: /opt/homebrew, owner: dotfiles, cap_gib: 30, class: data, enforced_by: "sweep: pkg-caches; Postgres data ~15" }
   - { path: /private/var, owner: dotfiles, cap_gib: 50, class: cache, enforced_by: "sweep: tmpdir, bun-tmp, node-cache; log-rotate" }
-  - { path: /private/tmp, owner: dotfiles, cap_gib: 10, class: cache, enforced_by: "sweep: tmpdir (entries over 3 days)" }
+  - { path: /private/tmp, owner: dotfiles, cap_gib: 18, class: cache, enforced_by: "sweep: tmpdir (entries over 3 days); leads and runs write ~4 GiB a day of scratch trees, so 3 days of churn peaks near 16 GiB" }
   - { path: /Applications, owner: dotfiles, cap_gib: 18, class: data, enforced_by: "the owner" }
   - { path: /Library, owner: dotfiles, cap_gib: 10, class: data, enforced_by: "macOS" }
