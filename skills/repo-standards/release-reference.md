@@ -17,6 +17,8 @@ An unattended app commits nothing back: a detached release's commit would race t
 - **Plain text:** `.changie.yaml` has `versionFormat: ''`, `kindFormat: '{{.Kind}}'` and `changeFormat: '- {{.Body}}'`: no headings.
 - **A failed base lookup stops the release.**
 
+For multiple package version lines, basalt-server's `scripts/release-notes.ts` batches in a scratch directory containing only the package's fragments and lead since its last tag; it commits nothing back. The lead is `.changes/unreleased/<package>.lead.md`; its optional first line `# <title>` names the release.
+
 ## The GitHub release step
 
 Configure `@semantic-release/github` with `"successComment": false` and `"releasedLabels": false`. Its success step looks up

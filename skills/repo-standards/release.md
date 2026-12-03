@@ -11,15 +11,13 @@ package, image or action that others pin is cut by `make release` or its workflo
 
 ## Notes are written with the change
 
-Copy these from rollhook (`master`): `scripts/check-fragment.sh` (the gate) with its test `scripts/check-fragment.test.sh`, `scripts/release-notes.mjs` (the notes step), `.changie.yaml` and `.releaserc.json`.
+Copy from rollhook (`master`): `scripts/check-fragment.sh` and its test `scripts/check-fragment.test.sh`, `scripts/release-notes.mjs`, `.changie.yaml` and `.releaserc.json`. The single-product gate lists `PRODUCT_PATHS`; for multiple packages use basalt-server's `scripts/check-fragment.sh` and `scripts/check-fragment.test.sh`. Its `PACKAGES` maps directory to changie project: a `feat` or `fix` needs a branch-added fragment for each package it touches. Every fragment must name a known `project`, or the gate fails: changie silently drops unknown or missing projects. Keep `--no-renames` on the added-fragment diff, the `Changelog: none` trailer and the test for a pruned and re-added fragment.
 
-A commit subject says what was done to the code. A release note says what changed for the person using the product. So no
-release text is derived from commit subjects, and the one who knows the effect writes it: the lead, in the same commit.
+A release note says what changed for the user, not what was done to the code. Never derive it from commit subjects: the lead writes it in the same commit.
 
 `bunx changie new --kind <Added|Changed|Fixed|Removed|Security> --body "<one sentence>" --interactive=false`
 
-It writes `.changes/unreleased/<Kind>-<time>.yaml`. One file per change, so parallel leads never conflict on a shared notes
-file. `changie` is pinned per repo, and the gate, a lead's shell and the notes step all run that pin, never a brew install (`release-reference.md` §Pinning changie).
+It writes one `.changes/unreleased/<Kind>-<time>.yaml` per change, so parallel leads do not conflict. The gate, shell and notes step use the repo's changie pin, never a brew install (`release-reference.md` §Pinning changie).
 
 The sentence is for a user of the product, in present tense, without file names, Issue numbers or internal names:
 
@@ -28,15 +26,13 @@ The sentence is for a user of the product, in present tense, without file names,
 - Changed: "Rooms keep their vote history for 30 days instead of 7."
 - Removed: "The `--legacy-auth` flag is gone; use a token."
 
-No fragment for a refactor, a test, CI, internal docs or a dependency bump without a change in behaviour. No fragment
-either for the fix of a bug that never shipped: a release note describes the difference between two releases, not the way
-there.
+No fragment for a refactor, test, CI, internal docs, dependency bump without changed behaviour, or a fix for a bug that never shipped: notes describe the difference between releases.
 
 Such a commit says so with the trailer `Changelog: none`, and the gate exits 0 for it. A `feat` commit bumps the minor version whatever its effect, so infrastructure with no user-visible change is `chore` or `ci`.
 
-The gate (`scripts/check-fragment.sh`) fails a branch whose `feat` or `fix` commits change the product paths it lists and that adds no fragment; the message names the command above. It runs in the repo's local check: `make check`, or `make check-fast` where `checks:` tiers exist (`SKILL.md`). CI has no base branch to compare, so the release refusal in §Cutting a release backstops it. The added-fragment diff uses `--no-renames`: a pruned fragment and a similar new one are not a rename.
+The gate runs in `make check`, or `make check-fast` where `checks:` tiers exist (`SKILL.md`). CI has no base branch to compare, so the release refusal in §Cutting a release backstops it. `--no-renames` prevents a pruned fragment and a similar new one being mistaken for a rename.
 
-The parse check needs no base ref, so it is a line in `make check` itself, not in the gate script: `<pinned changie> batch 999.0.0 --dry-run >/dev/null` (rollhook's `check-fragment` target). It fails a fragment that does not parse, such as an unquoted `: ` in its body (`mapping values are not allowed`), on the branch that added it, not at the next release.
+The parse check needs no base ref, so put `<pinned changie> batch 999.0.0 --dry-run >/dev/null` in `make check`, not the gate (rollhook's `check-fragment` target). It catches malformed fragments, such as an unquoted `: ` in the body, before release.
 ## A release someone wants to read
 
 A reader decides in the first two lines whether a release matters to them. So a minor or major release opens with a lead:
