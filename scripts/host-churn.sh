@@ -78,7 +78,8 @@ report() {
       m = split($8, r, ";")
       for (i = 1; i <= m; i++) if (r[i] != "") {
         split(r[i], q, "=")
-        name = q[1]; sub(/\(.*/, "", name); cpu[name] += q[2]
+        # top reads a process that started between its two samples as millions of percent: past 100 cores is that, not load
+        name = q[1]; sub(/\(.*/, "", name); if (q[2] + 0 <= 10000) cpu[name] += q[2]
       }
       if (n == 1) first = $1
       last = $1

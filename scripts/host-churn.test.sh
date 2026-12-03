@@ -56,12 +56,13 @@ now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 old=$(date -u -v-3H +%Y-%m-%dT%H:%M:%SZ)
 printf '%s\t10\t90.0\t5.0\t5.0\t1.00\t3\told(1<-x)=99;\n' "$old" > "$HOST_CHURN_LOG"
 printf '%s\t40\t60.0\t30.0\t10.0\t0.50\t10\trm(7<-bash)=70;\n' "$now" >> "$HOST_CHURN_LOG"
-printf '%s\t44\t50.0\t40.0\t10.0\t0.30\t12\trm(8<-bash)=60;fseventsd(9<-launchd)=30;\n' "$now" >> "$HOST_CHURN_LOG"
+printf '%s\t44\t50.0\t40.0\t10.0\t0.30\t12\trm(8<-bash)=60;fseventsd(9<-launchd)=30;glitch(5<-launchd)=56138482.;\n' "$now" >> "$HOST_CHURN_LOG"
 out=$(bash "$HERE/host-churn.sh" report 60 2>&1)
 check "report counts only the window's rows" has "(2 rows)"
 check "report averages system CPU" has "system 55.0 %"
 check "report averages fseventsd cores" has "0.40 cores mean"
 check "report sums the busiest processes by name" has "130  rm"
+check "report drops a sample top misread as millions of percent" bash -c "! printf '%s' '$out' | grep -q glitch"
 check "report leaves the old row out" bash -c "! printf '%s' '$out' | grep -q old"
 
 out=$(bash "$HERE/host-churn.sh" bogus 2>&1); rc=$?
