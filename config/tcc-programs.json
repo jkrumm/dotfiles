@@ -13,6 +13,7 @@
     "com.jkrumm.weatherorb.worker-ingest": { "class": "removable", "why": "uv python; reads and writes data/, products/ and var/ entries that are symlinks onto the external volume since 2026-11-14 (job unloaded, V1 frozen)" },
     "com.jkrumm.weatherorb.worker-round": { "class": "removable", "why": "uv python; reads and writes data/, products/ and var/ entries that are symlinks onto the external volume since 2026-11-14 (job unloaded, V1 frozen)" },
     "com.jkrumm.collie": { "class": "no-grant", "why": "compiled bridge under ~/.local/share/collie; touches only its own config, state and log" },
+    "com.jkrumm.home-av": { "class": "no-grant", "why": "uv on a Cellar path (ad-hoc signed) running home's av.py daemon; touches only ~/.local/state/home-av and ~/Library/Logs, plus the LAN to the TV boxes" },
     "com.jkrumm.linewatch-app": { "class": "no-grant", "why": "bun on a release path (~/.local/share/linewatch/releases/<sha>, argv[0] run-agent.sh); data under ~/.local/share/linewatch, logs under ~/Library/Logs, config under ~/.config/linewatch; no protected folder in src/ or collector/" },
     "homebrew.mxcl.sleepwatcher": { "class": "no-grant", "why": "runs ~/.sleep and ~/.wakeup, which touch nothing protected" },
     "com.jkrumm.ext-mirror": { "class": "removable", "why": "writes <volume>/mirror (rclone sync through hl), only behind scripts/lib/volume-gate.sh; a missing grant shows as 'skipped: volume unreadable' (exit 3, graded failing, retried hourly) and as the heartbeat's 36 h mirror age" },
