@@ -154,6 +154,7 @@ setup:
 	@$(MAKE) --no-print-directory basalt-reference-setup
 	@$(MAKE) --no-print-directory mail-core-setup
 	@$(MAKE) --no-print-directory log-rotate-setup
+	@$(MAKE) --no-print-directory brain-sync-setup
 	@$(MAKE) --no-print-directory disk-sweep-setup
 	@$(MAKE) --no-print-directory disk-sweep-fstrim-setup
 	@$(MAKE) --no-print-directory disk-budget-setup
