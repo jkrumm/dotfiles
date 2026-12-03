@@ -128,6 +128,93 @@ describe("the rewrite", () => {
   });
 });
 
+describe("whole-project static checks", () => {
+  const dir = mkdtempSync(`${tmpdir()}/slot-static-`);
+  writeFileSync(`${dir}/Makefile`, "check-fast:\n\tfactory slot run -- bun test\n");
+  const name = `--name '${dir.split("/").pop()} static'`;
+
+  test.each([
+    "bun run typecheck",
+    "npm run typecheck",
+    "pnpm run typecheck",
+    "pnpm typecheck",
+    "bun run pre",
+    "bun run pre:static",
+    "bun run check-types",
+    "bun run check:theme",
+    "bun run lint-everything",
+    "bun run typecheck:package",
+    "bun run --filter '*' typecheck",
+    "bun --filter basalt-ui typecheck",
+    "bun run --cwd apps/api typecheck",
+    "npm -w web run type-check",
+    "pnpm -w typecheck",
+    "tsc",
+    "tsgo --noEmit",
+    "tsc --noEmit --pretty false",
+    "tsc -p tsconfig.json",
+    "tsc -b",
+    "npx tsc --noEmit",
+    "bunx --no-install tsc -p tsconfig.json --noEmit",
+    "pnpm exec tsgo --noEmit",
+    "./node_modules/.bin/tsc --noEmit",
+    "GOMEMLIMIT=1700MiB tsc --noEmit",
+    "tsgo --noEmit > typecheck.log",
+    "tsc --noEmit 2>errors.log",
+    "tsc --noEmit 2>&1 | head -20",
+    "tsc --noEmit &> typecheck.log",
+    "bun run typecheck > output.ts",
+  ])("%s takes a static slot even in a slotted project", (command) => {
+    const out = run(command, { cwd: dir })!;
+    expect(out.command).toContain(name);
+    expect(out.quick).toBe(false);
+  });
+
+  test.each([
+    "make check-fast",
+    "make typecheck",
+    "make static",
+    "oxlint src/file.ts",
+    "bun run lint",
+    "tsc src/file.ts",
+    "tsgo --noEmit src/file.ts",
+    "tsc 2>&1 src/file.ts",
+    "tsc >& out.log src/file.ts",
+    "tsc &>out.log src/file.ts",
+    "tsgo --noEmit > output.log src/file.ts",
+    "bun run typecheck src/file.ts",
+    "bun run check-types -- src/file.ts",
+    "tsc --version",
+    "tsc --noEmit --watch",
+    "tsc -w",
+    "bun run typecheck --watch",
+    "bun run typecheck:watch",
+    "command -v tsc",
+    "which tsgo",
+    "bun add -d typescript",
+    "factory slot run -- bun run typecheck",
+    "FACTORY_SLOT_ACTIVE=1 bun run typecheck",
+    "env FACTORY_SLOT_ACTIVE=1 tsc --noEmit",
+  ])("%s is left as written there", (command) => left(command, { cwd: dir }));
+
+  test("inside a slot nothing is wrapped", () => left("bun run typecheck", { cwd: dir, env: { FACTORY_SLOT_ACTIVE: "1" } }));
+
+  test("make typecheck and static take the slot where the project has none", () => {
+    expect(run("make typecheck")!.command).toContain("--name 'tmp static'");
+    expect(run("make ui-typecheck")!.command).toContain("--name 'tmp static'");
+    expect(run("make static")!.command).toContain("--name 'tmp static'");
+    left("make -C static build");
+    left("make -f static build");
+  });
+
+  test("only the static segment of a chain is wrapped, and it keeps the line", () => {
+    const out = run("echo start && bun run typecheck 2>&1 && echo done", { cwd: dir })!;
+    expect(out.command).toStartWith("echo start && factory slot run --name '");
+    expect(out.command).toEndWith("-c 'bun run typecheck 2>&1' && echo done");
+    expect(run("bun test a.test.ts || bun run typecheck", { cwd: dir })!.quick).toBe(false);
+  });
+});
+
 describe("make -C names the directory the run is booked to", () => {
   const tree = () => {
     const root = mkdtempSync(`${tmpdir()}/slot-`);

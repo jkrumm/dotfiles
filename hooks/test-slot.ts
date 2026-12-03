@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 
 /**
- * PreToolUse hook: put test runners through the factory's test slot.
+ * PreToolUse hook: put test runners and whole-project static checks through the factory's test slot.
  *
  * 2026-11-05/06: load reached 346 on 12 cores, largely from vitest and pytest runs in
  * sessions that never passed through `factory slot run`. The factory admits its own leads
@@ -10,7 +10,10 @@
  *
  * A Bash command that *invokes* a test runner in command position (vitest, jest, pytest,
  * `bun test`, `npm test`, `make check`, `go test`, ...; quoted text is data, see
- * docker-makefile.ts) is rewritten, not denied:
+ * docker-makefile.ts) is rewritten, not denied. So is a whole-project static check (2026-12-03: load
+ * 50 to 296 from typechecks beside the slots): `tsc`/`tsgo` and a `typecheck`, `check-*`, `pre`,
+ * `pre:static` or `lint-everything` package script, none of them naming a source file or watching,
+ * and `make typecheck`/`static`. They book as "<repo> static". The rewrite:
  *
  *     factory slot run [--quick] --name <repo> -- env FACTORY_SLOT_ACTIVE=1 VITEST_MAX_WORKERS=<n> … sh -c '<command>'
  *
@@ -29,7 +32,10 @@
  *   - the command already calls `factory slot run` or `agw` (`agw check` takes its own slot);
  *   - the project's Makefile or package.json already says `slot run` or `agw check`
  *     (software-factory's `make test` and the like). The project is the directory the run
- *     executes in, make's `-C` included; that directory also names the slot.
+ *     executes in, make's `-C` included; that directory also names the slot. This covers the
+ *     repo's make targets and test runs, not a static command typed beside them: that one is
+ *     always wrapped.
+ *   - the command itself sets `FACTORY_SLOT_ACTIVE` in front of the run.
  *
  * Fail open: no `factory` binary on PATH (the MacBook, CI) or an unparseable payload means
  * the command runs as written. A factory server that is down is handled by `factory slot run`
@@ -65,6 +71,24 @@ const TEST_SCRIPT = /^(test|tests|check|e2e)([-:_].+)?$/;
 // One optional word prefix (`ui-check`, `api-test`): a monorepo/IuRoot Makefile scopes its gates by area, and the
 // 2026-11-11 load-212 incident was three `make ui-check` (vitest, 12 workers each) running outside any slot.
 const MAKE_TARGET = /^([a-z0-9]+[-_])?(check|test|tests|e2e)([-:_].+)?$/;
+const STATIC_TARGET = /^(([a-z0-9]+[-_])?type-?check([-_].+)?|static)$/;
+/** A package script that typechecks or checks the whole project (`check` alone is a test script). */
+const STATIC_SCRIPT = /^(type-?check([-:_].+)?|check[-:_].+|tsc|pre|pre:static|static|lint-everything)$/;
+/** Package manager flags before the script name that take the next word (`-w` only for npm: pnpm's is boolean). */
+const MANAGER_VALUE_FLAGS = new Set(["--cwd", "--dir", "-C", "--prefix", "--filter", "-F", "--workspace"]);
+/** Compiler calls that check nothing, or never end and would hold the slot. */
+const TSC_NO_CHECK = new Set(["--watch", "-w", "--version", "-v", "--help", "-h", "--init", "--showConfig", "--all"]);
+const SOURCE_FILE = /\.([cm]?[jt]sx?|vue|svelte|astro)$/;
+/** A redirection word: `>`, `2>`, `>out.log`; a bare operator has its target in the next word. */
+const REDIRECT = /^\d*[<>]/;
+
+/**
+ * `splitIntoCommands`, with the `&` of a redirection dropped first (`2>&1` → `2>1`, `&>log` → `>log`): the shared
+ * tokenizer cuts a command there, hiding the words after it. For classifying only; the command that runs is untouched.
+ */
+function commandsOf(text: string): string[][] {
+  return splitIntoCommands(text.replace(/(?<!&)&>|([<>])&(?!&)/g, (_, direction?: string) => direction ?? ">"));
+}
 
 function basename(token: string): string {
   return token.split("/").pop() ?? token;
@@ -74,6 +98,8 @@ export interface TestRun {
   runner: string;
   /** The words after the runner, for a unit runner that may take the quick lane; null for one that never does. */
   args: string[] | null;
+  /** A static command typed as is: a project that takes its own slot in its make targets does not cover it. */
+  raw?: true;
 }
 
 /** The words after `word`, its first occurrence in `args`. */
@@ -91,10 +117,45 @@ function scriptRun(runner: string, script: string, args: string[]): TestRun {
   return { runner, args: unit ? after(args, script) : null };
 }
 
-/** The test run this simple command is, else null. */
+/** Does a static check name the source files it looks at? Then it is a small run and stays outside the slot. */
+function namesSourceFile(words: string[]): boolean {
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i];
+    if (word === "#") break;
+    if (REDIRECT.test(word)) {
+      if (/[<>]$/.test(word)) i++;
+    } else if (word === "--outFile") i++;
+    else if (!word.startsWith("-") && SOURCE_FILE.test(word.replace(/[<>].*$/, ""))) return true;
+  }
+  return false;
+}
+
+/** The script a package manager call runs and the words after it; npm needs `run`, the others take the bare name. */
+function packageScript(manager: string, args: string[]): { script: string; rest: string[] } | null {
+  let ran = false;
+  for (let i = 0; i < args.length; i++) {
+    const word = args[i];
+    if (MANAGER_VALUE_FLAGS.has(word) || (manager === "npm" && word === "-w")) i++;
+    else if (word.startsWith("-")) continue;
+    else if (!ran && (word === "run" || word === "run-script")) ran = true;
+    else return ran || manager !== "npm" ? { script: word, rest: args.slice(i + 1) } : null;
+  }
+  return null;
+}
+
+/** A whole-project static check, or null when this one names its files or watches. */
+function staticRun(words: string[]): TestRun | null {
+  return words.includes("--watch") || namesSourceFile(words) ? null : { runner: "static", args: null, raw: true };
+}
+
+/** The test run or static check this simple command is, else null. */
 function testRun(simple: string[]): TestRun | null {
   const tokens = unwrapWrappers(simple);
   if (tokens.length === 0) return null;
+  const prefix = simple.slice(0, simple.length - tokens.length);
+  // Already under a slot by its own word, or `command -v tsc`, which only looks the program up.
+  if (prefix.some((t) => /^FACTORY_SLOT_ACTIVE=./.test(t))) return null;
+  if (prefix.includes("command") && prefix.some((t) => t === "-v" || t === "-V")) return null;
   const name = basename(tokens[0]);
   const args = tokens.slice(1);
   const positional = args.filter((a) => !a.startsWith("-"));
@@ -102,6 +163,11 @@ function testRun(simple: string[]): TestRun | null {
 
   if (JS_TEST_BINARIES.has(name)) return { runner: name, args: name === "vitest" && args[0] === "run" ? args.slice(1) : args };
   if (RUNNERS.has(name)) return testRun(fromProgram(args));
+  if (name === "tsc" || name === "tsgo") return args.some((a) => TSC_NO_CHECK.has(a)) ? null : staticRun(args);
+  if (["bun", "npm", "pnpm", "yarn"].includes(name)) {
+    const call = packageScript(name, args);
+    if (call && STATIC_SCRIPT.test(call.script)) return call.script.includes("watch") ? null : staticRun(call.rest);
+  }
 
   switch (name) {
     case "playwright":
@@ -129,7 +195,8 @@ function testRun(simple: string[]): TestRun | null {
     case "gmake": {
       // Every positional, not the first: `make -C dir check` and `make -j 4 test` carry flag values.
       const target = positional.find((a) => MAKE_TARGET.test(a));
-      return target ? gate(`make ${target}`) : null;
+      if (target) return gate(`make ${target}`);
+      return makeInvocation(args).targets.some((a) => STATIC_TARGET.test(a)) ? gate("static") : null;
     }
     case "python":
     case "python3": {
@@ -159,7 +226,7 @@ function testRun(simple: string[]): TestRun | null {
   }
 }
 
-/** The runner name when this simple command is a test run, else null. */
+/** The runner name when this simple command is a test run or a static check, else null. */
 export function testRunner(simple: string[]): string | null {
   return testRun(simple)?.runner ?? null;
 }
@@ -189,7 +256,7 @@ function namedFiles(args: string[]): number | null {
     const word = args[i];
     if (word === "#") break;
     // A redirection; a bare operator (`>`, `2>`) has its target in the next word.
-    if (/^\d*[<>]/.test(word)) {
+    if (REDIRECT.test(word)) {
       if (/[<>]$/.test(word)) i++;
     } else if (word.startsWith("-")) {
       if (word.startsWith("--watch")) return null;
@@ -204,7 +271,7 @@ function namedFiles(args: string[]): number | null {
 /** Does every test run in `body` name its test files, a few in all? Then it takes the quick lane, not the line. */
 export function isQuick(body: string): boolean {
   let total = 0;
-  for (const simple of splitIntoCommands(body)) {
+  for (const simple of commandsOf(body)) {
     const run = testRun(simple);
     if (!run) {
       // A runner further in (`then make check`, `caffeinate bun test`) is one nobody judged: keep the line.
@@ -272,7 +339,7 @@ export function rewrite(
 ): Rewrite | null {
   if (!opts.hasFactory || opts.env.FACTORY_SLOT_ACTIVE) return null;
 
-  const simples = splitIntoCommands(command);
+  const simples = commandsOf(command);
   if (simples.some(takesOwnSlot)) return null;
 
   if (!simples.some((simple) => testRunner(simple) !== null)) return null;
@@ -317,15 +384,15 @@ function runDir(simple: string[], dir: string, env: Record<string, string | unde
 }
 
 /**
- * Where the first test run in `body` that takes no slot of its own executes, with its runner; null when
- * every test run takes its own. A slot run nested in the wrapper reuses its slot, so wrapping a mix is safe.
+ * Where the first run in `body` that takes no slot of its own executes, with its runner; null when
+ * every run takes its own. A slot run nested in the wrapper reuses its slot, so wrapping a mix is safe.
  */
 function needsSlot(body: string, dir: string, env: Record<string, string | undefined>): { dir: string; runner: string } | null {
-  for (const simple of splitIntoCommands(body)) {
-    const runner = testRunner(simple);
-    if (runner === null) continue;
+  for (const simple of commandsOf(body)) {
+    const run = testRun(simple);
+    if (!run) continue;
     const target = runDir(simple, dir, env);
-    if (!existsSync(target) || !projectHasSlot(target)) return { dir: target, runner };
+    if (run.raw || !existsSync(target) || !projectHasSlot(target)) return { dir: target, runner: run.runner };
   }
   return null;
 }
@@ -356,7 +423,7 @@ const COMPOUND_WORDS = new Set(["if", "then", "else", "elif", "fi", "for", "whil
 const STATE_WORDS = new Set(["set", "shopt", "source", ".", "unset", "alias", "declare", "local", "typeset", "read", "shift", "trap", "umask", "ulimit", "eval", "pushd", "popd"]);
 /** Does the segment hold a command made only of variable assignments (`PORT=4000`, `A="x y"`, `V=$(cmd)`)? Those are not exported. */
 function hasBareAssignment(text: string): boolean {
-  return splitIntoCommands(text).some((tokens) => tokens.length > 0 && tokens.every((t) => /^[A-Za-z_][A-Za-z0-9_]*=/.test(t)));
+  return commandsOf(text).some((tokens) => tokens.length > 0 && tokens.every((t) => /^[A-Za-z_][A-Za-z0-9_]*=/.test(t)));
 }
 
 /**
