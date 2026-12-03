@@ -373,15 +373,14 @@ step_pkg-caches() {
     elif [ "$kb" -le $((BUN_MAX_GB * 1024 * 1024)) ]; then
       parts+="bun cache $((kb / 1024)) MB under cap, "
     else
-      # bun refuses `pm cache rm` outside a project, so run it from a scratch one.
-      local scratch
-      if scratch=$(mktemp -d) && echo '{}' > "$scratch/package.json" \
-        && (cd "$scratch" && with_timeout "$TOOL_TIMEOUT" bun pm cache rm >/dev/null 2>&1); then
-        parts+="bun cache cleared ($((kb / 1024)) MB), "
+      # `bun pm cache rm` empties the cache and then fails deleting the directory itself (ENOENT on
+      # getdirentries64, reproduced 2026-12-03), so the step read a finished sweep as FAILED. The cache is
+      # plain regenerable files, and rm -rf tolerates an entry that vanishes mid-delete, as the npm branch does.
+      if rm -rf -- "$bun_dir"; then
+        parts+="bun cache removed ($((kb / 1024)) MB), "
       else
-        parts+="bun cache rm FAILED, "; rc=1
+        parts+="bun cache removal FAILED, "; rc=1
       fi
-      [ -z "${scratch:-}" ] || rm -rf "$scratch"
     fi
   fi
 

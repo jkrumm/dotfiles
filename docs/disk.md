@@ -30,7 +30,7 @@ Caps are ceilings set above what each path measures today. `system_gib` (34) is 
 | `~/.local/state/agent-workflows` | agent-workflows | 8 | history | the owner: no sweep step yet (opencode, review-jobs, artifacts) |
 | `~/.local/state/basalt-upgrade-rehearsal` | basalt-ui | 8 | build | the owner: rehearsal trees and tarballs from the upgrade; no sweep step |
 | `~/.npm` | dotfiles | 5 | cache | sweep: pkg-caches (_cacache over 3 GB; _npx installs over 7 days old) |
-| `~/.bun` | dotfiles | 6 | cache | sweep: pkg-caches (bun install cache over 5 GB, bun pm cache rm) |
+| `~/.bun` | dotfiles | 6 | cache | sweep: pkg-caches (bun install cache over 5 GB, removed with rm -rf) |
 | `~/tmp` | dotfiles | 8 | cache | the owner's scratch |
 | `~/IuRoot` | dotfiles | 46 | data | the owner (.archive, clones) |
 | `/opt/homebrew` | dotfiles | 30 | data | sweep: pkg-caches; Postgres data ~15 |

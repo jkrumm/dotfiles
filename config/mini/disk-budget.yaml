@@ -37,7 +37,7 @@ rows:
   - { path: ~/.local/state/agent-workflows, owner: agent-workflows, cap_gib: 8, class: history, enforced_by: "the owner: no sweep step yet (opencode, review-jobs, artifacts)" }
   - { path: ~/.local/state/basalt-upgrade-rehearsal, owner: basalt-ui, cap_gib: 8, class: build, enforced_by: "the owner: rehearsal trees and tarballs from the upgrade; no sweep step" }
   - { path: ~/.npm, owner: dotfiles, cap_gib: 5, class: cache, enforced_by: "sweep: pkg-caches (_cacache over 3 GB; _npx installs over 7 days old)" }
-  - { path: ~/.bun, owner: dotfiles, cap_gib: 6, class: cache, enforced_by: "sweep: pkg-caches (bun install cache over 5 GB, bun pm cache rm)" }
+  - { path: ~/.bun, owner: dotfiles, cap_gib: 6, class: cache, enforced_by: "sweep: pkg-caches (bun install cache over 5 GB, removed with rm -rf)" }
   - { path: ~/tmp, owner: dotfiles, cap_gib: 8, class: cache, enforced_by: "the owner's scratch" }
   - { path: ~/IuRoot, owner: dotfiles, cap_gib: 46, class: data, enforced_by: "the owner (.archive, clones)" }
   - { path: /opt/homebrew, owner: dotfiles, cap_gib: 30, class: data, enforced_by: "sweep: pkg-caches; Postgres data ~15" }

@@ -493,4 +493,12 @@ old 10 "$HOME/.npm/_npx/old-install/f" "$HOME/.npm/_npx/old-install"
 out8=$(PATH=/usr/bin:/bin /bin/bash "$HERE/disk-sweep.sh" pkg-caches 2>&1); rc8=$?
 check "pkg-caches: npx install over 7 days old removed, fresh one kept, exit 0" sh -c '[ "$1" -eq 0 ] && [ ! -e "$2/.npm/_npx/old-install" ] && [ -e "$2/.npm/_npx/fresh-install/f" ] && printf "%s" "$3" | grep -q "npx installs trimmed"' _ "$rc8" "$HOME" "$out8"
 
+# (g) pkg-caches bun: over the cap the cache directory goes, even when `bun pm cache rm` would fail
+# (2026-12-03: it emptied the cache, then died deleting the directory, and the step read as FAILED).
+FAKE_BUN="$TMP/fakebun"; mkdir -p "$FAKE_BUN" "$HOME/.bun/install/cache/@scope/pkg"
+echo x > "$HOME/.bun/install/cache/@scope/pkg/f"
+printf '#!/bin/sh\necho "ENOENT: No such file or directory: Could not delete cache (getdirentries64)" >&2\nexit 1\n' > "$FAKE_BUN/bun"; chmod +x "$FAKE_BUN/bun"
+out_bun=$(PATH="$FAKE_BUN:/usr/bin:/bin" DISK_SWEEP_BUN_MAX_GB=0 /bin/bash "$HERE/disk-sweep.sh" pkg-caches 2>&1); rc_bun=$?
+check "pkg-caches bun: over cap, cache dir removed, exit 0" sh -c '[ "$1" -eq 0 ] && [ ! -e "$2/.bun/install/cache" ] && printf "%s" "$3" | grep -q "bun cache removed"' _ "$rc_bun" "$HOME" "$out_bun"
+
 exit "$fail"
