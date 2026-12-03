@@ -12,7 +12,7 @@
     <string>com.jkrumm.mini-apps-idle</string>
     <string>--owner</string><string>dotfiles</string>
     <string>--every</string><string>120</string>
-    <string>--timeout</string><string>100</string>
+    <string>--timeout</string><string>600</string>
     <string>--</string>
     <string>__DOTFILES_DIR__/mini-apps/idle.ts</string>
   </array>

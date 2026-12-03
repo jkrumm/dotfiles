@@ -11,7 +11,7 @@
     <string>com.jkrumm.host-churn</string>
     <string>--owner</string><string>dotfiles</string>
     <string>--every</string><string>60</string>
-    <string>--timeout</string><string>30</string>
+    <string>--timeout</string><string>600</string>
     <string>--</string>
     <string>/bin/bash</string>
     <string>__DOTFILES_DIR__/scripts/host-churn.sh</string>

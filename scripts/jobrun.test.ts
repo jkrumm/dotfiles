@@ -278,3 +278,22 @@ describe("jobrun end to end", () => {
     expect(rows.find((x) => x.label === "contract")?.grade).toBe("ok")
   })
 })
+
+describe("dotfiles job deadlines", () => {
+  // A deadline is a hang guard (docs/background-jobs.md §Pattern, Deadline). devhost-health ends under its 300 s push
+  // interval and bounds each component itself.
+  const HANG_GUARD_S = 600
+  const SHORTER = new Set(["com.jkrumm.devhost-health"])
+  test("every jobrun plist template has a --timeout of at least 600 s", () => {
+    const root = join(import.meta.dir, "..")
+    const jobs = [...new Bun.Glob("*/*.plist.template").scanSync(root)]
+      .map((path) => ({ path, xml: readFileSync(join(root, path), "utf8") }))
+      .filter(({ xml }) => /<string>[^<]*\/jobrun<\/string>/.test(xml))
+    expect(jobs.length).toBeGreaterThan(15)
+    const short = jobs
+      .filter(({ path }) => !SHORTER.has(path.split("/")[1].replace(".plist.template", "")))
+      .filter(({ xml }) => !(Number(/<string>--timeout<\/string>\s*<string>(\d+)<\/string>/.exec(xml)?.[1]) >= HANG_GUARD_S))
+      .map(({ path }) => path)
+    expect(short).toEqual([])
+  })
+})

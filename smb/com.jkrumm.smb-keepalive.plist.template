@@ -20,7 +20,7 @@
     <string>com.jkrumm.smb-keepalive</string>
     <string>--owner</string><string>dotfiles</string>
     <string>--every</string><string>60</string>
-    <string>--timeout</string><string>300</string>
+    <string>--timeout</string><string>600</string>
     <string>--</string>
     <string>__DOTFILES_DIR__/smb/smb-keepalive.sh</string>
   </array>

@@ -58,7 +58,7 @@ Job state dir, grading and the heartbeat `jobs` component: see Pattern below.
 | Labels and plists | `com.jkrumm.<repo>-<job>` for new jobs; no renames. The plist template lives in the owner repo, installed by its `make <x>-setup` |
 | Logs | `~/Library/Logs/<label-suffix>.{log,err}`. `log-rotate.sh` derives its list from our plists' `Standard{Out,Error}Path`, so it is declared but never hand-kept |
 | Map | `architecture-check.sh` also asserts map ⊆ live. Five stale weatherorb rows pass today |
-| Deadline | Every dotfiles `jobrun` plist sets `--timeout` (heartbeat 270, brain-sync 240, ext-mirror 43200, brain-web-refresh 600, brain-backup 1800, log-rotate 840, ...): a hung job otherwise makes launchd skip every later run silently. Other repos' pushers without one are listed in `docs/architecture.md` §Watchers |
+| Deadline | Every dotfiles `jobrun` plist sets `--timeout`: a hung job otherwise makes launchd skip every later run silently. It is a hang guard of at least 600 s, never a time budget: a job with no `ProcessType` runs at priority 20 below the agents' 31 (`docs/mini-registry.md` §Process type), so under load a 3 s run passed a 30 s deadline and a 6 s run a 100 s one (2026-12-03). `scripts/jobrun.test.ts` holds the floor; the one exception is devhost-health (270, under its 300 s push interval). Other repos' pushers without one are listed in `docs/architecture.md` §Watchers |
 | Step rc | A job with steps exits non-zero when any step fails. `jobrun` can't see inside a script that swallows errors; that bug belongs to the owner repo (hermes-backup, modelpick-refresh) |
 
 ## Canary

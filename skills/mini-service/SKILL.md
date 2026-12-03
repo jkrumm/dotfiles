@@ -23,7 +23,7 @@ Tier is `on-demand` unless the entry's `note` says who reaches it and why it mus
 
 | Kind | Files |
 |-|-|
-| Schedule | a plist template in the owner repo running `jobrun <label> --owner <repo> --every <s> --timeout <s> -- <cmd>`, label `com.jkrumm.<repo>-<job>`; a `make <x>-setup` target that installs and loads it (copy `~/SourceRoot/linewatch/collector/*.plist.template` and its target); log under `~/Library/Logs` |
+| Schedule | a plist template in the owner repo running `jobrun <label> --owner <repo> --every <s> --timeout <s> -- <cmd>`, label `com.jkrumm.<repo>-<job>`; `--timeout` is a hang guard of 600 s or more, because the job runs below the agents' priority and takes many times as long under load; a `make <x>-setup` target that installs and loads it (copy `~/SourceRoot/linewatch/collector/*.plist.template` and its target); log under `~/Library/Logs` |
 | Native service | a launch script (secrets through secrets-run, dependency check that exits non-zero, e.g. `pg_isready`), an installed release directory, a plist with `KeepAlive`, a port on 127.0.0.1, a door: `<name>.test { reverse_proxy localhost:PORT }` in `config/Caddyfile`, then `make caddy-tailnet`; start/stop/status as make targets |
 | Compose project | `restart: "no"` (core: `unless-stopped`), `mem_limit` and a healthcheck on every service, ports `127.0.0.1:HOST:CONTAINER`, named volumes, no `container_name` clash across repos, make targets for up and down per service (the registry's `start`/`stop` act on one service); the project runs in the default VM |
 | Database | a role and a database in `config/postgres/cluster.yaml`, then `make pg-plan` and `make pg-apply` |
