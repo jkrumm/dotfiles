@@ -2587,7 +2587,7 @@ clean:
 	@brew cleanup && echo "    ✓ brew cache"
 	@find $(HOME)/.npm -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null; echo "    ✓ npm cache ($$(du -sh $(HOME)/.npm 2>/dev/null | cut -f1 || echo 0) freed)"
 	@rm -rf $(HOME)/Library/pnpm/store && echo "    ✓ pnpm store"
-	@bun pm cache rm 2>/dev/null && echo "    ✓ bun cache"
+	@rm -rf $(HOME)/.bun/install/cache && echo "    ✓ bun cache"
 	@echo ""
 
 LAUNCHAGENTS  := $(HOME)/Library/LaunchAgents
