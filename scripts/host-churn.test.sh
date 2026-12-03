@@ -28,7 +28,15 @@ case "$*" in
              if [ "$n" -eq 0 ]; then echo "10:00.00"; else echo "10:30.00"; fi ;;
 esac
 STUB
-chmod +x "$TMP/top" "$TMP/ps"
+mkdir -p "$TMP/bin"
+cat > "$TMP/bin/pgrep" <<'STUB'
+#!/bin/sh
+# fseventsd is pid 4242; no claude process runs (pgrep exits 1 on no match, as the real one does)
+[ "$2" = fseventsd ] && { echo 4242; exit 0; }
+exit 1
+STUB
+chmod +x "$TMP/top" "$TMP/ps" "$TMP/bin/pgrep"
+export PATH="$TMP/bin:$PATH"
 export HOST_CHURN_LOG="$TMP/log.tsv" HOST_CHURN_STATE="$TMP/prev" TOP_BIN="$TMP/top" PS_BIN="$TMP/ps"
 
 out=$(bash "$HERE/host-churn.sh" sample 2>&1); rc=$?
@@ -38,12 +46,10 @@ check "row carries the second top sample's system share" bash -c "printf '%s' '$
 check "row names the busiest process with its parent" bash -c "printf '%s' '$row' | grep -q 'fseventsd(101<-fakeparent)=80.0;'"
 check "first row has no fseventsd delta" bash -c "printf '%s' '$row' | cut -f6 | grep -qx -- '-'"
 
-# a second sample needs a real fseventsd to read a delta from; the stub ps only answers for the pid pgrep finds
-if pgrep -x fseventsd >/dev/null; then
-  sleep 1
-  bash "$HERE/host-churn.sh" sample >/dev/null 2>&1
-  check "second row has an fseventsd delta in cores" bash -c "tail -n 1 '$TMP/log.tsv' | cut -f6 | grep -Eq '^[0-9]+\\.[0-9]+$'"
-fi
+check "...and zero claude processes is a row, not an abort" bash -c "tail -n 1 '$TMP/log.tsv' | cut -f7 | grep -qx 0"
+sleep 1
+bash "$HERE/host-churn.sh" sample >/dev/null 2>&1
+check "second row has an fseventsd delta in cores" bash -c "tail -n 1 '$TMP/log.tsv' | cut -f6 | grep -Eq '^[0-9]+\\.[0-9]+$'"
 
 # report: rows older than the window are left out, the rest are averaged
 now=$(date -u +%Y-%m-%dT%H:%M:%SZ)

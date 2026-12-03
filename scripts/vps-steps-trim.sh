@@ -8,7 +8,7 @@
 #
 # WHAT. Only what regrows by itself: ~/factory-steps/.cache/bun, the install cache. The slot copies are the factory's: a step
 # expects its checkout where it left it, so a trim of those is the factory's rule (a signal went to software-factory), not this
-# script's. It does nothing while a bun process runs (a step installing) and never touches anything below 75 %.
+# script's. It does nothing while a bun process runs on the VPS (a step installing: the steps run bun on the host, a live one was seen there at 81 %) and never touches anything below 75 %.
 #
 # HOW. One ssh to the VPS (Tailscale SSH, keyless, headless-safe) running the trim as a script on stdin; the decision is made on
 # the VPS, from its own df. Overrides (tests): SSH_BIN VPS_HOST VPS_TRIM_PCT.

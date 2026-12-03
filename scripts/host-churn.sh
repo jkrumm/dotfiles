@@ -56,7 +56,7 @@ sample() {
     fi
     echo "$now $fs_pid $fs_secs" >"$STATE"
   fi
-  claude=$(pgrep -x claude | wc -l | tr -d ' ')
+  claude=$({ pgrep -x claude || true; } | wc -l | tr -d ' ')
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$ts" "${load:-?}" "${sys:-?}" "${user:-?}" "${idle:-?}" "$cores" "$claude" "$rows" >>"$LOG"
   # Bounded: a day of one-minute rows is 1 440; keep fourteen days.
   if [ "$(wc -l <"$LOG")" -gt "$MAX_ROWS" ]; then

@@ -151,7 +151,7 @@ stop_mediaanalysisd() {
 # bun installs by cloning each package out of its cache (clonefile: 43 000 files in 3 s, 0.4 to 1 s of fseventsd CPU). Across volumes
 # the clone fails and bun falls back to copying every file (29 s, 31 s of fseventsd CPU, measured 2026-12-03 on basalt-ui's 571
 # packages). The cache, $TMPDIR (a pack consumer's install) and ~/SourceRoot (a worktree's) must be one APFS volume, and a clone
-# between them must work: the check clones one cached file into each.
+# between them must work: the check compares the three device numbers and clones one cached file into $TMPDIR.
 check_bun_clone() {
   local cache tmp root d_cache d_tmp d_root sample probe bad=""
   cache="${BUN_INSTALL_CACHE_DIR:-${HOST_WASTE_BUN_CACHE:-$HOME/.bun/install/cache}}"
