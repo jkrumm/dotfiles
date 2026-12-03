@@ -193,8 +193,8 @@ iris.test {
 	reverse_proxy localhost:7730
 }
 
-# home — the home hub service on the mini
-hub.test {
+# johome — the home hub service on the mini (the home app, renamed JoHome; registry row johome in the home repo)
+johome.test {
 	import local
 	reverse_proxy localhost:7745
 }
