@@ -152,6 +152,30 @@ opencode links for exactly this; run it when `oc` looks unconfigured.
 
 **v2 schema (2026-10-14).** `opencode.json` uses the v2 keys (`providers` with `package`/`settings`, model `cost.cache.read`, variants as an array, `agents.title`). The `providers` block is hand-maintained against `agw routes`. `iu-anthropic` (Haiku 5.5, native `/anthropic` leg) appends `/v1` to the `IU_ANTHROPIC_BASE` that `_oc_env` exports.
 
+## Prompt cache (gpt-6.2-sol, 2026-12-03)
+
+OpenCode 2.0.32 sends its system prompt (~59K characters, ~15K tokens: the harness prompt, the Code Mode catalog, the `instructions` rules, AGENTS.md) as the Responses `instructions` field. **The upstream never caches that field for `gpt-6.2-sol`.** Measured on the gateway (`/openai/v1/responses`, one captured OpenCode body replayed with `curl`, salted per variant so nothing was warm):
+
+| Body variant, gpt-6.2-sol | Turn 1 cached / write | Turn 2 cached |
+|-|-|-|
+| as OpenCode sends it (`instructions` + 11 tools, 17.3K tokens) | 0 / 2,426 | 2,426 (the tool block only) |
+| same, with `store: true`, or without `prompt_cache_key` | tool block only | 2,426 |
+| no tools, 14.9K-token `instructions` | 0 / 0 | 0 |
+| system text as a `developer` or `system` input item, no `instructions` | 0 / 17,282 | 17,282 |
+
+The two bodies OpenCode sent for Sol and Terra were byte-identical apart from the `# Your Model` name lines (same keys and order, `store: false`, `include: [reasoning.encrypted_content]`, `prompt_cache_key` = the session id, same 11 tools, 59,187 vs 59,191 characters of `instructions`); `gpt-6.1-terra` caches all 17,271 tokens on turn 2. The other ids (`gpt-6.1-sol`, `gpt-6-sol`, `gpt-5.6-terra`, `gpt-6-luna`) cache `instructions` in full, so this is the 6.2 Sol deployment, not our provider block: `prompt_cache_key`, `store` and the provider settings change nothing, and Chat Completions is no way out (the upstream refuses function tools with a reasoning effort there). Its ledger rows also carry a plain model id (`gpt-6.2-sol`) where the others carry `global.openai.<id>`, a different backend.
+
+Before the fix, `lead-4451-1` and the probe both billed the whole system prompt on every message. `plugins/sol-cache.js` (linked by `make setup`) is the workaround: for the ids in its `MODELS` set the `context` hook empties `system` and puts the same text, joined as OpenCode joins it, in a leading system message, which the route sends as a `developer` input item. The hook's changes are per request and not stored in the session. After it, one `oc-lead` session through the gateway, two shell-tool turns each (ledger rows, `input_tokens` is the uncached part):
+
+| Message | Uncached input | Cache read |
+|-|-|-|
+| turn 1, first message | 17,278 | 0 |
+| turn 1, after the tool result | 33 | 17,275 |
+| turn 2, first message | 30 | 17,305 |
+| turn 2, after the tool result | 33 | 17,332 |
+
+Re-check when the upstream changes: replay a captured body with and without `instructions` as above; when `cached_tokens` on turn 2 covers the instructions, delete the id from `MODELS`. Compaction and `session.generate` requests keep `instructions` (rare, short sessions). A new plugin file needs `opencode service restart` for the shared service (§plugin API); `--standalone` leads load it at start.
+
 ## A factory lead
 
 A factory lead may run on OpenCode on an open model through the gateway; every other agent session stays on the
