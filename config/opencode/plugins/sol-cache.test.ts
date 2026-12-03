@@ -13,7 +13,7 @@ const request = (model: unknown) => ({
 describe("sol-cache", () => {
   test("registers on the context hook", async () => {
     const hooks: Record<string, unknown> = {};
-    await plugin.setup({ session: { hook: (name: string, cb: unknown) => void (hooks[name] = cb) } } as never);
+    await plugin.setup({ session: { hook: async (name: string, cb: unknown) => void (hooks[name] = cb) } } as never);
     expect(Object.keys(hooks)).toEqual(["context"]);
     expect(hooks.context).toBe(moveSystemIntoMessages);
   });

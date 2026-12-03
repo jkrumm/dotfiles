@@ -22,7 +22,7 @@ export function moveSystemIntoMessages(event) {
 
 export default {
   id: "sol-cache",
-  setup(ctx) {
-    ctx.session.hook("context", moveSystemIntoMessages);
+  async setup(ctx) {
+    await ctx.session.hook("context", moveSystemIntoMessages);
   },
 };
