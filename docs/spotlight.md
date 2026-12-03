@@ -71,7 +71,7 @@ The event volume is the other factor: in a 3-minute window 3 272 files under `~/
 a whole tree (a branch switch, a formatter or a generator run), which is agents' ordinary work. Each event is delivered to every
 client watching a parent directory.
 
-Is anything worth doing? No. The three levers are all poor: (1) stopping clients means stopping the agents' file watching;
+Is anything worth doing? No. (2026-12-03, Issue 4595: measured again at load 60, and still no: `docs/remote-dev.md` §File churn has the figures for a `no_log` file, a separate volume and the install backends.) The three levers are all poor: (1) stopping clients means stopping the agents' file watching;
 (2) a `.fseventsd/no_log` file at the volume root stops the on-disk event history, is root-only, and would not reduce the live
 delivery that drives the CPU; its gain could not be measured here; (3) the hourly `com.jkrumm.fseventsd-watch` restart already
 exists for the leak case. At load 10 it costs 9-15 % of a core; the 40 % peaks come with the load, not before it. To look again

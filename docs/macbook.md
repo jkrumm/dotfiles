@@ -97,6 +97,20 @@ The MacBook as a test runner for the software factory: while eligible it stays a
 within a minute, and that control is not worked around. A VM that does not start notifies (after 2 min, at most once a day).
 Logs: `~/Library/Logs/runner-mode{,-colima}.log`.
 
+### File churn on the MacBook
+
+Issue 4595. The steps VM mounts `~/.factory-steps` (bare repos, slot copies, bun cache) from macOS, so a step's installs and deletes inside the VM are macOS file events, handled by the MacBook's `fseventsd` beside the owner's work. `make runner-mode-setup` now installs the same recorder as the mini (`make host-churn-setup`, `make host-churn MINUTES=60` reads it; the measurements and the figures are in `docs/remote-dev.md` §File churn) and ends with `make steps-host-check` (read-only, WARN only):
+
+| Check | Reads | 2026-12-03 |
+|-|-|-|
+| Spotlight | `mdutil -s` of the volume that holds `~/.factory-steps` | off (Data volume: `Indexing disabled`). A folder-level marker does not hold (`docs/spotlight.md`: `.metadata_never_index` is ignored, a `*.noindex` name is honoured but the folder's name is the factory's), so the volume's setting is what counts; turning it on again is an owner step (`sudo mdutil -i off`), the MDM empties sudoers |
+| Steps VM disk | `df` in the VM | 7 % of 19 GB (`colima` profile `steps`, 100 GiB disk file); WARN over 80 % with the `fstrim` command |
+| Folder size | `du` | info: 4.0 GB basalt-ui slot copy, 122 MB bare repo |
+
+**What does not fit here.** A separate APFS volume or `no_log` does not lower `fseventsd`'s work (measured), the owner's sudo is wiped by the MDM, and his media and metadata agents (`photoanalysisd`, `mediaanalysisd`, `mds`) are left alone: they read 0 to 1 % idle. **Inside the VM** bun installs with `hardlink` (Linux's default; clonefile is a macOS call), which the measure puts at 11 s of `fseventsd` CPU for a 43 000-file install against 0.4 s by clone, and every file of it is a host event over the mount. The cure is slot copies and cache on the VM's own disk, which is the factory's layout (a signal went to software-factory); `~/.factory-steps` stays what it mounts today.
+
+Measured idle 2026-12-03 12:00 CET: `fseventsd` 0.0 %, `mds` 1.1 %, no step running. The during-a-step figure is read from the recorder (`make host-churn MINUTES=60` on the MacBook) the first hour a step runs.
+
 ### Status contract (schema 2)
 
 `runner-mode status --json` is read by software-factory (the step host probe, with `--probe`, which records `factoryLastSeen`)

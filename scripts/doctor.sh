@@ -608,12 +608,12 @@ section_storage() {
   elif [ "$(printf '%s' "$out" | jq '.mirror.available')" = true ]; then ok "storage mirror" "finished $(printf '%s' "$out" | jq '(.mirror.age_seconds / 3600) | floor') h ago"; fi
 }
 
-# Host waste (docs/host-waste.md), the mini's only: orphaned sleeps, tailscaled CPU over 10 s, Photos analysis, sshd sessions.
+# Host waste (docs/host-waste.md), the mini's only: orphaned sleeps, tailscaled CPU over 10 s, Photos analysis, sshd sessions, bun's clone path.
 # Each is a yellow WARN (exit 2 from the check), never a failure: the causes are other jobs' work, not this repo's change.
 section_host_waste() {
   hdr "Host waste (make host-waste-check)"
   local c out rc
-  for c in orphan-sleeps tailscaled mediaanalysisd sshd-sessions; do
+  for c in orphan-sleeps tailscaled mediaanalysisd sshd-sessions bun-clone; do
     rc=0; out=$(bash "$DOTFILES_DIR/scripts/host-waste-check.sh" "$c" 2>&1) || rc=$?
     case "$rc" in
       0) ok "waste $c" "$out" ;;

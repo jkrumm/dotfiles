@@ -982,6 +982,50 @@ The mini has no monitor in use; its display is 1920 x 1080 at 120 Hz and never s
   during a session, and `pmset -g log | rg 'screensharingd\) (Created|Released) PreventSystemSleep'`
   for when one ran.
 
+## File churn
+
+Issue 4595. On 2026-12-03 at 10:22Z the mini ran at load 41 with 57 % system CPU and 4 % idle while the factory granted one test slot: `fseventsd` at 69 %, two `rm -rf` at 70 % and more (a pack consumer's install under `$TMPDIR`, a `node_modules`), `photoanalysisd` 17 %, `mds` 7 %. The recorder, the measurements and the changes are here; each change is beside its make target.
+
+**The recorder.** `make host-churn MINUTES=60` reads `~/Library/Logs/host-churn.tsv`, one row a minute from `com.jkrumm.host-churn` (`make host-churn-setup`, in `make setup` on the mini and in `runner-mode-setup` on the MacBook): load, system/user/idle CPU, `fseventsd` cores, the number of `claude` processes, the six busiest processes with their parents.
+
+| | Window | Rows | Leads | System CPU | `fseventsd` | Busiest |
+|-|-|-|-|-|-|-|
+| **Before** (2026-12-03 11:03 to 11:12Z, the first three rows include this issue's own backend tests) | 9 min | 11 | 32 `claude` | 38.8 % mean, peak 52.2 % | 0.45 cores mean, peak 0.82 | bun, kernel_task, node, `fseventsd`, rm |
+| **After** | read `make host-churn MINUTES=60` once the change has run an hour with 10 or more leads | | | | | |
+
+### What was measured (mini, load 40 to 60, 33 `claude` processes)
+
+| Question | Result | Verdict |
+|-|-|-|
+| Does a volume with `.fseventsd/no_log` cost `fseventsd` less? | 30 000 files written and deleted (60 000 events): 3.7 to 7.5 s of `fseventsd` CPU on the Data volume, 4.2 to 8.2 s on an APFS image volume with `no_log`, also after a remount. The volume kept writing its log pages (90 files) with `no_log` present. | no gain; nothing built |
+| Does a separate volume help? | Same figures. `diskutil apfs addVolume` works without sudo, but the mount is root-owned with a root-only `.fseventsd`, and `diskutil mount -mountOptions noowners` waits for an authorization nobody answers (it never returned; killed). A disk image attaches unprivileged and `noowners`, and gains nothing. | no gain; nothing built |
+| Move `$TMPDIR` to such a volume? | It would also break the install: bun clones from its cache, and `clonefile` does not cross volumes (below). | not done |
+| bun backend, 571 packages, 42 881 entries (basalt-ui), warm cache | `clonefile` (the macOS default): install 0.35 to 1.06 s of `fseventsd` CPU, 2.7 to 3.6 s wall. `hardlink`: 11.4 s, 29.5 s wall. `copyfile`: 31.2 s, 28.9 s wall. | `clonefile` is already the default and 11 to 90 times cheaper |
+| Deleting that `node_modules` | 3.7 to 4.8 s of `fseventsd` CPU (clonefile tree), 8.0 s (hardlink), 11.4 s (copyfile), about 100 µs per unlinked file | the dominant cost; one event per file, whichever volume |
+
+So `fseventsd` costs about 60 to 120 µs of CPU per file operation wherever the file lives, and the only lever is fewer operations: the install by clone (one event per package directory), and not deleting trees. Deleting is the caller's: basalt-ui's `pack-consumers.sh` (Issue 4594, not this issue's) and the slot rules (software-factory).
+
+### What changed
+
+| Change | Make target | Figure |
+|-|-|-|
+| Recorder of the churn | `make host-churn-setup` (`make setup`) | the table above |
+| `photoanalysisd` disabled and SIGSTOPped like `mediaanalysisd` (17 % of a core at load 41) | `make photos-analysis-off` (`make setup`); job `com.jkrumm.photos-analysis-stop` | `docs/host-waste.md` |
+| bun's cache, `$TMPDIR` and `~/SourceRoot` must be one volume, and a clone must work between them, or installs fall back to copying (10 to 90 times the file events); a doctor WARN line | `make host-waste-check` (`bun-clone`, in `make doctor`) | passes today: one device, a clone works |
+| The VPS's bun step cache is emptied when its disk is over 75 % and no bun runs | `make vps-steps-trim` (`vps-steps-trim-setup`, hourly) | VPS disk 81 % (137 of 178 GB); the cache is 1.5 GB of it |
+
+The VPS disk is mostly the factory's slot copies, 12 GB of basalt-ui, 5.2 GB of software-factory and 2.4 GB of argo under `~/factory-steps`: those are the factory's, so the trim leaves them and a signal went to software-factory (a trim rule for idle slot copies, and slot copies on the VM disk on the MacBook).
+
+### What could not be stopped
+
+| Process | Why |
+|-|-|
+| `fseventsd` | a system daemon of the volume's events; `no_log` and a separate volume do not reduce its work (measured above); `launchctl kickstart -k` is refused by SIP, the hourly `fseventsd-watch` restarts it for the leak case |
+| `mds`, `corespotlightd` | indexing is off on every volume (`docs/spotlight.md`); the daemons themselves are root or SIP-protected and stay at their residue (3 to 7 % of a core, `make host-cpu`) |
+| `photolibraryd` | the sync Download Originals needs |
+
+**Rollback.** `make host-churn-teardown`, `make vps-steps-trim-teardown`; `launchctl enable gui/$(id -u)/com.apple.photoanalysisd` and `kill -CONT <pid>` for Photos analysis. No SIP, FSEvents or system-volume setting was changed.
+
 ## Verification
 
 | Command | Covers |

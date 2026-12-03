@@ -5,8 +5,9 @@
 #   host-waste-check.sh tailscaled      tailscaled's CPU as a share of one core over 10 s, with the bytes it moved
 #   host-waste-check.sh mediaanalysisd  Photos analysis stays disabled and stopped (docs/host-waste.md §mediaanalysisd)
 #   host-waste-check.sh sshd-sessions   sshd-session processes (two per login); a pile means peers that never closed
-#   host-waste-check.sh fix-mediaanalysisd   disable the agent (no sudo; `make photos-analysis-off`)
-#   host-waste-check.sh stop-mediaanalysisd   SIGSTOP the running daemon (the `com.jkrumm.photos-analysis-stop` job, every 5 minutes)
+#   host-waste-check.sh bun-clone       bun's cache, $TMPDIR and ~/SourceRoot on one volume, so installs clone (docs/remote-dev.md §File churn)
+#   host-waste-check.sh fix-mediaanalysisd   disable the Photos analysis agents (no sudo; `make photos-analysis-off`)
+#   host-waste-check.sh stop-mediaanalysisd   SIGSTOP the running analysis daemons (the `com.jkrumm.photos-analysis-stop` job, every 5 minutes)
 #   host-waste-check.sh cpu [SECS]     the host-service daemons' CPU over SECS (default 300) as cores, the table `make host-cpu` prints
 #
 # Exit 0 = fine, 2 = WARN (the line says what and how to fix). Nothing here fails: `make doctor` shows a WARN and stays green.
@@ -26,6 +27,10 @@ TAILSCALED_WINDOW="${TAILSCALED_WINDOW:-10}"
 SLEEP_BIN="${HOST_WASTE_SLEEP_BIN:-/bin/sleep}"
 SSHD_SESSIONS_MAX="${SSHD_SESSIONS_MAX:-20}"     # sshd-session processes (a login is two)
 AGENT=com.apple.mediaanalysisd
+# Issue 4595: photoanalysisd (the coordinator) read 17 % of a core at load 41 and nothing on the host uses what it produces.
+# Disabled first, so the mediaanalysisd line stays the last word of the output.
+OTHER_AGENTS="com.apple.photoanalysisd"
+STAT_BIN="${STAT_BIN:-/usr/bin/stat}"
 
 check_orphan_sleeps() {
   local out n
@@ -98,6 +103,11 @@ check_sshd_sessions() {
 # The supported stop: launchd's own disable switch for the one user-domain agent. It needs no sudo and survives a reboot;
 # System Integrity Protection refuses `bootout` of an Apple agent, so a running daemon ends at its next exit or login.
 fix_mediaanalysisd() {
+  local a
+  for a in $OTHER_AGENTS; do
+    "$LAUNCHCTL_BIN" disable "gui/$(id -u)/$a" || { echo "launchctl disable $a failed"; return 1; }
+    echo "$a disabled (undo: launchctl enable gui/$(id -u)/$a)"
+  done
   "$LAUNCHCTL_BIN" disable "gui/$(id -u)/$AGENT" || { echo "launchctl disable $AGENT failed"; return 1; }
   echo "$AGENT disabled (undo: launchctl enable gui/$(id -u)/$AGENT)"
 }
@@ -131,14 +141,41 @@ cmd_cpu() {
 # until the restart ends it. Its XPC callers (photoanalysisd, Photos) just wait; nothing on the host reads the analysis.
 stop_mediaanalysisd() {
   local pids stopped=0 pid
-  pids=$("$PS_BIN" -Ao pid=,stat=,comm= | awk '$2 !~ /^T/ && $3 ~ /\/mediaanalysisd$/ { print $1 }')
+  pids=$("$PS_BIN" -Ao pid=,stat=,comm= | awk '$2 !~ /^T/ && $3 ~ /\/(mediaanalysisd|photoanalysisd)$/ { print $1 }')
   for pid in $pids; do
     "$KILL_BIN" -STOP "$pid" 2>/dev/null && stopped=$((stopped + 1))
   done
   echo "mediaanalysisd: stopped $stopped process(es) (resume: kill -CONT <pid>; the next restart ends it)"
 }
 
+# bun installs by cloning each package out of its cache (clonefile: 43 000 files in 3 s, 0.4 to 1 s of fseventsd CPU). Across volumes
+# the clone fails and bun falls back to copying every file (29 s, 31 s of fseventsd CPU, measured 2026-12-03 on basalt-ui's 571
+# packages). The cache, $TMPDIR (a pack consumer's install) and ~/SourceRoot (a worktree's) must be one APFS volume, and a clone
+# between them must work: the check clones one cached file into each.
+check_bun_clone() {
+  local cache tmp root d_cache d_tmp d_root sample probe bad=""
+  cache="${BUN_INSTALL_CACHE_DIR:-${HOST_WASTE_BUN_CACHE:-$HOME/.bun/install/cache}}"
+  tmp="${HOST_WASTE_TMP:-${TMPDIR:-/tmp}}"
+  root="${HOST_WASTE_ROOT:-$HOME/SourceRoot}"
+  if [ ! -d "$cache" ]; then echo "bun cache $cache does not exist yet (nothing to clone from)"; return 0; fi
+  d_cache=$("$STAT_BIN" -f %d "$cache"); d_tmp=$("$STAT_BIN" -f %d "$tmp"); d_root=$("$STAT_BIN" -f %d "$root")
+  [ "$d_cache" = "$d_tmp" ] || bad="$bad TMPDIR"
+  [ "$d_cache" = "$d_root" ] || bad="$bad SourceRoot"
+  sample=$(find "$cache" -maxdepth 3 -type f -size -64k 2>/dev/null | head -1)
+  if [ -n "$sample" ]; then
+    probe="$tmp/.host-churn-clone-probe.$$"
+    cp -c "$sample" "$probe" 2>/dev/null || bad="$bad clone-to-TMPDIR"
+    rm -f "$probe"
+  fi
+  if [ -n "$bad" ]; then
+    echo "bun's cache and:$bad are not one volume or cannot be cloned between: installs fall back from clonefile to copying every file, 10 to 30 times the file events (docs/remote-dev.md §File churn)"
+    return 2
+  fi
+  echo "bun cache, TMPDIR and SourceRoot share one volume and clone between them"
+}
+
 case "${1:-}" in
+  bun-clone) check_bun_clone ;;
   stop-mediaanalysisd) stop_mediaanalysisd ;;
   cpu)cmd_cpu "${2:-300}" ;;
   orphan-sleeps) check_orphan_sleeps ;;
@@ -146,5 +183,5 @@ case "${1:-}" in
   mediaanalysisd) check_mediaanalysisd ;;
   sshd-sessions) check_sshd_sessions ;;
   fix-mediaanalysisd) fix_mediaanalysisd ;;
-  *) echo "usage: host-waste-check.sh orphan-sleeps|tailscaled|mediaanalysisd|sshd-sessions|fix-mediaanalysisd|cpu [SECS]" >&2; exit 64 ;;
+  *) echo "usage: host-waste-check.sh orphan-sleeps|tailscaled|mediaanalysisd|sshd-sessions|bun-clone|fix-mediaanalysisd|cpu [SECS]" >&2; exit 64 ;;
 esac

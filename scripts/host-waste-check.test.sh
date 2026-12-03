@@ -123,6 +123,25 @@ printf ' 4003 T /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versio
 out=$(env STUB_SCENARIO=calm PS_BIN="$TMP/ps" KILL_BIN="$TMP/kill" bash "$HERE/host-waste-check.sh" stop-mediaanalysisd 2>&1); rc=$?
 check "an already stopped daemon is left alone" test ! -e "$TMP/kill.log"
 
+echo "stop: photoanalysisd goes with it"
+printf ' 4001 Ss /System/Library/PrivateFrameworks/PhotoAnalysis.framework/Versions/A/Support/photoanalysisd\n 4002 S /x/photolibraryd\n' > "$TMP/calm/pid-stat-comm.txt"
+rm -f "$TMP/kill.log"
+out=$(env STUB_SCENARIO=calm PS_BIN="$TMP/ps" KILL_BIN="$TMP/kill" bash "$HERE/host-waste-check.sh" stop-mediaanalysisd 2>&1); rc=$?
+check "SIGSTOP on photoanalysisd, not on photolibraryd (the sync Download Originals needs)" test "$(cat "$TMP/kill.log")" = "-STOP 4001"
+
+echo "bun-clone"
+mkdir -p "$TMP/bunc/cache/a" "$TMP/bunc/tmp" "$TMP/bunc/root"
+printf 'x' > "$TMP/bunc/cache/a/f"
+printf '#!/bin/sh\nshift 2\ncase "$1" in */tmp) echo 9 ;; *) echo 7 ;; esac\n' > "$TMP/stat-split"
+chmod +x "$TMP/stat-split"
+out=$(env HOST_WASTE_BUN_CACHE="$TMP/bunc/cache" HOST_WASTE_TMP="$TMP/bunc/tmp" HOST_WASTE_ROOT="$TMP/bunc/root" bash "$HERE/host-waste-check.sh" bun-clone 2>&1); rc=$?
+check "one volume and a working clone: exit 0" rc_is 0
+out=$(env STAT_BIN="$TMP/stat-split" HOST_WASTE_BUN_CACHE="$TMP/bunc/cache" HOST_WASTE_TMP="$TMP/bunc/tmp" HOST_WASTE_ROOT="$TMP/bunc/root" bash "$HERE/host-waste-check.sh" bun-clone 2>&1); rc=$?
+check "TMPDIR on another volume: WARN (2)" rc_is 2
+check "...names TMPDIR" has "TMPDIR"
+out=$(env HOST_WASTE_BUN_CACHE="$TMP/bunc/none" bash "$HERE/host-waste-check.sh" bun-clone 2>&1); rc=$?
+check "no cache yet: exit 0" rc_is 0
+
 echo "cpu"
 printf ' 10 1:00.00 /usr/sbin/mediaanalysisd\n 11 0:10.00 /x/tailscaled\n 12 5:00.00 /usr/bin/other\n' > "$TMP/calm/pcpu-1.txt"
 printf ' 10 1:30.00 /usr/sbin/mediaanalysisd\n 11 0:25.00 /x/tailscaled\n 12 6:00.00 /usr/bin/other\n 13 0:15.00 /usr/sbin/mediaanalysisd\n' > "$TMP/calm/pcpu-2.txt"

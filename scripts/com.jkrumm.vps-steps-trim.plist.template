@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.jkrumm.vps-steps-trim</string>
+  <!-- Frees the VPS's step caches (bun's install cache under ~/factory-steps) when its disk is over 75 %: one ssh, the decision is
+       made on the VPS. docs/remote-dev.md §File churn. -->
+  <key>ProgramArguments</key>
+  <array>
+    <string>__HOME__/.local/bin/jobrun</string>
+    <string>com.jkrumm.vps-steps-trim</string>
+    <string>--owner</string><string>dotfiles</string>
+    <string>--every</string><string>3600</string>
+    <string>--timeout</string><string>120</string>
+    <string>--</string>
+    <string>/bin/bash</string>
+    <string>__DOTFILES_DIR__/scripts/vps-steps-trim.sh</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>__HOME__/.local/bin:__HOME__/.bun/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <key>StartInterval</key><integer>3600</integer>
+  <key>RunAtLoad</key><false/>
+  <key>StandardOutPath</key><string>__HOME__/Library/Logs/vps-steps-trim.log</string>
+  <key>StandardErrorPath</key><string>__HOME__/Library/Logs/vps-steps-trim.log</string>
+</dict>
+</plist>

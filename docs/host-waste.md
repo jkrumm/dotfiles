@@ -45,7 +45,7 @@ and a stopped process is still alive, so launchd has nothing to respawn and its 
 installs the job; the doctor line reads a stopped daemon as `disabled and stopped` and WARNs when the agent is enabled again or a daemon runs
 unstopped. Undo: `launchctl enable gui/$(id -u)/com.apple.mediaanalysisd`, remove the job's plist, `kill -CONT <pid>`. No night window: the analysis has no consumer, so bounding it would only spend the CPU later.
 
-Not disabled: `photoanalysisd` (0 % CPU, the coordinator) and `photolibraryd` (the sync Download Originals needs).
+Issue 4595: `photoanalysisd`, the coordinator, read 17 % of a core at load 41 (2026-12-03), so `make photos-analysis-off` disables it too and the 5-minute job SIGSTOPs it the same way (it is on-demand: launchd starts it for an XPC caller). Not disabled: `photolibraryd` (the sync Download Originals needs).
 
 ## tailscaled
 

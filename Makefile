@@ -160,6 +160,8 @@ setup:
 	@$(MAKE) --no-print-directory doctor-signals-setup
 	@$(MAKE) --no-print-directory browser-reap-setup
 	@$(MAKE) --no-print-directory photos-analysis-off
+	@$(MAKE) --no-print-directory host-churn-setup
+	@$(MAKE) --no-print-directory vps-steps-trim-setup
 	@$(MAKE) --no-print-directory ext-mirror-setup
 	@$(MAKE) --no-print-directory shared-chrome-setup
 	@$(MAKE) --no-print-directory smb-keepalive-setup
@@ -900,7 +902,7 @@ _setup-git-headless:
 # runs every suite and lists all the failures. A suite joins CHECK_SLOW when it runs past ~30 s; every one is hermetic
 # (its own mktemp dir), which is what makes the parallel lane and the early stop safe. A later section adds its suite
 # with `CHECK_SERIAL += <target>`.
-CHECK_SERIAL := mini-registry-lint context-load-check cli-refs-check architecture-check-test colima-mounts-test colima-network-test colima-dns-test colima-mounts-check-test secrets-lint hooks-test swapout-rate-test backup-1password-test opbackup-seed-test brain-backup-test brew-service-test pg-process-type-test launchd-restarts-test agent-refresh-test caddy-registry-test caddy-tailnet-test tailscale-serve-test rd-test log-rotate-test doctor-test fseventsd-watch-test sudoers-test spotlight-test disk-sweep-test disk-budget-test doctor-signals-test hc-reap-test browser-reap-test claude-project-mcp-test herdr-glance-sync-test claude-account-sync-test herdr-app-keys-test kuma-door-test lenses-test archify-test tcc-check-test herdr-core-test bun-bin-test planned-restart-test host-waste-test github-config-test secrets-rotate-test secrets-seed-test secrets-reseal-request-test op-service-account-test opbackup-auto-test agent-note-test paper-link-test macbook-sync-test authorized-keys-sync-test deploy-guard-test colima-socket-test volume-gate-test cargo-target-seed-test check-run-test
+CHECK_SERIAL := mini-registry-lint context-load-check cli-refs-check architecture-check-test colima-mounts-test colima-network-test colima-dns-test colima-mounts-check-test secrets-lint hooks-test swapout-rate-test backup-1password-test opbackup-seed-test brain-backup-test brew-service-test pg-process-type-test launchd-restarts-test agent-refresh-test caddy-registry-test caddy-tailnet-test tailscale-serve-test rd-test log-rotate-test doctor-test fseventsd-watch-test sudoers-test spotlight-test disk-sweep-test disk-budget-test doctor-signals-test hc-reap-test browser-reap-test claude-project-mcp-test herdr-glance-sync-test claude-account-sync-test herdr-app-keys-test kuma-door-test lenses-test archify-test tcc-check-test herdr-core-test bun-bin-test planned-restart-test host-waste-test host-churn-test vps-steps-trim-test steps-host-check-test github-config-test secrets-rotate-test secrets-seed-test secrets-reseal-request-test op-service-account-test opbackup-auto-test agent-note-test paper-link-test macbook-sync-test authorized-keys-sync-test deploy-guard-test colima-socket-test volume-gate-test cargo-target-seed-test check-run-test
 CHECK_SLOW := devhost-heartbeat-test claude-launcher-test ext-mirror-test smb-keepalive-test jobs-test iumac-gate-test brew-upgrade-test storage-status-test human-queue-test drift-check-test
 # GNU make's idiom for "was -k given": the single-letter flags are the first word of MAKEFLAGS.
 CHECK_KEEP_GOING = $(findstring k,$(firstword -$(MAKEFLAGS)))
@@ -1164,7 +1166,9 @@ runner-mode-setup: ## MacBook only: link runner-mode and load its agent (skipped
 	$(MAKE) --no-print-directory _link SRC="$(DOTFILES_DIR)/scripts/runner-mode.sh" DST="$(HOME)/.local/bin/runner-mode" || exit 1; \
 	$(MAKE) --no-print-directory _render-plists PLISTS="$(RUNNER_MODE_LABEL)" || exit 1; \
 	bash "$(DOTFILES_DIR)/scripts/agent-refresh.sh" "$(RUNNER_MODE_LABEL)" \
-		"$(DOTFILES_DIR)/scripts/runner-mode.sh"
+		"$(DOTFILES_DIR)/scripts/runner-mode.sh" || exit 1; \
+	$(MAKE) --no-print-directory host-churn-setup || exit 1; \
+	$(MAKE) --no-print-directory steps-host-check
 runner-mode-teardown: ## MacBook only: unload the agent, remove the link and stop the steps VM
 	@PLIST="$(LAUNCHAGENTS)/$(RUNNER_MODE_LABEL).plist"; \
 	launchctl unload "$$PLIST" 2>/dev/null || true; \
@@ -3262,7 +3266,7 @@ spotlight-test:
 # sshd sessions. `make doctor` shows each as a WARN line; nothing fails. `photos-analysis-off` is the one standing fix and runs in `make setup`.
 .PHONY: host-waste-check host-waste-test photos-analysis-off host-cpu
 host-waste-check: ## The dev host's waste checks, one line each (orphaned sleeps, tailscaled CPU, Photos analysis, sshd sessions); a WARN never fails
-	@for c in orphan-sleeps tailscaled mediaanalysisd sshd-sessions; do bash $(DOTFILES_DIR)/scripts/host-waste-check.sh $$c || true; done
+	@for c in orphan-sleeps tailscaled mediaanalysisd sshd-sessions bun-clone; do bash $(DOTFILES_DIR)/scripts/host-waste-check.sh $$c || true; done
 host-waste-test:
 	@shellcheck -S warning $(DOTFILES_DIR)/scripts/host-waste-check.sh $(DOTFILES_DIR)/scripts/host-waste-check.test.sh
 	@/bin/bash $(DOTFILES_DIR)/scripts/host-waste-check.test.sh
@@ -3275,6 +3279,51 @@ photos-analysis-off: ## Dev host: keep Photos analysis (mediaanalysisd) off; the
 	echo "    ↳ every 5 min → SIGSTOP on a running mediaanalysisd (the disable only applies at the next login); log: ~/Library/Logs/photos-analysis-stop.log"
 host-cpu: ## The host daemons' CPU in cores over SECS (default 300): Photos analysis, Spotlight, XProtect, syspolicyd, tailscaled, rclone, kernel_task
 	@bash $(DOTFILES_DIR)/scripts/host-waste-check.sh cpu $(SECS)
+
+# The file-churn recorder (issue 4595, docs/remote-dev.md §File churn): one row a minute of system CPU share, fseventsd and the
+# busiest processes with their parents, so a change to the churn has a before and an after from the host's own rows.
+.PHONY: host-churn host-churn-setup host-churn-teardown host-churn-test
+host-churn: ## System CPU share, fseventsd cores and the busiest processes over the last MINUTES (default 60) of the recorder's rows
+	@bash $(DOTFILES_DIR)/scripts/host-churn.sh report $(MINUTES)
+host-churn-setup: ## Dev host and MacBook: install the one-row-a-minute churn recorder (LaunchAgent com.jkrumm.host-churn)
+	@mkdir -p "$(LAUNCHAGENTS)" "$(HOME)/Library/Logs"
+	@$(MAKE) --no-print-directory _render-plists PLISTS="com.jkrumm.host-churn" PLIST_DIR="$(DOTFILES_DIR)/scripts"
+	@echo "    ↳ every 60 s → a row in ~/Library/Logs/host-churn.tsv; read it with make host-churn MINUTES=60"
+host-churn-teardown:
+	@PLIST="$(LAUNCHAGENTS)/com.jkrumm.host-churn.plist"; \
+	launchctl unload "$$PLIST" 2>/dev/null || true; \
+	rm -f "$$PLIST" "$(JOBRUN_STATE_DIR)/com.jkrumm.host-churn.json"; \
+	echo "  ✓ host-churn torn down (unloaded, plist and jobrun state removed; the log stays)"
+host-churn-test:
+	@shellcheck -S warning $(DOTFILES_DIR)/scripts/host-churn.sh $(DOTFILES_DIR)/scripts/host-churn.test.sh
+	@/bin/bash $(DOTFILES_DIR)/scripts/host-churn.test.sh
+
+# The VPS's step caches (issue 4595): its disk read 81 %. The mini trims bun's install cache there over ssh when the disk is over 75 %.
+.PHONY: vps-steps-trim vps-steps-trim-setup vps-steps-trim-teardown vps-steps-trim-test
+vps-steps-trim: ## Trim the VPS's step caches now if its disk is over 75 % (ARGS=--dry-run says what it would remove)
+	@bash $(DOTFILES_DIR)/scripts/vps-steps-trim.sh $(ARGS)
+vps-steps-trim-setup: ## Dev host: install the hourly job that trims the VPS's step caches over 75 % disk
+	@BACKEND=$$(tr -d '[:space:]' < "$(HOME)/.config/secrets/backend" 2>/dev/null || echo ""); \
+	if [ "$$BACKEND" != "cache" ]; then echo "    · not the dev host (backend=$$${BACKEND:-unset}) — vps-steps-trim skipped"; exit 0; fi; \
+	mkdir -p "$(LAUNCHAGENTS)" "$(HOME)/Library/Logs"; \
+	$(MAKE) --no-print-directory _render-plists PLISTS="com.jkrumm.vps-steps-trim" PLIST_DIR="$(DOTFILES_DIR)/scripts" || exit 1; \
+	echo "    ↳ hourly → ~/factory-steps/.cache/bun on the VPS is emptied when its disk is over 75 % and no bun runs; log: ~/Library/Logs/vps-steps-trim.log"
+vps-steps-trim-teardown:
+	@PLIST="$(LAUNCHAGENTS)/com.jkrumm.vps-steps-trim.plist"; \
+	launchctl unload "$$PLIST" 2>/dev/null || true; \
+	rm -f "$$PLIST" "$(JOBRUN_STATE_DIR)/com.jkrumm.vps-steps-trim.json"; \
+	echo "  ✓ vps-steps-trim torn down (unloaded, plist and jobrun state removed)"
+vps-steps-trim-test:
+	@shellcheck -S warning $(DOTFILES_DIR)/scripts/vps-steps-trim.sh $(DOTFILES_DIR)/scripts/vps-steps-trim.test.sh
+	@/bin/bash $(DOTFILES_DIR)/scripts/vps-steps-trim.test.sh
+
+# The MacBook's steps folder and VM disk (issue 4595): read-only, run by runner-mode-setup, WARN lines never fail.
+.PHONY: steps-host-check steps-host-check-test
+steps-host-check: ## MacBook: Spotlight off on the volume of ~/.factory-steps, the steps VM's disk, the folder's size (WARN only)
+	@for c in indexing vm-disk folder; do bash $(DOTFILES_DIR)/scripts/steps-host-check.sh $$c || true; done
+steps-host-check-test:
+	@shellcheck -S warning $(DOTFILES_DIR)/scripts/steps-host-check.sh $(DOTFILES_DIR)/scripts/steps-host-check.test.sh
+	@/bin/bash $(DOTFILES_DIR)/scripts/steps-host-check.test.sh
 
 # kern.maxvnodes trial (issue 1059): the vnode table sat at its ceiling (263168 of 263168) on the dev host, so every new
 # file open recycled a vnode and the kernel burned CPU in class `system`. A root LaunchDaemon sets MAXVNODES (2x the
