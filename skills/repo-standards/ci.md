@@ -41,13 +41,18 @@ that carries the tree of a green pull request head) and jobs a change cannot aff
 9. **Caches.** Key a dependency or build cache on the lockfile. A pull request run reads master's cache and saves none; a
    master run saves (iris `.github/actions/apple`). An image build reads and writes the layer cache (rollhook `ci.yml`,
    `cache-from: type=gha`). Before adding a cache, sum the checkout, install and cache steps of a run: under a tenth of
-   its runner-minutes, leave it, since restoring and saving a cache costs time too.
+   its runner-minutes, leave it, since restoring and saving a cache costs time too. Cache `~/.cache/ms-playwright` by
+   Playwright version and install the browser only on a miss, without `--with-deps`: an apt step took 6 min 40 s on one
+   free-planning-poker shard (commit `6b8d0c0`).
 10. **Tiers: the local tier selects, CI proves.** When the gate takes minutes or needs a browser or Xcode, split it:
     `checks: { fast: make check-fast, full: make check, ci: true }`. The fast tier runs only what the branch's changes
     reach (agent-workflows `packages/testing/src/fast-tier.ts`, basalt-ui `scripts/matrix-select.ts` over the import graph,
     shutterflow `make check-changed`). CI stays the full gate, because it is the one run behind that selection; in CI skip
     whole areas a change cannot touch (rule 7), not single tests. A docs-only lane saves little: such changes were 5 to 15
-    percent of merged pull requests where counted.
+    percent of merged pull requests where counted. For a Bun unit tier use `bun test --parallel=4 --timeout=30000`: each
+    file has a fresh global and writes only to its own temporary directory. Four workers share the host with other leads;
+    use the timeout flag because Bun 1.4.2 ignores `[test] timeout` in bunfig.toml. Free-planning-poker fell from 53 s to
+    24 s (65 files, loaded mini); basalt-server from 105–119 s to 36–38 s (45 files, coverage on).
 11. **Steps off the mini.** The mini is the host Issues queue for, so every step that needs no Mac, secret or mini service
     gets `steps.<name>.remote: true`; the schema page "steps" says what the step image holds. Green on `ubuntu-latest` is
     not the proof, the step image is. Whether a project's steps may leave the mini is the owner's admission.
@@ -60,3 +65,11 @@ that carries the tree of a green pull request head) and jobs a change cannot aff
 
 Copy the smallest proven one and change the commands: iris `.github/workflows/check.yml` for a Bun service,
 walkingpad-mac `.github/workflows/ci.yml` for a Mac app, free-planning-poker `ci.yml` for a monorepo with lanes and shards.
+
+Copy these Makefile macros, passing the step name as `$(1)`. They stay copies because `node_modules` cannot be included
+before install:
+
+```make
+slot = $(if $(shell command -v factory 2>/dev/null),factory slot run --name "<repo> $(1)" --,)
+JUNIT = $(if $(FACTORY_JUNIT_DIR),--reporter=junit --reporter-outfile=$(FACTORY_JUNIT_DIR)/$(1).xml)
+```
