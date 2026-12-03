@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   effectiveCwd,
+  isDirectory,
   inspectDockerCommand,
   longRunningInWorktree,
   makeInvocation,
@@ -153,6 +154,17 @@ describe("heredoc bodies are data, not commands", () => {
 
   test("parsing resumes after the heredoc terminator", () => {
     expect(shouldBlock("cat <<'EOF'\nhello\nEOF\ndocker compose up")).toBe(true);
+  });
+});
+
+describe("a make -C whose directory is a substitution", () => {
+  // The deploy recipe of a factory lead. A `$(...)` in a word becomes a NUL placeholder, so the directory
+  // is not a path; spawning `test -d` with it threw, and the hook exited 1 (OpenCode denies on that).
+  const recipe = 'make -B -C "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")" deploy';
+
+  test("is not a directory, and the guard lets the recipe through", () => {
+    expect(isDirectory(`${import.meta.dir}/\0`)).toBe(false);
+    expect(longRunningInWorktree(recipe, import.meta.dir, true)).toBeNull();
   });
 });
 

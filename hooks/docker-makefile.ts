@@ -867,6 +867,9 @@ export function expandPath(target: string, base: string): string {
 }
 
 export function isDirectory(path: string): boolean {
+  // A `$(...)` in a word leaves a NUL placeholder (splitWithContext), which is no path. spawnSync throws on it and
+  // the hook dies, and OpenCode blocks a call whose hook crashes.
+  if (path.includes("\0")) return false;
   const result = Bun.spawnSync(["test", "-d", path], { stdout: "pipe", stderr: "pipe" });
   return result.exitCode === 0;
 }
