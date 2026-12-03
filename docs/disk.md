@@ -18,7 +18,7 @@ Caps are ceilings set above what each path measures today. `system_gib` (34) is 
 | `~/SourceRoot/basalt-ui` | basalt-ui | 18 | build | sweep: worktrees |
 | `~/SourceRoot/argo` | argo | 10 | build | sweep: worktrees |
 | `~/SourceRoot/iris` | iris | 6 | build | sweep: worktrees |
-| `~/SourceRoot/free-planning-poker` | free-planning-poker | 7 | build | sweep: worktrees (node_modules and target of a closed Issue; its source copy stays) |
+| `~/SourceRoot/free-planning-poker` | free-planning-poker | 10 | build | sweep: worktrees (node_modules, target and .venv of a closed Issue; its source copy stays); each live lead holds ~1.5 GiB of node_modules beside the main checkout's ~4 GiB |
 | `~/.iris` | iris | 6 | build | the owner: release-hooks worktrees under release-src (one per hook); no sweep step yet |
 | `~/.colima` | dotfiles | 60 | cache | sweep: docker, colima-trim; named volumes are data |
 | `~/Library` | dotfiles | 70 | cache | sweep: sim-runtimes, simulators, lima-cache; app state |
@@ -27,11 +27,11 @@ Caps are ceilings set above what each path measures today. `system_gib` (34) is 
 | `~/.hermes` | hermes-agent | 10 | data | the app |
 | `~/.local/share/factory` | software-factory | 7 | history | the factory (archive, spikes) |
 | `~/.local/share/teamchat` | dotfiles | 9 | history | the owner: retired Teamchat backups (2026-11-24), delete when nothing needs them |
-| `~/.local/state/agent-workflows` | agent-workflows | 8 | history | the owner: no sweep step yet (opencode, review-jobs, artifacts) |
+| `~/.local/state/agent-workflows` | agent-workflows | 7 | history | the owner: no sweep step yet (opencode, review-jobs, artifacts) |
 | `~/.local/state/basalt-upgrade-rehearsal` | basalt-ui | 8 | build | the owner: rehearsal trees and tarballs from the upgrade; no sweep step |
 | `~/.npm` | dotfiles | 5 | cache | sweep: pkg-caches (_cacache over 3 GB; _npx installs over 7 days old) |
 | `~/.bun` | dotfiles | 6 | cache | sweep: pkg-caches (bun install cache over 5 GB, removed with rm -rf) |
-| `~/tmp` | dotfiles | 8 | cache | the owner's scratch |
+| `~/tmp` | dotfiles | 6 | cache | the owner's scratch |
 | `~/IuRoot` | dotfiles | 46 | data | the owner (.archive, clones) |
 | `/opt/homebrew` | dotfiles | 30 | data | sweep: pkg-caches; Postgres data ~15 |
 | `/private/var` | dotfiles | 50 | cache | sweep: tmpdir, bun-tmp, node-cache; log-rotate |
@@ -64,7 +64,7 @@ Classes: `data` is state to keep, `cache` regenerates, `build` is build output a
 | `bun-tmp` | bun's abandoned extraction dirs in `$TMPDIR` (`.<hex>-<n>.<name>`) over an hour old that nothing holds open. bun 1.4.2 leaves one per warm install of a local tarball (Issue 3993: ~67 GiB in 29 h) |
 | `pkg-caches` | uv prune (forced when a `uv run` holds the lock), `brew cleanup -s`, npm over 3 GB, npx installs (`~/.npm/_npx`) over 7 days old, bun over 5 GB |
 | `lima-cache`, `sim-runtimes`, `simulators` | Lima IPSWs a day old; all but the newest simulator runtime per platform, and the devices they orphaned |
-| `worktrees` | `target/` and `node_modules/` of a closed Issue's factory worktree (source stays) |
+| `worktrees` | `target/`, `node_modules/` and `.venv/` of a closed Issue's factory worktree (source stays) |
 | `incremental` | cargo's `incremental` caches under a main checkout's `target/` under `~/SourceRoot` (any `incremental` dir up to three levels deep: `debug/`, `release/`, `<triple>/debug/`), when nothing in one changed in 2 h; deps and check output stay |
 | `seeds`, `scratch` | cargo seeds a day old except the current key's and the newest; `~/cache` dirs of closed Issues, idle ones over 14 days, sccache over 5 GB |
 | `docker` | build cache over 5 GB, dangling and unused images over 48 h, anonymous volumes. Named volumes are only listed |

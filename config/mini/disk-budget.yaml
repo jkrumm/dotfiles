@@ -25,7 +25,7 @@ rows:
   - { path: ~/SourceRoot/basalt-ui, owner: basalt-ui, cap_gib: 18, class: build, enforced_by: "sweep: worktrees" }
   - { path: ~/SourceRoot/argo, owner: argo, cap_gib: 10, class: build, enforced_by: "sweep: worktrees" }
   - { path: ~/SourceRoot/iris, owner: iris, cap_gib: 6, class: build, enforced_by: "sweep: worktrees" }
-  - { path: ~/SourceRoot/free-planning-poker, owner: free-planning-poker, cap_gib: 7, class: build, enforced_by: "sweep: worktrees (node_modules and target of a closed Issue; its source copy stays)" }
+  - { path: ~/SourceRoot/free-planning-poker, owner: free-planning-poker, cap_gib: 10, class: build, enforced_by: "sweep: worktrees (node_modules, target and .venv of a closed Issue; its source copy stays); each live lead holds ~1.5 GiB of node_modules beside the main checkout's ~4 GiB" }
   - { path: ~/.iris, owner: iris, cap_gib: 6, class: build, enforced_by: "the owner: release-hooks worktrees under release-src (one per hook); no sweep step yet" }
   - { path: ~/.colima, owner: dotfiles, cap_gib: 60, class: cache, enforced_by: "sweep: docker, colima-trim; named volumes are data" }
   - { path: ~/Library, owner: dotfiles, cap_gib: 70, class: cache, enforced_by: "sweep: sim-runtimes, simulators, lima-cache; app state" }
@@ -34,11 +34,11 @@ rows:
   - { path: ~/.hermes, owner: hermes-agent, cap_gib: 10, class: data, enforced_by: "the app" }
   - { path: ~/.local/share/factory, owner: software-factory, cap_gib: 7, class: history, enforced_by: "the factory (archive, spikes)" }
   - { path: ~/.local/share/teamchat, owner: dotfiles, cap_gib: 9, class: history, enforced_by: "the owner: retired Teamchat backups (2026-11-24), delete when nothing needs them" }
-  - { path: ~/.local/state/agent-workflows, owner: agent-workflows, cap_gib: 8, class: history, enforced_by: "the owner: no sweep step yet (opencode, review-jobs, artifacts)" }
+  - { path: ~/.local/state/agent-workflows, owner: agent-workflows, cap_gib: 7, class: history, enforced_by: "the owner: no sweep step yet (opencode, review-jobs, artifacts)" }
   - { path: ~/.local/state/basalt-upgrade-rehearsal, owner: basalt-ui, cap_gib: 8, class: build, enforced_by: "the owner: rehearsal trees and tarballs from the upgrade; no sweep step" }
   - { path: ~/.npm, owner: dotfiles, cap_gib: 5, class: cache, enforced_by: "sweep: pkg-caches (_cacache over 3 GB; _npx installs over 7 days old)" }
   - { path: ~/.bun, owner: dotfiles, cap_gib: 6, class: cache, enforced_by: "sweep: pkg-caches (bun install cache over 5 GB, removed with rm -rf)" }
-  - { path: ~/tmp, owner: dotfiles, cap_gib: 8, class: cache, enforced_by: "the owner's scratch" }
+  - { path: ~/tmp, owner: dotfiles, cap_gib: 6, class: cache, enforced_by: "the owner's scratch" }
   - { path: ~/IuRoot, owner: dotfiles, cap_gib: 46, class: data, enforced_by: "the owner (.archive, clones)" }
   - { path: /opt/homebrew, owner: dotfiles, cap_gib: 30, class: data, enforced_by: "sweep: pkg-caches; Postgres data ~15" }
   - { path: /private/var, owner: dotfiles, cap_gib: 50, class: cache, enforced_by: "sweep: tmpdir, bun-tmp, node-cache; log-rotate" }
