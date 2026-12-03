@@ -5,7 +5,7 @@ description: Build a new Bun and Elysia server, bring an existing one onto basal
 
 # Backend standard
 
-The standard is code: `~/SourceRoot/basalt-server` holds the packages (`packages/server`, `packages/basalt-config`) and the reference app (`apps/reference`). `packages/server/AGENTS.md` says how to use each part; this page says when and in what order. Read that file before the first step, and `MIGRATING.md` at the repo root for the order a server adopts the package in (it is not in the npm package: read it in the checkout). Never restate either in a server's own docs.
+The standard is code: `~/SourceRoot/basalt-server` holds the packages (`packages/server`, `packages/basalt-config`) and the reference app (`apps/reference`). This page says when and in what order; the package's AGENTS.md says how to use each part. A server that has `basalt-server` installed reads `node_modules/basalt-server/AGENTS.md` (the installed version's) before the first step: the checkout's `packages/server/AGENTS.md` may be ahead of it. Only a new server, with no install yet, reads the checkout's file. `MIGRATING.md` at the checkout root gives the order a server adopts the package in (it is not in the npm package: read it in the checkout). Never restate either in a server's own docs.
 
 ## A. A new server
 
@@ -23,7 +23,7 @@ Nothing is scaffolded or copied by a tool: you read the reference app and write 
 One server per Issue, one commit for what doctor flags (bootstrap call, drain, `GIT_SHA`, process smoke, preset). The first two servers the plan names are email-gateway and linewatch. A server's own `AGENTS.md` gets one line saying it is on the package, no more.
 
 1. Run doctor first. It exits 2 until `basalt-server` is in the server's `package.json`. For a read-only look in a checkout that lacks the package, copy the tree with `git archive HEAD`, add `"basalt-server": "<exact version>"` to the copy and run `bun ~/SourceRoot/basalt-server/packages/server/src/cli.ts doctor <dir>`. Never edit the real server for a dry run.
-2. Read each finding against the table in the package AGENTS.md, `## Doctor`, and fix in the order of `MIGRATING.md`: boot order, drain, Elysia parts, lint preset, test kit, doctor in `make check`, coverage floor, pin.
+2. Read each finding against the table in `node_modules/basalt-server/AGENTS.md`, `## Doctor`, and fix in the order of `MIGRATING.md`: boot order, drain, Elysia parts, lint preset, test kit, doctor in `make check`, coverage floor, pin.
 3. A second process in the repo (a collector, a worker) is not the server: doctor still flags its own signal handling as `local-signals`. Allow the rule with the folder named in the reason, and leave that process alone.
 4. A server still on Elysia 1 gets a `pin` finding. The pin moves only through procedure C. Until then allow `pin` with the reason "Elysia 2 move pending"; never take the candidate inside the adoption commit.
 5. If the change needs the package to change (a preset, a tool pin, an export, a missing part), run `make consumer-check REPO=<name>` in `~/SourceRoot/basalt-server` before relying on the change (`PKG=<dir>` for a workspace server). It builds a scratch worktree of the server's last fetched `origin/HEAD`: push or merge the server's change first, or it checks the old tree. It needs the PostgreSQL 16+ server binaries and is not part of CI.
