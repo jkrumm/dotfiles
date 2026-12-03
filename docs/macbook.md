@@ -90,7 +90,7 @@ The MacBook as a test runner for the software factory: while eligible it stays a
 | lid closed and undocked | nothing holds the Mac: it sleeps; `blocked`, 0 slots, the VM stays for the reopen |
 | not eligible | releases `caffeinate`; the VM stops once it runs no container, after 30 min at the latest |
 
-**Slots:** 4 after 10 min without input, 2 while the Mac is in use (also docked with the lid closed), 0 unless the state is `serving`.
+**Slots:** 5 after 10 min without input, 3 while the Mac is in use (raised 2026-12-03 from 4 and 2: the steps VM has 8 CPUs and 16 GiB, the heaviest step peaks at about 5 GiB) (also docked with the lid closed), 0 unless the state is `serving`.
 
 **No root.** A closed lid keeps the Mac awake only where macOS does so itself: docked (`ioreg`'s
 `AppleClamshellCausesSleep = No`). Do not add a sudo rule for `pmset -a disablesleep`: the MDM empties `/etc/sudoers.d`

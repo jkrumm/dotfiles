@@ -28,8 +28,8 @@ VM_DISK_GIB=100
 SOCKET="unix://$HOME/.colima/$PROFILE/docker.sock"
 
 IDLE_SECONDS_FULL=600   # input idle this long = nobody is using it
-SLOTS_IDLE=4
-SLOTS_IN_USE=2
+SLOTS_IDLE=5
+SLOTS_IN_USE=3
 HOME_GRACE=60           # an unreadable gateway keeps the last home answer this long
 DRAIN_MAX=1800          # the VM stops this long after becoming ineligible, containers or not
 VM_RETRY=300            # pause after a failed VM start
