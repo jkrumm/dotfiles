@@ -90,7 +90,7 @@ Workflow facts per repo:
 |-|-|
 | `homelab-private` | Self-contained. Never reference its services, hostnames or details from any other repo, doc or commit. |
 | `hermes-agent` | `HERMES_SKILLS` in its Makefile is the source of truth for skill domains. |
-| `basalt-ui` | Mantine v9 + TanStack Charts (`@tanstack/charts`) since 2.0; visx in 1.x (NPM). No Tailwind. Always its own commit. |
+| `basalt-ui` | 3.x (latest): Tailwind 4 + Base UI parts, `--basalt-*` tokens, TanStack Charts. 2.x: Mantine v9, `--vx-*` (deprecated on npm). Always its own commit. |
 | `brain` | `wiki/` = agentic knowledge (strict lint); PARA `Projects`/`Areas` = human surface; use `/brain`. |
 | `modelpick` | Source of truth for model-choice rationale. |
 
@@ -169,24 +169,7 @@ at `https://apps.mini.jkrumm.com`. Detail: `docs/remote-dev.md` §Dev-server doo
 
 ## basalt-ui consumers
 
-Mantine, not Tailwind; canonical reference `argo/apps/dashboard`. Primitives come
-from themed `@mantine/core`; basalt-ui adds shell, dashboard, charts, data,
-content, agent-chat, forms, notifications. Colour via basalt tokens (`--vx-*` on 2.x, `--basalt-*` from 3.0)
-(`basalt-ui/tokens` → `VX.*` on 2.x, `BASALT.*` from 3.0, + `alpha()`), never raw hex. `BasaltProvider`
-hard-requires `@tanstack/react-query` at build time. After editing basalt-ui:
-`bun run build` before testing consumers.
-
-```ts
-// vite.config.ts — optimizeDeps.include for @mantine/*, resolve.dedupe,
-// define['process.env.NODE_ENV'] (basalt bans import.meta.env)
-import { basaltViteConfig } from 'basalt-ui/vite'
-
-// main.tsx — CSS layer order is load-bearing
-import '@mantine/core/styles.layer.css'  // the .layer.css variant, NOT styles.css
-// ...other @mantine/*/styles.layer.css
-import 'basalt-ui/styles.css'            // declares @layer mantine, basalt
-// then: <BasaltProvider theme={createBasaltTheme()} defaultColorScheme="dark">
-```
+New and ported apps use 3.x: `bun add basalt-ui`, then `./node_modules/.bin/basalt-ui init --profile <tokens|site|bridge|parts|app>` and the `doctor` loop until every check passes. The guidance is what `init` places in the app (the `basalt-app`, `basalt-design`, `basalt-charts` and `basalt-site` skills, the `basalt-*` rules, the AGENTS block), not this page; run `basalt-ui sync` and `doctor` after every bump. Reference 3.x apps: `home/apps/hub/web`, `free-planning-poker`. A 2.x app (Mantine v9, `BasaltProvider`, `--vx-*`) stays on 2.x until its port (`basalt-app` § migrate); never mix the two in one app. A gap goes upstream as `factory issue new --repo basalt-ui` with a repro, and a waiver that blames basalt-ui names that Issue. After editing basalt-ui itself: `bun run build` before testing a consumer against it.
 
 ## Launchers
 
