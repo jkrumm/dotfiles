@@ -51,12 +51,14 @@ Recovery (MUST run locally — age is not installed on homelab):
   # 1. Fetch file from homelab:
   rsync -az homelab:~/backups/1password/<file>.json.age .
 
-  # 2a. Decrypt via op CLI (use item ID — avoids name-ambiguity if duplicates exist):
-  op read "op://Private/362mxq2lw7s7jvly2lk6ozrb5e/PRIVATE_KEY" \\
+  # 2a. Decrypt via op CLI (use item ID — avoids name-ambiguity if duplicates exist).
+  #     Backups from 2026-12-04 on are post-quantum (backup-age-key-pq):
+  op read "op://Private/2zee5ri7gooag6w6gy7wsjl2o4/PRIVATE_KEY" \\
     | age -d -i - -o backup.json <file>.json.age
+  #     Older ones need the classical key: op://Private/362mxq2lw7s7jvly2lk6ozrb5e/PRIVATE_KEY
 
-  # 2b. Decrypt via paper key (same result — both methods verified identical output):
-  echo "AGE-SECRET-KEY-..." | age -d -i - -o backup.json <file>.json.age
+  # 2b. Decrypt via paper key (same result):
+  echo "AGE-SECRET-KEY-PQ-..." | age -d -i - -o backup.json <file>.json.age
 
   # 3. Browse:
   cat backup.json | python3 -m json.tool | less
@@ -64,7 +66,10 @@ Recovery (MUST run locally — age is not installed on homelab):
 Pre-requisites:
   - 1Password desktop app installed + CLI enabled
   - age: brew install age
-  - age keypair: private in op://Private/backup-age-key/PRIVATE_KEY (item 362mxq2l) + paper
+  - age >= 1.3 (post-quantum recipients)
+  - age keypair: private in op://Private/backup-age-key-pq/PRIVATE_KEY (item 2zee5ri7) + paper;
+    public in scripts/backup-1password.recipient. The classical backup-age-key (item 362mxq2l)
+    stays until the last pre-2026-12-04 backup is pruned
   - Uptime Kuma push URL in op://homelab/config/1PASSWORD_BACKUP_PUSH_URL
   - Remote dir: ssh homelab "mkdir -p ~/backups/1password"
 
@@ -79,7 +84,9 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date
 from pathlib import Path
 
-RECIPIENT = "age1eg6cypgrjv48urgvmxe9wua9d8a7x9e6jxt6w2phcfg46gxzpqdq9f3jke"  # public key — not a secret
+# Post-quantum age recipient (mlkem768x25519, ~2 KB), a public key, not a secret.
+# Read as a file path at encrypt time: `age -R` keeps 2 KB off argv and fails on a missing file.
+RECIPIENT_FILE = Path(__file__).resolve().with_name("backup-1password.recipient")
 OP_ACCOUNT = ["--account", "tkrumm"]
 
 REMOTE_HOST = os.environ.get("OPBACKUP_REMOTE_HOST", "homelab")
@@ -233,7 +240,7 @@ def main():
     os.close(fd)
     try:
         subprocess.run(
-            ["age", "--encrypt", "--recipient", RECIPIENT, "-o", tmp_path],
+            ["age", "--encrypt", "--recipients-file", str(RECIPIENT_FILE), "-o", tmp_path],
             input=json_bytes, check=True
         )
         # rsync to homelab, then prove the remote file is the whole thing
