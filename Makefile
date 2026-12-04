@@ -903,7 +903,7 @@ _setup-git-headless:
 # runs every suite and lists all the failures. A suite joins CHECK_SLOW when it runs past ~30 s; every one is hermetic
 # (its own mktemp dir), which is what makes the parallel lane and the early stop safe. A later section adds its suite
 # with `CHECK_SERIAL += <target>`.
-CHECK_SERIAL := mini-registry-lint context-load-check cli-refs-check architecture-check-test colima-mounts-test colima-network-test colima-dns-test colima-mounts-check-test secrets-lint hooks-test swapout-rate-test backup-1password-test opbackup-seed-test brain-backup-test brew-service-test pg-process-type-test launchd-restarts-test agent-refresh-test caddy-registry-test caddy-tailnet-test tailscale-serve-test rd-test log-rotate-test doctor-test fseventsd-watch-test sudoers-test spotlight-test disk-sweep-test disk-budget-test doctor-signals-test hc-reap-test browser-reap-test claude-project-mcp-test herdr-glance-sync-test claude-account-sync-test herdr-app-keys-test kuma-door-test lenses-test archify-test tcc-check-test herdr-core-test bun-bin-test planned-restart-test host-waste-test host-churn-test vps-steps-trim-test steps-host-check-test github-config-test secrets-rotate-test secrets-seed-test secrets-reseal-request-test op-service-account-test opbackup-auto-test agent-note-test paper-link-test macbook-sync-test authorized-keys-sync-test deploy-guard-test colima-socket-test volume-gate-test cargo-target-seed-test check-run-test
+CHECK_SERIAL := mini-registry-lint context-load-check cli-refs-check architecture-check-test colima-mounts-test colima-network-test colima-dns-test colima-mounts-check-test secrets-lint hooks-test swapout-rate-test backup-1password-test opbackup-seed-test brain-backup-test brew-service-test pg-process-type-test launchd-restarts-test agent-refresh-test caddy-registry-test caddy-tailnet-test tailscale-serve-test rd-test log-rotate-test doctor-test fseventsd-watch-test sudoers-test spotlight-test disk-sweep-test disk-budget-test doctor-signals-test hc-reap-test browser-reap-test opencode-agents-test claude-project-mcp-test herdr-glance-sync-test claude-account-sync-test herdr-app-keys-test kuma-door-test lenses-test archify-test tcc-check-test herdr-core-test bun-bin-test planned-restart-test host-waste-test host-churn-test vps-steps-trim-test steps-host-check-test github-config-test secrets-rotate-test secrets-seed-test secrets-reseal-request-test op-service-account-test opbackup-auto-test agent-note-test paper-link-test macbook-sync-test authorized-keys-sync-test deploy-guard-test colima-socket-test volume-gate-test cargo-target-seed-test check-run-test
 CHECK_SLOW := devhost-heartbeat-test claude-launcher-test ext-mirror-test smb-keepalive-test jobs-test iumac-gate-test brew-upgrade-test storage-status-test human-queue-test drift-check-test
 # GNU make's idiom for "was -k given": the single-letter flags are the first word of MAKEFLAGS.
 CHECK_KEEP_GOING = $(findstring k,$(firstword -$(MAKEFLAGS)))
@@ -3632,7 +3632,7 @@ shared-chrome-status: ## The shared headless Chrome: up/down, supervisor, one li
 
 # Test-browser janitor (scripts/browser-reap.py), every 30 min under jobrun: ends Playwright/puppeteer Chrome trees
 # whose launcher is gone (ppid 1), temp profile, older than 30 min. Any machine. Log: ~/Library/Logs/browser-reap.log.
-.PHONY: browser-reap-setup browser-reap-teardown browser-reap-run browser-reap-test claude-project-mcp-test
+.PHONY: browser-reap-setup browser-reap-teardown browser-reap-run browser-reap-test opencode-agents-test claude-project-mcp-test
 browser-reap-setup:
 	@chmod +x "$(DOTFILES_DIR)/scripts/browser-reap.py"
 	@mkdir -p "$(LAUNCHAGENTS)" "$(HOME)/Library/Logs"
@@ -3647,6 +3647,8 @@ browser-reap-run: ## Run the test-browser reaper once now (ARGS=--dry-run to onl
 	@python3 $(DOTFILES_DIR)/scripts/browser-reap.py $(ARGS)
 browser-reap-test: ## Hermetic suite for browser-reap.py (real orphaned sleepers, temp profile names)
 	@python3 -W ignore $(DOTFILES_DIR)/scripts/browser-reap.test.py
+opencode-agents-test: ## Hermetic suite for opencode-agents.py (the reviewer renders read-only on the sonnet rung)
+	@python3 -I $(DOTFILES_DIR)/scripts/opencode-agents.test.py
 claude-project-mcp-test: ## Hermetic suite for claude-project-mcp.sh (fixture .claude.json, fake claude)
 	@shellcheck -S warning $(DOTFILES_DIR)/scripts/claude-project-mcp.sh $(DOTFILES_DIR)/scripts/claude-project-mcp.test.sh
 	@/bin/bash $(DOTFILES_DIR)/scripts/claude-project-mcp.test.sh

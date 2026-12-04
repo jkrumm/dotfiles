@@ -16,8 +16,12 @@ from pathlib import Path
 
 SRC = Path(__file__).resolve().parent.parent / "agents"
 DST = Path.home() / ".config" / "opencode" / "agent"
-# Claude Code only (Agent tool, review-job protocol): never rendered, and pruned if an earlier run did.
-SKIP = {"reviewer.md", "review-verifier.md", "Explore.md", "general-purpose.md"}
+# Claude Code only (the Agent tool's own agents): never rendered, and pruned if an earlier run did. `reviewer` is rendered:
+# an OpenCode lead has no other second context to review its change in (the review skill, `ready`).
+SKIP = {"review-verifier.md", "Explore.md", "general-purpose.md"}
+# Claude tools OpenCode has no counterpart for in a subagent: `Agent` would let the reviewer spawn `review-verifier`,
+# which is not rendered, and a subagent of a subagent is the lead's call, not the reviewer's.
+NO_TOOL = {"agent"}
 # Claude alias -> (opencode.json row, reasoningEffort), the same rung on Argo's combined index: haiku high (AA 30.0,
 # $0.16 a task) -> Terra low (29.4, $0.07); sonnet high (41.5) -> Sol low (40.6); opus high (51.8) -> Sol medium (52.4).
 # modelpick repo, docs/decisions/agent-gateway-tiers.md §2026-12-02.
@@ -37,7 +41,7 @@ def render(text: str, name: str) -> str:
     fm = dict(l.split(": ", 1) for l in m.group(1).splitlines() if ": " in l)
     if "description" not in fm:
         raise ValueError(f"{name}: frontmatter has no `description` — OpenCode needs one")
-    tools = [t.strip().lower() for t in fm.get("tools", "").split(",") if t.strip()]
+    tools = [t for t in (t.strip().lower() for t in fm.get("tools", "").split(",")) if t and t not in NO_TOOL]
     out = ["---", f"description: {fm['description']}", "mode: subagent"]
     seat = OPEN_SEAT.get(fm.get("model", "").strip())
     if seat:
@@ -80,4 +84,5 @@ def main() -> int:
     return 0
 
 
-sys.exit(main())
+if __name__ == "__main__":
+    sys.exit(main())
