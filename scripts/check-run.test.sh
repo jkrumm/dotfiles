@@ -6,6 +6,7 @@ RUNNER="$(cd "$(dirname "$0")" && pwd)/check-run.sh"
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/check-run-test.XXXXXX")
 trap 'rm -rf "$TMP"' EXIT
 unset MAKEFLAGS MFLAGS MAKELEVEL CHECK_KEEP_GOING
+export CHECK_RED_FILE="$TMP/last-red" CHECK_CHANGED_FILES=""
 
 pass=0
 fail=0
@@ -74,6 +75,25 @@ case "$summary " in *" red "*) ok "lists the serial failure" ;; *) bad "serial f
 [ -f "$TMP/green-b.ran" ] && ok "the later serial suite ran" || bad "the later serial suite did not run"
 has "the other slow suite ran" "ran-green-a"
 KEEP=""
+
+echo "the red suite of the last run goes first, then one named like a changed file"
+rm -f "$TMP/last-red"
+run "green-a green-b red" ""
+rc_is "a red run exits 1" 1
+[ "$(cat "$TMP/last-red" 2>/dev/null)" = "red" ] && ok "the red suite is recorded" || bad "record: $(cat "$TMP/last-red" 2>/dev/null)"
+run "green-a green-b red" ""
+has "the next run says what it moved" "first: red"
+lacks "and the run ended before green-a, which was listed first" "ran-green-a"
+CHECK_CHANGED_FILES=$'scripts/green-b.sh\nREADME.md' run "green-a green-b" ""
+rc_is "a green run exits 0" 0
+[ ! -f "$TMP/last-red" ] && ok "a green run clears the record" || bad "record kept"
+has "a suite named like a changed file moves up" "first: green-b"
+case "$OUT" in *ran-green-b*ran-green-a*) ok "green-b ran before green-a" ;; *) bad "order: $OUT" ;; esac
+CHECK_CHANGED_FILES=$'scripts/green-bb.sh' run "green-a green-b" ""
+lacks "a longer name is no match" "first:"
+echo x >"$TMP/last-red"
+run "" "green-a"
+[ -f "$TMP/last-red" ] && ok "a slow-only run leaves the record" || bad "slow-only run cleared the record"
 
 echo "TERM stops the suites"
 rm -f "$TMP/hang.pid"

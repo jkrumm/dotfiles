@@ -14,7 +14,7 @@ A nested `AGENTS.md` loads only when you Read a file in its directory, not on an
 
 ## Validate
 
-`make check` runs every target in `CHECK_SERIAL` and `CHECK_SLOW` and stops at the first red one. All are hermetic except `cli-refs`, which asks the installed CLIs for `--help` and fails on a quoted command or flag they lack, on a `rules/clis.md` row whose CLI or list command is gone, and on a skill's injected `!` command that fails with or without its CLI. Mark a deliberate historical mention `<!-- cli-refs: ignore -->`. `make -k check` runs every suite and lists all failures; `make check-linux` is the subset CI runs.
+`make check` runs every target in `CHECK_SERIAL` and `CHECK_SLOW` and stops at the first red one; the next run puts the suites that were red, then those named like a changed file, first (order only). All are hermetic except `cli-refs`, which asks the installed CLIs for `--help` and fails on a quoted command or flag they lack, on a `rules/clis.md` row whose CLI or list command is gone, and on a skill's injected `!` command that fails with or without its CLI. Mark a deliberate historical mention `<!-- cli-refs: ignore -->`. `make -k check` runs every suite and lists all failures; `make check-linux` is the subset CI runs.
 
 - After any edit to `hooks/`, run `make hooks-test`.
 - After any edit to `scripts/secrets-run`, run the full guardrail in §Secrets.

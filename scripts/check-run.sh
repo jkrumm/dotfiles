@@ -4,6 +4,11 @@
 # (measured 2026-11-30: a slow suite went red early and the run went on for minutes before it said so).
 # CHECK_KEEP_GOING (set by `make -k`) runs every suite and lists every failure.
 #
+# Order only, never the set: the serial suites that were red on the last run here go first (a lead re-runs check after a
+# fix and used to wait through the whole lane for the same suite), then the ones named like a file changed since the
+# merge base, then the rest in list order. The last red run is kept in the checkout's git dir (CHECK_RED_FILE and
+# CHECK_CHANGED_FILES, a newline list, override both for the suite).
+#
 # usage: check-run.sh <make> "<serial targets>" "<slow targets>"
 set -u
 
@@ -13,6 +18,45 @@ read -r -a slow <<<"$3"
 keep="${CHECK_KEEP_GOING:-}"
 # Not for the suites: a nested `make check` (the suite of this script) decides its own.
 unset CHECK_KEEP_GOING
+
+here=$(cd "$(dirname "$0")" && pwd)
+red_file="${CHECK_RED_FILE:-}"
+changed="${CHECK_CHANGED_FILES:-}"
+if gd=$(git -C "$here" rev-parse --absolute-git-dir 2>/dev/null); then
+  [ -n "$red_file" ] || red_file="$gd/check-last-red"
+fi
+if [ -z "${CHECK_CHANGED_FILES+x}" ] && [ -n "${gd:-}" ]; then
+  base=$(git -C "$here" merge-base HEAD origin/master 2>/dev/null || git -C "$here" merge-base HEAD origin/main 2>/dev/null || echo HEAD)
+  changed=$({
+    git -C "$here" diff --name-only "$base" 2>/dev/null
+    git -C "$here" ls-files --others --exclude-standard --full-name 2>/dev/null
+  })
+fi
+last_red=""
+[ -z "$red_file" ] || [ ! -f "$red_file" ] || last_red=$(tr '\n' ' ' <"$red_file")
+
+# 0 red last run, 1 named like a changed file (rd-test: rd.sh, rd/…, rd-foo.ts), 2 the rest.
+rank_of() {
+  local t="$1" stem f
+  case " $last_red " in *" $t "*) echo 0; return ;; esac
+  stem="${t%-test}"
+  stem="${stem%-check}"
+  stem="${stem%-lint}"
+  while IFS= read -r f; do
+    f="${f%.*}"
+    f="${f%.test}"
+    case "/$f" in */"$stem" | */"$stem"-* | */"$stem"/*) echo 1; return ;; esac
+  done <<<"$changed"
+  echo 2
+}
+if [ "${#serial[@]}" -gt 0 ]; then
+  r0="" r1="" r2=""
+  for t in "${serial[@]}"; do
+    case "$(rank_of "$t")" in 0) r0="$r0 $t" ;; 1) r1="$r1 $t" ;; *) r2="$r2 $t" ;; esac
+  done
+  read -r -a serial <<<"$r0 $r1 $r2"
+  [ -z "$r0$r1" ] || echo "  · first:$r0$r1 (red on the last run or named like a changed file)"
+fi
 
 dir=$(mktemp -d "${TMPDIR:-/tmp}/check-run.XXXXXX") || exit 1
 slow_pids=()
@@ -108,6 +152,15 @@ for want in green red; do
     cat "$dir/$t.log"
   done
 done
+
+# Only a run of the serial lane speaks for it: make check-slow leaves the record alone.
+if [ -n "$red_file" ] && [ "${#serial[@]}" -gt 0 ]; then
+  if [ -n "$failed" ]; then
+    printf '%s\n' $failed >"$red_file" 2>/dev/null || true
+  else
+    rm -f "$red_file"
+  fi
+fi
 
 [ -n "$failed" ] || exit 0
 echo "  ✗ check failed:$failed"
