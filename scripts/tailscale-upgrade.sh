@@ -90,7 +90,11 @@ upgrade_mini() {
   # Old inode keeps serving. No install cleanup: the rollback needs the previous keg on disk.
   "${SSH[@]}" mini 'export PATH=/opt/homebrew/bin:$PATH HOMEBREW_NO_INSTALL_CLEANUP=1; brew unpin tailscale; brew upgrade tailscale; rc=$?; brew pin tailscale; exit $rc' </dev/null 2>&1 | tail -3 | cut -c1-140
   new=$("${SSH[@]}" mini 'basename "$(readlink /opt/homebrew/opt/tailscale)"' </dev/null)
-  [[ "$new" == "$want"* ]] || die "mini: the keg is '$new', wanted $want; the daemon was not touched"
+  # Homebrew can trail the stable feed by a patch: take the newer keg it has, and say so.
+  if [[ "$new" != "$want"* ]]; then
+    echo "  · mini: Homebrew has ${new%%_*}, the stable feed $want; upgrading to ${new%%_*}"
+    want=${new%%_*}
+  fi
   [[ "$new" != "$old" ]] || die "mini: the rollback keg equals the new one ($new); the daemon was not touched"
   "${SSH[@]}" mini "/opt/homebrew/opt/tailscale/bin/tailscaled --version" </dev/null >/dev/null 2>&1 || die "mini: the new tailscaled does not run; the daemon was not touched"
 

@@ -45,7 +45,7 @@ serve config untouched. Restarting tailscaled ends every ssh session over it, so
 | Machine | Install | How it updates |
 |-|-|-|
 | homelab, VPS | apt, `Check`+`Apply` auto-update on | apt runs in its own systemd unit, or a Tailscale SSH child dies mid-upgrade (upstream #21021: dpkg locked for days). Auto-update stays on, but starts about a week after a release and defers around activity: both sat a release behind four security bulletins, so the mini's daily drift check names a behind server |
-| mini | Homebrew `tailscaled` as a system daemon, pinned in `brew-upgrade.sh` | Formula first (the old daemon keeps its inode), then a detached root watchdog restarts it and relinks the previous keg if it does not reach `Running` in 90 s. Refuses without a LAN path unless `FORCE=1`; the log is `~/Library/Logs/tailscale-upgrade.log` |
+| mini | Homebrew `tailscaled` as a system daemon, pinned in `brew-upgrade.sh` | Formula first (the old daemon keeps its inode), then a detached root watchdog restarts it and relinks the previous keg if it does not reach `Running` in 90 s. When Homebrew trails the feed by a patch, it takes the keg Homebrew has and says so. Refuses without a LAN path unless `FORCE=1`; the log is `~/Library/Logs/tailscale-upgrade.log` |
 | MacBook, iPhone | App Store (`io.tailscale.ipn.macos`) | App Store only; `tailscale update` just opens it. The store can trail the stable feed |
 
 The mini's LAN address answers from the MacBook at home (verified 2026-11-06), so at home it has a second door. Away, the
