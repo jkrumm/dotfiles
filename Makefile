@@ -1804,8 +1804,9 @@ basalt-reference-setup: ## Install the basalt-reference env.tpl and LaunchAgent 
 # MAIL_CORE_TOKEN_SESSION is the owner-session bearer (the name must stay `session`: launch.sh derives it from the variable): the VPS
 # app's cleanup page forwards as that caller, the only one that may execute or dismiss a batch. The VPS reaches the core through
 # the `tailscale serve` row on :8797 (dotfiles-private/tailscale-serve.mini.conf, ACL grant tag:vps -> tag:devhost tcp:8797).
-# MAIL_CORE_TOKEN_WRITER is the host's write key (drafts, labels, flags, calendar events): MAIL_CORE_WRITE_KEYS=writer names it (the
-# lowercase name of a MAIL_CORE_TOKEN_ entry; an unknown name stops the boot). Every other key gets 403 on the write routes. A
+# MAIL_CORE_TOKEN_WRITER is the host's write key (drafts, labels, flags, calendar events) and MAIL_CORE_TOKEN_VERIFY the key of
+# email-gateway's live write check (`make verify-writes`): MAIL_CORE_WRITE_KEYS=writer,verify names both (the lowercase name of a
+# MAIL_CORE_TOKEN_ entry; an unknown name stops the boot). Besides `session`, every other key gets 403 on the write routes. A
 # writing session needs its own cli.env.tpl or MAIL_TOKEN; the CLI file below keeps the read-only agent token.
 MAIL_CORE_LABEL := com.jkrumm.mail-core
 define MAIL_CORE_ENV
@@ -1831,7 +1832,8 @@ MAIL_CORE_TOKEN_ARGO=op://mini/mail-core/ARGO_TOKEN
 MAIL_CORE_TOKEN_FINANCES=op://mini/mail-core/FINANCES_TOKEN
 MAIL_CORE_TOKEN_SESSION=op://mini/mail-core/SESSION_TOKEN
 MAIL_CORE_TOKEN_WRITER=op://mini/mail-core/WRITER_TOKEN
-MAIL_CORE_WRITE_KEYS=writer
+MAIL_CORE_TOKEN_VERIFY=op://mini/mail-core/TOKEN_VERIFY
+MAIL_CORE_WRITE_KEYS=writer,verify
 DOCUMENTS_DIR=$(HOME)/HomeLab/SSD/Dokumente
 LLM_BASE_URL=op://common/anthropic/OPENAI_BASE_URL
 LLM_API_KEY=op://common/anthropic/API_KEY
