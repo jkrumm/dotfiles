@@ -127,7 +127,7 @@ fetch_personal() {
         echo "  ✓ ${MISSING[$i]}: read through the mini's service account and kept"
         continue
       fi
-      echo "  ! ${MISSING[$i]}: not read through the service account — $(printf '%s' "$err" | grep -m 1 . || true)"
+      echo "  ! ${MISSING[$i]}: not read through the service account — $(grep -m 1 . < <(printf '%s' "$err") || true)"
     fi
     keep+=("${MISSING[$i]}"); keep_acct+=("${MISSING_ACCT[$i]}")
   done
@@ -171,7 +171,7 @@ cmd_request() {
   key="secrets-reseal-$(missing_set_id)"
 
   # One request per set: still open under this key → say so and stop.
-  if "$ASK_HUMAN" list --json 2>/dev/null | grep -q "\"key\":\"$key\""; then
+  if grep -q "\"key\":\"$key\"" < <("$ASK_HUMAN" list --json 2>/dev/null); then
     echo "already requested (key $key): ${#MISSING[@]} missing ref(s)"
     print_missing
     return 0

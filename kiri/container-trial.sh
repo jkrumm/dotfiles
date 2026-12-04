@@ -51,7 +51,7 @@ services_footprint() {   # label
 runtime_pid() {
   local p
   for p in $(pgrep -f '^/System/Library/Frameworks/Virtualization.framework/.*VirtualMachine'); do
-    lsof -p "$p" 2>/dev/null | grep -q "$APP" && { echo "$p"; return 0; }
+    grep -q "$APP" < <(lsof -p "$p" 2>/dev/null) && { echo "$p"; return 0; }
   done
   return 1
 }

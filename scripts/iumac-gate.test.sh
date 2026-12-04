@@ -72,7 +72,7 @@ mkstub "$BIN/shell-stub" shell
 export SHELL="$BIN/shell-stub"
 mkdir -p "$H/.local/share/iu-portal/tool"
 
-reset() { rm -f "$REC"/* "$MARK"; }
+reset() { rm -f "${REC:?}"/* "$MARK"; }
 
 RC=0
 ERR=""

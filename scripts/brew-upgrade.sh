@@ -466,7 +466,7 @@ fi
 # machine that never registered the brew service simply has nothing to check.
 COLIMA_PLIST=$(brew_service_plist colima) || COLIMA_PLIST=""
 COLIMA_WRAPPER="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/colima/colima-start.sh"
-if [[ -z "$COLIMA_PLIST" ]] && brew services info colima --json 2>/dev/null | grep -q '"loaded": *true'; then
+if [[ -z "$COLIMA_PLIST" ]] && grep -q '"loaded": *true' < <(brew services info colima --json 2>/dev/null); then
   # Loaded with no file under either name is not "not installed here" — it is
   # the DISARMED state: nothing can converge the boot path and launchd is
   # running from a cached definition that dies at the next reboot. Fail.

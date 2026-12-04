@@ -20,7 +20,7 @@ cmd_check() {
   local out on
   out=$("$MDUTIL_BIN" -sa 2>/dev/null) || { echo "spotlight: mdutil -sa failed, indexing state unknown"; return 1; }
   # mdutil -sa prints a "<volume>:" line, then "\tIndexing enabled." / "\tIndexing disabled." / "\tIndexing and searching disabled."
-  if ! printf '%s\n' "$out" | grep -q 'Indexing .*disabled'; then
+  if ! grep -q 'Indexing .*disabled' < <(printf '%s\n' "$out"); then
     echo "spotlight: mdutil -sa gave no readable state"; return 1
   fi
   on=$(printf '%s\n' "$out" | awk '/^[^\t].*:$/ { v = $0; sub(/:$/, "", v) } /Indexing enabled/ { printf "%s%s", (n++ ? ", " : ""), v }')

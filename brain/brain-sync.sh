@@ -189,7 +189,7 @@ fail_transient() {
 # True when git's output says the network, not the repo or the credentials, is
 # the problem. Matches git's own English and German text plus curl's wording.
 is_offline() {
-  printf '%s' "$1" | grep -qiE 'could not resolve host|konnte nicht aufgel|failed to connect|connection timed out|operation timed out|network is unreachable|netzwerk ist nicht erreichbar|no route to host|connection refused|couldn.t connect to server|ssh: connect to host'
+  grep -qiE 'could not resolve host|konnte nicht aufgel|failed to connect|connection timed out|operation timed out|network is unreachable|netzwerk ist nicht erreichbar|no route to host|connection refused|couldn.t connect to server|ssh: connect to host' < <(printf '%s' "$1")
 }
 
 # --- single instance ---------------------------------------------------------

@@ -128,7 +128,7 @@ cmd_mount() {
     || die "mount is MacBook-only — agents on the mini use 'hl <rclone cmd>' directly"
   valid_bucket "$1"
   local dir="$MOUNT_ROOT/$1"
-  mount | grep -qF " on $dir " && die "already mounted: $dir"
+  grep -qF " on $dir " < <(mount) && die "already mounted: $dir"
 
   need rclone
   load_config
@@ -140,7 +140,7 @@ cmd_mount() {
   # for the mount to appear, and never leave a plain local dir posing as one.
   local i
   for ((i = 0; i < 20; i++)); do
-    mount | grep -qF " on $dir " && { printf 'hl: mounted homelab:%s at %s\n' "$1" "$dir"; return; }
+    grep -qF " on $dir " < <(mount) && { printf 'hl: mounted homelab:%s at %s\n' "$1" "$dir"; return; }
     sleep 0.5
   done
   rmdir "$dir" 2>/dev/null || true

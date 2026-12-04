@@ -48,16 +48,16 @@ after=$(plutil -p "$TMP/agents/sh.brew.postgresql@18.plist" | grep -v ProcessTyp
 [ "$before" = "$after" ] && ok "every other key is untouched" || bad "other keys changed"
 sum=$(shasum "$TMP/agents/sh.brew.postgresql@18.plist")
 out=$(bash "$SUT" converge 2>&1)
-[ "$sum" = "$(shasum "$TMP/agents/sh.brew.postgresql@18.plist")" ] && echo "$out" | grep -q "(ok)" && ok "a second converge changes nothing" || bad "converge is not idempotent ($out)"
+[ "$sum" = "$(shasum "$TMP/agents/sh.brew.postgresql@18.plist")" ] && grep -q "(ok)" < <(echo "$out") && ok "a second converge changes nothing" || bad "converge is not idempotent ($out)"
 bash "$SUT" check >/dev/null 2>&1 && ok "check passes on the file with the job not loaded" || bad "check failed on a good file"
 
 echo interactive > "$TMP/spawn"
-out=$(bash "$SUT" check 2>&1) && echo "$out" | grep -q "runs interactive" && ok "check passes when the loaded job is interactive" || bad "check on loaded interactive ($out)"
+out=$(bash "$SUT" check 2>&1) && grep -q "runs interactive" < <(echo "$out") && ok "check passes when the loaded job is interactive" || bad "check on loaded interactive ($out)"
 echo daemon > "$TMP/spawn"
 out=$(bash "$SUT" check 2>&1); rc=$?
-[ "$rc" = 1 ] && echo "$out" | grep -q "still runs 'daemon'" && ok "check fails while the loaded job is stale (daemon)" || bad "check on stale loaded rc=$rc ($out)"
+[ "$rc" = 1 ] && grep -q "still runs 'daemon'" < <(echo "$out") && ok "check fails while the loaded job is stale (daemon)" || bad "check on stale loaded rc=$rc ($out)"
 out=$(bash "$SUT" converge 2>&1); rc=$?
-[ "$rc" = 0 ] && echo "$out" | grep -q "still runs 'daemon'" && ok "converge only notes a stale loaded job" || bad "converge on stale loaded rc=$rc ($out)"
+[ "$rc" = 0 ] && grep -q "still runs 'daemon'" < <(echo "$out") && ok "converge only notes a stale loaded job" || bad "converge on stale loaded rc=$rc ($out)"
 
 rm -f "$TMP/spawn" "$TMP/agents/"*
 stock homebrew.mxcl.postgresql@18

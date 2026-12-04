@@ -29,7 +29,7 @@ since() { perl -e "printf '%.1f', $(now) - $1"; }
 vm_pid() {
   local p
   for p in $(pgrep -f '^/System/Library/Frameworks/Virtualization.framework/.*VirtualMachine'); do
-    lsof -p "$p" 2>/dev/null | grep -q 'Kiri.app/Contents/Resources/guest/Image' && { echo "$p"; return 0; }
+    grep -q 'Kiri.app/Contents/Resources/guest/Image' < <(lsof -p "$p" 2>/dev/null) && { echo "$p"; return 0; }
   done
   return 1
 }
@@ -98,7 +98,7 @@ step_b() {
   "${DK[@]}" run --rm "$IMG" true >/dev/null
   echo "  docker run --rm alpine true from asleep (wake + start): $(since "$t0") s"
   # compose project: stopped, asleep, up --wait
-  if "${DK[@]}" compose -p kiri-trial-mariadb -f "$T/mariadb.compose.yml" ps -a --format '{{.Name}}' | grep -q mariadb; then
+  if grep -q mariadb < <("${DK[@]}" compose -p kiri-trial-mariadb -f "$T/mariadb.compose.yml" ps -a --format '{{.Name}}'); then
     "${DK[@]}" compose -p kiri-trial-mariadb -f "$T/mariadb.compose.yml" stop >/dev/null
     echo "  mariadb project stopped; seconds to no VM process: $(wait_asleep)"
     t0=$(now)

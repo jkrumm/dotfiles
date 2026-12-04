@@ -1014,7 +1014,7 @@ probe_hermes() {
   local hint="" hermes_bin
   hermes_bin="$HOME/.hermes/hermes-agent/venv/bin/python"
   if [[ -x "$hermes_bin" ]] && [[ "$("$ALF_BIN" --getglobalstate 2>/dev/null)" == *"State = 1"* ]]; then
-    "$ALF_BIN" --listapps 2>/dev/null | grep -qF "$hermes_bin" \
+    grep -qF "$hermes_bin" < <("$ALF_BIN" --listapps 2>/dev/null) \
       || hint=" — its binary is NOT in the Application Firewall allow list (fix: sudo $ALF_BIN --add $hermes_bin && sudo $ALF_BIN --unblockapp $hermes_bin)"
   fi
   echo "hermes gateway not answering on :${HERMES_PORT} (got ${code:-000})${hint}"

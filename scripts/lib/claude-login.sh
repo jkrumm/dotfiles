@@ -67,7 +67,7 @@ login_forward_open() { # <app> <port> <url> <marker>
   case "$first" in
     forwarded) CLAUDE_LOGIN_FWD_WHY=""; return 0 ;;
     "failed: "*) CLAUDE_LOGIN_FWD_WHY="${first#failed: }" ;;
-    "") kill "$pid" 2>/dev/null; (( i >= 150 )) && CLAUDE_LOGIN_FWD_WHY=timeout ;;
+    "") kill "$pid" 2>/dev/null; (( i >= 150 )) && CLAUDE_LOGIN_FWD_WHY="timeout" ;;
   esac
   return 1
 }

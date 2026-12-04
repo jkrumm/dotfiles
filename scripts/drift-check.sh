@@ -360,7 +360,7 @@ while IFS=$'\t' read -r key desc; do
   NEW_FIRST_SEEN="${NEW_FIRST_SEEN}${key}	${seen}
 "
   age_d=$(( (NOW - seen) / 86400 ))
-  if (( age_d >= DRIFT_GRACE_DAYS )) || printf '%s' "$IMMEDIATE_KEYS" | /usr/bin/grep -qxF -- "$key"; then
+  if (( age_d >= DRIFT_GRACE_DAYS )) || /usr/bin/grep -qxF -- "$key" < <(printf '%s' "$IMMEDIATE_KEYS"); then
     STALE_KEYS="${STALE_KEYS}${key}
 "
     if [[ "$key" == macos ]]; then

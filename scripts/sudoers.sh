@@ -97,7 +97,7 @@ check() {
   done < <(commands)
   while IFS= read -r cmd; do
     [ -n "$cmd" ] || continue
-    commands | grep -qxF -- "$cmd" || { echo "  ✗ installed but no longer on the list: $cmd"; problems=1; }
+    grep -qxF -- "$cmd" < <(commands) || { echo "  ✗ installed but no longer on the list: $cmd"; problems=1; }
   done < <(installed_commands)
   for copy in $COPIES; do
     src="${copy%%:*}"; dst="${copy#*:}"; dst="${dst%:*}"

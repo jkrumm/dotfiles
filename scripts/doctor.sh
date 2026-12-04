@@ -135,7 +135,7 @@ section_launchagents() {
     # close by design and must not flag on that).
     keepalive=$(/usr/bin/plutil -extract KeepAlive raw -o - "$plist" 2>/dev/null || true)
     running=0
-    printf '%s\n' "$detail" | grep -q 'state = running' && running=1
+    grep -q 'state = running' < <(printf '%s\n' "$detail") && running=1
     if [ "${exitcode:-0}" = "78" ]; then
       issues="$issues; last exit 78 (EX_CONFIG — never started)${runs:+ after $runs runs}"
     elif [ "${exitcode:-0}" != "0" ] && [ "$keepalive" = "true" ] && [ "$running" -eq 0 ]; then
@@ -148,8 +148,8 @@ section_launchagents() {
       esac
     done
 
-    if /usr/bin/plutil -extract EnvironmentVariables xml1 -o - "$plist" 2>/dev/null \
-        | grep -qiE '<key>[^<]*(TOKEN|SECRET|PASSWORD|API_?KEY)[^<]*</key>'; then
+    if grep -qiE '<key>[^<]*(TOKEN|SECRET|PASSWORD|API_?KEY)[^<]*</key>' \
+        < <(/usr/bin/plutil -extract EnvironmentVariables xml1 -o - "$plist" 2>/dev/null); then
       issues="$issues; plaintext credential in EnvironmentVariables (move to op:// + a wrapper)"
     fi
 
@@ -174,7 +174,7 @@ section_host_agent() {
     warn "host-agent" "not installed — make agent-setup"
     return
   fi
-  if ! launchctl print "gui/$(id -u)/$label" 2>/dev/null | grep -q 'state = running'; then
+  if ! grep -q 'state = running' < <(launchctl print "gui/$(id -u)/$label" 2>/dev/null); then
     bad "host-agent" "not running — check $errlog"
     return
   fi
@@ -315,7 +315,7 @@ section_drift() {
   # script, and that stays a FAIL.
   if [ "$rc" -eq 0 ]; then
     ok "drift-check" "clean"
-  elif [ "$rc" -eq 1 ] && printf '%s\n' "$out" | grep -q '^ *✗ '; then
+  elif [ "$rc" -eq 1 ] && grep -q '^ *✗ ' < <(printf '%s\n' "$out"); then
     # Pending maintenance that waits for the owner's window (a tailscale or collie release, a macOS update that needs a restart):
     # the Drift monitor pages it, so here it is a fact with a count, not a second alarm that keeps "clean" out of reach.
     info "drift-check" "$(printf '%s\n' "$out" | grep -c '^ *✗ ') past its grace — see above (the Drift monitor pages it)"
@@ -442,7 +442,7 @@ section_remote_path() {
   # Plain `ssh mini` must never touch the 1Password agent (macOS AppData dialog).
   local cfg
   cfg=$(ssh -G "$HOST" 2>/dev/null)
-  if printf '%s\n' "$cfg" | grep -qx 'identityagent none' && printf '%s\n' "$cfg" | grep -qx 'forwardagent no'; then
+  if grep -qx 'identityagent none' < <(printf '%s\n' "$cfg") && grep -qx 'forwardagent no' < <(printf '%s\n' "$cfg"); then
     ok "ssh $HOST agent-free" "IdentityAgent none, ForwardAgent no"
   else
     bad "ssh $HOST agent-free" "ssh -G $HOST must report identityagent none + forwardagent no (make _setup-ssh)"
@@ -734,7 +734,7 @@ elif [ "$BACKEND" = "op" ]; then
       bad "mini doctor" "timed out after 120s"
     elif [ "$mini_rc" -ne 0 ]; then
       bad "mini doctor" "exit $mini_rc — see output above"
-    elif printf '%s\n' "$mini_out" | tail -n 1 | grep -q ' clean\.$'; then
+    elif grep -q ' clean\.$' < <(printf '%s\n' "$mini_out" | tail -n 1); then
       ok "mini doctor" "clean"
     else
       warn "mini doctor" "$(printf '%s\n' "$mini_out" | tail -n 1 | sed 's/^ *//') — see output above"

@@ -640,7 +640,7 @@ CYCDIR="$TESTREPO/cycdir"; mkdir -p "$CYCDIR"
 ln -sf "$CYCDIR/link-b" "$CYCDIR/link-a"
 ln -sf "$CYCDIR/link-a" "$CYCDIR/link-b"
 TIMEOUT_BIN=""
-command -v timeout  >/dev/null 2>&1 && TIMEOUT_BIN=timeout
+command -v timeout  >/dev/null 2>&1 && TIMEOUT_BIN="timeout"
 command -v gtimeout >/dev/null 2>&1 && TIMEOUT_BIN=gtimeout
 if [[ -n "$TIMEOUT_BIN" ]]; then
   if SECRETS_PRIVATE_REPO="$TESTREPO" SOPS_AGE_KEY_FILE="$AGE_KEY_FILE" \

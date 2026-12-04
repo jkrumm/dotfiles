@@ -36,8 +36,8 @@ residency() {
   r=$(awk -F': ' 'tolower($1)=="x-ms-region"{print $2}' "$1" 2>/dev/null | tr -d '\r' | head -1)
   f=$(awk -F': ' 'tolower($1)=="x-middleware-forwarded-server"{print $2}' "$1" 2>/dev/null | tr -d '\r' | head -1)
   s="$r | $f"
-  if   echo "$s" | grep -qiE 'gdpr|sweden|france|germany|west *europe|italy|spain|poland|switzerland|norway|netherlands|europe-?west|vertex.*west1'; then echo "EU"
-  elif echo "$s" | grep -qiE 'east *us|us *east|east-us|us-east|us-west|west *us|central *us|azure us'; then echo "US"
+  if   grep -qiE 'gdpr|sweden|france|germany|west *europe|italy|spain|poland|switzerland|norway|netherlands|europe-?west|vertex.*west1' < <(echo "$s"); then echo "EU"
+  elif grep -qiE 'east *us|us *east|east-us|us-east|us-west|west *us|central *us|azure us' < <(echo "$s"); then echo "US"
   else echo "? "; fi   # Nebius and bare passthroughs do not expose a region
 }
 

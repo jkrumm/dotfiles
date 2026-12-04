@@ -26,8 +26,8 @@ EOF
 
 [ "$("$here/apply-mounts.sh" "$t/colima.yaml" "$t/list")" = changed ] && ok "first run changes" || bad "first run changes"
 grep -q '^mounts: \[\]' "$t/colima.yaml" && bad "empty mounts replaced" || ok "empty mounts replaced"
-grep -q -- '  - location: ~/a' "$t/colima.yaml" && grep -A1 -- '- location: ~/a' "$t/colima.yaml" | grep -q 'writable: true' && ok "rw is writable: true" || bad "rw is writable: true"
-grep -A1 -- '- location: ~/b' "$t/colima.yaml" | grep -q 'writable: false' && ok "ro is writable: false" || bad "ro is writable: false"
+grep -q -- '  - location: ~/a' "$t/colima.yaml" && grep -q 'writable: true' < <(grep -A1 -- '- location: ~/a' "$t/colima.yaml") && ok "rw is writable: true" || bad "rw is writable: true"
+grep -q 'writable: false' < <(grep -A1 -- '- location: ~/b' "$t/colima.yaml") && ok "ro is writable: false" || bad "ro is writable: false"
 grep -q '^diskImage: ""' "$t/colima.yaml" && grep -q '^cpu: 4' "$t/colima.yaml" && ok "other keys kept" || bad "other keys kept"
 grep -q '^# Specify a custom disk image' "$t/colima.yaml" && ok "comments after the block kept" || bad "comments after the block kept"
 cp "$t/colima.yaml" "$t/before"

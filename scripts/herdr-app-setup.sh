@@ -83,7 +83,7 @@ fi
 
 # Switching away and back reloads the layout and its mods: edits inside a symlinked mod folder go unnoticed otherwise.
 herdr-app "do" layout.switch --name main >/dev/null
-for _ in $(seq 20); do herdr-app status | grep -q '"layout": "main"' && break; sleep 0.25; done
+for _ in $(seq 20); do grep -q '"layout": "main"' < <(herdr-app status) && break; sleep 0.25; done
 herdr-app "do" layout.switch --name jk >/dev/null || { echo "✗ layout.switch jk failed — herdr-app status:"; herdr-app status; exit 1; }
 say "✓ layout jk (reloaded)"
 

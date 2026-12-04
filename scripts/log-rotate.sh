@@ -145,7 +145,7 @@ pruned=0
 for name in "${RETIRED[@]}"; do
   for f in "$LOG_DIR/$name" "$LOG_DIR/$name.1"; do
     [ -f "$f" ] || continue
-    printf '%s\n' "${FILES[@]}" | grep -qxF -e "$LOG_DIR/$name" -e "$name" && continue
+    grep -qxF -e "$LOG_DIR/$name" -e "$name" < <(printf '%s\n' "${FILES[@]}") && continue
     if rm -f -- "$f"; then pruned=$((pruned + 1)); echo "pruned retired log $f"; fi
   done
 done
@@ -239,7 +239,7 @@ sweep_chrome_clones() {
       capped=" (cap reached, rest next run)"
       break
     fi
-    if printf '%s\n' "$open" | grep -qxF -- "${d##*/}"; then
+    if grep -qxF -- "${d##*/}" < <(printf '%s\n' "$open"); then
       echo "chrome-clone: $d is open — kept"
       continue
     fi

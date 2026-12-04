@@ -71,7 +71,7 @@ export PATH="$TMP/bin:$clean_path" STATE="$TMP/state" HOME="$TMP/home" XDG_CONFI
 unset RD_DRY_RUN RD_NO_FACTORY FACTORY_SESSION HC_TERMINAL_ID HC_SESSION RD_MODEL RD_EFFORT
 export CLAUDE_EFFORT_TABLE="$HERE/../config/claude-effort.json"
 
-reset() { rm -f "$STATE"/* ; : >"$STATE/calls.log"; : >"$STATE/factory-calls"; echo '[]' >"$STATE/terminals.json"; }
+reset() { rm -f "${STATE:?}"/* ; : >"$STATE/calls.log"; : >"$STATE/factory-calls"; echo '[]' >"$STATE/terminals.json"; }
 rd() { out=$(timeout 90 bash "$HERE/remote-dev.sh" "$@" 2>&1 </dev/null); rc=$?
        hcalls=$(cat "$STATE/calls.log"); fcalls=$(cat "$STATE/factory-calls"); hruns=$(cat "$STATE/runs.jsonl" 2>/dev/null); }
 reply() { printf '%s\n' "$2" >"$STATE/get-$1"; }   # reply <key|default> <line…>

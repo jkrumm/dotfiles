@@ -91,7 +91,7 @@ cmd_check() {
   ) || rc=$?
   rm -rf "$cfg"
   (( rc == 0 )) || die "op user get --me failed under the token (exit $rc): $(printf '%s' "$out" | head -n 1)"
-  printf '%s\n' "$out" | grep -Eq '^Type:[[:space:]]+SERVICE_ACCOUNT[[:space:]]*$' \
+  grep -Eq '^Type:[[:space:]]+SERVICE_ACCOUNT[[:space:]]*$' < <(printf '%s\n' "$out") \
     || die "op user get --me does not report Type: SERVICE_ACCOUNT"
   echo "op $OP_VERSION, Type: SERVICE_ACCOUNT"
 }

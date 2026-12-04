@@ -171,25 +171,25 @@ elif [[ -z "$FN" ]]; then
   row FAIL "launchers" "zsh -ic 'functions …' printed nothing (rc $fn_rc; config/zsh not loaded?)"
 else
   for f in c cs cf; do
-    if fn_body "$f" | grep -q '_claude_launch'; then
+    if grep -q '_claude_launch' < <(fn_body "$f"); then
       row PASS "launcher/$f" "-> _claude_launch"
     else
       row FAIL "launcher/$f" "does not call _claude_launch (the picker path)"
     fi
   done
-  if fn_body _claude_launch | grep -q '_claude_account_line' && fn_body _claude_account_line | grep -q 'claude-account pick --lane'; then
+  if grep -q '_claude_account_line' < <(fn_body _claude_launch) && grep -q 'claude-account pick --lane' < <(fn_body _claude_account_line); then
     row PASS "launcher/picker" "_claude_launch -> _claude_account_line -> claude-account pick --lane (interactive)"
   else
     row FAIL "launcher/picker" "_claude_launch no longer reaches 'claude-account pick --lane'"
   fi
   # bare `claude` (what a Herdr app terminal runs): one function that picks on ${USAGE_LANE:-interactive} unless
   # CLAUDE_ACCOUNT_PICKED is set, and every chooser sets that marker.
-  if fn_body claude | grep -q '_claude_account_line' && fn_body claude | grep -q '_claude_marker_valid' && fn_body _claude_marker_valid | grep -q 'CLAUDE_ACCOUNT_PICKED' && fn_body claude | grep -q 'USAGE_LANE'; then
+  if grep -q '_claude_account_line' < <(fn_body claude) && grep -q '_claude_marker_valid' < <(fn_body claude) && grep -q 'CLAUDE_ACCOUNT_PICKED' < <(fn_body _claude_marker_valid) && grep -q 'USAGE_LANE' < <(fn_body claude); then
     row PASS "launcher/claude" "bare claude picks on \${USAGE_LANE:-interactive} unless CLAUDE_ACCOUNT_PICKED is set"
   else
     row FAIL "launcher/claude" "the claude function no longer picks (a bare claude would land on iu) or ignores the marker"
   fi
-  if fn_body _claude_enter_account | grep -q 'CLAUDE_ACCOUNT_PICKED' && fn_body _claude_launch | grep -q '_claude_enter_account'; then
+  if grep -q 'CLAUDE_ACCOUNT_PICKED' < <(fn_body _claude_enter_account) && grep -q '_claude_enter_account' < <(fn_body _claude_launch); then
     row PASS "launcher/marker" "c/cs/cf set CLAUDE_ACCOUNT_PICKED (no double pick)"
   else
     row FAIL "launcher/marker" "_claude_launch no longer sets CLAUDE_ACCOUNT_PICKED — bare claude would pick a second time"

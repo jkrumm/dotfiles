@@ -36,7 +36,7 @@ done <"$list"
 # The other way round: a mount under $HOME that the list no longer names is still reachable from containers.
 while read -r target _; do
   case "$target" in "$HOME"/*) ;; *) continue ;; esac
-  printf '%s' "$names" | grep -qxF -- "$target" || add "$target is mounted, the list does not name it"
+  grep -qxF -- "$target" < <(printf '%s' "$names") || add "$target is mounted, the list does not name it"
 done <<<"$virtiofs"
 
 [ -z "$problems" ] && exit 0

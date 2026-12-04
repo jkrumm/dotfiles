@@ -41,7 +41,7 @@ for _ in $(seq 1 15); do
   "$TS_BIN" ip -4 >/dev/null 2>&1 && break
   sleep 2
 done
-if "$TS_BIN" serve status 2>/dev/null | grep -q '127.0.0.1:2222'; then
+if grep -q '127.0.0.1:2222' < <("$TS_BIN" serve status 2>/dev/null); then
   echo "tailnet-sshd: serve door tcp:2222 already present" >&2
 elif "$TS_BIN" serve --bg --tcp 2222 tcp://127.0.0.1:2222 >/dev/null 2>&1; then
   echo "tailnet-sshd: serve door tcp:2222 -> 127.0.0.1:2222 asserted" >&2

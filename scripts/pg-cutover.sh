@@ -92,8 +92,9 @@ restart_bare() {
   if "$PGBIN/pg_ctl" -D "$BARE_DATA" status >/dev/null 2>&1; then
     "$PGBIN/pg_ctl" -D "$BARE_DATA" -m fast -w -t 120 stop >/dev/null || return 1
   fi
+  # `|| true` in a <(...) here: set -E carries the ERR trap (rollback) into it, even under if or ||.
   for ((i = 0; i < 30; i++)); do
-    launchctl print "$UID_GUI/$label" 2>/dev/null | grep -q 'state = running' || break
+    grep -q 'state = running' < <(launchctl print "$UID_GUI/$label" 2>/dev/null || true) || break
     sleep 1
   done
   launchctl kickstart "$UID_GUI/$label"
@@ -270,7 +271,7 @@ log "preflight"
 [ "$(docker inspect -f '{{.State.Status}}' postgres)" = running ] || die "the Docker container is not running; nothing to cut over"
 "$PGBIN/pg_isready" -q -h /tmp -p "$OLD_PORT" || die "the bare server does not answer on $OLD_PORT"
 wait_ready "$ATHENA_SOCK" 5432 1 || die "Athena's cluster does not answer"
-if lsof -nP -iTCP:"$OLD_PORT" -sTCP:ESTABLISHED 2>/dev/null | awk 'NR>1' | grep -q .; then
+if grep -q . < <(lsof -nP -iTCP:"$OLD_PORT" -sTCP:ESTABLISHED 2>/dev/null | awk 'NR>1' || true); then
   [ "$VERB" = cutover ] && die "clients still connect over TCP to $OLD_PORT (weatherorb?); they lose the server at the switch. Move them to the socket first."
   log "WARN: TCP clients on $OLD_PORT will see a short gap"
 fi
