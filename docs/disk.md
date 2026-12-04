@@ -11,7 +11,7 @@ Caps are ceilings set above what each path measures today. `system_gib` (34) is 
 |-|-|-|-|-|
 | `~/SourceRoot/weatherorb` | weatherorb | 107 | data | the app (retention); a blend round in flight adds ~22 GiB |
 | `~/orb` | weatherorb | 8 | data | the owner: releases, units and the data/ tree here; the live data root is /Volumes/orb-data, not counted; no sweep step |
-| `~/cache/weatherorb` | weatherorb | 40 | build | sweep: scratch, seeds |
+| `~/cache/weatherorb` | weatherorb | 25 | build | sweep: scratch, seeds |
 | `~/SourceRoot/shutterflow` | shutterflow | 50 | build | sweep: worktrees, incremental; a live lead bounds its own target/ |
 | `~/cache/shutterflow` | shutterflow | 15 | build | cargo-target-seed; sweep: seeds |
 | `~/ShutterflowLab` | shutterflow | 25 | data | shutterflow: make lab-clean |
@@ -19,6 +19,7 @@ Caps are ceilings set above what each path measures today. `system_gib` (34) is 
 | `~/SourceRoot/argo` | argo | 10 | build | sweep: worktrees |
 | `~/SourceRoot/iris` | iris | 6 | build | sweep: worktrees |
 | `~/SourceRoot/free-planning-poker` | free-planning-poker | 10 | build | sweep: worktrees (node_modules, target and .venv of a closed Issue; its source copy stays); each live lead holds ~1.5 GiB of node_modules beside the main checkout's ~4 GiB |
+| `~/SourceRoot/software-factory` | software-factory | 10 | build | sweep: worktrees (target, node_modules and .venv of a closed Issue's worktree); each live lead holds ~0.6 GiB of node_modules beside the main checkout's ~0.6 GiB |
 | `~/.iris` | iris | 6 | build | the owner: release-hooks worktrees under release-src (one per hook); no sweep step yet |
 | `~/.colima` | dotfiles | 60 | cache | sweep: docker, colima-trim; named volumes are data |
 | `~/Library` | dotfiles | 70 | cache | sweep: sim-runtimes, simulators, lima-cache; app state |
@@ -39,7 +40,7 @@ Caps are ceilings set above what each path measures today. `system_gib` (34) is 
 | `/Applications` | dotfiles | 18 | data | the owner |
 | `/Library` | dotfiles | 10 | data | macOS |
 
-Caps 681.0 + system 34.0 = 715.0 GiB; the limit is 80 % of 894 GiB = 715.2 GiB.
+Caps 676.0 + system 34.0 = 710.0 GiB; the limit is 80 % of 894 GiB = 715.2 GiB.
 <!-- /disk-budget:table -->
 
 Classes: `data` is state to keep, `cache` regenerates, `build` is build output and worktrees, `history` is logs, backups and transcripts. The external SSD is not on this volume and has no row: `docs/external-ssd.md`, `docs/storage.md`.
