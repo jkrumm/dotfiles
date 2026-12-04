@@ -52,10 +52,11 @@ Recovery (MUST run locally — age is not installed on homelab):
   rsync -az homelab:~/backups/1password/<file>.json.age .
 
   # 2a. Decrypt via op CLI (use item ID — avoids name-ambiguity if duplicates exist).
-  #     Backups from 2026-12-04 on are post-quantum (backup-age-key-pq):
+  #     Every backup on homelab is post-quantum (re-encrypted 2026-12-04, backup-age-key-pq):
   op read "op://Private/2zee5ri7gooag6w6gy7wsjl2o4/PRIVATE_KEY" \\
     | age -d -i - -o backup.json <file>.json.age
-  #     Older ones need the classical key: op://Private/362mxq2lw7s7jvly2lk6ozrb5e/PRIVATE_KEY
+  #     A copy taken before that date (a snapshot of homelab) needs the classical key:
+  #     op://Private/362mxq2lw7s7jvly2lk6ozrb5e/PRIVATE_KEY
 
   # 2b. Decrypt via paper key (same result):
   echo "AGE-SECRET-KEY-PQ-..." | age -d -i - -o backup.json <file>.json.age
@@ -69,7 +70,8 @@ Pre-requisites:
   - age >= 1.3 (post-quantum recipients)
   - age keypair: private in op://Private/backup-age-key-pq/PRIVATE_KEY (item 2zee5ri7) + paper;
     public in scripts/backup-1password.recipient. The classical backup-age-key (item 362mxq2l)
-    stays until the last pre-2026-12-04 backup is pruned
+    stays for copies taken before 2026-12-04; retention keeps one file per month forever,
+    so a recipient change means re-encrypting the remote files, not waiting for the prune
   - Uptime Kuma push URL in op://homelab/config/1PASSWORD_BACKUP_PUSH_URL
   - Remote dir: ssh homelab "mkdir -p ~/backups/1password"
 
