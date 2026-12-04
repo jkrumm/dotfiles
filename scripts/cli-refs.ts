@@ -40,7 +40,7 @@ export const CLIS: Record<string, Spec> = {
     noHelp: ["hook"],
     helpFlags: ["--all"],
     // verbs the help lists in no command position: `also` group, and `issue new` (filed by the owner's skill, absent from every listing)
-    extra: ["follow", "deploy-lock", "merge-lock", "retro", "version", "issue new", "slot run"],
+    extra: ["follow", "land", "deploy-lock", "merge-lock", "retro", "version", "issue new", "slot run"],
     valueFlags: ["--format"],
     globalFlags: ["--format"],
   },
