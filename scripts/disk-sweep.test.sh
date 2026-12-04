@@ -149,6 +149,28 @@ check "tmpdir: the shared root's find is limited to this user" sh -c 'grep -F "$
 check "tmpdir: the TMPDIR find keeps its reach (no -user)" sh -c 'grep -F "$1 -mindepth" "$2" | grep -vq -- "-user"' _ "$TR" "$FAKE_FIND_ARGV"
 check "tmpdir: sockets are never candidates" grep -q -- '! -type s' "$FAKE_FIND_ARGV"
 
+# node-cache: an entry that node rewrote after the listing is regenerated, not a failure; one that stays stale is.
+NC3="$TMP/nodecache-rewrite"; RB="$TMP/rewrite-bin"; mkdir -p "$NC3/node-compile-cache" "$RB"
+echo x > "$NC3/node-compile-cache/rewritten"; echo x > "$NC3/node-compile-cache/stuck"; echo x > "$NC3/node-compile-cache/gone"
+old 5 "$NC3/node-compile-cache/rewritten" "$NC3/node-compile-cache/stuck" "$NC3/node-compile-cache/gone"
+# Stands in for rm: "stuck" is never removed; "rewritten" is removed and comes back as a fresh write.
+cat > "$RB/rm" <<'RM'
+#!/bin/sh
+for a in "$@"; do
+  case $a in
+    -f|--) ;;
+    *stuck*) ;;
+    *) /bin/rm -f -- "$a"; case $a in *rewritten*) echo x > "$a" ;; esac ;;
+  esac
+done
+exit 0
+RM
+chmod +x "$RB/rm"
+out_rw=$(PATH="$RB:$PATH" DISK_SWEEP_TMPDIR="$NC3" bash "$HERE/disk-sweep.sh" node-cache 2>&1); rc_rw=$?
+check "node-cache: a stale entry that stays fails the step" sh -c '[ "$1" -ne 0 ] && printf "%s" "$2" | grep -q "node-cache: FAILED"' _ "$rc_rw" "$out_rw"
+check "node-cache: only the stale survivor is counted, not the rewritten entry" sh -c 'printf "%s" "$1" | grep -q "(1 could not be)"' _ "$out_rw"
+check "node-cache: the rewritten entry is left in place" test -f "$NC3/node-compile-cache/rewritten"
+
 # node-cache: a subdirectory it cannot list fails the step, and nothing is removed.
 NC2="$TMP/nodecache-locked"; mkdir -p "$NC2/node-compile-cache/locked" "$NC2/node-compile-cache/other"
 echo x > "$NC2/node-compile-cache/locked/f"; echo x > "$NC2/node-compile-cache/other/stale"

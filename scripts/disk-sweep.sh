@@ -77,6 +77,20 @@ count_gone() {
   echo "$n"
 }
 
+# Over a NUL-separated path list ($1): how many entries are still on disk and still older than the 3-day cut. An entry
+# node rewrote after the listing is fresh, so it was regenerated, not left behind by a failed removal.
+count_stale_left() {
+  local p m n=0 cutoff
+  cutoff=$(( $(date +%s) - 4320 * 60 ))
+  while IFS= read -r -d '' p; do
+    [ -e "$p" ] || continue
+    # An entry that vanishes between the test and the stat is gone, not stale; a stat that fails on a present entry is counted.
+    m=$(stat -f %m -- "$p" 2>/dev/null) || { [ -e "$p" ] && n=$((n + 1)); continue; }
+    if [ "$m" -le "$cutoff" ]; then n=$((n + 1)); fi
+  done < "$1"
+  echo "$n"
+}
+
 # Unused volumes. Only ANONYMOUS ones (a 64-hex name, what `docker run -v /path` leaves behind) are removed, one by one and by
 # name: `volume prune --all` and a name-blind `volume prune` are never run, because a named volume holds data (a database).
 # Unused named volumes are only listed, with their size, so the owner can see what a down stack left. "Unused" is docker's own
@@ -270,7 +284,7 @@ step_bun-tmp() {
 step_node-cache() {
   local root=${DISK_SWEEP_TMPDIR:-$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null || true)}
   root=${root%/}
-  local dir="$root/node-compile-cache" before after list find_err total removed
+  local dir="$root/node-compile-cache" before after list find_err total removed left
   [ -n "$root" ] && [ -d "$dir" ] || { skip node-cache "no node compile cache at $dir"; return 0; }
   before=$(free_kb "$HOME")
   list=$(mktemp) || { echo "node-cache: FAILED: mktemp"; return 1; }
@@ -283,9 +297,10 @@ step_node-cache() {
   rm -f "$find_err"
   total=$(count_listed "$list")
   xargs -0 rm -f -- < "$list" || true # judged by the re-test below, not by rm's exit
-  removed=$(count_gone "$list")
+  left=$(count_stale_left "$list")
   rm -f "$list"
   after=$(free_kb "$HOME")
+  removed=$((total - left))
   if [ "$removed" -lt "$total" ]; then
     echo "node-cache: FAILED: $removed of $total files not written for 3 days removed from $dir ($((total - removed)) could not be), $(delta "$before" "$after")"
     return 1
