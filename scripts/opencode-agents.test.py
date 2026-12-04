@@ -16,24 +16,30 @@ def frontmatter(rendered: str) -> str:
 
 class Reviewer(unittest.TestCase):
     def setUp(self):
-        self.out = oa.render((AGENTS / "reviewer.md").read_text(), "reviewer")
+        self.out = oa.render((AGENTS / "reviewer.md").read_text(), str(AGENTS / "reviewer.md"))
         self.fm = frontmatter(self.out)
 
     def test_is_rendered(self):
         self.assertNotIn("reviewer.md", oa.SKIP)
 
     def test_read_only_tools_without_agent(self):
-        self.assertEqual(self.fm.split("tools:\n")[1].split(), ["read:", "true", "grep:", "true", "glob:", "true"])
+        self.assertEqual(self.fm.split("tools:\n")[1].split(), ["read:", "true", "grep:", "true", "glob:", "true", "bash:", "false", "edit:", "false", "write:", "false", "patch:", "false"])
 
     def test_runs_on_the_sonnet_rung_not_the_leads_model(self):
         row, effort = oa.OPEN_SEAT["sonnet"]
         self.assertIn(f"model: {row}\n", self.fm)
         self.assertIn(f"reasoningEffort: {effort}\n", self.fm)
 
-    def test_is_a_subagent_with_the_body_verbatim(self):
+    def test_writers_and_shell_are_denied_by_name(self):
+        for t in ("bash", "edit", "write", "patch"):
+            self.assertIn(f"  {t}: false\n", self.fm + "\n")
+
+    def test_is_a_subagent_with_the_body_verbatim_and_the_verifier_note(self):
         self.assertIn("mode: subagent", self.fm)
         body = (AGENTS / "reviewer.md").read_text().split("\n---\n", 1)[1]
-        self.assertTrue(self.out.endswith(body))
+        self.assertIn(body, self.out)
+        self.assertIn("no `review-verifier` here", self.out)
+        self.assertIn("Never drop a finding", self.out.split(body)[1])
 
 
 class StillSkipped(unittest.TestCase):

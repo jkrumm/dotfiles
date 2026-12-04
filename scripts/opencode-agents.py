@@ -22,6 +22,16 @@ SKIP = {"review-verifier.md", "Explore.md", "general-purpose.md"}
 # Claude tools OpenCode has no counterpart for in a subagent: `Agent` would let the reviewer spawn `review-verifier`,
 # which is not rendered, and a subagent of a subagent is the lead's call, not the reviewer's.
 NO_TOOL = {"agent"}
+# Written for the OpenCode render only. `reviewer`: permission is global `allow`, so an unlisted tool may still be on; deny the
+# writers and the shell by name. Without `review-verifier` its Verify step cannot run, and the Claude text there says to drop
+# any finding that is not confirmed, which would turn a real bug into a clean reply.
+DENY = {"reviewer.md": ["bash", "edit", "write", "patch"]}
+NOTE = {
+    "reviewer.md": (
+        "**OpenCode:** there is no `review-verifier` here, so skip the Verify section: at `tier=deep` keep every `important` "
+        'finding, set its `votes` to `"0/1"` and say in `summary` that nothing was verified. Never drop a finding for that reason.'
+    ),
+}
 # Claude alias -> (opencode.json row, reasoningEffort), the same rung on Argo's combined index: haiku high (AA 30.0,
 # $0.16 a task) -> Terra low (29.4, $0.07); sonnet high (41.5) -> Sol low (40.6); opus high (51.8) -> Sol medium (52.4).
 # modelpick repo, docs/decisions/agent-gateway-tiers.md §2026-12-02.
@@ -41,6 +51,7 @@ def render(text: str, name: str) -> str:
     fm = dict(l.split(": ", 1) for l in m.group(1).splitlines() if ": " in l)
     if "description" not in fm:
         raise ValueError(f"{name}: frontmatter has no `description` — OpenCode needs one")
+    key = Path(name).name
     tools = [t for t in (t.strip().lower() for t in fm.get("tools", "").split(",")) if t and t not in NO_TOOL]
     out = ["---", f"description: {fm['description']}", "mode: subagent"]
     seat = OPEN_SEAT.get(fm.get("model", "").strip())
@@ -49,7 +60,9 @@ def render(text: str, name: str) -> str:
     if tools:
         out.append("tools:")
         out += [f"  {t}: true" for t in tools]
-    out += ["---", MARK, m.group(2)]
+        out += [f"  {t}: false" for t in DENY.get(key, []) if t not in tools]
+    body = m.group(2) + (f"\n{NOTE[key]}\n" if key in NOTE else "")
+    out += ["---", MARK, body]
     return "\n".join(out)
 
 
