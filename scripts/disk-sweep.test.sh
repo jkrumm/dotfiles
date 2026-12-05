@@ -225,11 +225,12 @@ cat > "$RMS/rm" <<'RMSHIM'
 #!/bin/bash
 case "$*" in
   *bun/install/cache*)
-    if [ ! -e "$RM_RACE_MARK" ]; then
-      : > "$RM_RACE_MARK"
-      for d in "$@"; do [ -d "$d" ] && : > "$d/raced-entry"; done
-      echo "rm: Directory not empty" >&2; exit 1
-    fi ;;
+    for d in "$@"; do
+      if [ -d "$d" ] && [ ! -e "$RM_RACE_MARK" ]; then
+        : > "$RM_RACE_MARK"; : > "$d/raced-entry"
+        echo "rm: $d: Directory not empty" >&2; exit 1
+      fi
+    done ;;
 esac
 exec /bin/rm "$@"
 RMSHIM
