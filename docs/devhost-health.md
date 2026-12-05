@@ -517,6 +517,8 @@ itself, 3.5 GiB leaves about 1 GiB for test containers at that peak (one Postgre
 about 0.6 GiB if the sandbox reaches its limit. The sandbox runs with a lowered OOM score, so the kernel takes a test container
 first. The revert to 4 GiB follows the rule below.
 
+### Colima revert signal
+
 **The 2026-12-04 kill (issue 4967): the ceiling stays 3.5 GiB.** 00:04:24 CET, a global OOM (no cgroup limit reached). It was
 not the sandbox or a service: two containers of free-planning-poker's interface harness (`make ui-test`,
 `apps/room/test/ui/run.ts`, the pinned Playwright image) ran at once, neither with a `--memory` limit. The first, the red
