@@ -20,6 +20,12 @@ this page holds the choices between them. A line that does not fit a repo is a f
 
 A repo can be two: free-planning-poker and iris run an instance and publish an artifact. Each part follows its own row.
 
+## Where a deploy goes
+
+- A frontend (a web app served to browsers) deploys to Cloudflare Workers through Alchemy. The standard is the cloudflare
+  skill's `deploy-alchemy.md`. Its `make deploy` still releases `origin/master`, and `make version` still reads the live sha.
+- A server (an API or a long-running process) deploys through Rollhook or runs on the mini (`mini-service`).
+
 ## Makefile contract
 
 Every repo with a `project.yaml` answers these targets with these meanings, so nobody reads a recipe to ship:

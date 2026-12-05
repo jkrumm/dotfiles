@@ -1,6 +1,6 @@
 ---
 name: cloudflare
-description: Cloudflare API operations across VPS and HomeLab — DNS records, tunnel ingress, multi-zone. Single skill for both servers; uses op://common/cloudflare for shared bits and per-server vaults for tunnel TOKEN/ID. Never exposes the API token to Claude Code directly.
+description: Cloudflare frontend deploys to Workers through Alchemy (static assets, previews, state, CI token; the standard is deploy-alchemy.md beside this file) and API operations across VPS and HomeLab — DNS records, tunnel ingress, multi-zone. Single skill for both servers; uses op://common/cloudflare for shared bits and per-server vaults for tunnel TOKEN/ID. Never exposes the API token to Claude Code directly.
 ---
 
 # Cloudflare API Skill
@@ -14,6 +14,25 @@ Handles DNS + tunnel operations for **both** the VPS and the HomeLab from a sing
 **Execution model:** Every API call runs *on the target server* via `ssh <target> 'op run --env-file=$HOME/<target>/.env.tpl -- bash -c '"'"'…'"'"''`. The API token (`CLOUDFLARE_MANAGE_TOKEN`) stays in 1Password — never passed as a CLI argument, never visible to Claude Code, never logged.
 
 ---
+
+## Frontend deploy: Workers through Alchemy
+
+Every frontend (a web app served to browsers) deploys to Cloudflare Workers through Alchemy; a server does not
+(`repo-standards`). Before you write or change a frontend's stack, Read `deploy-alchemy.md` beside this file: the standard,
+the pilot's findings and the domain cutover.
+
+CI token: one account-level deploy token. Its value is the GitHub secret `CLOUDFLARE_API_TOKEN` (with
+`CLOUDFLARE_ACCOUNT_ID`); read the 1Password item through `/secrets`, never write the value into a file or a log.
+
+| Permission | For |
+|-|-|
+| Workers Scripts: edit | the Worker |
+| Secrets Store: edit | Alchemy's state |
+| Workers Routes: edit | routes |
+| Zone: read | zone lookup |
+| Account Settings: read | account lookup |
+
+No DNS permission. The one DNS delete in a domain cutover uses a DNS-capable token, by hand.
 
 ## 1Password Layout
 
