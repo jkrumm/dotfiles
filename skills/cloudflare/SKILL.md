@@ -17,9 +17,9 @@ Handles DNS + tunnel operations for **both** the VPS and the HomeLab from a sing
 
 ## Frontend deploy: Workers through Alchemy
 
-Every frontend (a web app served to browsers) deploys to Cloudflare Workers through Alchemy; a server does not
-(`repo-standards`). Before you write or change a frontend's stack, Read `deploy-alchemy.md` beside this file: the standard,
-the pilot's findings and the domain cutover.
+Frontends deploy to Cloudflare Workers through Alchemy; the split between frontends and servers is in `repo-standards`.
+Before you write or change a frontend's stack, Read `deploy-alchemy.md` beside this file: the standard, the pilot's
+findings and the domain cutover.
 
 CI token: one account-level deploy token. Its value is the GitHub secret `CLOUDFLARE_API_TOKEN` (with
 `CLOUDFLARE_ACCOUNT_ID`); read the 1Password item through `/secrets`, never write the value into a file or a log.
@@ -32,7 +32,7 @@ CI token: one account-level deploy token. Its value is the GitHub secret `CLOUDF
 | Zone: read | zone lookup |
 | Account Settings: read | account lookup |
 
-No DNS permission. The one DNS delete in a domain cutover uses a DNS-capable token, by hand.
+No DNS permission. A domain cutover's DNS delete and its rollback re-create use a DNS-capable token, by hand.
 
 ## 1Password Layout
 

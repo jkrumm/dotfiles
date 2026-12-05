@@ -1,7 +1,7 @@
 # Frontends on Cloudflare Workers through Alchemy
 
 The standard for every frontend: a web app served to browsers. It deploys to Cloudflare Workers through Alchemy.
-Servers do not come here: they deploy through Rollhook or run on the mini (`repo-standards`).
+Servers do not come here (see `repo-standards`).
 
 The first frontend on this standard is jkrumm.com. Its `docs/alchemy.md` (in the jkrumm.com repo) holds the pilot's full
 findings, the surprise-and-fix table and the domain cutover script. Read it before a new frontend; this file is the rule.
@@ -62,5 +62,5 @@ A zone redirect rule needs ruleset permission on every deploy, so a www redirect
 
 A Custom Domain cannot take a hostname that still has a DNS record. Deploy to workers.dev first and verify. Then, per
 hostname: record the existing DNS record exactly, delete it, attach the Custom Domain
-(`PUT /accounts/{account_id}/workers/domains`), verify. Only the delete needs a DNS-capable token, once, by hand. The
-pilot's script re-creates the record when the attach fails; its rollback is the same record. Details: the pilot's `docs/alchemy.md`.
+(`PUT /accounts/{account_id}/workers/domains`), verify. The delete and any re-create (the pilot's script re-creates the record when the attach fails, and the
+rollback is the same re-create) need a DNS-capable token, used by hand. The CI token has neither. Details: the pilot's `docs/alchemy.md`.
