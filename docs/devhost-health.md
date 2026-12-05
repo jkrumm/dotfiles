@@ -515,7 +515,24 @@ VM for Apple `container` (its own VM, outside this class), and no dashboard cont
 sandbox: a 2400 MiB limit, logged peaks of 1226 to 1976 MiB from 2026-11-26 to 2026-12-01. With about 400 MiB for the guest
 itself, 3.5 GiB leaves about 1 GiB for test containers at that peak (one Postgres and SeaweedFS test stack used 0.6 GiB), and
 about 0.6 GiB if the sandbox reaches its limit. The sandbox runs with a lowered OOM score, so the kernel takes a test container
-first. Revert signal: a guest OOM kill (a sandbox step ending `exit -9` or 137, `colima ssh -- sudo dmesg`) goes back to 4 GiB.
+first. The revert to 4 GiB follows the rule below.
+
+**The 2026-12-04 kill (issue 4967): the ceiling stays 3.5 GiB.** 00:04:24 CET, a global OOM (no cgroup limit reached). It was
+not the sandbox or a service: two containers of free-planning-poker's interface harness (`make ui-test`,
+`apps/room/test/ui/run.ts`, the pinned Playwright image) ran at once, neither with a `--memory` limit. The first, the red
+`ui-test` run of `factory/4711-1` (started 23:58:46, normally about a minute, ran 12), held about 2.15 GiB of anonymous memory;
+the second, started 00:03:08, about 0.6 GiB. The victim was a Chromium renderer of the first; one of its cases failed and
+nothing else was hit. 4 GiB might have absorbed this one pair but bounds nothing (up to three such containers ran at once on
+2026-12-03), and it costs about 500 MiB of a tenant class already over its budget. The fix is a limit on the container:
+issue 4969 on free-planning-poker, open when this was written. Less of it runs here since: `ui-test` may run on a step host,
+and a red run stops after ten failed cases.
+
+**Revert signal.** A global OOM kill in the guest (`constraint=CONSTRAINT_NONE`) goes back to 4 GiB (`COLIMA_MEMORY`) when the
+victim is a service, the nightly sandbox (a step ending `exit -9` or 137) or a container with its own memory limit. A kill
+whose victim is in a throwaway test container started without `--memory` does not count the first time: that stack gets a
+limit, filed on its repo. Any later global kill counts, whatever its victim; 2026-12-04 was the first. A container reaching
+its own limit (`CONSTRAINT_MEMCG`) says nothing about the ceiling. Read the kernel log with `colima ssh -- sudo journalctl -k`
+(it survives a VM restart; `dmesg -T` times drift after the host sleeps, here by 2 minutes).
 
 ## Upstream drift
 
