@@ -23,7 +23,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/brew-service.sh"
 # review step (third-party taps and casks are a different story — see below).
 #
 # THE REAL HAZARD IN THIS REPO IS SILENT CONFIG REVERT, not a compromised
-# release, and it is specific to exactly two packages:
+# release, including these packages:
 #
 #   caddy — `brew upgrade caddy` replaces the xcaddy-built binary
 #   (scripts/caddy-tailnet.sh + `make caddy-dns-build`) with the stock
@@ -111,7 +111,9 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/brew-service.sh"
 # and launchd runs it under the Bluetooth permission of its own binary, so an upgrade asks for the grant again. Nothing
 # to repair afterwards, so no fixup: the pin is the whole mechanism. `make doctor` compares `brew list --pinned` with
 # this list, so a pin that is not here (or a held formula whose pin is gone) shows as a warning.
-HELD=(blueutil caddy tailscale)
+# container's runtime moves to a new Cellar path on upgrade, losing its macOS Local Network grant. Keep it pinned until a
+# deliberate upgrade can coordinate service recovery and an on-screen grant (issue 5061).
+HELD=(blueutil caddy container tailscale)
 
 # The command that repairs a held package after a deliberate manual upgrade:
 #   brew unpin X && brew upgrade X && <this> && brew pin X
@@ -291,6 +293,7 @@ if (( ${#held_outdated[@]} > 0 )); then
   echo "  ! held & outdated — deliberate follow-up, not run automatically:"
   for pkg in "${held_outdated[@]}"; do
     if [[ "$pkg" == tailscale ]]; then echo "      from the MacBook: make tailscale-upgrade HOST=mini"; continue; fi
+    if [[ "$pkg" == container ]]; then echo "      container: keep pinned; see docs/homebrew.md (issue 5061)"; continue; fi
     fixup=$(fixup_for "$pkg")
     echo "      brew unpin $pkg && brew upgrade $pkg && $fixup && brew pin $pkg"
   done

@@ -55,8 +55,9 @@ no error:
 | `colima` | regenerates the plist, restoring the inverted `KeepAlive {SuccessfulExit=true}` and the direct `colima start -f` | only after a *dirty* shutdown, when the failed start is never retried — i.e. the power cut this setup exists to survive |
 | `tcc-check` | not a package: `brew-upgrade.sh` asserts that every LaunchAgent program is still classified (`docs/tcc.md`). herdr-core is **not a brew package any more**: it is upstream's `Herdr Core.app`, installed by the official installer and updated only by `make herdr-core-update` (`docs/herdr-core.md`); a Homebrew core has no bundle identity and `hc update` refuses it | a program moved onto a versioned path or ad-hoc signed, its file-access grant silently gone |
 | `1password-cli` | moves op to a new versioned Caskroom path, orphaning the TCC grants keyed on the old one | the next `make secrets-seed`, as a macOS "op möchte auf Daten aus anderen Apps zugreifen" dialog blocking the reseal |
+| `container` | moves the runtime to a new Cellar path, losing its Local Network grant | published ports fail until Allow is clicked on the mini's screen |
 
-The op row is the only one whose fix is **not** a make target: re-add
+For op, re-add
 `/opt/homebrew/Caskroom/1password-cli/<ver>/op` to Full Disk Access by hand
 (`open -R` the path, drag it into the pane). FDA supersedes the
 `SystemPolicyAppData` check op's desktop-app handshake trips, so one grant
@@ -78,7 +79,9 @@ plist/label/launchctl-target by service name and `brew-upgrade.sh`'s colima asse
 
 **A pin needs its dependencies pinned too, or it rots**: `mosh` sat pinned at a
 working version while `protobuf` upgraded underneath it and the dylib link broke,
-which is why it was deleted rather than re-pinned. Pinned: `caddy` and `tailscale` (`make tailscale-upgrade`, `docs/tailnet.md` §Updates).
+which is why it was deleted rather than re-pinned. Pinned: `blueutil`, `caddy`, `container` and `tailscale` (`make tailscale-upgrade`, `docs/tailnet.md` §Updates).
+
+Keep `container` pinned: its upgrade also stops container services, and the replacement runtime needs a Local Network grant on the mini's screen. A coordinated upgrade verb is tracked in issue 5061. The stable-looking `/opt/homebrew/opt/container` and `/opt/homebrew/bin/container` are symlinks into the versioned Cellar, not stable runtime binary paths; they do not preserve the grant across the move.
 
 **`colima` is asserted but deliberately not pinned.** Pinning caddy costs
 nothing — it is stable and its local machinery is rebuilt by a named target.
@@ -110,9 +113,8 @@ CLT/macOS update (`make mini-macos-update`), then re-run.
 Casks and third-party-tap formulae are **reported, never auto-upgraded** —
 casks are vendor binaries (Homebrew ships the metadata, the bits come from the
 vendor), which is where the release-age cooldown genuinely applies. Those go
-through `/upgrade-deps`. A held package that is outdated prints its own
-deliberate four-step follow-up (`brew unpin X && brew upgrade X && make <fixup>
-&& brew pin X`) rather than being silently dropped.
+through `/upgrade-deps`. An outdated held package is reported with its deliberate
+follow-up, or, for `container`, the instruction to keep it pinned until issue 5061.
 
 **That cask exclusion is a preference, not a guarantee — unlike the caddy pin.** A bare `brew upgrade` upgrades casks too (it says so: *"Homebrew will
 now attempt to upgrade casks with `auto_updates true`"*), and casks are
@@ -161,5 +163,5 @@ the whole install), plus `NO_INSECURE_REDIRECT` / `NO_ANALYTICS`. Auto-*update*
 
 **Auto-upgrade stays off because of silent config revert, not supply chain**: caddy's DNS module, colima's plist and
 op's TCC grant each revert on an unrelated brew upgrade, invisible until the failure it caused; `make brew-upgrade`
-asserts them. Pins: **`caddy`** (its dependencies too) and **`tailscale`** (`make tailscale-upgrade`, `config/AGENTS.md` §Codex, OpenCode, tailnet); `colima` is unpinned on purpose. herdr-core is not a brew package. Casks and third-party taps are reported,
+asserts them. Pins: **`blueutil`**, **`caddy`** (its dependencies too), **`container`**, and **`tailscale`** (`make tailscale-upgrade`, `config/AGENTS.md` §Codex, OpenCode, tailnet); `colima` is unpinned on purpose. herdr-core is not a brew package. Casks and third-party taps are reported,
 never auto-upgraded — route them through `/upgrade-deps`. Invariants: `docs/homebrew.md`.

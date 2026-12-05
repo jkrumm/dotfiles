@@ -160,6 +160,10 @@ assert_not_contains "pins-only never runs brew update" "$(brewlog)" "update"
 assert_not_contains "pins-only never lists outdated" "$(brewlog)" "outdated"
 assert_eq "pins-only writes no stamp" "$([ -e "$BREW_UPGRADE_STAMP" ] && echo yes || echo no)" no
 
+reset; put installed container
+run --pins-only
+assert_contains "installed container gets pinned" "$(brewlog)" "pin container"
+
 reset; put installed caddy tailscale; put pinned caddy tailscale
 run --pins-only
 assert_contains "already-pinned is idempotent" "$OUT" "· caddy pinned"
@@ -192,6 +196,13 @@ assert_contains "only core, unheld formulae are upgraded" "$(brewlog)" "upgrade 
 assert_not_contains "third-party never reaches brew upgrade" "$(brewlog)" "upgrade --formula jq ripgrep oven-sh"
 assert_contains "summary counts every bucket" "$OUT" "upgraded 2, skipped: 2 held, 1 third-party, 2 cask(s)"
 assert_eq "success stamp written" "$([ -e "$BREW_UPGRADE_STAMP" ] && echo yes || echo no)" yes
+
+reset; put installed container; put outdated_f container jq; put fullnames container jq
+run
+assert_eq "container pin and upgrade exits 0" "$RC" 0
+assert_contains "container is pinned before upgrade" "$(brewlog)" "pin container"
+assert_contains "outdated container is held" "$OUT" "container: keep pinned; see docs/homebrew.md"
+assert_eq "only the other core formula is upgraded" "$(grep '^upgrade --formula' "$ST/brew.log")" "upgrade --formula jq"
 
 reset; put outdated_f caddy; put installed caddy; put pinned caddy
 run
