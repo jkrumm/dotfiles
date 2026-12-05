@@ -200,6 +200,7 @@ acquire_lock() {
 # A SIGKILL or a power cut skips all of this: the next real run and `make setup` pin every HELD formula before anything
 # upgrades, so a lost pin cannot reach an unattended upgrade.
 container_unpinned=0
+container_before=""  # the version line an upgrade started from; empty until it starts
 watch_bpid=""
 watch_tpid=""
 REPIN_RETRY_SECS="${BREW_UPGRADE_REPIN_RETRY_SECS:-5}"
@@ -228,6 +229,19 @@ kill_tree() {
   kill "-$sig" "$pid" 2>/dev/null || true
 }
 
+# What only a person can finish once the version has moved. From the EXIT trap, so an interrupt during the sidecar wait
+# still ends with it: a rerun sees "up to date" and would never say it.
+print_container_steps() {
+  local after
+  after=$(brew list --formula --versions container 2>/dev/null) || after=""
+  [[ "$after" != "$container_before" ]] || return 0
+  echo ""
+  echo "  NOT finished: $container_before → ${after:-not installed}. Two steps remain:"
+  echo "    1. at the mini's screen, click Allow for Local Network (or System Settings → Privacy & Security →"
+  echo "       Local Network → enable container-runtime-linux)"
+  echo "    2. prove it: make -C ~/IuRoot/epos-tool-athena/vpn doctor"
+}
+
 on_exit() {
   local rc=$? pinned=1
   trap '' INT TERM HUP PIPE  # a second Ctrl-C must not cut the repin short
@@ -237,6 +251,7 @@ on_exit() {
     echo "  ✗ container is NOT pinned (fix: brew pin container)" >&2
     rc=1
   fi
+  [[ -z "$container_before" ]] || print_container_steps || true
   exit "$rc"
 }
 
@@ -249,9 +264,6 @@ on_signal() {
     kill_tree KILL "$watch_bpid"
   fi
   [[ -z "$watch_tpid" ]] || kill "$watch_tpid" 2>/dev/null || true
-  if (( container_unpinned )); then
-    echo "  ✗ interrupted during the container upgrade — check 'brew list --versions container'; a moved version needs the Local Network grant and the VPN doctor (docs/homebrew.md)" >&2 || true
-  fi
   exit 143
 }
 
@@ -373,10 +385,11 @@ brew_upgrade_watched() {
 VPN_SIDECAR=prometheus-vpn
 SIDECAR_WAIT_SECS="${BREW_UPGRADE_SIDECAR_WAIT_SECS:-300}"
 
-# Bounded: a wedged apiserver leaves `container list` hanging, and macOS ships no `timeout`.
+# rc 0 running, 1 not running, 2 could not tell. Bounded: a wedged apiserver leaves `container list` hanging, and
+# macOS ships no `timeout`.
 sidecar_running() {
   local ids
-  ids=$(perl -e 'alarm shift; exec @ARGV' 15 container list --quiet 2>/dev/null) || return 1
+  ids=$(perl -e 'alarm shift; exec @ARGV' 15 container list --quiet 2>/dev/null) || return 2
   grep -qxF "$VPN_SIDECAR" <<<"$ids"
 }
 
@@ -395,7 +408,7 @@ container_is_outdated() {
 }
 
 upgrade_container() {
-  local before after outdated=0 was_running=0 rc=0
+  local before after outdated=0 sidecar=0 rc=0
   before=$(brew list --formula --versions container 2>/dev/null) \
     || { echo "  ✗ container is not installed — nothing to upgrade" >&2; return 1; }
   container_is_outdated || outdated=$?
@@ -404,12 +417,13 @@ upgrade_container() {
     1) echo "  · $before is up to date — nothing touched"; return 0 ;;
     *) echo "  ✗ brew outdated failed — nothing touched" >&2; return 1 ;;
   esac
-  ! sidecar_running || was_running=1
+  sidecar_running || sidecar=$?
 
   echo "  ! this interrupts every container service on this machine:"
   echo "      the formula's post_install runs ensure-container-stopped.sh -a, which boots them out of every launchd domain;"
   echo "      running containers stop (the VPN sidecar colleagues use, builds), and the new runtime path has no Local Network grant"
 
+  container_before=$before
   container_unpinned=1
   if brew unpin container; then
     brew_upgrade_watched --formula container || rc=1
@@ -431,9 +445,10 @@ upgrade_container() {
     rc=1
   fi
 
-  if (( ! was_running )); then
+  if (( sidecar == 1 )); then
     echo "  · the $VPN_SIDECAR sidecar was not running before — no recovery to wait for"
   else
+    (( sidecar == 0 )) || echo "  ! could not tell whether $VPN_SIDECAR was running before (container list failed) — waiting for it anyway"
     echo "  waiting up to ${SIDECAR_WAIT_SECS}s for the $VPN_SIDECAR sidecar (its supervisor restarts it)..."
     if wait_for_sidecar; then
       echo "  ✓ $VPN_SIDECAR is running again (running is not reachable: only the doctor proves its ports)"
@@ -444,13 +459,6 @@ upgrade_container() {
   fi
 
   (( ! rc )) || echo "  ✗ container upgrade failed — before: $before, now: ${after:-not installed}" >&2
-  if [[ "$after" != "$before" ]]; then
-    echo ""
-    echo "  NOT finished: $before → ${after:-not installed}. Two steps remain:"
-    echo "    1. at the mini's screen, click Allow for Local Network (or System Settings → Privacy & Security →"
-    echo "       Local Network → enable container-runtime-linux)"
-    echo "    2. prove it: make -C ~/IuRoot/epos-tool-athena/vpn doctor"
-  fi
   return "$rc"
 }
 

@@ -139,7 +139,7 @@ Run `make brew-upgrade-container` only when someone can get to the mini's screen
 `post_install` runs `ensure-container-stopped.sh -a`, which boots every container service out of its launchd domains, so
 the VPN sidecar colleagues use goes down with it. It takes the same lock as `make brew-upgrade` (neither starts while the
 other runs), unpins, upgrades `container` alone and pins it again on success, failure and Ctrl-C. It then waits up to 5 min
-(`BREW_UPGRADE_SIDECAR_WAIT_SECS`) for the sidecar its supervisor restarts, if one was running before. When nothing is
+(`BREW_UPGRADE_SIDECAR_WAIT_SECS`) for the sidecar its supervisor restarts, if one was running before (or `container list` could not say). When nothing is
 outdated it touches nothing.
 
 It is not finished when it exits: at the mini's screen click *Allow* for Local Network (or System Settings → Privacy &

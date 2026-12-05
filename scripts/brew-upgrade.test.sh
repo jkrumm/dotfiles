@@ -90,6 +90,7 @@ EOF
 # `container list --quiet`: the running ids; after an upgrade, what $ST/sidecar_after holds.
 cat > "$BIN/container" <<EOF
 #!/bin/sh
+[ -f "$ST/probe_fail" ] && [ ! -f "$ST/pinned_at_upgrade" ] && exit 1
 if [ -f "$ST/pinned_at_upgrade" ] && [ -f "$ST/sidecar_after" ]; then cat "$ST/sidecar_after"; else cat "$ST/sidecar" 2>/dev/null; fi
 exit 0
 EOF
@@ -440,6 +441,20 @@ assert_contains "no sidecar before: nothing to wait for" "$OUT" "was not running
 container_setup; touch "$ST/upgrade_moves" "$ST/pin_fail"; : > "$ST/pinned"; run --container
 assert_eq "a pin that cannot be set fails the run" "$RC" 1
 assert_contains "unpinned container is named with its fix" "$OUT" "container is NOT pinned (fix: brew pin container)"
+
+container_setup; touch "$ST/upgrade_moves" "$ST/probe_fail"; : > "$ST/sidecar_after"; run --container
+assert_eq "an unreadable probe before still checks recovery" "$RC" 1
+assert_contains "the unreadable probe is named" "$OUT" "could not tell whether prometheus-vpn was running"
+
+# an interrupt during the sidecar wait, after the pin is back
+container_setup; touch "$ST/upgrade_moves"; : > "$ST/sidecar_after"
+BREW_UPGRADE_SIDECAR_WAIT_SECS=30 /bin/bash "$SB/scripts/brew-upgrade.sh" --container >"$TMP/bg.out" 2>&1 & bg=$!
+for _ in $(seq 1 200); do grep -q 'waiting up to' "$TMP/bg.out" && break; sleep 0.1; done
+kill -TERM "$bg"; bgrc=0; wait "$bg" || bgrc=$?
+assert_eq "interrupt during the wait exits 143" "$bgrc" 143
+assert_contains "interrupt during the wait still requires the grant" "$(cat "$TMP/bg.out")" "click Allow for Local Network"
+assert_contains "interrupt during the wait still requires the doctor" "$(cat "$TMP/bg.out")" "epos-tool-athena/vpn doctor"
+assert_eq "interrupt during the wait leaves container pinned" "$(is_pinned)" yes
 
 container_setup; put outdated_f jq; run --container
 assert_eq "up to date exits 0" "$RC" 0
