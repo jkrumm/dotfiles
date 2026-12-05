@@ -8,10 +8,15 @@ findings, the surprise-and-fix table and the domain cutover script. Read it befo
 
 ## Shape
 
-- Stack file: `infra/alchemy.run.ts`. `infra/` is its own bun workspace package, so Alchemy's Effect version never meets the app's.
+- Stack file: `infra/alchemy.run.ts`. `infra/` is its own Bun workspace package, but its dependencies still share the workspace install.
 - Static assets on a Worker. Headers and cache rules live in `public/_headers`.
 - Pin Alchemy exactly: no `^` or range. The pilot pins `2.0.0-beta.87` and `effect` 4.1.7. Pin the newest release that
   is past the package manager's release-age cooldown; never bypass the cooldown.
+- Match infra's `effect`, `@effect/platform-bun` and `@effect/platform-node` pins to the Effect version already pinned by
+  another workspace member. With two Effect versions, Bun 1.4.4 can panic with an index-out-of-bounds error on a fresh
+  `bun install --frozen-lockfile`; an install over existing `node_modules` can hide it.
+- Pin `@effect/sql-d1` in the root `package.json` `overrides` to a release compatible with that Effect version. Otherwise
+  it can resolve to a newer release that requires a newer Effect.
 - Stage `prod` on push to master. Stage `pr-<n>` per pull request (see Previews).
 
 ## Commands
@@ -41,6 +46,8 @@ CI deploys with `--force`. An unchanged tree is otherwise skipped, so a schedule
 
 ## Framework settings
 
+- **Already-built assets:** use `Cloudflare.Worker` with `assets.directory` pointing to the pipeline's output and no
+  `main`. `adopt(true)` takes over an existing Worker and routes created by Wrangler; apply it to each resource.
 - **Astro (pilot, verified there):** `astro: { output: 'static' }` (Alchemy falls back to `server` otherwise),
   `prerenderEnvironment: 'node'`, and `htmlHandling: 'drop-trailing-slash'` for a site with `trailingSlash: 'never'`.
 - **Vite SPA and TanStack Start:** the Alchemy resource name is not verified here. Confirm it in Alchemy's docs before
@@ -52,6 +59,20 @@ CI deploys with `--force`. An unchanged tree is otherwise skipped, so a schedule
   `assets_navigation_has_no_effect` is set.
 - **One registrable domain:** the API sits on the frontend's domain, by an edge route split or a same-origin proxy,
   never on a second domain.
+
+## Route split
+
+For a route that bypasses the Worker, use `Cloudflare.Workers.WorkerRoute` without a `script`. Make the catch-all `/*`
+route's `script` depend on all bypass route IDs, so it is not created before them. For example, with `site` and `routes`
+already defined:
+
+```ts
+script: Output.all(site.workerName, ...routes.map((route) => route.routeId)).pipe(
+  Output.map(([workerName]) => workerName),
+)
+```
+
+Import `Output` from `alchemy/Output`. The complete working example is free-planning-poker's `infra/alchemy.run.ts`.
 
 ## Previews and caching in one place
 
