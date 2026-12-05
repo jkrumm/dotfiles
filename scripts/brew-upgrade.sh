@@ -12,7 +12,11 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/brew-service.sh"
 
 # brew-upgrade — guarded `brew upgrade`, safe to run unattended or by hand.
 #
-# Usage: brew-upgrade.sh [--dry-run] [--pins-only]
+# Usage: brew-upgrade.sh [--dry-run] [--pins-only] | --container
+#
+# --container is the deliberate upgrade of the held `container` formula (`make brew-upgrade-container`): it takes the same
+# lock as the unattended run, unpins, upgrades only container, pins again however the upgrade ends, waits for the VPN
+# sidecar and ends with what only a person at the mini's screen can do. docs/homebrew.md §Upgrading container.
 #
 # WHY BLANKET brew upgrade IS NOT THE npm-STYLE SUPPLY-CHAIN RISK HERE. Every
 # outdated formula/cask on these two machines comes from homebrew/core or
@@ -111,8 +115,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/brew-service.sh"
 # and launchd runs it under the Bluetooth permission of its own binary, so an upgrade asks for the grant again. Nothing
 # to repair afterwards, so no fixup: the pin is the whole mechanism. `make doctor` compares `brew list --pinned` with
 # this list, so a pin that is not here (or a held formula whose pin is gone) shows as a warning.
-# container's runtime moves to a new Cellar path on upgrade, losing its macOS Local Network grant. Keep it pinned until a
-# deliberate upgrade can coordinate service recovery and an on-screen grant (issue 5061).
+# container's runtime moves to a new Cellar path on upgrade, losing its macOS Local Network grant, and its post_install
+# stops every container service. `--container` (make brew-upgrade-container) is the one path that upgrades it.
 HELD=(blueutil caddy container tailscale)
 
 # The command that repairs a held package after a deliberate manual upgrade:
@@ -139,16 +143,22 @@ in_array() {
 
 DRY_RUN=0
 PINS_ONLY=0
+CONTAINER=0
 for arg in "$@"; do
   case "$arg" in
     --dry-run) DRY_RUN=1 ;;
     --pins-only) PINS_ONLY=1 ;;
+    --container) CONTAINER=1 ;;
     *)
-      echo "usage: $(basename "$0") [--dry-run] [--pins-only]" >&2
+      echo "usage: $(basename "$0") [--dry-run] [--pins-only] | --container" >&2
       exit 1
       ;;
   esac
 done
+if (( CONTAINER && (DRY_RUN || PINS_ONLY) )); then
+  echo "usage: $(basename "$0") --container takes no other flag" >&2
+  exit 1
+fi
 
 command -v brew >/dev/null 2>&1 \
   || { echo "✗ brew not found — this script requires Homebrew" >&2; exit 1; }
@@ -184,9 +194,71 @@ acquire_lock() {
   done
   lock_held=1
 }
+
+# --- cleanup, however the run ends ----------------------------------------------
+# `container_unpinned` is set BEFORE `brew unpin`, so no failure or signal can land between the unpin and its record.
+# A SIGKILL or a power cut skips all of this: the next real run and `make setup` pin every HELD formula before anything
+# upgrades, so a lost pin cannot reach an unattended upgrade.
+container_unpinned=0
+watch_bpid=""
+watch_tpid=""
+REPIN_RETRY_SECS="${BREW_UPGRADE_REPIN_RETRY_SECS:-5}"
+
+# Pins container again and proves it. Prints nothing: it must work with stdout gone (closed terminal).
+repin_container() {
+  (( container_unpinned )) || return 0
+  local try pins
+  for try in 1 2 3; do
+    brew pin container >/dev/null 2>&1 || true
+    pins=$(brew list --pinned 2>/dev/null) || pins=""
+    if grep -qxF container <<<"$pins"; then
+      container_unpinned=0
+      return 0
+    fi
+    (( try == 3 )) || sleep "$REPIN_RETRY_SECS"
+  done
+  return 1
+}
+
+# `kill_tree SIG PID` — PID and every descendant, children first. pgrep -P walks the
+# real parent links, so the orphaned build.rb child goes too; no pattern kill.
+kill_tree() {
+  local sig=$1 pid=$2 child
+  for child in $(pgrep -P "$pid" 2>/dev/null); do kill_tree "$sig" "$child"; done
+  kill "-$sig" "$pid" 2>/dev/null || true
+}
+
+on_exit() {
+  local rc=$? pinned=1
+  trap '' INT TERM HUP PIPE  # a second Ctrl-C must not cut the repin short
+  repin_container || pinned=0
+  release_lock
+  if (( ! pinned )); then
+    echo "  ✗ container is NOT pinned (fix: brew pin container)" >&2
+    rc=1
+  fi
+  exit "$rc"
+}
+
+# brew runs in the background, where a Ctrl-C does not reach it: stop its whole tree before the pin goes back.
+on_signal() {
+  trap '' INT TERM HUP PIPE
+  if [[ -n "$watch_bpid" ]]; then
+    kill_tree TERM "$watch_bpid"
+    sleep 2
+    kill_tree KILL "$watch_bpid"
+  fi
+  [[ -z "$watch_tpid" ]] || kill "$watch_tpid" 2>/dev/null || true
+  if (( container_unpinned )); then
+    echo "  ✗ interrupted during the container upgrade — check 'brew list --versions container'; a moved version needs the Local Network grant and the VPN doctor (docs/homebrew.md)" >&2 || true
+  fi
+  exit 143
+}
+
 if (( ! DRY_RUN && ! PINS_ONLY )); then
   acquire_lock
-  trap release_lock EXIT
+  trap on_exit EXIT
+  trap on_signal INT TERM HUP PIPE
 fi
 
 if (( ! PINS_ONLY )); then
@@ -230,6 +302,162 @@ done <<<"$pinned_raw"
 
 if (( PINS_ONLY )); then
   exit 0
+fi
+
+# --- the upgrade, under an idle watchdog ----------------------------------------
+# 2026-09-20 an unattended run sat 2h40m at `==> Upgrading oven-sh/bun/bun`: an
+# idle `brew build.rb` child on a pty at 0 % CPU, an empty build log, the parent
+# ruby spinning, the brew lock held the whole time. Brew printed a "newer Command
+# Line Tools release is available" warning just before it wedged — a source build
+# on a macOS the CLT predates. So the upgrade runs with its output in a file and
+# is killed (whole process tree) when neither that file nor ~/Library/Logs/Homebrew
+# has been written for BREW_UPGRADE_IDLE_SECS (default 20 min — a bottle pour or a
+# slow compile still writes within that; a wedge never does). Loud failure beats a
+# held lock. This is a brew build, not an agent run, so agent-limits.md's "no
+# wall-clock ceiling" does not apply; the idle rule is the one it prescribes anyway.
+BREW_UPGRADE_IDLE_SECS="${BREW_UPGRADE_IDLE_SECS:-1200}"
+BREW_UPGRADE_POLL_SECS="${BREW_UPGRADE_POLL_SECS:-5}"
+BREW_LOGS_DIR="${HOMEBREW_LOGS:-$HOME/Library/Logs/Homebrew}"
+
+file_mtime() { stat -f %m "$1" 2>/dev/null || echo 0; }
+
+# Newest mtime under the Homebrew build-log dir (0 when none).
+newest_build_log() {
+  [[ -d "$BREW_LOGS_DIR" ]] || { echo 0; return; }
+  find "$BREW_LOGS_DIR" -type f -exec stat -f %m {} + 2>/dev/null | sort -n | tail -1 | grep . || echo 0
+}
+
+brew_upgrade_watched() {
+  local out rc=0 now last idle stalled=0 build
+  out=$(mktemp "${TMPDIR:-/tmp}/brew-upgrade.XXXXXX")
+  brew upgrade "$@" >"$out" 2>&1 &
+  watch_bpid=$!
+  tail -f -n +1 "$out" &
+  watch_tpid=$!
+  while kill -0 "$watch_bpid" 2>/dev/null; do
+    sleep "$BREW_UPGRADE_POLL_SECS"
+    now=$(date +%s)
+    last=$(file_mtime "$out")
+    idle=$(( now - last ))
+    if (( idle >= BREW_UPGRADE_IDLE_SECS )); then
+      build=$(newest_build_log)
+      (( build > last )) && idle=$(( now - build ))
+      if (( idle >= BREW_UPGRADE_IDLE_SECS )); then
+        stalled=1
+        kill_tree TERM "$watch_bpid"
+        sleep 2
+        kill_tree KILL "$watch_bpid"
+        break
+      fi
+    fi
+  done
+  wait "$watch_bpid" 2>/dev/null || rc=$?
+  sleep 1  # let tail flush the last lines
+  kill "$watch_tpid" 2>/dev/null || true
+  wait "$watch_tpid" 2>/dev/null || true
+  watch_bpid=""
+  watch_tpid=""
+  if (( stalled )); then
+    echo "  ✗ brew upgrade stalled: no output and no Homebrew build log written for $(( BREW_UPGRADE_IDLE_SECS / 60 )) min — killed, brew lock released" >&2
+    if grep -q 'newer Command Line Tools' "$out"; then
+      echo "    brew warned of a pending Command Line Tools update — a source build on this macOS wedges until it is installed (make mini-macos-update), then re-run" >&2
+    fi
+    rm -f "$out"
+    return 1
+  fi
+  rm -f "$out"
+  return "$rc"
+}
+
+# --- the deliberate container upgrade (--container) ------------------------------
+VPN_SIDECAR=prometheus-vpn
+SIDECAR_WAIT_SECS="${BREW_UPGRADE_SIDECAR_WAIT_SECS:-300}"
+
+# Bounded: a wedged apiserver leaves `container list` hanging, and macOS ships no `timeout`.
+sidecar_running() {
+  local ids
+  ids=$(perl -e 'alarm shift; exec @ARGV' 15 container list --quiet 2>/dev/null) || return 1
+  grep -qxF "$VPN_SIDECAR" <<<"$ids"
+}
+
+wait_for_sidecar() {
+  local deadline=$(( $(date +%s) + SIDECAR_WAIT_SECS ))
+  until sidecar_running; do
+    (( $(date +%s) < deadline )) || return 1
+    sleep "$BREW_UPGRADE_POLL_SECS"
+  done
+}
+
+container_is_outdated() {
+  local names
+  names=$(brew outdated --formula --quiet 2>/dev/null) || return 2
+  grep -qxF container <<<"$names"
+}
+
+upgrade_container() {
+  local before after outdated=0 was_running=0 rc=0
+  before=$(brew list --formula --versions container 2>/dev/null) \
+    || { echo "  ✗ container is not installed — nothing to upgrade" >&2; return 1; }
+  container_is_outdated || outdated=$?
+  case "$outdated" in
+    0) ;;
+    1) echo "  · $before is up to date — nothing touched"; return 0 ;;
+    *) echo "  ✗ brew outdated failed — nothing touched" >&2; return 1 ;;
+  esac
+  ! sidecar_running || was_running=1
+
+  echo "  ! this interrupts every container service on this machine:"
+  echo "      the formula's post_install runs ensure-container-stopped.sh -a, which boots them out of every launchd domain;"
+  echo "      running containers stop (the VPN sidecar colleagues use, builds), and the new runtime path has no Local Network grant"
+
+  container_unpinned=1
+  if brew unpin container; then
+    brew_upgrade_watched --formula container || rc=1
+  else
+    echo "  ✗ brew unpin container failed" >&2
+    rc=1
+  fi
+  if repin_container; then
+    echo "  ✓ container pinned again"
+  else
+    echo "  ✗ container is NOT pinned (fix: brew pin container)" >&2
+    rc=1
+  fi
+
+  after=$(brew list --formula --versions container 2>/dev/null) || after=""
+  # `brew upgrade` of a formula something pinned again meanwhile (make setup) can return 0 and do nothing.
+  if (( ! rc )) && container_is_outdated; then
+    echo "  ✗ brew upgrade returned 0 but container is still outdated" >&2
+    rc=1
+  fi
+
+  if (( ! was_running )); then
+    echo "  · the $VPN_SIDECAR sidecar was not running before — no recovery to wait for"
+  else
+    echo "  waiting up to ${SIDECAR_WAIT_SECS}s for the $VPN_SIDECAR sidecar (its supervisor restarts it)..."
+    if wait_for_sidecar; then
+      echo "  ✓ $VPN_SIDECAR is running again (running is not reachable: only the doctor proves its ports)"
+    else
+      echo "  ✗ $VPN_SIDECAR is not running (check: make -C ~/IuRoot/epos-tool-athena/vpn vpn-status)" >&2
+      rc=1
+    fi
+  fi
+
+  (( ! rc )) || echo "  ✗ container upgrade failed — before: $before, now: ${after:-not installed}" >&2
+  if [[ "$after" != "$before" ]]; then
+    echo ""
+    echo "  NOT finished: $before → ${after:-not installed}. Two steps remain:"
+    echo "    1. at the mini's screen, click Allow for Local Network (or System Settings → Privacy & Security →"
+    echo "       Local Network → enable container-runtime-linux)"
+    echo "    2. prove it: make -C ~/IuRoot/epos-tool-athena/vpn doctor"
+  fi
+  return "$rc"
+}
+
+if (( CONTAINER )); then
+  container_rc=0
+  upgrade_container || container_rc=$?
+  exit "$container_rc"
 fi
 
 # --- partition the outdated set -----------------------------------------------
@@ -293,7 +521,7 @@ if (( ${#held_outdated[@]} > 0 )); then
   echo "  ! held & outdated — deliberate follow-up, not run automatically:"
   for pkg in "${held_outdated[@]}"; do
     if [[ "$pkg" == tailscale ]]; then echo "      from the MacBook: make tailscale-upgrade HOST=mini"; continue; fi
-    if [[ "$pkg" == container ]]; then echo "      container: keep pinned; see docs/homebrew.md (issue 5061)"; continue; fi
+    if [[ "$pkg" == container ]]; then echo "      make brew-upgrade-container (stops container services; needs a person at the mini's screen)"; continue; fi
     fixup=$(fixup_for "$pkg")
     echo "      brew unpin $pkg && brew upgrade $pkg && $fixup && brew pin $pkg"
   done
@@ -308,79 +536,6 @@ if (( ${#outdated_casks[@]} > 0 )); then
   names=$(IFS=', '; echo "${outdated_casks[*]}")
   echo "  · vendor binaries, release-age cooldown applies: $names — use /upgrade-deps"
 fi
-
-# --- the upgrade, under an idle watchdog ----------------------------------------
-# 2026-09-20 an unattended run sat 2h40m at `==> Upgrading oven-sh/bun/bun`: an
-# idle `brew build.rb` child on a pty at 0 % CPU, an empty build log, the parent
-# ruby spinning, the brew lock held the whole time. Brew printed a "newer Command
-# Line Tools release is available" warning just before it wedged — a source build
-# on a macOS the CLT predates. So the upgrade runs with its output in a file and
-# is killed (whole process tree) when neither that file nor ~/Library/Logs/Homebrew
-# has been written for BREW_UPGRADE_IDLE_SECS (default 20 min — a bottle pour or a
-# slow compile still writes within that; a wedge never does). Loud failure beats a
-# held lock. This is a brew build, not an agent run, so agent-limits.md's "no
-# wall-clock ceiling" does not apply; the idle rule is the one it prescribes anyway.
-BREW_UPGRADE_IDLE_SECS="${BREW_UPGRADE_IDLE_SECS:-1200}"
-BREW_UPGRADE_POLL_SECS="${BREW_UPGRADE_POLL_SECS:-5}"
-BREW_LOGS_DIR="${HOMEBREW_LOGS:-$HOME/Library/Logs/Homebrew}"
-
-file_mtime() { stat -f %m "$1" 2>/dev/null || echo 0; }
-
-# Newest mtime under the Homebrew build-log dir (0 when none).
-newest_build_log() {
-  [[ -d "$BREW_LOGS_DIR" ]] || { echo 0; return; }
-  find "$BREW_LOGS_DIR" -type f -exec stat -f %m {} + 2>/dev/null | sort -n | tail -1 | grep . || echo 0
-}
-
-# `kill_tree SIG PID` — PID and every descendant, children first. pgrep -P walks the
-# real parent links, so the orphaned build.rb child goes too; no pattern kill.
-kill_tree() {
-  local sig=$1 pid=$2 child
-  for child in $(pgrep -P "$pid" 2>/dev/null); do kill_tree "$sig" "$child"; done
-  kill "-$sig" "$pid" 2>/dev/null || true
-}
-
-brew_upgrade_watched() {
-  local out bpid tpid rc=0 now last idle stalled=0 build
-  out=$(mktemp "${TMPDIR:-/tmp}/brew-upgrade.XXXXXX")
-  brew upgrade "$@" >"$out" 2>&1 &
-  bpid=$!
-  tail -f -n +1 "$out" &
-  tpid=$!
-  trap 'kill_tree TERM "$bpid"; kill "$tpid" 2>/dev/null; release_lock; exit 143' INT TERM
-  while kill -0 "$bpid" 2>/dev/null; do
-    sleep "$BREW_UPGRADE_POLL_SECS"
-    now=$(date +%s)
-    last=$(file_mtime "$out")
-    idle=$(( now - last ))
-    if (( idle >= BREW_UPGRADE_IDLE_SECS )); then
-      build=$(newest_build_log)
-      (( build > last )) && idle=$(( now - build ))
-      if (( idle >= BREW_UPGRADE_IDLE_SECS )); then
-        stalled=1
-        kill_tree TERM "$bpid"
-        sleep 2
-        kill_tree KILL "$bpid"
-        break
-      fi
-    fi
-  done
-  wait "$bpid" 2>/dev/null || rc=$?
-  sleep 1  # let tail flush the last lines
-  kill "$tpid" 2>/dev/null || true
-  wait "$tpid" 2>/dev/null || true
-  trap - INT TERM
-  if (( stalled )); then
-    echo "  ✗ brew upgrade stalled: no output and no Homebrew build log written for $(( BREW_UPGRADE_IDLE_SECS / 60 )) min — killed, brew lock released" >&2
-    if grep -q 'newer Command Line Tools' "$out"; then
-      echo "    brew warned of a pending Command Line Tools update — a source build on this macOS wedges until it is installed (make mini-macos-update), then re-run" >&2
-    fi
-    rm -f "$out"
-    return 1
-  fi
-  rm -f "$out"
-  return "$rc"
-}
 
 if (( DRY_RUN )); then
   if (( ${#upgradable[@]} > 0 )); then

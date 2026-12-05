@@ -2563,7 +2563,7 @@ brew-dump:
 	@cat /tmp/Brewfile.head /tmp/Brewfile.gen > $(DOTFILES_DIR)/Brewfile
 	@echo "  ✓ Brewfile regenerated — REVIEW THE DIFF: git -C $(DOTFILES_DIR) diff Brewfile"
 
-.PHONY: brew-upgrade brew-upgrade-dry
+.PHONY: brew-upgrade brew-upgrade-dry brew-upgrade-container
 # Guarded `brew upgrade` — see scripts/brew-upgrade.sh for the full rationale.
 # Blanket-upgrading homebrew/core formulae is NOT the npm-style supply-chain
 # risk (reviewed PRs, Homebrew-CI-built bottles) — the real hazard here is
@@ -2577,6 +2577,9 @@ brew-upgrade:
 	@bash $(DOTFILES_DIR)/scripts/brew-upgrade.sh
 brew-upgrade-dry:
 	@bash $(DOTFILES_DIR)/scripts/brew-upgrade.sh --dry-run
+# Deliberate only: stops every container service, and someone must be at the mini's screen afterwards.
+brew-upgrade-container:
+	@bash $(DOTFILES_DIR)/scripts/brew-upgrade.sh --container
 
 # ============================================================================
 # Clean — purge caches (brew, npm, pnpm, bun)
@@ -4374,6 +4377,7 @@ help:
 	@echo "  make brew-dump          Regenerate the Brewfile from the machine — then review the git diff"
 	@echo "  make brew-upgrade       Upgrade outdated homebrew/core formulae (skips pinned caddy + casks + third-party taps, then asserts the invariants)"
 	@echo "  make brew-upgrade-dry   Preview without upgrading"
+	@echo "  make brew-upgrade-container  Deliberate container upgrade: stops container services, needs a click at the mini's screen"
 	@echo "  make architecture-check Assert every loaded/on-disk launchd label is in docs/architecture.md, and every mapped label for this machine exists"
 	@echo "  make architecture-check-test Hermetic suite for the above (fake launchctl + map)"
 	@echo "  make cli-refs           quoted CLI commands/flags in agent texts the live CLI lacks, CLI index rows, injected commands (ARGS=\"--root <dir> --json\")"

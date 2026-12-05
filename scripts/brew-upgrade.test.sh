@@ -61,23 +61,36 @@ cat > "$BIN/brew" <<EOF
 echo "\$*" >> "$ST/brew.log"
 case "\$1" in
   update) exit 0 ;;
-  pin) echo "\$2" >> "$ST/pinned"; exit 0 ;;
+  pin) [ -f "$ST/pin_fail" ] && exit 1; echo "\$2" >> "$ST/pinned"; exit 0 ;;
+  unpin) grep -vxF "\$2" "$ST/pinned" > "$ST/pinned.n"; mv "$ST/pinned.n" "$ST/pinned"; exit 0 ;;
   list)
     case "\$2" in
       --pinned) cat "$ST/pinned" ;;
       --formula)
-        if [ "\$3" = "--versions" ]; then grep -qxF "\$4" "$ST/installed"; exit \$?; fi
+        if [ "\$3" = "--versions" ]; then
+          grep -qxF "\$4" "$ST/installed" || exit 1
+          [ -f "$ST/versions" ] && cat "$ST/versions"
+          exit 0
+        fi
         cat "$ST/fullnames" ;;
     esac ;;
   outdated)
     if [ "\$2" = "--cask" ]; then cat "$ST/outdated_c"; else cat "$ST/outdated_f"; fi ;;
   upgrade)
+    cp "$ST/pinned" "$ST/pinned_at_upgrade"
+    if [ -f "$ST/upgrade_moves" ]; then echo "container 2.0" > "$ST/versions"; : > "$ST/outdated_f"; fi
     [ -f "$ST/upgrade_fail" ] && exit 1
     if [ -f "$ST/upgrade_hang" ]; then echo "Warning: A newer Command Line Tools release is available"; sleep 60; fi
     if [ -f "$ST/upgrade_unpins" ]; then grep -vxF caddy "$ST/pinned" > "$ST/pinned.n"; mv "$ST/pinned.n" "$ST/pinned"; fi
     exit 0 ;;
   services) cat "$ST/services_json" ;;
 esac
+exit 0
+EOF
+# `container list --quiet`: the running ids; after an upgrade, what $ST/sidecar_after holds.
+cat > "$BIN/container" <<EOF
+#!/bin/sh
+if [ -f "$ST/pinned_at_upgrade" ] && [ -f "$ST/sidecar_after" ]; then cat "$ST/sidecar_after"; else cat "$ST/sidecar" 2>/dev/null; fi
 exit 0
 EOF
 cat > "$BIN/caddy" <<EOF
@@ -122,6 +135,7 @@ export BREW_UPGRADE_STAMP="$TMP/stamp/last-success"
 # fired as "stalled" whenever a loaded host was slow to schedule it. The stall
 # tests below set their own short window.
 export BREW_UPGRADE_IDLE_SECS=30 BREW_UPGRADE_POLL_SECS=1 HOMEBREW_LOGS="$TMP/hblogs"
+export BREW_UPGRADE_REPIN_RETRY_SECS=0 BREW_UPGRADE_SIDECAR_WAIT_SECS=0
 LOCK="$HOME/.local/state/brew-upgrade/lock"
 
 # reset: a quiet machine — nothing installed, nothing outdated, no tailscale, no
@@ -201,7 +215,7 @@ reset; put installed container; put outdated_f container jq; put fullnames conta
 run
 assert_eq "container pin and upgrade exits 0" "$RC" 0
 assert_contains "container is pinned before upgrade" "$(brewlog)" "pin container"
-assert_contains "outdated container is held" "$OUT" "container: keep pinned; see docs/homebrew.md"
+assert_contains "outdated container is held" "$OUT" "make brew-upgrade-container"
 assert_eq "only the other core formula is upgraded" "$(grep '^upgrade --formula' "$ST/brew.log")" "upgrade --formula jq"
 
 reset; put outdated_f caddy; put installed caddy; put pinned caddy
@@ -374,6 +388,100 @@ start=$(date +%s); RC=0; OUT=$(BREW_UPGRADE_IDLE_SECS=8 timeout 14 /bin/bash "$S
 kill "$feeder" 2>/dev/null; wait "$feeder" 2>/dev/null; pkill -P $$ -x sleep 2>/dev/null
 assert_not_contains "fresh Homebrew build-log writes keep the run alive" "$OUT" "brew upgrade stalled"
 rm -rf "$HOMEBREW_LOGS"
+
+echo "deliberate container upgrade"
+# an outdated, pinned container with the VPN sidecar running
+container_setup() {
+  reset; put installed container; put pinned container; put outdated_f container jq
+  put versions "container 1.0"; put sidecar prometheus-vpn
+}
+is_pinned() { grep -qxF container "$ST/pinned" && echo yes || echo no; }
+lock_left() { [ -e "$LOCK" ] && echo yes || echo no; }
+
+container_setup; touch "$ST/upgrade_moves"; run --container
+assert_eq "successful upgrade exits 0" "$RC" 0
+assert_contains "only container is upgraded" "$(brewlog)" "upgrade --formula container"
+assert_not_contains "no other formula rides along" "$(brewlog)" "upgrade --formula container jq"
+assert_not_contains "unpinned while upgrading" "$(cat "$ST/pinned_at_upgrade")" "container"
+assert_eq "pinned again after success" "$(is_pinned)" yes
+assert_eq "lock released" "$(lock_left)" no
+assert_contains "warns about the service interruption" "$OUT" "interrupts every container service"
+assert_contains "names the post_install script" "$OUT" "ensure-container-stopped.sh -a"
+assert_contains "sidecar recovery is confirmed" "$OUT" "✓ prometheus-vpn is running again"
+assert_contains "requires the on-screen grant" "$OUT" "click Allow for Local Network"
+assert_contains "requires the doctor proof" "$OUT" "make -C ~/IuRoot/epos-tool-athena/vpn doctor"
+assert_eq "no batch success stamp" "$([ -e "$BREW_UPGRADE_STAMP" ] && echo yes || echo no)" no
+
+container_setup; touch "$ST/upgrade_fail"; run --container
+assert_eq "failed upgrade exits 1" "$RC" 1
+assert_eq "pinned again after a failed upgrade" "$(is_pinned)" yes
+assert_eq "lock released after a failed upgrade" "$(lock_left)" no
+assert_contains "failure is reported" "$OUT" "container upgrade failed"
+assert_not_contains "unmoved version asks for no grant" "$OUT" "click Allow"
+
+container_setup; touch "$ST/upgrade_moves" "$ST/upgrade_fail"; run --container
+assert_eq "failure after the pour exits 1" "$RC" 1
+assert_eq "pinned again after a failed post_install" "$(is_pinned)" yes
+assert_contains "a moved version still requires the grant" "$OUT" "click Allow for Local Network"
+
+container_setup; run --container
+assert_eq "a 0 exit that left it outdated fails" "$RC" 1
+assert_contains "still outdated is named" "$OUT" "still outdated"
+
+container_setup; touch "$ST/upgrade_moves"; : > "$ST/sidecar_after"; run --container
+assert_eq "sidecar that stays down fails the run" "$RC" 1
+assert_contains "sidecar down is named" "$OUT" "prometheus-vpn is not running"
+assert_contains "grant is still required" "$OUT" "click Allow for Local Network"
+
+container_setup; touch "$ST/upgrade_moves"; : > "$ST/sidecar"; run --container
+assert_eq "no sidecar before: exit 0" "$RC" 0
+assert_contains "no sidecar before: nothing to wait for" "$OUT" "was not running before"
+
+container_setup; touch "$ST/upgrade_moves" "$ST/pin_fail"; : > "$ST/pinned"; run --container
+assert_eq "a pin that cannot be set fails the run" "$RC" 1
+assert_contains "unpinned container is named with its fix" "$OUT" "container is NOT pinned (fix: brew pin container)"
+
+container_setup; put outdated_f jq; run --container
+assert_eq "up to date exits 0" "$RC" 0
+assert_not_contains "up to date never unpins" "$(brewlog)" "unpin"
+assert_not_contains "up to date warns about nothing" "$OUT" "interrupts"
+
+reset; run --container
+assert_eq "not installed exits 1" "$RC" 1
+reset; run --container --dry-run
+assert_eq "--container takes no other flag" "$RC" 1
+assert_eq "refused flags touch no brew" "$(brewlog)" ""
+
+echo "deliberate container upgrade: shared lock and signals"
+# wait until the background run is inside `brew upgrade`
+await_upgrade() { for _ in $(seq 1 200); do [ -f "$ST/pinned_at_upgrade" ] && return 0; sleep 0.1; done; return 1; }
+for sig in TERM HUP; do
+  container_setup; touch "$ST/upgrade_hang"
+  /bin/bash "$SB/scripts/brew-upgrade.sh" --container >"$TMP/bg.out" 2>&1 & bg=$!
+  await_upgrade || bad "background container upgrade never started"
+  holder=$(cat "$LOCK")
+  assert_eq "container upgrade holds the shared lock" "$holder" "$bg"
+  : > "$ST/brew.log"; run
+  assert_eq "unattended run is excluded" "$RC" 1
+  assert_contains "unattended run names the holder" "$OUT" "already running (pid $bg"
+  run --container
+  assert_eq "second container upgrade is excluded" "$RC" 1
+  assert_eq "excluded runs never touch brew" "$(brewlog)" ""
+  kill "-$sig" "$bg"; bgrc=0; wait "$bg" || bgrc=$?
+  assert_eq "$sig mid-upgrade exits 143" "$bgrc" 143
+  assert_eq "$sig mid-upgrade leaves container pinned" "$(is_pinned)" yes
+  assert_eq "$sig mid-upgrade releases the lock" "$(lock_left)" no
+  assert_eq "$sig mid-upgrade leaves no brew child" "$(pgrep -f "$BIN/brew upgrade" | wc -l | tr -d ' ')" 0
+done
+
+# the other way round: a running unattended upgrade excludes the deliberate one
+container_setup; put outdated_f jq; touch "$ST/upgrade_hang"
+/bin/bash "$SB/scripts/brew-upgrade.sh" >"$TMP/bg.out" 2>&1 & bg=$!
+await_upgrade || bad "background unattended upgrade never started"
+: > "$ST/brew.log"; run --container
+assert_eq "deliberate run is excluded by the unattended one" "$RC" 1
+assert_not_contains "excluded deliberate run never unpins" "$(brewlog)" "unpin"
+kill -TERM "$bg"; wait "$bg" 2>/dev/null
 
 echo "unit: fixup_for / in_array / tcc_allows (extracted verbatim)"
 for fn in fixup_for in_array tcc_allows; do

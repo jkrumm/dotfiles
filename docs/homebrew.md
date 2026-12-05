@@ -81,7 +81,7 @@ plist/label/launchctl-target by service name and `brew-upgrade.sh`'s colima asse
 working version while `protobuf` upgraded underneath it and the dylib link broke,
 which is why it was deleted rather than re-pinned. Pinned: `blueutil`, `caddy`, `container` and `tailscale` (`make tailscale-upgrade`, `docs/tailnet.md` §Updates).
 
-Keep `container` pinned: its upgrade also stops container services, and the replacement runtime needs a Local Network grant on the mini's screen. A coordinated upgrade verb is tracked in issue 5061. The stable-looking `/opt/homebrew/opt/container` and `/opt/homebrew/bin/container` are symlinks into the versioned Cellar, not stable runtime binary paths; they do not preserve the grant across the move.
+`container` stays pinned and is upgraded only by `make brew-upgrade-container` (below): its upgrade also stops container services, and the replacement runtime needs a Local Network grant on the mini's screen. The stable-looking `/opt/homebrew/opt/container` and `/opt/homebrew/bin/container` are symlinks into the versioned Cellar, not stable runtime binary paths; they do not preserve the grant across the move.
 
 **`colima` is asserted but deliberately not pinned.** Pinning caddy costs
 nothing — it is stable and its local machinery is rebuilt by a named target.
@@ -100,6 +100,7 @@ machine is protected before `caddy-dns-build` has run even once.
 |-|-|
 | `make brew-upgrade` | Converge pins, upgrade outdated **homebrew/core formulae**, then assert the invariants above |
 | `make brew-upgrade-dry` | True no-op preview — reports what *would* be pinned/upgraded and touches nothing |
+| `make brew-upgrade-container` | The one upgrade of the held `container` formula (§Upgrading container) |
 
 A real `make brew-upgrade` takes a pid lock (`~/.local/state/brew-upgrade/lock`) and refuses
 a second concurrent run, naming the holder; `--dry-run` and `--pins-only` ignore it. The
@@ -114,7 +115,7 @@ Casks and third-party-tap formulae are **reported, never auto-upgraded** —
 casks are vendor binaries (Homebrew ships the metadata, the bits come from the
 vendor), which is where the release-age cooldown genuinely applies. Those go
 through `/upgrade-deps`. An outdated held package is reported with its deliberate
-follow-up, or, for `container`, the instruction to keep it pinned until issue 5061.
+follow-up.
 
 **That cask exclusion is a preference, not a guarantee — unlike the caddy pin.** A bare `brew upgrade` upgrades casks too (it says so: *"Homebrew will
 now attempt to upgrade casks with `auto_updates true`"*), and casks are
@@ -131,6 +132,22 @@ module directly (dev-host-gated on the `cache` backend marker, the same gate
 mutates machine state is the surprise `makefile-conventions.md` exists to
 prevent, and it is the command you reach for precisely because you are not ready
 to touch anything.
+
+### Upgrading `container`
+
+Run `make brew-upgrade-container` only when someone can get to the mini's screen right after: the formula's
+`post_install` runs `ensure-container-stopped.sh -a`, which boots every container service out of its launchd domains, so
+the VPN sidecar colleagues use goes down with it. It takes the same lock as `make brew-upgrade` (neither starts while the
+other runs), unpins, upgrades `container` alone and pins it again on success, failure and Ctrl-C. It then waits up to 5 min
+(`BREW_UPGRADE_SIDECAR_WAIT_SECS`) for the sidecar its supervisor restarts, if one was running before. When nothing is
+outdated it touches nothing.
+
+It is not finished when it exits: at the mini's screen click *Allow* for Local Network (or System Settings → Privacy &
+Security → Local Network → `container-runtime-linux`), then prove it with
+`make -C ~/IuRoot/epos-tool-athena/vpn doctor`.
+
+A `kill -9` or a power cut during the upgrade can leave the pin off. Every real `make brew-upgrade` and `make setup` pins
+the held formulae before anything upgrades, and `make doctor` warns on the missing pin.
 
 ## Mac upkeep — `mole` and `stats`
 
@@ -154,6 +171,7 @@ in one `brew bundle install`; npm-global and uv tools stay Makefile-managed.
 | `make brew-dump` | Regenerate from machine — then **review the git diff** |
 | `make brew-upgrade` | Converge pins, upgrade outdated homebrew/core formulae, assert the invariants |
 | `make brew-upgrade-dry` | True no-op preview — touches nothing, does not converge pins |
+| `make brew-upgrade-container` | Deliberate upgrade of the held `container` formula (§Upgrading `container`) |
 
 Adding a package: `brew install X` → `make brew-dump` → review diff → commit.
 Hardening (`config/zsh/brew.zsh`): `HOMEBREW_REQUIRE_TAP_TRUST=1` (setup trusts
