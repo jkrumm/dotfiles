@@ -218,6 +218,29 @@ BB="$TMP/bunbin"; mkdir -p "$BB" "$HOME/.bun/install/cache/@x/y"; echo x > "$HOM
 printf '#!/bin/sh\nexit 0\n' > "$BB/bun"; chmod +x "$BB/bun"
 out_bun=$(PATH="$BB:/usr/bin:/bin" DISK_SWEEP_BUN_MAX_GB=0 /bin/bash "$HERE/disk-sweep.sh" pkg-caches 2>&1); rc_bun=$?
 check "pkg-caches: bun cache removed, exit 0, no aside copy left" sh -c '[ "$1" -eq 0 ] && [ -z "$(ls -A "$2/.bun/install")" ] && printf "%s" "$3" | grep -q "bun cache removed"' _ "$rc_bun" "$HOME" "$out_bun"
+# (f) the first removal of the bun cache loses a race: rm fails "Directory not empty" once, as when a writer adds an
+# entry during the walk. The aside copy is retried, so the step still succeeds. A single rm -rf in place fails here.
+RMS="$TMP/rmshim"; mkdir -p "$RMS"
+cat > "$RMS/rm" <<'RMSHIM'
+#!/bin/bash
+case "$*" in
+  *bun/install/cache*)
+    if [ ! -e "$RM_RACE_MARK" ]; then
+      : > "$RM_RACE_MARK"
+      for d in "$@"; do [ -d "$d" ] && : > "$d/raced-entry"; done
+      echo "rm: Directory not empty" >&2; exit 1
+    fi ;;
+esac
+exec /bin/rm "$@"
+RMSHIM
+chmod +x "$RMS/rm"
+mkdir -p "$HOME/.bun/install/cache/@x/z"; echo x > "$HOME/.bun/install/cache/@x/z/f"
+out_race=$(PATH="$RMS:$BB:/usr/bin:/bin" RM_RACE_MARK="$TMP/rm-raced" DISK_SWEEP_BUN_MAX_GB=0 /bin/bash "$HERE/disk-sweep.sh" pkg-caches 2>&1); rc_race=$?
+check "pkg-caches: a bun removal that loses a race once is retried, exit 0" sh -c '[ "$1" -eq 0 ] && [ -f "$2" ] && [ -z "$(ls -A "$3/.bun/install")" ] && printf "%s" "$4" | grep -q "bun cache removed"' _ "$rc_race" "$TMP/rm-raced" "$HOME" "$out_race"
+# (g) an aside copy left by a failed run is cleared by the next run before its rename.
+mkdir -p "$HOME/.bun/install/cache.sweep-aside/old" "$HOME/.bun/install/cache/@x/q"; echo x > "$HOME/.bun/install/cache.sweep-aside/old/f"; echo x > "$HOME/.bun/install/cache/@x/q/f"
+PATH="$BB:/usr/bin:/bin" DISK_SWEEP_BUN_MAX_GB=0 /bin/bash "$HERE/disk-sweep.sh" pkg-caches >/dev/null 2>&1; rc_left=$?
+check "pkg-caches: an aside copy left by a failed run is cleared first" sh -c '[ "$1" -eq 0 ] && [ -z "$(ls -A "$2/.bun/install")" ]' _ "$rc_left" "$HOME"
 
 # (e) uv prune: a busy cache lock is a skip naming the holder (step ok, rc 0); any other uv error fails the step.
 cat > "$FAKE/uv" <<'UV'

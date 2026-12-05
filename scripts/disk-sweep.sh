@@ -394,8 +394,10 @@ step_pkg-caches() {
       # rm -rf in place still lost a race (2026-12-03, 2026-12-05: "Directory not empty"): bun writes this cache
       # while any install runs, and an entry added during the walk leaves the directory non-empty. So the cache
       # is renamed aside first (one atomic step: a live install then writes a fresh cache at the old path), and
-      # the aside copy is removed, retried while an install finishes its last writes into it.
-      local bun_aside="$bun_dir.sweep-$$" bun_gone=0
+      # the aside copy is removed, retried while an install finishes its last writes into it. The aside name is
+      # fixed: a copy a failed run could not remove is cleared by the next run before its rename.
+      local bun_aside="$bun_dir.sweep-aside" bun_gone=0
+      rm -rf -- "$bun_aside" 2>/dev/null || true
       if mv -- "$bun_dir" "$bun_aside" 2>/dev/null; then
         for _ in 1 2 3; do
           rm -rf -- "$bun_aside" 2>/dev/null || true
