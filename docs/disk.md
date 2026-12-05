@@ -15,7 +15,7 @@ Caps are ceilings set above what each path measures today. `system_gib` (34) is 
 | `~/SourceRoot/shutterflow` | shutterflow | 50 | build | sweep: worktrees, incremental; a live lead bounds its own target/ |
 | `~/cache/shutterflow` | shutterflow | 15 | build | cargo-target-seed; sweep: seeds |
 | `~/ShutterflowLab` | shutterflow | 25 | data | shutterflow: make lab-clean |
-| `~/SourceRoot/basalt-ui` | basalt-ui | 18 | build | sweep: worktrees |
+| `~/SourceRoot/basalt-ui` | basalt-ui | 22 | build | sweep: worktrees (build dirs of a closed Issue; its source stays); each live lead holds ~1.3 GiB beside the main checkout's ~4 GiB; the main checkout's .evidence and .design-parity are the owner repo's to prune |
 | `~/SourceRoot/argo` | argo | 10 | build | sweep: worktrees |
 | `~/SourceRoot/iris` | iris | 6 | build | sweep: worktrees |
 | `~/SourceRoot/free-planning-poker` | free-planning-poker | 10 | build | sweep: worktrees (node_modules, target and .venv of a closed Issue; its source copy stays); each live lead holds ~1.5 GiB of node_modules beside the main checkout's ~4 GiB |
@@ -40,7 +40,7 @@ Caps are ceilings set above what each path measures today. `system_gib` (34) is 
 | `/Applications` | dotfiles | 18 | data | the owner |
 | `/Library` | dotfiles | 10 | data | macOS |
 
-Caps 676.0 + system 34.0 = 710.0 GiB; the limit is 80 % of 894 GiB = 715.2 GiB.
+Caps 680.0 + system 34.0 = 714.0 GiB; the limit is 80 % of 894 GiB = 715.2 GiB.
 <!-- /disk-budget:table -->
 
 Classes: `data` is state to keep, `cache` regenerates, `build` is build output and worktrees, `history` is logs, backups and transcripts. The external SSD is not on this volume and has no row: `docs/external-ssd.md`, `docs/storage.md`.

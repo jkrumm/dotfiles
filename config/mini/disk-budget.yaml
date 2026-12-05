@@ -22,7 +22,7 @@ rows:
   - { path: ~/SourceRoot/shutterflow, owner: shutterflow, cap_gib: 50, class: build, enforced_by: "sweep: worktrees, incremental; a live lead bounds its own target/" }
   - { path: ~/cache/shutterflow, owner: shutterflow, cap_gib: 15, class: build, enforced_by: "cargo-target-seed; sweep: seeds" }
   - { path: ~/ShutterflowLab, owner: shutterflow, cap_gib: 25, class: data, enforced_by: "shutterflow: make lab-clean" }
-  - { path: ~/SourceRoot/basalt-ui, owner: basalt-ui, cap_gib: 18, class: build, enforced_by: "sweep: worktrees" }
+  - { path: ~/SourceRoot/basalt-ui, owner: basalt-ui, cap_gib: 22, class: build, enforced_by: "sweep: worktrees (build dirs of a closed Issue; its source stays); each live lead holds ~1.3 GiB beside the main checkout's ~4 GiB; the main checkout's .evidence and .design-parity are the owner repo's to prune" }
   - { path: ~/SourceRoot/argo, owner: argo, cap_gib: 10, class: build, enforced_by: "sweep: worktrees" }
   - { path: ~/SourceRoot/iris, owner: iris, cap_gib: 6, class: build, enforced_by: "sweep: worktrees" }
   - { path: ~/SourceRoot/free-planning-poker, owner: free-planning-poker, cap_gib: 10, class: build, enforced_by: "sweep: worktrees (node_modules, target and .venv of a closed Issue; its source copy stays); each live lead holds ~1.5 GiB of node_modules beside the main checkout's ~4 GiB" }
