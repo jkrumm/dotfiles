@@ -685,7 +685,7 @@ tries). The Herdr sidebar's human-queue rows carry ✓ (done) and × (drop), whi
   bounds the queue, not the mini, whose key runs any command directly: §mini → iumac.) Through the queue the mini
   only *proposes* a command string. `run <id>` (manual drain) prints it verbatim and
   requires a typed `yes` on a real TTY; `gui-run` (the `--push` target) shows it
-  in a native macOS dialog (`osascript display dialog`, buttons "Deny"/"Run",
+  in a native macOS dialog (`osascript display dialog`, or `display alert` with `--title`; buttons "Deny"/"Run",
   default "Deny", a `giving up after ${HUMAN_QUEUE_DIALOG_SECONDS:-600}` seconds
   timeout) and only executes on a click. Every string reaches AppleScript as
   **argv**, never spliced into the script source, so a crafted request can't

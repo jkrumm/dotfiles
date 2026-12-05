@@ -236,7 +236,7 @@ replay_pending() {
       continue
     fi
     (( prc == 0 )) || return 0
-    save_dialog "$eid" "$title" "$mission" "$lang"
+    save_dialog "$eid" "$title" "$mission" "$lang" || note "could not keep the mission for $eid: a later push shows the plain dialog"
     # The asking terminal hears the Errand's end, not this file's.
     if [[ -n "$terminal" ]]; then
       watch_errand "$eid" "$terminal" "$(titled "$title" "$text")"
@@ -512,7 +512,7 @@ cmd_ask() {
   (( prc == 8 )) && return 1
   if (( prc == 0 )); then
     printf '%s\n' "$errand"
-    save_dialog "$errand" "$title" "$mission" "$lang"
+    save_dialog "$errand" "$title" "$mission" "$lang" || note "could not keep the mission for $errand: a later push shows the plain dialog"
     if (( push_after )); then
       local fx_tmp frc=0
       fx_tmp="$(mktemp "$QUEUE_DIR/.${id}.fx.XXXXXX")"
