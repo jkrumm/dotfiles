@@ -212,6 +212,12 @@ mkdir -p "$HOME/.npm/_cacache"; echo x > "$HOME/.npm/_cacache/blob"
 out7=$(PATH=/usr/bin:/bin DISK_SWEEP_NPM_MAX_GB=0 /bin/bash "$HERE/disk-sweep.sh" pkg-caches 2>&1); rc7=$?
 check "pkg-caches: npm cache removed, exit 0" sh -c '[ "$1" -eq 0 ] && [ ! -e "$2/.npm/_cacache" ] && printf "%s" "$3" | grep -q "npm cache removed"' _ "$rc7" "$HOME" "$out7"
 check "pkg-caches: absent tools stay silent" sh -c '! printf "%s" "$1" | grep -qE "uv|brew|bun"' _ "$out7"
+# (e) bun cache: renamed aside and removed, nothing left beside it. A writer that adds an entry during the
+# removal is retried, not failed (the race that failed 2026-12-03 and 2026-12-05).
+BB="$TMP/bunbin"; mkdir -p "$BB" "$HOME/.bun/install/cache/@x/y"; echo x > "$HOME/.bun/install/cache/@x/y/f"
+printf '#!/bin/sh\nexit 0\n' > "$BB/bun"; chmod +x "$BB/bun"
+out_bun=$(PATH="$BB:/usr/bin:/bin" DISK_SWEEP_BUN_MAX_GB=0 /bin/bash "$HERE/disk-sweep.sh" pkg-caches 2>&1); rc_bun=$?
+check "pkg-caches: bun cache removed, exit 0, no aside copy left" sh -c '[ "$1" -eq 0 ] && [ -z "$(ls -A "$2/.bun/install")" ] && printf "%s" "$3" | grep -q "bun cache removed"' _ "$rc_bun" "$HOME" "$out_bun"
 
 # (e) uv prune: a busy cache lock is a skip naming the holder (step ok, rc 0); any other uv error fails the step.
 cat > "$FAKE/uv" <<'UV'

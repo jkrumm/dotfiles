@@ -391,7 +391,18 @@ step_pkg-caches() {
       # `bun pm cache rm` empties the cache and then fails deleting the directory itself (ENOENT on
       # getdirentries64, reproduced 2026-12-03), so the step read a finished sweep as FAILED. The cache is
       # plain regenerable files, and rm -rf tolerates an entry that vanishes mid-delete, as the npm branch does.
-      if rm -rf -- "$bun_dir"; then
+      # rm -rf in place still lost a race (2026-12-03, 2026-12-05: "Directory not empty"): bun writes this cache
+      # while any install runs, and an entry added during the walk leaves the directory non-empty. So the cache
+      # is renamed aside first (one atomic step: a live install then writes a fresh cache at the old path), and
+      # the aside copy is removed, retried while an install finishes its last writes into it.
+      local bun_aside="$bun_dir.sweep-$$" bun_gone=0
+      if mv -- "$bun_dir" "$bun_aside" 2>/dev/null; then
+        for _ in 1 2 3; do
+          rm -rf -- "$bun_aside" 2>/dev/null || true
+          if [ ! -e "$bun_aside" ]; then bun_gone=1; break; fi
+        done
+      fi
+      if [ "$bun_gone" -eq 1 ]; then
         parts+="bun cache removed ($((kb / 1024)) MB), "
       else
         parts+="bun cache removal FAILED, "; rc=1
