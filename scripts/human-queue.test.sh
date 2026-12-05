@@ -78,6 +78,9 @@ cat > "$OSASCRIPT_STUB" <<'STUB'
 if [[ -n "${HUMAN_QUEUE_CAPTURE_ARGV:-}" ]]; then
   printf '%s\n' "$@" > "$HUMAN_QUEUE_CAPTURE_ARGV"
 fi
+if [[ -n "${HUMAN_QUEUE_CAPTURE_SCRIPT:-}" ]]; then
+  cat > "$HUMAN_QUEUE_CAPTURE_SCRIPT"
+fi
 case "${HUMAN_QUEUE_TEST_BUTTON:-Run}" in
   FAIL) exit 3 ;;
   TIMEOUT) echo "button returned:Deny, gave up:true" ;;
@@ -310,6 +313,83 @@ out="$(HUMAN_QUEUE_TEST_BUTTON=Run HUMAN_QUEUE_CAPTURE_ARGV="$capture" gui_run "
 assert_eq "over-long command: status unanswered" "unanswered" "$(json_field "$out" status)"
 assert_contains "over-long command: says too long, points at make human-queue" "make human-queue" "$(json_field "$out" output_tail)"
 [[ ! -f "$capture" ]] && ok "over-long command: dialog never shown (no osascript call)" || bad "over-long command: osascript WAS called"
+
+echo ""
+echo "mission dialog — ask --title/--mission"
+
+mission=$'Prüft den ING-Zugang.\nÄndert nichts.'
+cap="$TMP/argv-mission.txt"; scr="$TMP/script-mission.txt"
+id="$(bash "$AH" ask "unlock" --cmd "echo mission-cmd-ok" --title "ING-Lesung" --mission "$mission" 2>/dev/null)"
+req="$(cat "$STATE/human-queue/$id.req")"
+assert_eq "ask: title stored" "ING-Lesung" "$(json_field "$req" title)"
+assert_eq "ask: two-line mission stored" "$mission" "$(json_field "$req" mission)"
+assert_contains "list: shows the title" "ING-Lesung: unlock" "$(bash "$AH" list)"
+assert_eq "list --json: carries the title" "ING-Lesung" "$(bash "$AH" list --json | jq -r --arg id "$id" '.[] | select(.id == $id) | .title')"
+assert_contains "status: shows the title" "ING-Lesung" "$(bash "$AH" status "$id")"
+
+out="$(HUMAN_QUEUE_TEST_BUTTON=Run HUMAN_QUEUE_CAPTURE_ARGV="$cap" HUMAN_QUEUE_CAPTURE_SCRIPT="$scr" gui_run "$req")"
+assert_eq "mission: Run executes" "done" "$(json_field "$out" status)"
+assert_contains "mission: uses display alert with the title and message as variables" "display alert theTitle message theMsg" "$(cat "$scr")"
+assert_not_contains "mission: no string is spliced into the script" "ING-Lesung" "$(cat "$scr")"
+assert_eq "mission: argv is title, mission + whole command, buttons, giveup" \
+  "$(printf '%s\n' - "ING-Lesung" "$mission" "" "Befehl:" "echo mission-cmd-ok" Deny Run 600)" "$(cat "$cap")"
+
+req_de="$(jq -c '. + {lang:"de"}' <<<"$req")"
+out="$(HUMAN_QUEUE_TEST_BUTTON=Starten HUMAN_QUEUE_CAPTURE_ARGV="$cap" gui_run "$req_de")"
+assert_eq "lang de: Starten executes" "done" "$(json_field "$out" status)"
+assert_contains "lang de: German buttons" $'Ablehnen\nStarten' "$(cat "$cap")"
+out="$(HUMAN_QUEUE_TEST_BUTTON=Run gui_run "$req_de")"
+assert_eq "lang de: anything but Starten is a denial" "denied" "$(json_field "$out" status)"
+
+# Without the flags: today's dialog, argv and script byte for byte.
+req="$(build_req "20260914T000030-1" "plain request" "echo plain-ok")"
+out="$(HUMAN_QUEUE_TEST_BUTTON=Run HUMAN_QUEUE_CAPTURE_ARGV="$cap" HUMAN_QUEUE_CAPTURE_SCRIPT="$scr" gui_run "$req")"
+assert_eq "no flags: argv unchanged" "$(printf '%s\n' - "human-queue: request from the mini" "plain request" "" \
+  "Runs on THIS MacBook with your full privileges, proposed by an agent on the mini:" "" \
+  "---- proposed command ----" "echo plain-ok" "---------------------------" Deny Run 600)" "$(cat "$cap")"
+assert_contains "no flags: display dialog as before" 'display dialog theMsg with title theTitle buttons {btnNo, btnYes} default button btnNo giving up after giveUp' "$(cat "$scr")"
+assert_not_contains "no flags: no alert" "display alert" "$(cat "$scr")"
+id_plain="$(bash "$AH" ask "plain" --cmd "echo hi" 2>/dev/null)"
+assert_eq "no flags: request has no title, mission or lang key" "false" \
+  "$(jq 'has("title") or has("mission") or has("lang")' "$STATE/human-queue/$id_plain.req")"
+
+req="$(build_req "20260914T000031-1" "info" "" | jq -c '. + {title:"ING-Lesung",mission:"Nur zur Info."}')"
+HUMAN_QUEUE_TEST_BUTTON="Not yet" HUMAN_QUEUE_CAPTURE_ARGV="$cap" HUMAN_QUEUE_CAPTURE_SCRIPT="$scr" gui_run "$req" >/dev/null
+assert_contains "informational with a mission: display alert" "display alert" "$(cat "$scr")"
+assert_eq "informational with a mission: title is the alert title" "ING-Lesung" "$(sed -n 2p "$cap")"
+
+# The command guarantee holds for the alert too.
+rm -f "$cap"
+req="$(build_req "20260914T000032-1" "long" "echo $(head -c 3000 </dev/zero | tr '\0' 'x')" | jq -c '. + {title:"T",mission:"M"}')"
+out="$(HUMAN_QUEUE_TEST_BUTTON=Run HUMAN_QUEUE_CAPTURE_ARGV="$cap" gui_run "$req")"
+assert_eq "mission + over-long command: no dialog" "unanswered no" "$(json_field "$out" status) $([[ -f "$cap" ]] && echo yes || echo no)"
+
+# The MacBook side checks the limits itself: an unbounded mission could push the command out of sight.
+req="$(build_req "20260914T000033-1" "flood" "echo hi" | jq -c '. + {title:"T",mission:"a\n\n\n\nb"}')"
+out="$(HUMAN_QUEUE_TEST_BUTTON=Run HUMAN_QUEUE_CAPTURE_ARGV="$cap" gui_run "$req")"
+assert_eq "gui-run: over-limit mission shows no dialog" "unanswered no" "$(json_field "$out" status) $([[ -f "$cap" ]] && echo yes || echo no)"
+
+# Refused at `ask`, before anything is written.
+before="$(ls "$STATE/human-queue" | wc -l)"
+refused() { # <label> <expected text> <ask args…>
+  local label="$1" want="$2" err rc=0
+  shift 2
+  err="$(bash "$AH" ask "x" --cmd "echo hi" "$@" 2>&1 >/dev/null)" || rc=$?
+  assert_eq "$label: exit 1" "1" "$rc"
+  assert_contains "$label: says why" "$want" "$err"
+}
+long201="$(printf 'ü%.0s' $(seq 1 201))"
+refused "mission over 200 characters" "--mission is 201 characters, at most 200" --title T --mission "$long201"
+refused "mission of three lines" "at most two lines" --title T --mission $'a\nb\nc'
+refused "title over 40 characters" "--title is 41 characters" --title "$(printf 'x%.0s' $(seq 1 41))" --mission m
+refused "title with a newline" "--title must be one line" --title $'a\nb' --mission m
+refused "mission with a control character" "hidden or control" --title T --mission $'a\x1bb'
+refused "title without mission" "go together" --title T
+refused "unknown language" "--lang takes only: de" --title T --mission m --lang fr
+assert_eq "refused asks wrote nothing" "$before" "$(ls "$STATE/human-queue" | wc -l)"
+# Characters, not bytes, also under the C locale a LaunchAgent has.
+LC_ALL=C bash "$AH" ask "x" --cmd "echo hi" --title "$(printf 'ü%.0s' $(seq 1 40))" --mission "$(printf 'ü%.0s' $(seq 1 200))" >/dev/null 2>&1
+assert_eq "40/200 umlauts are accepted under LC_ALL=C" "0" "$?"
 
 echo ""
 echo "gui-run — refuses on the mini (dev host)"
@@ -755,6 +835,29 @@ case "$sub" in
 esac
 STUB
   chmod +x "$FX"
+  # A mission on a factory-held request: the Errand text names it, and a later push renders the alert again.
+  (
+    unset FACTORY_TOKEN FACTORY_SESSION
+    export FX_DIR="$TMP/fx-mission" HUMAN_QUEUE_FACTORY="$FX" HUMAN_QUEUE_ERRANDS=1 HUMAN_QUEUE_PUSH=0
+    export XDG_STATE_HOME="$TMP/state-mission"
+    mkdir -p "$FX_DIR"; : > "$FX_DIR/open.jsonl"; : > "$FX_DIR/calls"
+    eid="$(bash "$AH" ask "unlock" --cmd "echo errand-mission" --title "ING-Lesung" --mission "Liest nur." --lang de 2>/dev/null)"
+    assert_contains "errand mission: the text leads with the title" "--text ING-Lesung: unlock" "$(cat "$FX_DIR/calls")"
+    assert_contains "errand mission: list shows the title" "ING-Lesung: unlock" "$(bash "$AH" list)"
+    HUMAN_QUEUE_MAC_HOST=local HUMAN_QUEUE_TEST_BUTTON=Starten HUMAN_QUEUE_CAPTURE_ARGV="$TMP/argv-errand.txt" \
+      bash "$AH" push "$eid" >/dev/null 2>&1
+    assert_eq "errand mission: push exits 0" "0" "$?"
+    assert_eq "errand mission: push renders title, mission, command and German buttons" \
+      "$(printf '%s\n' - "ING-Lesung" "Liest nur." "" "Befehl:" "echo errand-mission" Ablehnen Starten 600)" "$(cat "$TMP/argv-errand.txt")"
+    # The offline fallback keeps the mission when the factory takes the request later.
+    FX_DOWN=1 bash "$AH" ask "offline" --cmd "echo later" --title "Später" --mission "Nachgereicht." >/dev/null 2>&1
+    : > "$FX_DIR/calls"
+    bash "$AH" reap >/dev/null 2>&1
+    assert_contains "errand mission: replay posts the titled text" "--text Später: offline" "$(cat "$FX_DIR/calls")"
+    assert_contains "errand mission: replay keeps the mission for push" "Nachgereicht." "$(cat "$XDG_STATE_HOME"/human-queue/errand_*.dialog)"
+    printf '%d %d\n' "$pass" "$fail" > "$TMP/mission.counts"
+  )
+  read -r pass fail < "$TMP/mission.counts" || fail=$((fail + 1))
   (
     unset FACTORY_TOKEN FACTORY_SESSION
     export FX_DIR="$FXDIR" HUMAN_QUEUE_FACTORY="$FX" HUMAN_QUEUE_ERRANDS=1 HUMAN_QUEUE_PUSH=0

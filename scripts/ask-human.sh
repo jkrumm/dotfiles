@@ -223,18 +223,23 @@ replay_pending() {
     need="$(json_field "$json" need 2>/dev/null || true)"
     [[ -n "$expires" ]] || expires=never
     prc=0
+    local title mission lang
+    title="$(json_field "$json" title 2>/dev/null || true)"
+    mission="$(json_field "$json" mission 2>/dev/null || true)"
+    lang="$(json_field "$json" lang 2>/dev/null || true)"
     local terminal
     terminal="$(json_field "$json" terminal 2>/dev/null || true)"
-    eid="$(post_errand "$text" "$cmd" "$key" "$check" "$expires" "$need" 2>/dev/null)" || prc=$?
+    eid="$(post_errand "$(titled "$title" "$text")" "$cmd" "$key" "$check" "$expires" "$need" 2>/dev/null)" || prc=$?
     # The factory refused it for good: write it off here instead of asking it again on every call.
     if (( prc == 8 )); then
       resolve_one "$id" denied "refused by the factory" 1 || true
       continue
     fi
     (( prc == 0 )) || return 0
+    save_dialog "$eid" "$title" "$mission" "$lang"
     # The asking terminal hears the Errand's end, not this file's.
     if [[ -n "$terminal" ]]; then
-      watch_errand "$eid" "$terminal" "$text"
+      watch_errand "$eid" "$terminal" "$(titled "$title" "$text")"
       : > "$QUEUE_DIR/$id.notified"
     fi
     resolve_one "$id" superseded "moved to the factory as $eid" 1 || true
@@ -242,8 +247,27 @@ replay_pending() {
   return 0
 }
 
+# The text the factory, the notify hook and `list` show: the title names the mission first.
+titled() { # <title> <text>
+  printf '%s' "${1:+$1: }$2"
+}
+
+# The factory's Errand has no title or mission field, so a later `push <errand>` reads
+# them from <errand>.dialog. A request without them removes an older file.
+save_dialog() { # <errand> <title> <mission> <lang>
+  [[ "$1" =~ $ERRAND_ID_RE ]] || return 0
+  if [[ -z "$2" ]]; then
+    rm -f "$QUEUE_DIR/$1.dialog"
+    return 0
+  fi
+  ensure_queue_dir
+  ( umask 077; printf '{"title":%s,"mission":%s,"lang":%s}\n' \
+    "$(json_escape "$2")" "$(json_escape "$3")" "$(json_escape "$4")" > "$QUEUE_DIR/$1.dialog" )
+}
+
 # One request object, the shape of a <id>.req file.
 # $1 id $2 text $3 cmd $4 key $5 expires_json $6 session_json $7 check $8 need $9 terminal
+# $10 title $11 mission $12 lang (the last three only appear when set)
 req_json() {
   local cmd_json="null" key_json="null" check_json="null" need_json="null" terminal_json="null"
   [[ -n "${9:-}" ]] && terminal_json="$(json_escape "$9")"
@@ -264,6 +288,8 @@ req_json() {
   printf '"expires":%s,' "$5"
   printf '"session":%s,' "$6"
   printf '"terminal":%s' "$terminal_json"
+  [[ -n "${10:-}" ]] && printf ',"title":%s,"mission":%s' "$(json_escape "${10}")" "$(json_escape "${11:-}")"
+  [[ -n "${12:-}" ]] && printf ',"lang":%s' "$(json_escape "${12}")"
   printf '}\n'
 }
 
@@ -351,9 +377,10 @@ poll_for_result() {
 # MacBook unreachable, dialog unanswered — or pushing was turned off; a request
 # the owner clicked through never reaches ntfy. --push is still accepted.
 cmd_ask() {
-  [[ $# -ge 1 ]] || die "ask requires <text> [--cmd <command> | --need secret|hands|place] [--key <key>] [--expires <dur|never>] [--check <sh>] [--wait <seconds>] [--no-push]"
+  [[ $# -ge 1 ]] || die "ask requires <text> [--cmd <command> | --need secret|hands|place] [--title <short> --mission <text> [--lang de]] [--key <key>] [--expires <dur|never>] [--check <sh>] [--wait <seconds>] [--no-push]"
   local text="$1"; shift
   local cmd="" wait_seconds=0 push_after="$PUSH_DEFAULT" key="" expires_arg="" check="" need=""
+  local title="" mission="" lang=""
 
   while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -361,6 +388,21 @@ cmd_ask() {
         [[ $# -ge 2 ]] || die "--need requires a value"
         [[ "$2" =~ ^(secret|hands|place)$ ]] || die "invalid --need: $2 (allowed: secret, hands, place)"
         need="$2"
+        shift 2
+        ;;
+      --title)
+        [[ $# -ge 2 && -n "$2" ]] || die "--title requires a value"
+        title="$2"
+        shift 2
+        ;;
+      --mission)
+        [[ $# -ge 2 && -n "$2" ]] || die "--mission requires a value"
+        mission="$2"
+        shift 2
+        ;;
+      --lang)
+        [[ $# -ge 2 && -n "$2" ]] || die "--lang requires a value"
+        lang="$2"
         shift 2
         ;;
       --cmd)
@@ -408,6 +450,11 @@ cmd_ask() {
         ;;
     esac
   done
+
+  local refusal
+  refusal="$(dialog_refusal "$title" "$mission" "$lang")" || die "$refusal"
+  local shown
+  shown="$(titled "$title" "$text")"
 
   # A lead (FACTORY_SESSION) that enqueues without waiting will not come back to
   # collect the answer: the notify sweep tells it. Only a safe-charset session
@@ -459,27 +506,28 @@ cmd_ask() {
   local errand="" prc=1
   if [[ -z "$session" ]]; then
     prc=0
-    errand="$(post_errand "$text" "$cmd" "$key" "$check" "$factory_expires" "$need")" || prc=$?
+    errand="$(post_errand "$shown" "$cmd" "$key" "$check" "$factory_expires" "$need")" || prc=$?
   fi
   # 8: the factory refused the request and printed why; nothing was raised and nothing is queued.
   (( prc == 8 )) && return 1
   if (( prc == 0 )); then
     printf '%s\n' "$errand"
+    save_dialog "$errand" "$title" "$mission" "$lang"
     if (( push_after )); then
       local fx_tmp frc=0
       fx_tmp="$(mktemp "$QUEUE_DIR/.${id}.fx.XXXXXX")"
-      req_json "$id" "$text" "$cmd" "$key" "$expires_json" "$session_json" "$check" "$need" "$terminal" > "$fx_tmp"
+      req_json "$id" "$text" "$cmd" "$key" "$expires_json" "$session_json" "$check" "$need" "$terminal" "$title" "$mission" "$lang" > "$fx_tmp"
       chmod 600 "$fx_tmp"
       push_request "$id" "$fx_tmp" "$errand" || frc=$?
       rm -f "$fx_tmp"
       # Still open (unanswered, unreachable, running there): the caller has no result yet.
-      case "$frc" in 69 | 75 | 76) [[ -z "$terminal" ]] || watch_errand "$errand" "$terminal" "$text" ;; esac
+      case "$frc" in 69 | 75 | 76) [[ -z "$terminal" ]] || watch_errand "$errand" "$terminal" "$shown" ;; esac
       # 75 unanswered / 69 unreachable: the Errand stays open, nudge the phone.
-      (( frc == 75 || frc == 69 )) && fire_notify_hook "$errand" "$text"
+      (( frc == 75 || frc == 69 )) && fire_notify_hook "$errand" "$shown"
       return "$frc"
     fi
-    [[ -z "$terminal" ]] || watch_errand "$errand" "$terminal" "$text"
-    fire_notify_hook "$errand" "$text"
+    [[ -z "$terminal" ]] || watch_errand "$errand" "$terminal" "$shown"
+    fire_notify_hook "$errand" "$shown"
     (( wait_seconds > 0 )) && { poll_errand "$errand" "$wait_seconds"; return $?; }
     return 0
   fi
@@ -489,7 +537,7 @@ cmd_ask() {
   # world-readable, even for an instant.
   local req_file="$QUEUE_DIR/$id.req" tmp_file
   tmp_file="$(mktemp "$QUEUE_DIR/.${id}.req.XXXXXX")"
-  req_json "$id" "$text" "$cmd" "$key" "$expires_json" "$session_json" "$check" "$need" "$terminal" > "$tmp_file"
+  req_json "$id" "$text" "$cmd" "$key" "$expires_json" "$session_json" "$check" "$need" "$terminal" "$title" "$mission" "$lang" > "$tmp_file"
   chmod 600 "$tmp_file"
   mv "$tmp_file" "$req_file"
 
@@ -516,12 +564,12 @@ cmd_ask() {
     (( rc == 76 )) && [[ -n "$terminal" ]] && rm -f "$QUEUE_DIR/$id.notified"
     if (( rc == 75 || rc == 69 )); then
       rm -f "$QUEUE_DIR/$id.notified"
-      fire_notify_hook "$id" "$text"
+      fire_notify_hook "$id" "$shown"
     fi
     return "$rc"
   fi
 
-  fire_notify_hook "$id" "$text"
+  fire_notify_hook "$id" "$shown"
 
   if (( wait_seconds > 0 )); then
     poll_for_result "$id" "$wait_seconds"
@@ -666,8 +714,11 @@ cmd_push() {
     ensure_queue_dir
     lid="$(date +%Y%m%dT%H%M%S)-$RANDOM"
     tmp="$(mktemp "$QUEUE_DIR/.${lid}.fx.XXXXXX")"
+    local dialog="{}"
+    [[ ! -f "$QUEUE_DIR/$id.dialog" ]] || dialog="$(cat "$QUEUE_DIR/$id.dialog")"
     req_json "$lid" "$(jq -r '.summary' <<<"$row")" "$(jq -r '.command // empty' <<<"$row")" \
-      "$(jq -r '.requestKey // empty' <<<"$row")" null null "" > "$tmp"
+      "$(jq -r '.requestKey // empty' <<<"$row")" null null "" "" "" \
+      "$(json_field "$dialog" title)" "$(json_field "$dialog" mission)" "$(json_field "$dialog" lang)" > "$tmp"
     chmod 600 "$tmp"
     push_request "$lid" "$tmp" "$id" || rc=$?
     rm -f "$tmp"
@@ -702,11 +753,13 @@ cmd_list_json() {
     id="$(basename "$f" .req)"
     [[ -f "$QUEUE_DIR/$id.res" ]] && continue
     local json text cmd_value created asked_epoch asked_at age state cmd_json="null"
-    local key_value expires_value key_json="null" expires_json="null"
+    local key_value expires_value key_json="null" expires_json="null" title_value title_json=""
     json="$(cat "$f")"
     text="$(json_field "$json" text)" || return 1
     key_value="$(json_field "$json" key)" || return 1
     expires_value="$(json_field "$json" expires)" || return 1
+    title_value="$(json_field "$json" title)" || return 1
+    [[ -z "$title_value" ]] || title_json=",\"title\":$(json_escape "$title_value")"
     [[ -n "$key_value" ]] && key_json="$(json_escape "$key_value")"
     [[ -n "$expires_value" ]] && expires_json="$(json_escape "$expires_value")"
     cmd_value="$(json_field "$json" cmd)" || return 1
@@ -723,7 +776,7 @@ cmd_list_json() {
     state=pending
     [[ -e "$QUEUE_DIR/$id.queued" ]] && state=queued
     [[ -n "$cmd_value" ]] && cmd_json="$(json_escape "$cmd_value")"
-    rows+="$sep{\"id\":$(json_escape "$id"),\"text\":$(json_escape "$text"),\"cmd\":$cmd_json,\"askedAt\":$(json_escape "$asked_at"),\"ageSeconds\":$age,\"state\":\"$state\",\"key\":$key_json,\"expires\":$expires_json}"
+    rows+="$sep{\"id\":$(json_escape "$id"),\"text\":$(json_escape "$text"),\"cmd\":$cmd_json,\"askedAt\":$(json_escape "$asked_at"),\"ageSeconds\":$age,\"state\":\"$state\",\"key\":$key_json,\"expires\":$expires_json$title_json}"
     sep=","
   done
   notify_sweep || true
@@ -786,7 +839,7 @@ cmd_list() {
     # begin a multi-byte escape sequence that the 60-char cut slices in half,
     # plus the same terminal-injection risk print_req (human-queue.sh) exists
     # to close (see printable() in scripts/lib/human-queue-json.sh).
-    text_disp="$(printable "$text")"
+    text_disp="$(printable "$(titled "$(json_field "$json" title)" "$text")")"
     printf '%s\t%s\t%-60s\t%s\n' "$id" "$age" "${text_disp:0:60}" "$marker"
   done
   (( found )) || echo "no pending requests"
@@ -1007,6 +1060,7 @@ prune_answered() {
   while IFS= read -r f; do
     rm -f -- "$f" && stray=$(( stray + 1 ))
   done < <(find "$QUEUE_DIR" -maxdepth 1 -type f -name '.*' -mtime "+$PRUNE_DAYS" 2>/dev/null)
+  find "$QUEUE_DIR" -maxdepth 1 -type f -name 'errand_*.dialog' -mtime "+$PRUNE_DAYS" -delete 2>/dev/null || true
   (( n + stray == 0 )) || printf 'pruned %d answered request(s) and %d stray file(s) older than %s days\n' "$n" "$stray" "$PRUNE_DAYS"
   return 0
 }
@@ -1131,6 +1185,7 @@ push take an errand id as well as a queue id. HUMAN_QUEUE_ERRANDS=0 = queue file
 
 Usage:
   ask-human.sh ask <text> [--cmd <command>] [--need secret|hands|place] [--key <key>]
+                          [--title <short> --mission <text> [--lang de]]
                           [--expires <dur|never>] [--check <sh>] [--wait <seconds>] [--no-push]
                               Enqueue a request. Prints the request id.
                               --need says why a person is needed and is required
@@ -1142,6 +1197,12 @@ Usage:
                               keyless ssh, a bot check, an ask turned back in the
                               last 3 days) prints the factory's reason, exits 1
                               and queues nothing.
+                              --title (max 40 characters) and --mission (max 200,
+                              two lines) go together: the dialog is a native
+                              alert with the title in bold and the mission above
+                              the whole command. --lang de labels its buttons
+                              Ablehnen/Starten. The title also leads the text in
+                              the factory, `list` and `status`.
                               --key replaces: older pending requests with the same
                               key are resolved as superseded. --expires <dur>
                               (seconds, Ns/Nm/Nh/Nd, never) sets when it is

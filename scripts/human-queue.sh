@@ -186,6 +186,13 @@ print_req() {
   echo "  from:    $host_disp  ($cwd_disp)"
   echo "  created: $created_disp"
   echo "  text:    $text_disp"
+  local title mission
+  title="$(json_field "$req_json" title)"
+  mission="$(json_field "$req_json" mission)"
+  if [[ -n "$title" ]]; then
+    echo "  title:   $(printable "$title")"
+    echo "  mission: $(printable "$mission")"
+  fi
   if [[ -n "$cmd_value" ]]; then
     echo ""
     if [[ "$cmd_disp" != "$cmd_value" ]]; then
@@ -342,8 +349,25 @@ end run
 OSA
 }
 
+# The mission form of gui_dialog: a native alert with the title in bold and the rest as
+# informational text. Same argv-only rule, same result shape.
+gui_alert() {
+  local title="$1" msg="$2" btn_no="$3" btn_yes="$4" giveup="$5"
+  "$(osascript_bin)" - "$title" "$msg" "$btn_no" "$btn_yes" "$giveup" <<'OSA'
+on run argv
+  set theTitle to item 1 of argv
+  set theMsg to item 2 of argv
+  set btnNo to item 3 of argv
+  set btnYes to item 4 of argv
+  set giveUp to (item 5 of argv) as integer
+  set theResult to display alert theTitle message theMsg buttons {btnNo, btnYes} default button btnNo giving up after giveUp
+  return "button returned:" & (button returned of theResult) & ", gave up:" & ((gave up of theResult) as text)
+end run
+OSA
+}
+
 gui_run_informational() {
-  local id="$1" text_disp="$2" giveup="$3" ran_at="$4"
+  local id="$1" text_disp="$2" giveup="$3" ran_at="$4" title="${5:-}" mission="${6:-}"
   local msg result rc
   msg="$text_disp
 
@@ -354,7 +378,13 @@ No command proposed — this is an informational request from an agent on the mi
   # before `rc=$?` ever runs — osascript exiting non-zero (no GUI session)
   # must be a handled outcome (unanswered), not a script crash.
   set +e
-  result="$(gui_dialog "human-queue: informational request from the mini" "$msg" "Not yet" "Mark done" "$giveup")"
+  if [[ -n "$title" ]]; then
+    result="$(gui_alert "$title" "$mission
+
+$msg" "Not yet" "Mark done" "$giveup")"
+  else
+    result="$(gui_dialog "human-queue: informational request from the mini" "$msg" "Not yet" "Mark done" "$giveup")"
+  fi
   rc=$?
   set -e
   if (( rc != 0 )); then
@@ -372,6 +402,7 @@ No command proposed — this is an informational request from an agent on the mi
 
 gui_run_command() {
   local id="$1" text_disp="$2" cmd_value="$3" cmd_disp="$4" giveup="$5" ran_at="$6"
+  local title="${7:-}" mission="${8:-}" lang="${9:-}"
 
   # Never show a truncated command — a dialog that cannot fit the whole string
   # must not offer to run it sight-unseen. No dialog is shown at all; this is
@@ -400,8 +431,17 @@ $cmd_disp
 ---------------------------"
 
   # See gui_run_informational above for why set -e is suspended here.
+  local btn_no="Deny" btn_yes="Run"
+  if [[ "$lang" == de ]]; then btn_no="Ablehnen" btn_yes="Starten"; fi
   set +e
-  result="$(gui_dialog "human-queue: request from the mini" "$msg" "Deny" "Run" "$giveup")"
+  if [[ -n "$title" ]]; then
+    result="$(gui_alert "$title" "$mission
+
+Befehl:
+$cmd_disp" "$btn_no" "$btn_yes" "$giveup")"
+  else
+    result="$(gui_dialog "human-queue: request from the mini" "$msg" "$btn_no" "$btn_yes" "$giveup")"
+  fi
   rc=$?
   set -e
   if (( rc != 0 )); then
@@ -412,7 +452,7 @@ $cmd_disp
     build_result_json "$id" "unanswered" "" "$ran_at" "no response within ${giveup}s"
     return
   fi
-  if [[ "$result" != *"button returned:Run"* ]]; then
+  if [[ "$result" != *"button returned:$btn_yes"* ]]; then
     build_result_json "$id" "denied" "" "$ran_at" "denied via dialog"
     return
   fi
@@ -487,10 +527,19 @@ cmd_gui_run() {
   giveup="${HUMAN_QUEUE_DIALOG_SECONDS:-600}"
   ran_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
+  local title mission lang refusal
+  title="$(json_field "$req_json" title)"
+  mission="$(json_field "$req_json" mission)"
+  lang="$(json_field "$req_json" lang)"
+  if ! refusal="$(dialog_refusal "$title" "$mission" "$lang")"; then
+    build_result_json "$id" "unanswered" "" "$ran_at" "refused: $refusal"
+    return
+  fi
+
   if [[ -z "$cmd_value" ]]; then
-    gui_run_informational "$id" "$text_disp" "$giveup" "$ran_at"
+    gui_run_informational "$id" "$text_disp" "$giveup" "$ran_at" "$title" "$mission"
   else
-    gui_run_command "$id" "$text_disp" "$cmd_value" "$cmd_disp" "$giveup" "$ran_at"
+    gui_run_command "$id" "$text_disp" "$cmd_value" "$cmd_disp" "$giveup" "$ran_at" "$title" "$mission" "$lang"
   fi
 }
 

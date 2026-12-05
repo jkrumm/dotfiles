@@ -102,6 +102,7 @@ If the SMB mount fails, check `SMB-NT` before suspecting the tailnet — see
 
 ```bash
 ask-human ask "<text>" [--cmd <command> | --need secret|hands|place] [--wait <seconds>] [--no-push]  # on the mini; pushes by default
+ask-human ask "…" --cmd "…" --title "ING-Lesung" --mission "Was die Mission ist, 1-2 Zeilen" [--lang de]  # a dialog the owner can approve without reading shell
 ask-human push <id>       # trigger the dialog for an already-enqueued request
 # the same command works in a MacBook session: the dialog opens there and the answer is this call's exit code
 make human-queue          # walk pending requests (run/deny/skip each), on the MacBook
@@ -117,6 +118,7 @@ no human is `ssh iumac '<cmd>'`, not a request (the factory refuses it as an Err
 done/denied/failed/timeout; it is ignored when the push resolves synchronously. The output is printed back; a later result
 arrives as a line in your terminal.
 A pushed `--cmd` runs in an hc terminal on the MacBook (TTY, `sudo`, SSH agent, Full Disk Access); still running at the wait (a `Password:` prompt) it is **pending**, exit 76, with the terminal id on stderr, never failed 124. Don't wrap it in `hc run` yourself.
+Give every pushed `--cmd` a `--title` (≤40 characters) and a `--mission` (≤200, two lines): what it is about and what it will do, in the owner's language. They go together; the dialog becomes a native alert with the whole command below the mission.
 Full model: `dotfiles/docs/remote-dev.md` → *human-queue*. Agent notes: `dotfiles/docs/remote-dev.md` → *Agent notes*.
 
 ## Monitoring and the maintenance round

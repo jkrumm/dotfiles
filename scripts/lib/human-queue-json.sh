@@ -102,6 +102,44 @@ printable() {
         -e "s/${ef}${bb}${bf}//g"
 }
 
+# The optional mission dialog (`ask --title --mission [--lang de]`), checked on both
+# sides: `ask` refuses before anything is written, gui-run refuses to show it (the
+# mini authors the request, and an unbounded mission could push the command out of
+# sight). Prints the reason and returns 1 when the three values are not usable.
+DIALOG_TITLE_MAX=40
+DIALOG_MISSION_MAX=200
+
+# Characters, not bytes, whatever locale the caller runs in.
+char_count() {
+  local LC_ALL=en_US.UTF-8
+  local s="$1"
+  printf '%s' "${#s}"
+}
+
+dialog_refusal() {
+  local title="$1" mission="$2" lang="$3" rest
+  [[ -n "$title$mission$lang" ]] || return 0
+  if [[ -z "$title" || -z "$mission" ]]; then
+    echo "--title and --mission go together (--lang needs both)"; return 1
+  fi
+  [[ -z "$lang" || "$lang" == de ]] || { echo "--lang takes only: de"; return 1; }
+  if [[ "$title" == *[$'\n\r\t']* || "$(printable "$title")" != "$title" ]]; then
+    echo "--title must be one line without hidden or control characters"; return 1
+  fi
+  if [[ "$mission" == *[$'\r\t']* || "$(printable "$mission")" != "$mission" ]]; then
+    echo "--mission must not contain hidden or control characters"; return 1
+  fi
+  rest="${mission#*$'\n'}"
+  if [[ "$mission" == *$'\n'* && "$rest" == *$'\n'* ]]; then
+    echo "--mission is at most two lines"; return 1
+  fi
+  local n
+  n="$(char_count "$title")"
+  (( n <= DIALOG_TITLE_MAX )) || { echo "--title is $n characters, at most $DIALOG_TITLE_MAX"; return 1; }
+  n="$(char_count "$mission")"
+  (( n <= DIALOG_MISSION_MAX )) || { echo "--mission is $n characters, at most $DIALOG_MISSION_MAX"; return 1; }
+}
+
 # A request id is always <date>T<time>-<RANDOM> from ask-human.sh. Shared by
 # both scripts: human-queue.sh validates ids that arrive FROM the mini (the
 # design's stated adversary) before embedding them in a remote command

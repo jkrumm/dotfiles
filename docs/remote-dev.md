@@ -625,6 +625,15 @@ so its denied dialog's `not_needed` close (an Errand no Issue raised) stays open
 `jq` is required for the factory path. The live list for the owner is the factory
 Console (Needs you, "Back at desk"); `make human-queue` drains only the fallback.
 
+**`--title <short> --mission <text>`** (together; at most 40 and 200 characters, the mission at
+most two lines) names what a request is for. The dialog is then a native alert (`display alert`):
+the title in bold, below it the mission, a blank line, `Befehl:` and the whole command; the request
+text is not in the command alert. `--lang de` labels the buttons `Ablehnen`/`Starten`. Without
+them the dialog is as below. `gui-run` checks the same limits again and shows nothing past them.
+The title also leads the text (`<title>: <text>`) in the factory Errand, `list` and the notify
+hook; the Errand has no mission field, so a later `push <errand_…>` reads it from
+`<errand>.dialog` in the queue dir (pruned after 14 days; without it the plain dialog shows).
+
 **`--need secret|hands|place`** says why a person is needed and goes to the factory as
 `--need`. A request with no `--cmd` must carry it (`ask` refuses without it while the
 factory path is on): the factory reads the shape of a `--cmd` itself, but refuses a
@@ -637,7 +646,7 @@ request the factory refuses on replay is written off as denied.
 
 | Side | Command | Runs on |
 |-|-|-|
-| Enqueue | `ask-human.sh ask "<text>" [--cmd <command> \| --need secret\|hands\|place] [--key <key>] [--expires <dur\|never>] [--check <sh>] [--wait <seconds>] [--no-push]` | mini |
+| Enqueue | `ask-human.sh ask "<text>" [--cmd <command> \| --need secret\|hands\|place] [--title <short> --mission <text> [--lang de]] [--key <key>] [--expires <dur\|never>] [--check <sh>] [--wait <seconds>] [--no-push]` | mini |
 | A producer's success path: resolve everything pending under its key | `ask-human.sh clear <key> [--as done\|superseded] [--note <text>]` | mini |
 | Write off expired requests and delete answered ones older than 14 days (`HUMAN_QUEUE_PRUNE_DAYS`); also run quietly by ask/list/status | `ask-human.sh reap` | mini |
 | Trigger the dialog for an already-enqueued request | `ask-human.sh push <id>` | mini |

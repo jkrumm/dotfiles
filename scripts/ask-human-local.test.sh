@@ -26,6 +26,8 @@ W() { local b="$1"; shift; printf '%s\n' "$b" >"$TMP/cfg/secrets/backend"; XDG_C
 assert_eq "mini: untouched" "host=unset errands=unset|ask|do it|--cmd|x y" "$(W cache ask "do it" --cmd "x y")"
 assert_eq "macbook: local dialog, no factory, text prefixed" \
   "host=local errands=0|ask|(asked by an agent on this MacBook) do it|--cmd|x y|--key|k" "$(W op ask "do it" --cmd "x y" --key k)"
+assert_eq "macbook: title and mission pass through unchanged" \
+  "host=local errands=0|ask|(asked by an agent on this MacBook) do it|--title|ING-Lesung|--mission|nur lesen" "$(W op ask "do it" --title ING-Lesung --mission "nur lesen")"
 assert_eq "macbook: other verbs pass through" "host=local errands=0|push|2026-1" "$(W op push 2026-1)"
 assert_eq "macbook: ask with only flags is not prefixed" "host=local errands=0|ask|--wait|5" "$(W op ask --wait 5)"
 printf 'op\n' >"$TMP/cfg/secrets/backend"
