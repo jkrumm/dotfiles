@@ -104,6 +104,38 @@ has "a stale root-owned copy is named" "stale: $TMP/root/libexec/factory-host/sc
 echo old > "$DAEMON"; check_run
 has "an older daemon plist is named" "differs from its template: $DAEMON"
 
+echo "the disk-image restart"
+# The two grants, exact arguments and nothing wider.
+eq "the killall lines are these three" "/usr/bin/killall fseventsd
+/usr/bin/killall hdiejectd diskimages-helper
+/usr/bin/killall storagekitd" "$(grep killall "$TMP/all")"
+# stub sudo: lists what is in $TMP/granted, records a run (never executes it), fails the commands in $TMP/broken.
+cat > "$TMP/sudo-run" <<STUB
+#!/bin/bash
+if [ "\$1 \$2" = "-n -ll" ]; then exec "$TMP/sudo" "\$@"; fi
+[ "\$1" = "-n" ] || exit 1
+shift
+echo "\$*" >> "$TMP/ran"
+! grep -qxF -- "\$*" "$TMP/broken"
+STUB
+printf '#!/bin/sh\ngrep -qxF -- "$2" "%s"\n' "$TMP/procs" > "$TMP/pgrep"
+chmod +x "$TMP/sudo-run" "$TMP/pgrep"
+restart_run() { : > "$TMP/ran"; run env SUDO_BIN="$TMP/sudo-run" PGREP_BIN="$TMP/pgrep" bash "$HERE/disk-images-restart.sh"; }
+cp "$TMP/all" "$TMP/granted"; : > "$TMP/broken"; printf 'diskimages-helper\nstoragekitd\n' > "$TMP/procs"; restart_run
+eq "both restart: exit 0" 0 "$rc"
+eq "exactly the listed commands run" "$(grep -e hdiejectd -e storagekitd "$TMP/all")" "$(cat "$TMP/ran")"
+echo storagekitd > "$TMP/procs"; restart_run
+eq "a daemon that is not running is no failure" 0 "$rc"
+eq "…and only the other one runs" "/usr/bin/killall storagekitd" "$(cat "$TMP/ran")"
+printf 'hdiejectd\nstoragekitd\n' > "$TMP/procs"
+echo "/usr/bin/killall hdiejectd diskimages-helper" > "$TMP/broken"; restart_run
+eq "a failed restart: exit 1" 1 "$rc"
+eq "…and the second still runs" 2 "$(grep -c . "$TMP/ran")"
+: > "$TMP/broken"; echo "/usr/bin/killall fseventsd" > "$TMP/granted"; restart_run
+eq "no rule installed: exit 1" 1 "$rc"
+eq "…and nothing runs" "" "$(cat "$TMP/ran")"
+has "…and it names the install" "make sudoers-install"
+
 echo "the share wrapper"
 mkdir -p "$TMP/w/scripts"
 cp "$HERE/sudoers.d/factory-host-share" "$TMP/w/share"

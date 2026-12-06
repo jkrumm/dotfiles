@@ -7,6 +7,12 @@
 # scripts/fseventsd-watch.sh (hourly com.jkrumm.fseventsd-watch): restarts the leaking file-events daemon; launchd respawns it.
 __USER__ ALL=(root) NOPASSWD: /usr/bin/killall fseventsd
 
+# scripts/disk-images-restart.sh (make disk-images-restart): ends a hung disk-image call; macOS starts both again on demand.
+__USER__ ALL=(root) NOPASSWD: /usr/bin/killall hdiejectd diskimages-helper
+
+# scripts/disk-images-restart.sh, the same run: restarts the storage daemon too (an eject has hung on it alone).
+__USER__ ALL=(root) NOPASSWD: /usr/bin/killall storagekitd
+
 # scripts/planned-restart.sh on the mini (REASON=maintenance make planned-restart): the maintenance reboot with no macOS update pending.
 __USER__ ALL=(root) NOPASSWD: /sbin/shutdown -r +0
 

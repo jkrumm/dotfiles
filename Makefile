@@ -3248,13 +3248,15 @@ fseventsd-watch-test:
 # the owner's: the mini's sudo password is MacBook-only, so it runs as ONE root invocation fed from there:
 #   op read "op://Private/mac-mini-server/password" --account tkrumm | ssh mini 'cd ~/SourceRoot/dotfiles && SUDO="sudo -S" make sudoers-install'
 # NOT in `make setup`: a converge never needs sudo for it. `make doctor` WARNs when the host differs from the list.
-.PHONY: sudoers-install sudoers-check sudoers-test
+.PHONY: sudoers-install sudoers-check sudoers-test disk-images-restart
+disk-images-restart: ## Mini: end a hung hdiutil or diskutil call (restarts hdiejectd, diskimages-helper, storagekitd without a password)
+	@bash $(DOTFILES_DIR)/scripts/disk-images-restart.sh
 sudoers-install: ## Install the passwordless root list into /etc/sudoers.d (the dev host; needs sudo once: the owner runs it)
 	@bash $(DOTFILES_DIR)/scripts/sudoers.sh install
 sudoers-check: ## Read-only: every line of the list runs without a password, nothing extra; exit 1 names what is missing
 	@bash $(DOTFILES_DIR)/scripts/sudoers.sh check
 sudoers-test:
-	@shellcheck -S warning $(DOTFILES_DIR)/scripts/sudoers.sh $(DOTFILES_DIR)/scripts/sudoers.test.sh $(DOTFILES_DIR)/scripts/lib/sudo-listed.sh $(DOTFILES_DIR)/scripts/sudoers.d/factory-host-share
+	@shellcheck -S warning $(DOTFILES_DIR)/scripts/sudoers.sh $(DOTFILES_DIR)/scripts/sudoers.test.sh $(DOTFILES_DIR)/scripts/lib/sudo-listed.sh $(DOTFILES_DIR)/scripts/sudoers.d/factory-host-share $(DOTFILES_DIR)/scripts/disk-images-restart.sh
 	@/bin/bash $(DOTFILES_DIR)/scripts/sudoers.test.sh
 
 # Spotlight is off on the mini altogether (issue 1273, docs/spotlight.md; the owner ran `sudo mdutil -a -i off`).

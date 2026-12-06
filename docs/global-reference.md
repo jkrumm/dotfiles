@@ -130,6 +130,7 @@ ask the password); run one as `sudo -n <exactly that line>`.
 | Command | For |
 |-|-|
 | `/usr/bin/killall fseventsd` | the hourly restart of the leaking file-events daemon |
+| `/usr/bin/killall hdiejectd diskimages-helper`, `/usr/bin/killall storagekitd` | a hung `hdiutil` or `diskutil` (a gate that attaches or ejects a disk image never returns): run `make -C ~/SourceRoot/dotfiles disk-images-restart`, which runs both (the Bash guard denies a typed `killall`) |
 | `/sbin/shutdown -r +0` | the maintenance reboot, run by `REASON=maintenance make planned-restart` on the mini (an agent's direct call stays denied by `herdr-core-guard`) |
 | `/usr/local/libexec/factory-host/share add` or `remove` | the external volume's SMB share |
 | `/bin/launchctl bootout` or `bootstrap system /Library/LaunchDaemons/<plist>` | `com.colima.docker-socket`, `sh.brew.caddy`, `com.jkrumm.maxvnodes` |
@@ -152,9 +153,9 @@ ask the password); run one as `sudo -n <exactly that line>`.
   for every command the admin entry allows with a password.
 - **Never on the list:** `cp`, `install`, `sh -c` or a plist write (each is full
   root), and `softwareupdate` (Apple asks for the account's password itself).
-- **What it grants:** any process of the login user can reboot the mini or stop
-  caddy. caddy runs as root from a Homebrew binary that user owns, so a caddy
-  restart runs whatever is there; the same user can already drive that root caddy
+- **What it grants:** any process of the login user can reboot the mini, stop
+  caddy, or cut a running mount or disk-image operation. caddy runs as root from
+  a Homebrew binary that user owns, so a caddy restart runs whatever is there; the same user can already drive that root caddy
   through its admin API. Add no further line that starts a user-writable program
   as root without saying so to the owner.
 - **Rollback:** `sudo rm /etc/sudoers.d/factory-host && sudo rm -r /usr/local/libexec/factory-host`.
