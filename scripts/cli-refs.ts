@@ -60,6 +60,7 @@ export const CLIS: Record<string, Spec> = {
   "agent-note": { verbs: false, deep: false }, // <machine>:<terminal> is its first word, not a verb
   "macbook-file": { verbs: true, deep: true },
   paper: { verbs: true, deep: true },
+  mail: { verbs: true, deep: true },
   home: { verbs: true, deep: false, passthrough: true },
 }
 
@@ -189,7 +190,8 @@ class Asker {
   constructor(readonly env: Env) {}
 
   which(cli: string): string | null {
-    return Bun.which(cli, { PATH: this.env.PATH ?? "" })
+    const path = Bun.which(cli, { PATH: this.env.PATH ?? "" })
+    return cli === "mail" && (path === "/usr/bin/mail" || path === "/bin/mail") ? null : path
   }
 
   helpFlags(cli: string): string[] {
@@ -490,12 +492,18 @@ function pathWithout(command: string, path: string): string {
   return [...path.split(":").filter((d) => d && !gone.has(d)), "/usr/bin", "/bin"].join(":")
 }
 
+// The CLI an injected command runs: the first word of the first segment that names a checked CLI (a guard such as `test` may come first), else its first word.
+function injectedCli(command: string): string {
+  const words = command.split("\n").flatMap((line) => line.split(SEGMENT).map((seg) => seg.trim().replace(WRAPPERS, "").replace(ENV, "").split(/\s/, 1)[0]!))
+  return words.find((w) => w in CLIS) ?? command.split(/\s/, 1)[0]!
+}
+
 export async function checkInjected(root: string, files: string[], asker: Asker): Promise<{ findings: Finding[]; count: number }> {
   const findings: Finding[] = []
   const all = files
     .filter((f) => /(^|\/)skills\//.test(relative(root, f)))
     .flatMap((f) => injections(relative(root, f), readFileSync(f, "utf8")))
-  const bad = (i: Injection, what: string): Finding => ({ file: i.file, line: i.line, kind: "injected", cli: i.command.split(/\s/, 1)[0]!, what, text: i.command.slice(0, 140) })
+  const bad = (i: Injection, what: string): Finding => ({ file: i.file, line: i.line, kind: "injected", cli: injectedCli(i.command), what, text: i.command.slice(0, 140) })
   const sizes = new Map<string, number>()
   await Promise.all(
     all.map(async (i) => {
@@ -503,7 +511,7 @@ export async function checkInjected(root: string, files: string[], asker: Asker)
       if (without.code !== 0) findings.push(bad(i, `exits ${without.code} when its CLI is not on PATH: end it with || echo "<cli> ${FALLBACK}"`))
       const normal = await asker.exec(i.command)
       if (normal.code !== 0) findings.push(bad(i, `exits ${normal.code}: a failing command aborts the whole skill`))
-      else if (normal.out.includes(FALLBACK) && asker.which(i.command.split(/\s/, 1)[0]!)) findings.push(bad(i, "printed its fallback line although the CLI is on PATH"))
+      else if (normal.out.includes(FALLBACK) && asker.which(injectedCli(i.command))) findings.push(bad(i, "printed its fallback line although the CLI is on PATH"))
       sizes.set(i.file, (sizes.get(i.file) ?? 0) + Buffer.byteLength(normal.out))
     }),
   )

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { CLIS, extract, injections, parseRuleRows, parseTable, run, subCommands } from "./cli-refs.ts"
@@ -36,6 +36,7 @@ esac`,
 esac`,
   "agent-note": `echo 'usage: agent-note <machine>:<terminal> [--check] [--dry-run] [--pages <range>]'`,
   jobrun: `echo 'jobrun: broken'; exit 3`,
+  mail: `echo '  digest   weekly digest'; echo '  search   find mail'; echo '  read     one message'; echo '  thread   one thread'; echo '  attachment   download one'; echo '  export   hand a PDF over'`,
   "playwright-cli": `echo 'playwright-cli <command> [args] [options]'; echo
 echo '  attach [name]               attach to a running browser'
 echo '  goto <url>                  navigate'
@@ -298,6 +299,7 @@ describe("rule rows", () => {
     const ok = await scan({ "rules/clis.md": ruleFile() }, bin(["agw"]))
     expect(ok.code).toBe(0)
     expect(ok.err).toContain("cli-refs: factory: not installed, its list command was not run")
+    expect(ok.err).toContain("cli-refs: mail: not installed, its list command was not run")
   })
 
   test("one row may hold two CLIs and two list commands", () => {
@@ -328,6 +330,22 @@ describe("injected commands", () => {
     const r = await scan(skill('!`hc --help 2>&1 || echo "hc is not on this machine"`\n\n```!\nagw web read x 2>&1 || echo "agw is not on this machine"\n```'))
     expect(r.err).toBe("")
     expect(r.out).toContain("2 injected commands")
+  })
+
+  test("mail's actual injection prints core help or a clean fallback, never system mail", async () => {
+    const text = readFileSync(join(import.meta.dir, "../skills/mail/SKILL.md"), "utf8")
+    const command = injections("skills/mail/SKILL.md", text)[0]!.command
+    const invoke = (PATH: string) => Bun.spawnSync(["/bin/bash", "-c", command], { env: { PATH }, stdout: "pipe", stderr: "pipe" })
+    const installed = invoke(bin(["mail"]))
+    expect(installed.stdout.toString()).toContain("digest   weekly digest")
+    expect(installed.stderr.toString()).toBe("")
+    const missing = invoke("/usr/bin:/bin")
+    expect(missing.stdout.toString().trim()).toBe("mail is not on this machine")
+    expect(missing.stderr.toString()).toBe("")
+    const r = await scan({ "skills/mail/SKILL.md": text }, bin(["mail"]))
+    expect(r.code).toBe(0)
+    const absent = await scan({ "skills/mail/SKILL.md": text }, bin(["agw"]))
+    expect(absent.code).toBe(0)
   })
 
   test("a command with no fallback fails when its CLI is missing from PATH", async () => {
