@@ -1,11 +1,13 @@
 ---
 name: factory
-description: "Work with the software factory from any repo: file an Issue (`factory issue new`), choose its lead's seat, plan several dependent Issues (`docs/plan.yaml` rows or `--after` edges), follow them, rework a chain (seats, edges), and report friction with the factory (`factory signal file`). Use when work should ship on its own, when the user says issue, queue, plan, after, chain, seat or factory, or when a factory command refused or surprised you. Not for an edit this session must land itself (`@implementer`)."
+description: "Filing sessions only (the orchestrator, a planning session, the owner's): file an Issue (`factory issue new`), choose its lead's seat, plan several dependent Issues (`docs/plan.yaml` rows or `--after` edges), follow them, rework a chain (seats, edges), and report friction with the factory (`factory signal file`). Use when work should ship on its own, when the user says issue, queue, plan, after, chain, seat or factory, or when a factory command refused or surprised you. Not for a factory lead (its brief covers it), nor for an edit this session must land itself (`@implementer`)."
 ---
 
 # The factory, from any session
 
-The factory takes an Issue for one repo and its lead builds, reviews, deploys and verifies it. The CLI is the contract:
+If this session is a factory lead (`FACTORY_SESSION` is set), stop here: your token cannot file. Your brief says what to do: `factory signal file` for follow-up work, `docs/plan.yaml` rows for ordered work.
+
+This page is for filing sessions. The factory takes an Issue for one repo and its lead builds, reviews, deploys and verifies it. The CLI is the contract:
 `factory issue schema` for filing, `factory <verb> --help` for the rest. Read them before a flag;
 this page holds only what the help cannot decide for you.
 
@@ -21,7 +23,7 @@ this page holds only what the help cannot decide for you.
 
 Settle every open point in this session before `factory issue new`: look, decide, or ask the owner here while he is in the room. The lead can only guess at what this session left open.
 
-Read the rows back to the owner (title, `decided` lines, open points) and file once he has answered. File at once only inside a direction he already gave. Filing mid-conversation drew a rework on 24 % of hand-filed Issues (45 of 190, 19 to 26 November).
+Read the rows back to the owner (title, `decided` lines, open points) and file once he has answered. File at once only inside a direction he already gave. Filing mid-conversation drew a rework on 24 % of hand-filed Issues.
 
 - Write each settled choice into the facts as a `decided` line, with its reason and whose it is. A direction the owner gave is quoted with his words and the date: the lead reads a quote as his.
 - Write what is out of scope as `not`, naming the Issue or row that does it.
@@ -44,7 +46,7 @@ File no seat. The factory seats the Issue itself: the light row (haiku, high) wh
 A mechanical sweep the light rule would not name (one pattern over many files, proven by a check) files `{"role":"light","moveUp":true}`.
 
 - Size is no reason for opus. When a row looks too hard for the lead row, first sharpen its facts or split it.
-- Opus-seated Issues were 4 % of the Issues (26 of 593) and about a third of the spend, 7 days to 2026-11-30. Say why in the
+- Opus-seated Issues are about a third of the spend. Say why in the
   facts, one sentence (`Seat: opus because ...`).
 - In a plan each row gets its own answer, never one seat for the whole plan: the foundation row may need opus, the rows that
   build on it rarely do.
@@ -71,7 +73,7 @@ Give every filing a `--key` when a retry could run it twice. State every edge yo
 - An edge was wrong: `factory plan after` / `factory plan unafter` on the open Issue. A plan row: edit the row
   and push.
 - A note to a running lead: `factory issue note <id> <text>`.
-- A filed Issue is corrected with `factory issue amend <id> --set <key>=<value> --reason "..."` (or `--facts @file`), never by a restating note, never by closing and filing again. The plan steward may add its own `steward` fact to a waiting Issue; it changes no word of yours.
+- A filed Issue is corrected with `factory issue amend <id> --set <key>=<value> --reason "..."` (or `--facts @file`), never by a restating note, never by closing and filing again.
 
 ## Rework a chain
 
