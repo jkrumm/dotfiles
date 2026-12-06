@@ -40,3 +40,326 @@ rows:
         - make check passes; the ship note says what, if anything, of release.md did not fit.
 
   # Every merge goes live by itself (skills/repo-standards/SKILL.md, Makefile contract).
+
+  - key: fdn-sidecar
+    repo: finances
+    kind: bug
+    prio: 100
+    title: "Mail documents: read the gateway sidecar as <name>.pdf.json and relink the filed mail documents"
+    facts:
+      why: |-
+        Plan: brain wiki/personal/foundation-2026-12/foundation-plan-2026-12.md (the personal foundation, batch 1). The email-gateway writes each exported attachment's sidecar as "<name>.pdf.json" (email-gateway apps/mail-core/src/attachments/share-put.ts:58, `${final}.json` where final ends in .pdf). The filer looks for "<name>.json" (src/inbox/mail.ts:18, sidecarOf). Result on 6 December: 223 of 223 inbox runs warned "no sidecar beside it", 0 filed notes carry their mail link, and the 223 sidecars never moved with their files. 133 of the 163 indexed documents came by mail.
+      what: |-
+        src/inbox/mail.ts and its test, docs/inbox.md (section "Documents from mail"), a one-time relink script under scripts/ (name it yourself), the notes under ~/SourceRoot/brain/Areas/Documents/<year>/ that the script rewrites.
+      change: |-
+        1. sidecarOf returns "<file>.json" (the file name with .json appended), matching the gateway; keep reading "<name>.json" as a fallback only if docs/inbox.md promises it.
+        2. A one-time script joins each filed mail document to its sidecar left in Eingang/Mail (by sha256 from the sidecar against the filed file, else by the original file name), writes the mail key into the note the same way a fresh filing would, and moves the sidecar next to the filed file as docs/inbox.md describes. Dry-run by default, --apply to write; one brain commit for the whole run, under the brain-sync lock the inbox job already uses.
+        3. Correct docs/inbox.md where it describes behaviour the code did not have.
+      acceptance: |-
+        - A test files a mail item whose sidecar is "<name>.pdf.json" and the note carries the mail key.
+        - After the script's --apply run, every note with source: mail whose sidecar exists carries the mail key; the ship note gives the counts (joined, no sidecar found, ambiguous).
+        - The next inbox job run logs no "no sidecar beside it" warning.
+        - make check passes.
+      decided: |-
+        Fix on the filer side, the gateway's name stays: the filer's (the gateway's export is already deployed and documented on its side).
+        The pipeline later moves from finances into paper (owner, 6 December 2026); this fix does not wait for that.
+      not: |-
+        Using the mail date and sender: row fdn-mail-date. Boilerplate attachments: row fdn-boilerplate. The review list for mail items: row fdn-paper-mail-review.
+
+  - key: fdn-mail-date
+    repo: finances
+    kind: feature
+    prio: 95
+    after: [fdn-sidecar]
+    after_needs: shipped
+    title: "Mail documents: take the mail date when the text has none, and never accept the addressee as issuer"
+    facts:
+      why: |-
+        Plan: brain wiki/personal/foundation-2026-12/foundation-plan-2026-12.md (the personal foundation, batch 1). 76 of the 86 review items on 6 December say "date: no candidate". The sidecar carries the mail's date and sender (email-gateway apps/mail-core/src/attachments/export.ts, sidecarOf: date, from), and the design deliberately used neither (src/inbox/mail.ts:7-9). 32 of 133 mail documents (24 %) carry the owner's own name as issuer: the model picked the addressee. The owner, 6 December 2026: "Effectiveness is key!".
+      what: |-
+        src/inbox/mail.ts, the date step and the issuer step of the classifier (src/inbox/classify.ts and src/inbox/run.ts, find the exact functions), their tests, docs/inbox.md.
+      change: |-
+        1. When the document text yields no date candidate, a mail item takes the sidecar's date (the received date), marked in the note as taken from the mail.
+        2. The sender's domain from the sidecar is recorded in the note as a deterministic fact. No sender, subject or address text reaches a model prompt: the existing privacy rule for model text stays.
+        3. An issuer equal to the addressee (the owner's own name, from the existing config or the identity in the sidecar) is never accepted; the item falls back to review with the sender domain shown.
+        4. Re-run the review items in Eingang/Mail/review once with the new rules (the job's own retry path if it has one, else a documented one-time command), and report how many left review.
+      acceptance: |-
+        - Tests: a mail item with no date in its text files with the sidecar date; an item whose model issuer is the addressee goes to review, not to a filed name.
+        - The ship note gives the review count before and after the re-run.
+        - make check passes.
+      decided: |-
+        Mail date and sender domain count as ground truth: the owner, 6 December 2026, round 1 of the foundation plan ("Effectiveness is key!").
+      not: |-
+        An issuer alias registry and moving the pipeline into paper: batch 2 of the foundation plan.
+
+  - key: fdn-boilerplate
+    repo: email-gateway
+    kind: feature
+    prio: 90
+    title: "Attachment export: never hand terms, cancellation and privacy PDFs to the Dokumente inbox"
+    facts:
+      why: |-
+        Plan: brain wiki/personal/foundation-2026-12/foundation-plan-2026-12.md (the personal foundation, batch 1). 27 of the 81 mail items waiting in Eingang/Mail/review on 6 December are terms, cancellation notices or privacy pages by file name (agb 11, widerruf 13, bedingungen 3, datenschutz 1). Both export reasons (rule 165, triage 58) let them through.
+      what: |-
+        apps/mail-core/src/attachments/export.ts (candidate selection and the document-word list near line 14), apps/mail-core/src/attachments/kinds.ts if the word list lives there, their tests, apps/mail-core/AGENTS.md or docs where the export is described.
+      change: |-
+        1. An attachment whose file name matches a boilerplate pattern (agb, widerruf, bedingungen, datenschutz, terms, privacy, cancellation, conditions; case-insensitive, German and English) is recorded with its own status (for example skipped_boilerplate) and never written to the share.
+        2. Its sha256 is remembered, so the same PDF attached to later mails is skipped without the name check.
+        3. One-time: the files already in Eingang/Mail/review that match are removed from the review folder together with their sidecars (the mail mirror keeps the attachment), listed in the ship note by count only.
+      acceptance: |-
+        - Tests: an attachment named like a terms page is not exported and is recorded as skipped; a second mail with the same sha256 is skipped too; an invoice is still exported.
+        - The ship note gives the number removed from Eingang/Mail/review.
+        - make check passes; the deploy and verify of the mail core are green.
+      decided: |-
+        Drop boilerplate at the gateway: the owner, 6 December 2026, round 1 of the foundation plan.
+      not: |-
+        Anything in the VPS send door. The filer in finances.
+
+  - key: fdn-paper-mail-review
+    repo: paper
+    kind: feature
+    prio: 85
+    title: "paper inbox: list and decide mail review items beside the scans"
+    facts:
+      why: |-
+        Plan: brain wiki/personal/foundation-2026-12/foundation-plan-2026-12.md (the personal foundation, batch 1). 81 of the 86 review items on 6 December are mail attachments in Eingang/Mail/review, and "paper inbox list", "paper inbox decide" and Argo's review page (which calls paper) know only Eingang/Scans: paper/src never mentions the mail folder. Deciding a mail item today needs "fin doc inbox file" in a terminal (finances docs/inbox.md).
+      what: |-
+        src/docs/review.ts, src/docs/decide.ts, src/docs/cli.ts, src/config.ts (the inbox path, line 135), their tests, AGENTS.md verbs table, ~/SourceRoot/dotfiles/skills/documents/SKILL.md only if a verb or flag changes.
+      change: |-
+        1. The review list reads both Eingang/Scans/review and Eingang/Mail/review, each row with its source (scan or mail) and its age.
+        2. Decide works for a mail item with the same contract the filer reads for mail (read finances docs/inbox.md for how a decided mail item is renamed or filed; follow it exactly, do not invent a second contract).
+        3. No Argo change: its review page calls paper.
+      acceptance: |-
+        - Tests: a fixture with one scan and one mail review item lists both with source and age; deciding the mail item produces the file the finances filer picks up.
+        - On the mini, paper inbox list shows the mail items (count in the ship note).
+        - make check passes.
+      decided: |-
+        One review queue for scans and mail: the owner, 6 December 2026, round 1 of the foundation plan.
+      not: |-
+        Moving the pipeline from finances into paper: batch 2. The Argo page.
+
+  - key: fdn-doc-plain
+    repo: finances
+    kind: feature
+    seat: { role: lead, moveUp: true }
+    prio: 80
+    title: "Documents: stop the encrypted copy, purge copies the share holds, keep account numbers out of notes"
+    facts:
+      why: |-
+        Plan: brain wiki/personal/foundation-2026-12/foundation-plan-2026-12.md (the personal foundation, batch 1). Every filed document exists three times: the original on the share, its .txt beside it, and an encrypted blob in the finance vault, written through a queue and a lock (docs/inbox.md "The vault write"). The vault grew 73 MB in 8 days from these blobs. The owner, 6 December 2026: "No need to encrypt documents, that is friction and makes agents less effective. Clean that up ... Maybe don't mention e.g. IBAN ... in the brain ... Effectiveness is key!"
+      what: |-
+        src/inbox/vault.ts, src/inbox/run.ts, src/inbox/fix.ts, src/inbox/brain.ts, the summary step of the classifier (find it), their tests, docs/inbox.md, docs/service.md.
+      change: |-
+        1. The inbox job no longer queues a vault write; new notes carry no vault_id. The share file plus its .txt and note is the record.
+        2. A purge step deletes a document blob from the finance vault only when the share holds a file with the same sha256 at the note's path; run it on the next unlock automatically (the owner unlocks anyway), log counts, and leave a blob without a matching share file untouched (ING Post-Box documents may have no share copy).
+        3. Notes never carry an IBAN or account number: a deterministic redaction (IBAN pattern, German account numbers) before a summary is written, plus a one-time pass over the existing notes under ~/SourceRoot/brain/Areas/Documents, one brain commit.
+        4. Delete the queue and lock code the change leaves unused; update both docs.
+      acceptance: |-
+        - Tests: filing writes no vault queue entry; the purge deletes a blob with a matching share file and keeps one without; a summary containing an IBAN is written without it.
+        - After the next unlock, the ship note (or a follow-up note) gives purged and kept counts.
+        - rg finds no IBAN pattern in Areas/Documents.
+        - make check passes.
+      decided: |-
+        No encryption of documents anywhere: the owner, 6 December 2026 (quoted in why).
+        Purge only where the share holds the same bytes: the filer's, so nothing is lost.
+      not: |-
+        Bookings, positions and tax data stay in the encrypted vault: not asked. Moving the pipeline into paper: batch 2.
+
+  - key: fdn-mail-door
+    repo: dotfiles
+    kind: feature
+    prio: 70
+    title: "mail: a row in the CLI index and a short skill so agents find the mail core"
+    facts:
+      why: |-
+        Plan: brain wiki/personal/foundation-2026-12/foundation-plan-2026-12.md (the personal foundation, batch 1). The mail core on the mini holds 5 accounts and about 55,800 messages with a 17-verb CLI, but no skill names it, rules/clis.md has no row, and agents conclude mail is unavailable. Without its key the CLI says "cannot reach the mail core" while the core answers.
+      what: |-
+        rules/clis.md, skills/mail/SKILL.md (new), scripts/cli-refs.ts only if it needs to know the new row. The CLI: ~/.local/bin/mail -> ~/.mail-core/current/bin/mail; its key template ~/.mail-core/cli.env.tpl (refs only; verify).
+      change: |-
+        1. A skill of at most 3 KB: when to reach for mail (read a thread, find a sender, triage tiers, topics, attachments, calendar events), that reads are the default and drafts and labels need the write key, never send; how to run it with its key through secrets-run (verify the exact command on the mini); the verb list injected live with a "!" line ending in || echo "mail is not on this machine" (rules/writing-for-agents.md, section "A CLI").
+        2. One row in rules/clis.md. The file is at its 2,000-byte budget: pay for the row by merging the playwright-cli and chrome-devtools row into the shared-chrome row or by another merge you can justify, with wc -c before and after in the ship note.
+      acceptance: |-
+        - make check passes (cli-refs and context-load checks included).
+        - A fresh Claude Code session asked "which mails need me this week" reaches the mail CLI through the skill (state the test in the ship note).
+        - wc -c of rules/clis.md is at most 2,000 bytes.
+      decided: |-
+        Agents read mail; drafts and labels only with the write key; never send: the email-gateway concept, owner 2026-12-02.
+        The CLI keeps its name for now; it is renamed when mail and calendar move to the new private pim repo (owner, 6 December 2026, batch 2).
+      not: |-
+        The CLI error text: row fdn-mail-error. Hermes: row fdn-hermes-mail.
+
+  - key: fdn-mail-error
+    repo: email-gateway
+    kind: bug
+    prio: 70
+    title: "mail CLI: say the key is missing or refused instead of \"cannot reach the mail core\""
+    facts:
+      why: |-
+        Plan: brain wiki/personal/foundation-2026-12/foundation-plan-2026-12.md (the personal foundation, batch 1). Run without its key, the CLI prints "cannot reach the mail core at <url>" while /health answers 200 and /accounts 401 (6 December). The next agent concludes the core is down.
+      what: |-
+        apps/mail-core/src/cli/api.ts (line 35), apps/mail-core/test/cli.test.ts (line 497).
+      change: |-
+        Tell apart: no key in the environment (name the variable and the secrets-run command from the AGENTS.md), a 401 or 403 (the key was refused), and a connection failure (the current message).
+      acceptance: |-
+        - Tests for each of the three cases with their exact messages.
+        - make check passes.
+      decided: |-
+        Error text only, no behaviour change: the filer's.
+      not: |-
+        The skill and the CLI index: row fdn-mail-door.
+
+  - key: fdn-hermes-mail
+    repo: hermes-agent
+    kind: feature
+    prio: 65
+    after: [fdn-mail-door]
+    title: "Hermes reads mail through the mail CLI, and its task text matches Argo"
+    facts:
+      why: |-
+        Plan: brain wiki/personal/foundation-2026-12/foundation-plan-2026-12.md (the personal foundation, batch 1). Hermes is told mail is "not available" (SOUL.md:92, skills/argo-api/SKILL.md:21) although the mail core mirrors every account. skills/argo-api/references/tasks.md says no route updates or completes a task, but both exist in Argo (argo apps/api/src/routes/ticktick.ts).
+      what: |-
+        SOUL.md, skills/argo-api/SKILL.md, skills/argo-api/references/tasks.md, a mail skill entry (prefer pointing at the shared dotfiles skill skills/mail through the HERMES_EXTERNAL_SKILLS mechanism over a copy), the Hermes env or key wiring for the mail CLI's read key.
+      change: |-
+        1. Hermes may read mail through the mail CLI with a read-only key: topics, tiers and thread reads on request; briefings name topics and senders, never quote bodies.
+        2. Replace the "not available" lines with the routing to the mail skill.
+        3. Correct tasks.md to the routes Argo serves (read argo apps/api/src/routes/ticktick.ts).
+      acceptance: |-
+        - make check passes (skills-set-check included).
+        - Asked "what mail needs me", Hermes answers from the mail CLI (state the test).
+        - No line in hermes-agent says mail is unavailable.
+      decided: |-
+        Hermes reads mail read-only, topics and tiers, no bodies in briefings: proposed in round 1 of the foundation plan, accepted by the owner on 6 December 2026.
+      not: |-
+        Writing drafts or labels from Hermes. Moving TickTick: batch 2.
+
+  - key: fdn-fin-freshness
+    repo: finances
+    kind: feature
+    prio: 60
+    title: "Finance freshness: one status record, a phone notice after 14 days without a sync, failed market sources counted"
+    facts:
+      why: |-
+        Plan: brain wiki/personal/foundation-2026-12/foundation-plan-2026-12.md (the personal foundation, batch 1). Bookings are current only as of the last unlock; on 6 December the vault and summary were last written on 3 December and nothing alarms on staleness (no code names a sync age). The market job exits 0 while 62 source calls failed in 14 days (~/Library/Logs/finances-market.log).
+      what: |-
+        the summary writer and the service status route (docs/service.md, section Summary; find the code), the market sync job (src/market/), the ntfy helper src/inbox/notify.ts, a new daily job entry in mini-services.yaml, their tests, docs/service.md.
+      change: |-
+        1. A status record beside summary.json: last_sync_age_hours, documents_queued, review_items, market_last_day, failed_sources (per source, last 14 days). Written by a daily jobrun job; readable while locked; no figures.
+        2. ntfy once per state change when the last sync is older than 14 days or a source failed 3 days running.
+        3. The market job keeps exit 0 for deliberate defer-and-retry but writes failed_sources.
+        4. fin summary --json prints summary.json plus the status record, so agents and Argo read one door.
+      acceptance: |-
+        - Tests: a stale fixture raises the notice once; a fresh one does not; failed sources are counted.
+        - The job is graded by jobs-grade on the mini (name it in the ship note).
+        - make check passes.
+      decided: |-
+        Keep the key off the mini's disk; no unattended bank sync: owner decision of 2026-12-01 (memory argo-access-direction), unchanged.
+        A notice at 14 days: the filer's, in the foundation plan the owner accepted on 6 December 2026.
+      not: |-
+        Backup push and doc cleanup: row fdn-fin-backup-docs.
+
+  - key: fdn-fin-backup-docs
+    repo: finances
+    kind: chore
+    prio: 55
+    title: "finances: backup push on jobrun, and drop stale docs that contradict the service"
+    facts:
+      why: |-
+        Plan: brain wiki/personal/foundation-2026-12/foundation-plan-2026-12.md (the personal foundation, batch 1). finances-backup-push runs outside jobrun, so the one off-box copy has no grade (its log shows nine ssh timeouts, last 2026-11-27). The fin skill says only the MacBook runs fin sync ing while the service syncs on unlock; docs/plan.md still opens with a 2026-11-22 status and a fixed "Sync fault" paragraph; docs/handover-2026-10-29.md is a stale snapshot. Agents read these first.
+      what: |-
+        mini-services.yaml (the backup push entry), .claude/skills/fin/SKILL.md, docs/plan.md, docs/handover-2026-10-29.md.
+      change: |-
+        1. Run the backup push under jobrun with the same schedule, so jobs-grade grades it.
+        2. Correct the fin skill's sentence on who syncs.
+        3. Remove the stale status header and the fixed "Sync fault" paragraph from docs/plan.md; delete docs/handover-2026-10-29.md (git keeps it).
+      acceptance: |-
+        - jobs-grade on the mini lists the backup push with a green last run (paste the line).
+        - make check passes.
+      decided: |-
+        The filer's, inside the foundation plan the owner accepted on 6 December 2026.
+      not: |-
+        The freshness status: row fdn-fin-freshness.
+
+  - key: fdn-iris-audio
+    repo: iris
+    kind: bug
+    prio: 50
+    title: "Iris server: delete a memo's audio once its transcript is stored"
+    facts:
+      why: |-
+        Plan: brain wiki/personal/foundation-2026-12/foundation-plan-2026-12.md (the personal foundation, batch 1). The docs promise audio is deleted 30 days after notified (docs/TDD.md:177, docs/PRD.md:161), but the only removal is delete-on-request (server/src/adapters/audio-fs.ts:29,39): 204 MB of audio sit on disk, 45 memo folders older than 30 days. The owner, 6 December 2026: "Audio we probably don't even need to keep."
+      what: |-
+        server/src/adapters/audio-fs.ts, server/src/memo/store.ts or the pipeline step that marks a memo notified (find it), their tests, docs/TDD.md, docs/PRD.md.
+      change: |-
+        1. When a memo reaches notified with its transcript stored, delete its audio (and any speech cache of it). A memo that failed keeps its audio for 7 days for a retry, then it goes too. Rows stay.
+        2. A one-time sweep on start removes audio of memos already notified or failed more than 7 days ago; log the count and bytes.
+        3. Correct both docs to the new rule.
+      acceptance: |-
+        - Tests: a notified memo has no audio after the step; a failed memo keeps it until day 7.
+        - On the mini after deploy, no audio file belongs to a notified memo (state the check and count).
+        - make check passes.
+      decided: |-
+        Audio is not kept once transcribed: the owner, 6 December 2026. Iris transcripts are not exported to the vault: the owner, same day.
+      not: |-
+        Any export of transcripts. The journal: its own grill later.
+
+  - key: fdn-docs-drift
+    repo: dotfiles
+    kind: docs
+    prio: 40
+    title: "Correct stale facts in storage.md, brain-access.md and agent-platform.md"
+    facts:
+      why: |-
+        Plan: brain wiki/personal/foundation-2026-12/foundation-plan-2026-12.md (the personal foundation, batch 1). Agents act on these docs. storage.md lists restic gaps the homelab closed on 2026-11-15 (weekly check, twice-monthly restore drill, last passed 2026-12-01) and an HDD usage of 4.5 TiB (3.5 TiB now). brain-access.md says "under 200 tracked files, 1 to 5 commits on a normal day" (906 files, about 27 commits a day in November) and its writer table lacks the narratives job, the document index writer and the stewards (who stopped committing per pass on 6 December). agent-platform.md lists agw as "check, review, prose, diagram, brain" and omits research, narrative, decide, llm read, web, shop and podcast.
+      what: |-
+        docs/storage.md, docs/brain-access.md, docs/agent-platform.md.
+      change: |-
+        Correct each claim against its source: the homelab repo's docs/backups.md and docs/storage-layout.md, make storage-status, git log of ~/SourceRoot/brain, agw schema --index. Remove the "Open gaps" items that are closed. Keep each file's shape; no new sections.
+      acceptance: |-
+        - Every changed claim names its source in the ship note.
+        - make check passes.
+      decided: |-
+        Facts only; the generated storage map from one YAML is batch 2: the filer's.
+      not: |-
+        The storage-classes YAML and file index: batch 2. Brain pages: row fdn-brain-drift.
+
+  - key: fdn-brain-drift
+    repo: brain
+    kind: docs
+    prio: 40
+    title: "brain: correct model-routing tiers, the root index and leftover root files"
+    facts:
+      why: |-
+        Plan: brain wiki/personal/foundation-2026-12/foundation-plan-2026-12.md (the personal foundation, batch 1). wiki/engineering/model-routing.md names TRIVIAL/EASY/STRONG while the live tiers are FAST/EASY/HARD/DECIDE (agent-workflows packages/routes/README.md). Root index.md omits Areas/Documents and Areas/Podcasts and says "Not browsed: Inbox/" though no Inbox exists. sc-note.md at the root is a pasted session reply. sortspec.md names the absent Inbox. AGENTS.md describes CANVAS.canvas as the day scratchpad while Hermes replaced it with a todo board on 2026-11-28 (hermes-agent git log).
+      what: |-
+        wiki/engineering/model-routing.md (if it is a symlink, fix its target repo instead and say so), index.md, sc-note.md (delete), sortspec.md, AGENTS.md (the CANVAS paragraph only).
+      change: |-
+        Correct each against its source; delete sc-note.md; keep index.md hand-written for now (a generated index is batch 2).
+      acceptance: |-
+        - node .scripts/vault-lint.mjs reports 0 errors.
+        - Every changed claim names its source in the ship note.
+      decided: |-
+        The filer's, inside the foundation plan the owner accepted on 6 December 2026.
+      not: |-
+        Records, write classes, icons and the generated index: batch 2.
+
+  - key: fdn-verify
+    repo: brain
+    kind: docs
+    seat: { role: lead }
+    prio: 0
+    after: [fdn-mail-date, fdn-boilerplate, fdn-paper-mail-review, fdn-doc-plain, fdn-mail-error, fdn-hermes-mail, fdn-fin-freshness, fdn-fin-backup-docs, fdn-iris-audio, fdn-docs-drift, fdn-brain-drift]
+    title: "Personal foundation batch 1: measure the result and list what is left"
+    facts:
+      why: |-
+        Plan: brain wiki/personal/foundation-2026-12/foundation-plan-2026-12.md (the personal foundation, batch 1). The owner, 6 December 2026: verify "everything at the end again, where we are and everything that is left".
+      what: |-
+        wiki/personal/foundation-2026-12/foundation-plan-2026-12.md (append a section "Batch 1 result"), a factory Report in the collection "Personal foundation, December 2026" (collection_01a24a8a-2faa-72de-a21d-6445927c7c84; factory artifact new, then collection-edit to add it).
+      change: |-
+        Read only, then write two things. Measure each figure against its batch-1 baseline with the command that produced it (the lens memos in wiki/personal/foundation-2026-12/ name them): notes with source: mail that carry the mail key (0 on 6 December); review items in Eingang/Scans/review and Eingang/Mail/review with their oldest age (86, 81 by mail); review reasons "date: no candidate" (76); issuer equal to the addressee (32); boilerplate files in review (27); vault commits from steward or supervision passes since 6 December (299 in the 30 days before); notes with a vault_id and blobs purged; IBAN patterns in Areas/Documents; Iris audio bytes (204 MB); finance status record present and graded; mail reachable from a fresh Claude Code session and from Hermes. For each row of batch 1 (fdn-*): its Issue, outcome, and whether its acceptance holds today. Then list what is left, in the plan's own words: open points of batch 1 and the batch-2 items named in the plan page.
+      acceptance: |-
+        - The plan page section and the Report hold every figure above with today's value, its baseline and its command.
+        - node .scripts/vault-lint.mjs reports 0 errors.
+      decided: |-
+        Measure and report only; no fixes in this row: the filer's.
+      not: |-
+        Filing batch 2: the owner plans it from this Report.
