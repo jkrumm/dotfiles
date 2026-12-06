@@ -30,7 +30,7 @@ Start the reads the moment the skill loads; he can talk while they run.
    merge price, open and unfiled work with roots of every wait, holds and drains, handovers by class, seats and their
    cost, red steps, the product's production lamp, library pins and consumers, his later words, leads' `Decided:` and
    `Idea:` lines, `roadmap.md` Later and Declined.
-2. **The kind.** Derive it; never ask it. From `project.yaml`, the packet and the class table of the `repo-standards` skill ("The class decides"), the one place that defines the classes. The plan's kinds table with each kind's checks and traps is not in this reference yet; until it is, take them from the repo's AGENTS.md.
+2. **The kind.** Derive it; never ask it. From `project.yaml`, the packet and the class table of the `repo-standards` skill ("The class decides"), the one place that defines the classes. Each kind's dossier additions, checks and traps are in [kinds.md](kinds.md).
 3. **The repo.** `AGENTS.md`, `DESIGN.md`, decision records and concept docs that touch the direction (Explore locates,
    you read the few that decide).
 4. **His words.** Vault pages and Issue notes on this subject; earlier `plan.md` decisions; Declined ideas.

@@ -39,19 +39,19 @@ Gathering per level, and which model: [reference/steps.md](reference/steps.md#0-
 
 ## The twelve steps
 
-Steps 0 to 5 are in [reference/steps.md](reference/steps.md); read the one you are on. Steps 6 to 11 are one rule each here.
+Steps 0 to 5 are in [reference/steps.md](reference/steps.md) and steps 6 to 8 in [reference/slicing.md](reference/slicing.md); read the one you are on. Steps 9 to 11 are one rule each here.
 
 0. **Size** the sitting by the table above; locate with Explore, judge with Sonnet subagents, decide yourself. [Detail](reference/steps.md#0-size-the-sitting).
-1. **Dossier** before the first question: the packet, the kind, the repo, his words, users and numbers, outside facts. [Detail](reference/steps.md#1-dossier-before-the-first-question).
+1. **Dossier** before the first question: the packet, the kind ([kinds](reference/kinds.md)), the repo, his words, users and numbers, outside facts. [Detail](reference/steps.md#1-dossier-before-the-first-question).
 2. **Reconcile** every place two sources disagree by a read, or a question with both readings. [Detail](reference/steps.md#2-reconcile).
 3. **Beyond** (Feature and Program): four generators, each survivor triaged to gap, extension, cut, fog or elsewhere. [Detail](reference/steps.md#3-beyond-feature-and-program).
 4. **Rounds:** route every node of the decision tree, then ask the whole frontier, numbered, each with a recommended answer. [Detail](reference/steps.md#4-rounds).
 5. **Pre-answers:** every point where a row would later wait for him gets an answer, a dated default or an Errand now. [Detail](reference/steps.md#5-pre-answers).
-6. **Slice** when no owner question is left: spikes first, vertical slices, each row against the light checklist, at most about ten files, no row whose output is a plan.
-7. **Seat** each row by the checklist: light by default when it passes, lead when it fails, opus only for a shape later rows build on; count the opus rows.
-8. **Order for throughput:** `after` only where a row uses another's output, width at landing, spread across repos, dated work as a `date` gate, every row names its repo.
+6. **Slice** when no owner question is left: spikes first, vertical slices, each row against the light checklist, at most about ten files, no row whose output is a plan. [Detail](reference/slicing.md#6-slice).
+7. **Seat** each row by the checklist: light by default when it passes, lead when it fails, opus only for a shape later rows build on; count the opus rows. [Detail](reference/slicing.md#7-seat-each-row).
+8. **Order for throughput:** `after` only where a row uses another's output, width at landing, spread across repos, dated work as a `date` gate, every row names its repo. [Detail](reference/slicing.md#8-order-for-throughput).
 9. **The plan page:** one factory Report per sitting: verdict, the order as a picture, how we will know, decisions, Beyond, rows as cards; his annotations are the next round.
-10. **Read-back and land.** Read-back in chat: a table, the decisions, pre-answers, appetite, the opus count, the width at landing; he answers "land" or corrects. Land today: rows in `docs/plan.yaml`, Destination, Decided, Appetite and Bounds as its head comment, proven by `factory plan check docs/plan.yaml`. Folder form: `docs/plan/<slug>/plan.md` and one file per row, proven by `factory plan check docs/plan/<slug>/` exiting 0; where it refuses, the storage track has not landed and the file form applies. Then `factory project sync` and `factory plan show <repo>`. Print "Landed: N rows in R repos, K start light, O on opus, W filable now, horizon H days."
+10. **Read-back and land.** Read-back in chat: a table, the decisions, pre-answers, appetite, the opus count, the width at landing; he answers "land" or corrects; walk the [concerns](reference/concerns.md) first. Land today: rows in `docs/plan.yaml`, Destination, Decided, Appetite and Bounds as its head comment, proven by `factory plan check docs/plan.yaml`. Folder form: `docs/plan/<slug>/plan.md` and one file per row, proven by `factory plan check docs/plan/<slug>/` exiting 0; where it refuses, the storage track has not landed and the file form applies. Then `factory project sync` and `factory plan show <repo>`. Print "Landed: N rows in R repos, K start light, O on opus, W filable now, horizon H days."
 11. **After:** one entry in `~/.local/state/plan/log.md` (level, minutes, his questions, rows, what the skill missed); a lesson about this skill is an edit to it that week, never an Issue; read the plan's numbers at 14 days.
 
 A verb that is not live yet is quoted with the cli-refs ignore marker and a line "until it exists: <the reads it replaces>" beside it.

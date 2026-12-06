@@ -1,0 +1,39 @@
+# Plan: the concerns
+
+Reference for [SKILL.md](../SKILL.md), read before the read-back (step 10).
+
+## Concerns: the list to walk before read-back
+
+Tick each, or write why it does not apply. R: a read settles it; S: you decide; O: his.
+
+**Intent and worth.** destination as an outcome someone sees (O) · why with evidence (R) · appetite in Issues and dollars
+(O) · no-gos (O) · is this the best next thing for the product (S) · vague words turned into two readings (O) · unstated
+needs from the four generators (S) · cuts (O) · numbers that say it worked (S) · Later and Declined not re-asked (R).
+
+**Ground.** premise re-checked on master (R) · what exists already, built or half-built (R) · open Issues and rows on the
+same area (R) · holds and drains and their roots (R) · the repo's red rate and red master (R) · library pins and open asks
+(R) · users and telemetry (R) · his earlier decisions and quotes (R) · leads' `Decided:` and `Idea:` lines (R) ·
+contradictions reconciled (S) · outside facts checked today (R) · DESIGN.md and AGENTS.md rules (R) · the kind (R).
+
+**His time.** the whole frontier asked, no cap (S) · a recommendation on each (S) · the Decided block (S) · facts only he
+holds asked as facts (O) · hands done in the sitting (O) · looks as exhibits (O) · pre-answers with default and date (O/S)
+· other sittings' ledgers read (S) · the stop rule: frontier empty (S) · German in chat, English in files (S).
+
+**Slicing.** the light checklist per row (S) · paths named (R) · a check with an independent expected value (S) · ten
+files at most (S) · choices settled with whose (S) · `not` names the row (S) · spikes first with result tables (S) ·
+expand-contract and cutover by template (S) · no row that outputs a plan (S) · hot files merged or edged (S) · vertical
+slices (S) · cut to the merge price (R/S) · result tables instead of correction rows (S).
+
+**Seats.** a seat per row by checklist (S) · light with moveUp for sweeps (S) · opus with a reason, one in ten at most (S)
+· an OpenCode rung only for an arena (S) · the reviewer cost of pull-request repos (R) · this week's quota by account (R).
+
+**Order.** `after` only for output (S) · `needs` where a drop must hold (S) · width at landing (S) · spread across repos
+(S) · lane caps (R) · every row names its repo (S) · the plan's home, private when it names private repos (S) · release
+gates and cooldown (S) · his rank on the slate (O) · dated work as gates (S) · the core dated after his return (O) · work
+repos parked while he is away (S) · the critical path shown (S).
+
+**Presentation.** the plan page as a Report (S) · the order picture (S) · rows as cards (S) · exhibits linked to rows (S) ·
+his annotations as the next round (S) · dossier scratch kept out of the vault (S).
+
+**After.** `plan check`, sync, show (S) · bounds for the Queue Manager (S) · re-plan triggers named (S) · the 14-day
+numbers (S) · the plan log (S) · his later asks routed to the plan's Open list (S).

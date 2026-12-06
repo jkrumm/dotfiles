@@ -1,0 +1,62 @@
+# Plan: steps 6 to 8
+
+Reference for [SKILL.md](../SKILL.md): slice the work into rows, seat each row, order the rows for throughput. Read it
+when no owner question is left. The kinds table is in [kinds.md](kinds.md), the concerns to walk before read-back in
+[concerns.md](concerns.md).
+
+## 6. Slice
+
+1. **Spikes and prefactors first.** Each spike's facts carry a result-to-consequence table that the rows after it obey,
+   so a result never needs a correction row.
+2. **Vertical slices** that each change something a check can see.
+3. **Each row against the light checklist.** `factory plan check <file>` prints, per row, the items it misses:
+   `paths` (one to five files named in `what` or `change`), `check` (a command in backticks in `acceptance`),
+   `choice` (no open choice in `change` or `decided`), `not` (a `not` that names the row doing the rest) and
+   `scope` (no migration, security or public-surface word). Read the lines before you land. Three things the verb
+   cannot read stay with you: one repo; the check's expected value comes from the filing, not from the code; the premise
+   re-checked on master. A row that fails says why in one line, and only then sits higher.
+4. **At most about ten files a row.** 22.5 % of rows of that size drew a fix, against 1.6 % at one or two.
+5. **No row whose output is a plan, a Spec or a choice.** That is this sitting's work.
+6. **Cut to the repo's merge price,** read from the packet's `mergePrice` (`factory plan context --repo <r>`): ship via,
+   the fast-check budget, the slot length, CI runs per merge, the merge window. **Bundle only where the repo's merge
+   binds:** a dear merge (a pull request, CI runs per merge above 1.5, a browser lane) takes rows under an hour that touch
+   one area as one row; basalt-ui is today's case. Where the merge is cheap (push, a check under two minutes) rows stay
+   light-sized. Never split rows to chase the light seat in a repo before the throughput track's slot cuts have landed
+   there (lens G12, owner-neutral). Rows that edit one hot file (a registry, a lockfile, a budget) merge or get an edge.
+7. **Templates for known shapes:** `library-release`, `expand-contract`, `cutover`, `read` (a measurement after its
+   build). Write the rows from the template, then edit.
+
+## 7. Seat each row
+
+Rows are light-sized by the checklist; the seat follows from what step 6 printed. Most rows file with no `seat`.
+
+| Seat | When |
+|-|-|
+| none (light by checklist) | the checklist passes |
+| `{role: light, moveUp: true}` | a mechanical sweep proven by a check |
+| none (lead) | the default for a row that fails the checklist |
+| `{role: lead, moveUp: true}` | you doubt the lead row finishes it alone |
+| `{tier: opus, why: "..."}` | a shape later rows build on, or novel hard logic; `why` is one sentence, "Seat: opus because ..." |
+
+Size is no reason for opus: sharpen or split first. **At most one row in ten on opus,** a sentence each. The summary of
+`factory plan check` counts them (`light N, lead N, opus N`) and warns above one in ten; put the count in the read-back.
+
+## 8. Order for throughput
+
+- **`after` only where a row uses another's output;** `needs` where a dropped blocker must hold the dependent.
+- **Width at landing.** Count the rows with no edge (the summary prints "N free", per repo). Aim for at least one per repo
+  touched and two for a one-repo plan, so no lane idles while a chain waits.
+- **Spread across repos.** Merge windows run in parallel across repos, one repo's do not.
+- **Lane caps.** More ready rows in one capped lane (`browser`, `ui`, `snapshot`, `host`) than its cap only queue; the
+  caps are in the packet's `mergePrice.lanes`.
+- **Cross-repo homes.** Every row names its `repo`; a row without one files in the plan's home. A plan is not bound to a
+  repo: rows land where the work is, and the dossier reads each repo. A plan whose rows mostly land in one repo lives
+  there. A program across repos lives in its driver's repo (the library, for a release). A public repo's plan never names
+  a private one, so such a program lives in a private home.
+- **Release gates.** A release chain uses `gates: [{release: <pkg>@<range>}]`, which waits out the three-day
+  release-age cooldown by itself.
+- **Rank, not prio.** The plan takes a place on the slate with his words as the reason; `prio` only orders rows inside
+  the plan.
+- **Dated work is a `date` gate,** never a row that starts early to wait.
+- **Factory core rows** (filing, admission, edges, the brief) are dated after his return when he will be away.
+- **Work repos hear his words only;** their rows park while he is away.
