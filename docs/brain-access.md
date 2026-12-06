@@ -9,8 +9,9 @@ dotfiles-side machinery around it.
 
 **Git through GitHub is the only replication.** `com.jkrumm.brain-sync` runs on
 both machines every 300 s (`git pull --rebase --autostash`, then push); the
-MacBook commits when the tree is dirty, the mini never does outside the nightly
-`com.jkrumm.brain-backup` (03:30) sweep. No CouchDB, no Syncthing, no plugin
+MacBook commits when the tree is dirty; the mini's sync job does not commit, but
+its writers commit their own work and the nightly `com.jkrumm.brain-backup`
+(03:30) sweeps leftovers. No CouchDB, no Syncthing, no plugin
 committing on its own timer. Multi-writer sync was tried (LiveSync) and failed
 silently for ten days — the vault gained 13 commits while CouchDB sat untouched.
 

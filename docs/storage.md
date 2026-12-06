@@ -11,7 +11,7 @@ Measured on 2026-11-14; the B2 row, the restic figures and the link were re-meas
 | Disk | Where | Size, used | Role |
 |-|-|-|-|
 | **SSD** share | HomeLab, internal SSD | 466 GiB, share holds 164 | Home of everything personal and small: documents, photos, books |
-| **HDD** share | HomeLab, one encrypted USB disk, no redundancy | 14 TiB, 4.5 used | Home of everything big: camera RAWs and videos, films, audiobooks; also service state and machine backups |
+| **HDD** share | HomeLab, one encrypted USB disk, no redundancy | 14 TiB, about 4.2 used (2026-12-06) | Home of everything big: camera RAWs and videos, films, audiobooks; also service state and machine backups |
 | **EXT** | Mac mini, external USB SSD, FileVault | 931 GiB, 526 used | Second local copy of what must not be lost, plus weatherorb's working data. Home of nothing |
 | **B2** | Backblaze, restic repository | 503 GiB stored (`restic stats --mode raw-data`, 2026-11-16; the latest snapshot restores to 425 GiB) | The offsite copy |
 
@@ -70,9 +70,9 @@ Restic as measured on 2026-11-16: last run 03:30, 196,190 files, 425 GiB in the 
 2026-05, retention 14 daily / 8 weekly / 12 monthly / 5 yearly. The snapshot of 2026-11-14 was compared with
 the live sources file by file that day: 5,657 live files (1.4 GiB) are not in it, all by an
 exclude rule (build output, caches, macOS metadata), among them one 1.3 GiB phone video whose
-name ends in `.tmp`. Open gaps (homelab row `restic-verify`): no scheduled `restic check`, no
-restore drill since 2026-05-04, and the 1Password vault export (`~/backups/1password` on the
-HomeLab, age-encrypted, the recovery root for everything else) is not a source.
+name ends in `.tmp`. Since 2026-11-15, a weekly integrity check and twice-monthly read-back
+check and restore drill verify the repository. The age-encrypted 1Password vault export on the
+HomeLab is also a restic source. Schedules and sources: `homelab/docs/backups.md`.
 
 ## iCloud Photos export (retired 2026-11-22)
 
