@@ -32,7 +32,7 @@ The root `AGENTS.md` was 55,764 bytes against the 12,000-byte budget of `rules/w
 | 263-283 | 1635 | Service registry (mini) | `config/mini/AGENTS.md` |
 | 284-300 | 1496 | Colima and the boot path | `colima/AGENTS.md` |
 | 301-310 | 824 | Postgres (mini) | `config/postgres/AGENTS.md` |
-| 311-335 | 1589 | Homebrew | `docs/homebrew.md` §Commands and rules |
+| 311-335 | 1589 | Homebrew | `docs/homebrew.md` §Brewfile and §Upgrading |
 | 336-346 | 1081 | Heartbeat make targets | `docs/make-targets.md` |
 | 347-355 | 1327 | Heartbeat components | `docs/devhost-health.md` §Heartbeat components |
 | 356-369 | 1067 | Kuma door | `kuma-door/AGENTS.md` |
