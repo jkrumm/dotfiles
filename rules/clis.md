@@ -17,8 +17,8 @@ For uses not covered here or in a skill, run the list command. Before writing a 
 | `claude-account` | Claude Max accounts (the factory's accounts package): pick, quota, mode, expiry | `claude-account --help` | none |
 | `secrets-run` | read secrets on the mini | `secrets-run --help` | secrets |
 | `paper` | scan (with the owner at the scanner), inbox and review decisions, the document index, print a file or a filed document | `paper --help` | documents |
+| `mail` | email, triage, attachments and calendar | `mail --help` | mail |
 | `jobrun` | run and record a scheduled job | `jobrun --help` | mini-service |
-| `shared-chrome` | the one headless Chrome | `shared-chrome --help` | browse |
+| `shared-chrome`, `playwright-cli`, `chrome-devtools` | browser, screenshots, traces | `shared-chrome --help`, `playwright-cli --help`, `chrome-devtools --help` | browse |
 | `home` | Apple Home, TVs and audio | `home --help` | [home](../skills/home/SKILL.md) |
 | `epx` | IuRoot work only: tickets, code index, wiki, read-only databases and logs | `epx schema --index` | none |
-| `playwright-cli`, `chrome-devtools` | page checks, screenshots, traces; reached through `/browse` | `playwright-cli --help`, `chrome-devtools --help` | browse |

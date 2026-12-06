@@ -60,6 +60,7 @@ export const CLIS: Record<string, Spec> = {
   "agent-note": { verbs: false, deep: false }, // <machine>:<terminal> is its first word, not a verb
   "macbook-file": { verbs: true, deep: true },
   paper: { verbs: true, deep: true },
+  mail: { verbs: true, deep: true },
   home: { verbs: true, deep: false, passthrough: true },
 }
 
@@ -189,7 +190,8 @@ class Asker {
   constructor(readonly env: Env) {}
 
   which(cli: string): string | null {
-    return Bun.which(cli, { PATH: this.env.PATH ?? "" })
+    const path = Bun.which(cli, { PATH: this.env.PATH ?? "" })
+    return cli === "mail" && (path === "/usr/bin/mail" || path === "/bin/mail") ? null : path
   }
 
   helpFlags(cli: string): string[] {
