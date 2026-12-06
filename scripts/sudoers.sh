@@ -7,14 +7,14 @@
 #   sudoers.sh install          the dev host only, needs the password once (the owner's step): SUDO="sudo -S" reads it from stdin
 #   sudoers.sh root-install <user> <home>   what `install` runs under sudo; never by hand
 #
-# bash 3.2 (macOS /bin/bash). Test seams, ignored by a real root run: FH_LIST FH_LIBEXEC FH_SUDOERS_DIR FH_DAEMON_DIR FH_FULL_CHECK VISUDO_BIN SUDO_BIN.
+# bash 3.2 (macOS /bin/bash). Test seams, ignored by a real root run: FH_LIST FH_LIBEXEC FH_SUDOERS_DIR FH_DAEMON_DIR VISUDO_BIN SUDO_BIN.
 set -euo pipefail
 
 # Under sudo the caller's PATH and the seams are not trusted: fixed values, whatever the environment says.
 if [ "$EUID" -eq 0 ]; then
   PATH=/usr/bin:/bin:/usr/sbin:/sbin
   export PATH
-  unset FH_LIST FH_LIBEXEC FH_SUDOERS_DIR FH_DAEMON_DIR FH_FULL_CHECK VISUDO_BIN SUDO_BIN
+  unset FH_LIST FH_LIBEXEC FH_SUDOERS_DIR FH_DAEMON_DIR VISUDO_BIN SUDO_BIN
 fi
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -127,23 +127,13 @@ root_owned_dir() {
   esac
 }
 
-# visudo -c over the whole configuration. It also fails on a file of ours that is not ours to fix: /etc/sudoers.d/colima is
-# mode 0444 (colima's own text, installed by colima/vmnet-install.sh), which visudo -c reports as "bad permissions". Those
-# lines about OTHER files are named and let through; a syntax error, or any complaint about our own file, is a failure.
-# Prints visudo's output when it fails, so the owner's dialog says why.
+# Does sudo still parse the whole configuration with our file in it? The check colima/vmnet-install.sh makes after its own install:
+# `sudo -n -l -U <user>` fails on a malformed or world-writable file in /etc/sudoers.d and not on a 0444 one. `visudo -c` would
+# also fail on /etc/sudoers.d/colima (colima's text, 0444 on purpose: colima reads it as the login user), a file that is not ours to fix.
+# Prints sudo's complaint when it refuses, so the owner's dialog says why.
 whole_config_ok() {
-  local out line bad=0 other=0
-  out=$("$VISUDO" -c 2>&1) && return 0
-  while IFS= read -r line; do
-    case "$line" in
-      *": parsed OK") ;;
-      *"$SUDOERS_DIR/factory-host: "*) bad=1 ;;
-      *": bad permissions, should be mode "* | *": wrong owner (uid, gid) should be "*)
-        echo "  ! left alone, not ours: $line"; other=1 ;;
-      *) bad=1 ;;
-    esac
-  done <<< "$out"
-  [ "$bad" -eq 0 ] && [ "$other" -eq 1 ] && return 0
+  local out
+  out=$("${SUDO_BIN:-/usr/bin/sudo}" -n -l -U "$1" 2>&1) && return 0
   printf '%s\n' "$out" >&2
   return 1
 }
@@ -180,13 +170,13 @@ root_install() {
   # The grants in force until this run replaces them: a failed check puts them back, it never leaves the host with none.
   if [ -f "$SUDOERS_DIR/factory-host" ]; then cp -p "$SUDOERS_DIR/factory-host" "$prev"; had=1; fi
   install -m 0440 ${owner[@]+"${owner[@]}"} "$tmp" "$SUDOERS_DIR/factory-host"
-  if { [ "$EUID" -eq 0 ] || [ -n "${FH_FULL_CHECK:-}" ]; } && ! whole_config_ok; then
+  if ! whole_config_ok "$user"; then
     if [ "$had" -eq 1 ]; then
       install -m 0440 ${owner[@]+"${owner[@]}"} "$prev" "$SUDOERS_DIR/factory-host"
-      die "visudo refuses the whole configuration with the new file: the previous list is back"
+      die "sudo cannot parse the configuration with the new file: the previous list is back"
     fi
     rm -f "$SUDOERS_DIR/factory-host"
-    die "visudo refuses the whole configuration with the new file: removed it again"
+    die "sudo cannot parse the configuration with the new file: removed it again"
   fi
   # Its one rule is now a line of the list.
   rm -f "$SUDOERS_DIR/fseventsd-restart"

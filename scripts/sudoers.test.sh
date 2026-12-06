@@ -47,52 +47,47 @@ echo old > "$TMP/root/sudoers.d/fseventsd-restart"
 mkdir -p "$TMP/root/daemons"
 DAEMON="$TMP/root/daemons/com.colima.docker-socket.plist"
 echo old > "$DAEMON"
-INSTALL_ENV="FH_LIBEXEC=$TMP/root/libexec/factory-host FH_SUDOERS_DIR=$TMP/root/sudoers.d FH_DAEMON_DIR=$TMP/root/daemons"
+# stub sudo for the parse: records its arguments, fails (with sudo's own words) when $TMP/sudo-refuses exists.
+cat > "$TMP/sudo-parse" <<STUB
+#!/bin/bash
+echo "\$*" >> "$TMP/sudo-args"
+[ "\$1 \$2 \$3" = "-n -l -U" ] || exit 2
+[ ! -e "$TMP/sudo-refuses" ] || { echo "sudo: parse error in /etc/sudoers.d/colima near line 1" >&2; exit 1; }
+STUB
+chmod +x "$TMP/sudo-parse"
+INSTALL_ENV="FH_LIBEXEC=$TMP/root/libexec/factory-host FH_SUDOERS_DIR=$TMP/root/sudoers.d FH_DAEMON_DIR=$TMP/root/daemons SUDO_BIN=$TMP/sudo-parse"
 export HOME="$TMP/home"
+# colima's file: root's, 0444 on purpose, not ours to change. A parse through visudo -c would fail on it.
+echo "# colima" > "$TMP/root/sudoers.d/colima"; chmod 0444 "$TMP/root/sudoers.d/colima"
 # shellcheck disable=SC2086
 run env $INSTALL_ENV bash "$HERE/sudoers.sh" root-install tester "$HOME"
-eq "root-install succeeds" 0 "$rc"
+eq "root-install succeeds beside a foreign 0444 file" 0 "$rc"
 eq "the installed daemon is the tracked one, with ln -h" 1 "$(grep -c '<string>-sfh</string>' "$DAEMON" | tr -d ' ')"
 eq "the sudoers file is 0440" 440 "$(stat -f %Lp "$TMP/root/sudoers.d/factory-host")"
+eq "the foreign file is untouched: mode" 444 "$(stat -f %Lp "$TMP/root/sudoers.d/colima")"
+eq "the foreign file is untouched: content" "# colima" "$(cat "$TMP/root/sudoers.d/colima")"
+eq "sudo parsed the configuration for the login user" "-n -l -U tester" "$(cat "$TMP/sudo-args")"
 [ ! -e "$TMP/root/sudoers.d/fseventsd-restart" ] && ok "the old rule file is gone" || bad "the old rule file is gone"
 [ -x "$TMP/root/libexec/factory-host/share" ] && ok "the wrapper is executable" || bad "the wrapper is executable"
 run bash "$HERE/sudoers.sh" root-install tester "$HOME"; eq "root-install without sudo or temp dirs is refused" 1 "$rc"
 mkdir -p "$TMP/cfg/secrets"; printf op > "$TMP/cfg/secrets/backend"
 run env XDG_CONFIG_HOME="$TMP/cfg" SUDO=false bash "$HERE/sudoers.sh" install; has "install refuses off the dev host" "nothing installed"
 
-echo "a refused whole-configuration check"
-# stub visudo: -cf passes; -c prints $TMP/visudo-out and exits with $TMP/visudo-rc.
-cat > "$TMP/visudo" <<STUB
-#!/bin/bash
-[ "\$1" = "-cf" ] && exit 0
-cat "$TMP/visudo-out"
-exit "\$(cat "$TMP/visudo-rc")"
-STUB
-chmod +x "$TMP/visudo"
-FULL="FH_FULL_CHECK=1 VISUDO_BIN=$TMP/visudo"
-full_install() { rm -rf "$TMP/f"; mkdir -p "$TMP/f/sudoers.d" "$TMP/f/daemons"; echo "# previous list" > "$TMP/f/sudoers.d/factory-host"
+echo "a configuration sudo refuses"
+refused_install() { rm -rf "$TMP/f"; mkdir -p "$TMP/f/sudoers.d" "$TMP/f/daemons"; : > "$TMP/sudo-refuses"
   # shellcheck disable=SC2086
-  run env FH_LIBEXEC="$TMP/f/libexec/factory-host" FH_SUDOERS_DIR="$TMP/f/sudoers.d" FH_DAEMON_DIR="$TMP/f/daemons" $FULL bash "$HERE/sudoers.sh" root-install tester "$HOME"; }
-printf '%s\n' "/etc/sudoers: parsed OK" "$TMP/f/sudoers.d/factory-host: parsed OK" "/etc/sudoers.d/colima: bad permissions, should be mode 0440" > "$TMP/visudo-out"; echo 1 > "$TMP/visudo-rc"
-full_install
-# the stub lists the checked dir as /etc/sudoers.d, so only the colima line is "another file" here
-eq "a permission complaint about another file does not stop the install" 0 "$rc"
-has "…and it is named" "left alone, not ours: /etc/sudoers.d/colima: bad permissions"
-eq "…and the new list is in place" 0 "$(grep -c '^# previous list' "$TMP/f/sudoers.d/factory-host" | tr -d ' ')"
-printf '%s\n' "/etc/sudoers.d/colima: syntax error near line 3" > "$TMP/visudo-out"
-full_install
-eq "a syntax error stops the install" 1 "$rc"
+  run env FH_LIBEXEC="$TMP/f/libexec/factory-host" FH_SUDOERS_DIR="$TMP/f/sudoers.d" FH_DAEMON_DIR="$TMP/f/daemons" SUDO_BIN="$TMP/sudo-parse" bash "$HERE/sudoers.sh" root-install tester "$HOME"; rm -f "$TMP/sudo-refuses"; }
+refused_install
+eq "a refusal with no previous list: exit 1" 1 "$rc"
+has "…naming why" "sudo cannot parse the configuration with the new file: removed it again"
+has "…and sudo's own words" "parse error in /etc/sudoers.d/colima"
+[ ! -e "$TMP/f/sudoers.d/factory-host" ] && ok "…and our file is removed" || bad "…and our file is removed"
+rm -rf "$TMP/f"; mkdir -p "$TMP/f/sudoers.d" "$TMP/f/daemons"; echo "# previous list" > "$TMP/f/sudoers.d/factory-host"; : > "$TMP/sudo-refuses"
+# shellcheck disable=SC2086
+run env FH_LIBEXEC="$TMP/f/libexec/factory-host" FH_SUDOERS_DIR="$TMP/f/sudoers.d" FH_DAEMON_DIR="$TMP/f/daemons" SUDO_BIN="$TMP/sudo-parse" bash "$HERE/sudoers.sh" root-install tester "$HOME"; rm -f "$TMP/sudo-refuses"
+eq "a refusal with a previous list: exit 1" 1 "$rc"
 has "…naming why" "the previous list is back"
 eq "…and the previous list is back, not deleted" "# previous list" "$(cat "$TMP/f/sudoers.d/factory-host")"
-printf '%s\n' "$TMP/f/sudoers.d/factory-host: bad permissions, should be mode 0440" > "$TMP/visudo-out"
-full_install
-eq "a complaint about our own file stops the install" 1 "$rc"
-printf '%s\n' "visudo: $TMP/f/sudoers.d/factory-host: wrong owner (uid, gid) should be 0, 0" > "$TMP/visudo-out"
-full_install
-eq "…also when visudo prefixes its message" 1 "$rc"
-: > "$TMP/visudo-out"
-full_install
-eq "a refusal that says nothing stops the install" 1 "$rc"
 
 echo "root-owned parents"
 eval "$(sed -n '/^root_owned_dir() {/,/^}/p' "$HERE/sudoers.sh")"
