@@ -433,7 +433,7 @@ factory_host() { # <secs> <args…>
 factory_up() {
   if [[ -z $FACTORY_UP ]]; then
     FACTORY_UP=0
-    [[ ${RD_NO_FACTORY:-} == 1 ]] || ! factory_host "$FACTORY_HEALTH_S" health >/dev/null 2>&1 || FACTORY_UP=1
+    [[ ${RD_NO_FACTORY:-} == 1 ]] || ! factory_host "$FACTORY_HEALTH_S" health get >/dev/null 2>&1 || FACTORY_UP=1
   fi
   [[ $FACTORY_UP == 1 ]]
 }
