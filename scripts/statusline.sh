@@ -22,7 +22,7 @@ fi
 # empty field and shift every later one.
 IFS=$'\x1f' read -r model effort thinking cwd context_size used_percentage \
   session_id transcript_path duration_ms \
-  rl_5h rl_5h_reset rl_wk cache_requests cache_hit cache_warm rl_wk_reset < <(
+  rl_5h rl_5h_reset rl_wk cache_requests cache_hit cache_warm rl_wk_reset feed_model feed_cwd < <(
   echo "$input" | jq -r '[
     .model.display_name // "Unknown",
     .effort.level // "auto",
@@ -39,7 +39,9 @@ IFS=$'\x1f' read -r model effort thinking cwd context_size used_percentage \
     .prompt_cache.requests // 0,
     .prompt_cache.hit_ratio // "",
     (.prompt_cache.warm | tostring),
-    .rate_limits.seven_day.resets_at // ""
+    .rate_limits.seven_day.resets_at // "",
+    .model.display_name // "",
+    .workspace.current_dir // ""
   ] | map(tostring) | join("\u001f")'
 )
 
@@ -260,6 +262,9 @@ if [ -n "$rl_5h" ] || [ -n "$rl_wk" ]; then
     [ -n "$rl_5h" ] && [[ "$rl_5h_reset" =~ ^[0-9]+$ ]] && _rec+=(--s-reset "$rl_5h_reset")
     [ -n "$rl_wk" ] && _rec+=(--w "$rl_wk")
     [[ "$rl_wk_reset" =~ ^[0-9]+$ ]] && _rec+=(--w-reset "$rl_wk_reset")
+    [ -n "$session_id" ] && _rec+=(--session "$session_id")
+    [ -n "$feed_model" ] && _rec+=(--model "$feed_model")
+    [ -n "$feed_cwd" ] && _rec+=(--cwd "$feed_cwd")
     ( _ca_resolve record "${_rec[@]}" ) >/dev/null 2>&1 &
     disown 2>/dev/null
   fi

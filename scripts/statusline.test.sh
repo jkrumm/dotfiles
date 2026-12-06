@@ -193,24 +193,35 @@ cat > "$BIN/claude-account" <<STUB
 #!/bin/sh
 case "\$1" in
   account) [ "\$2" = "--badge" ] && echo IU || echo iu ;;
-  record) echo "\$*" >> "$REC" ;;
+  record) jq -cn --args '\$ARGS.positional' -- "\$@" > "$REC.args"; echo "\$*" >> "$REC" ;;
 esac
 STUB
 chmod +x "$BIN/claude-account"
-feed() { # feed <rate_limits json>: render with the push stamp removed, wait for the backgrounded record
-  rm -f "$REC" "$SLD/usage_push_default.stamp"
+feed() { # feed <rate_limits json> [metadata json]: render with the push stamp removed, wait for the backgrounded record
+  local metadata=${2:-}
+  [ -n "$metadata" ] || metadata='{}'
+  rm -f "$REC" "$REC.args" "$SLD/usage_push_default.stamp"
   printf '%s %s\n' iu IU > "$SLD/account_v2_default"
   echo "$NOW" > "$SLD/usage_accounts.stamp"
-  jq -nc --argjson rl "$1" '{model: {display_name: "Opus 5.5"}, workspace: {current_dir: "/tmp"}, rate_limits: $rl}' |
+  jq -nc --argjson rl "$1" --argjson metadata "$metadata" '$metadata + {rate_limits: $rl}' |
     env -i HOME="$TMP/home" PATH="$PATH" CLAUDE_SL_DIR="$SLD" /bin/bash "$SL" >/dev/null
   for _ in 1 2 3 4 5 6 7 8 9 10; do [[ -s "$REC" ]] && break; sleep 0.2; done
   cat "$REC" 2>/dev/null
 }
 rec=$(feed "{\"seven_day\": {\"used_percentage\": 61, \"resets_at\": $((NOW + 302400))}}")
 assert_contains "weekly-only: record fires with --w and --w-reset" "record --account iu --w 61 --w-reset $((NOW + 302400))" "$rec"
-assert_lacks "weekly-only: no --s" "--s" "$rec"
+assert_lacks "weekly-only: no --s" "--s " "$rec"
 rec=$(feed "{\"five_hour\": {\"used_percentage\": 43, \"resets_at\": $((NOW + 5430))}, \"seven_day\": {\"used_percentage\": 17, \"resets_at\": $((NOW + 302400))}}")
 assert_contains "both windows: --s and --w as before" "--s 43 --s-reset $((NOW + 5430)) --w 17 --w-reset $((NOW + 302400))" "$rec"
+rec=$(feed '{"seven_day": {"used_percentage": 61}}' '{"session_id":"test-session", "model":{"display_name":"Opus 5.5"}, "workspace":{"current_dir":"/tmp/test project"}}')
+jq -e '. == ["record", "--account", "iu", "--w", "61", "--session", "test-session", "--model", "Opus 5.5", "--cwd", "/tmp/test project"]' "$REC.args" >/dev/null \
+  && ok "feed metadata reaches record as separate arguments" || bad "feed metadata arguments" "$rec"
+rec=$(feed '{"seven_day": {"used_percentage": 61}}' '{"session_id":"", "model":{"display_name":""}, "workspace":{"current_dir":""}}')
+jq -e '. == ["record", "--account", "iu", "--w", "61"]' "$REC.args" >/dev/null \
+  && ok "empty metadata flags omitted" || bad "empty metadata flags" "$rec"
+rec=$(feed '{"seven_day": {"used_percentage": 61}}')
+jq -e '. == ["record", "--account", "iu", "--w", "61"]' "$REC.args" >/dev/null \
+  && ok "missing metadata flags omitted, not rendering placeholders" || bad "missing metadata flags" "$rec"
 rec=$(feed '{}')
 [[ -z "$rec" ]] && ok "no rate_limits: no record" || bad "no rate_limits: record fired" "$rec"
 rm -f "$REC"; echo "$NOW" > "$SLD/usage_push_default.stamp"
