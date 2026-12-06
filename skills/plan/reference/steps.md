@@ -30,7 +30,7 @@ Start the reads the moment the skill loads; he can talk while they run.
    merge price, open and unfiled work with roots of every wait, holds and drains, handovers by class, seats and their
    cost, red steps, the product's production lamp, library pins and consumers, his later words, leads' `Decided:` and
    `Idea:` lines, `roadmap.md` Later and Declined.
-2. **The kind.** Derive it; never ask it. Then read the kind's row in "Kinds" below: its sources, checks and traps.
+2. **The kind.** Derive it; never ask it. From `project.yaml` and the packet: a product (deploy targets with users, telemetry), a library (a published package with consumers), service or infra (`deploy.mode: make` to a host), brain or config (`deploy.mode: none`), the factory itself (software-factory, agent-workflows), a work repo (no `project.yaml`, or `work: true`); a repo can be two. The kinds table with each kind's checks and traps is not in this reference yet; until it is, take them from the repo's AGENTS.md.
 3. **The repo.** `AGENTS.md`, `DESIGN.md`, decision records and concept docs that touch the direction (Explore locates,
    you read the few that decide).
 4. **His words.** Vault pages and Issue notes on this subject; earlier `plan.md` decisions; Declined ideas.
