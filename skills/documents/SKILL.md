@@ -35,9 +35,9 @@ Nothing reaches the inbox without Submit. A symptom list is in `paper scan log` 
 
 ## Decide a review item
 
-`paper inbox list` shows each review file with its `reason`, the pipeline's `proposal` (kind, date, a `split` with its `starts`) and the `sides` of a collated pair.
+`paper inbox list` shows each review file of the scans and of the mail attachments (`source` scan|mail, `ageSeconds`) with its `reason`, the pipeline's `proposal` (kind, date, a `split` with its `starts`) and the `sides` of a collated pair.
 Decide with `paper inbox decide <review-file> --single`, `--split 9,10,12`, or the values `--kind --issuer --date --title --object`; the move carries the decision and the
-pipeline files it on its next run. Values describe one document and are refused with `--split`. A filed document that is wrong is corrected on the mini with
+pipeline files it on its next run. Values describe one document and are refused with `--split`. A mail attachment (`source: mail`) is decided by the same verb through `fin doc inbox file` (it runs the pipeline at once and can take minutes; no `--split`). A filed document that is wrong is corrected on the mini with
 `fin doc inbox fix <share-path>`, never by renaming on the share: the brain note, the text file and the vault row carry its path.
 
 While `Eingang/Scans/.fin-inbox.lock` exists a run is filing: do not move, rename or delete inbox files, and never write into `done/`.
