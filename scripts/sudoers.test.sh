@@ -60,6 +60,40 @@ run bash "$HERE/sudoers.sh" root-install tester "$HOME"; eq "root-install withou
 mkdir -p "$TMP/cfg/secrets"; printf op > "$TMP/cfg/secrets/backend"
 run env XDG_CONFIG_HOME="$TMP/cfg" SUDO=false bash "$HERE/sudoers.sh" install; has "install refuses off the dev host" "nothing installed"
 
+echo "a refused whole-configuration check"
+# stub visudo: -cf passes; -c prints $TMP/visudo-out and exits with $TMP/visudo-rc.
+cat > "$TMP/visudo" <<STUB
+#!/bin/bash
+[ "\$1" = "-cf" ] && exit 0
+cat "$TMP/visudo-out"
+exit "\$(cat "$TMP/visudo-rc")"
+STUB
+chmod +x "$TMP/visudo"
+FULL="FH_FULL_CHECK=1 VISUDO_BIN=$TMP/visudo"
+full_install() { rm -rf "$TMP/f"; mkdir -p "$TMP/f/sudoers.d" "$TMP/f/daemons"; echo "# previous list" > "$TMP/f/sudoers.d/factory-host"
+  # shellcheck disable=SC2086
+  run env FH_LIBEXEC="$TMP/f/libexec/factory-host" FH_SUDOERS_DIR="$TMP/f/sudoers.d" FH_DAEMON_DIR="$TMP/f/daemons" $FULL bash "$HERE/sudoers.sh" root-install tester "$HOME"; }
+printf '%s\n' "/etc/sudoers: parsed OK" "$TMP/f/sudoers.d/factory-host: parsed OK" "/etc/sudoers.d/colima: bad permissions, should be mode 0440" > "$TMP/visudo-out"; echo 1 > "$TMP/visudo-rc"
+full_install
+# the stub lists the checked dir as /etc/sudoers.d, so only the colima line is "another file" here
+eq "a permission complaint about another file does not stop the install" 0 "$rc"
+has "…and it is named" "left alone, not ours: /etc/sudoers.d/colima: bad permissions"
+eq "…and the new list is in place" 0 "$(grep -c '^# previous list' "$TMP/f/sudoers.d/factory-host" | tr -d ' ')"
+printf '%s\n' "/etc/sudoers.d/colima: syntax error near line 3" > "$TMP/visudo-out"
+full_install
+eq "a syntax error stops the install" 1 "$rc"
+has "…naming why" "the previous list is back"
+eq "…and the previous list is back, not deleted" "# previous list" "$(cat "$TMP/f/sudoers.d/factory-host")"
+printf '%s\n' "$TMP/f/sudoers.d/factory-host: bad permissions, should be mode 0440" > "$TMP/visudo-out"
+full_install
+eq "a complaint about our own file stops the install" 1 "$rc"
+printf '%s\n' "visudo: $TMP/f/sudoers.d/factory-host: wrong owner (uid, gid) should be 0, 0" > "$TMP/visudo-out"
+full_install
+eq "…also when visudo prefixes its message" 1 "$rc"
+: > "$TMP/visudo-out"
+full_install
+eq "a refusal that says nothing stops the install" 1 "$rc"
+
 echo "root-owned parents"
 eval "$(sed -n '/^root_owned_dir() {/,/^}/p' "$HERE/sudoers.sh")"
 die() { return 1; }
