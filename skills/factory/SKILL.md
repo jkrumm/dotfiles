@@ -1,7 +1,7 @@
 ---
 name: factory
 allowed-tools: Bash(factory --help *)
-description: "Filing sessions only (the orchestrator, a planning session, the owner's): file an Issue (`factory issue new`), choose its lead's seat, plan several dependent Issues (`docs/plan.yaml` rows or `--after` edges), follow them, rework a chain (seats, edges), and report friction with the factory (`factory signal file`). Use when work should ship on its own, when the user says issue, queue, plan, after, chain, seat or factory, or when a factory command refused or surprised you. Not for a factory lead (its brief covers it), nor for an edit this session must land itself (`@implementer`)."
+description: "Filing sessions only (the orchestrator, a planning session, the owner's): file a single Issue (`factory issue new`) or a few ordered ones (`--after`), choose its lead's seat, follow them, rework a chain (seats, edges), and report friction with the factory (`factory signal file`). For a plan of rows run the /plan skill. Use when work should ship on its own, when the user says issue, queue, plan, after, chain, seat or factory, or when a factory command refused or surprised you. Not for a factory lead (its brief covers it), nor for an edit this session must land itself (`@implementer`)."
 ---
 
 # The factory, from any session
@@ -22,16 +22,10 @@ The factory takes an Issue for one repo and its lead builds, reviews, deploys an
 
 ## Decide before you file
 
-Settle every open point in this session before `factory issue new`: look, decide, or ask the owner here while he is in the room. The lead can only guess at what this session left open.
-
-Read the rows back to the owner (title, `decided` lines, open points) and file once he has answered. File at once only inside a direction he already gave. Filing mid-conversation drew a rework on 24 % of hand-filed Issues.
-
-- Write each settled choice into the facts as a `decided` line, with its reason and whose it is. A direction the owner gave is quoted with his words and the date: the lead reads a quote as his.
-- Write what is out of scope as `not`, naming the Issue or row that does it.
-- Leave to the lead what only the code can answer, and say so in `change`.
-- `--checkpoint gate` is the one way to hold a chain for the owner: a product gate, rare.
-- File what can be built. An Issue whose output is a plan, a Spec, a concept or a choice is planning left undone here: a lead works it with less than this session knows, and its chain waits for it. What only running code can answer is a spike: its facts say what it measures and what each result means for the next row. A `Replan: <project>` Issue is the factory's own repair of a held plan, never a way to plan.
-- Give `--after` only where the Issue needs another Issue's output or the owner's answer. A row that could start today gets no edge (`--alone`), even when its chain sits behind a gate.
+- Settle every open point before `factory issue new`: look, decide, or ask the owner while he is in the room, and read the rows back to him first.
+- Write each choice as a `decided` line with its reason and whose it is (a direction he gave, quoted with his words and the date). Write each out-of-scope item as `not`, naming the Issue or row that does it.
+- Leave to the lead only what the code answers, and say so in `change`.
+- More than one related change is a plan: run the /plan skill.
 
 ## The seat
 
@@ -58,12 +52,12 @@ A mechanical sweep the light rule would not name (one pattern over many files, p
 | Shape | How |
 |-|-|
 | One change | `factory issue new --repo <repo> --title <title> --facts @file.json` |
-| A few changes with an order | file the first, then the next with `--after <id>` (`609` or `issue_609`); `--after` names only open Issues |
+| A few changes with an order | file the first, then the next with `--after <id>` (`609` or `issue_609`) where it needs that Issue's output or the owner's answer; `--after` names only open Issues |
 | A program of rows in one repo, or rows waiting on another repo | rows in that repo's `docs/plan.yaml`, pushed to its default branch; the factory files each row when its `after` rows closed. Format: software-factory's `docs/plan.md` |
 
 One change per row. A row that names more than about ten files is split: such Issues drew a fix 22.5 % of the time, against 1.6 % at one or two files. Dated work is filed with `--not-before <time>`, or `not_before` on a plan row, never as an Issue that starts early to wait.
 
-Size a row to what its repo's merge costs. Every row pays one CI run inside a merge window that takes one pull request at a time, plus a rebase when master moved (weatherorb, 2026-11-22: 16 minutes of CI a merge, so about 90 merges a day at best; its Issues took 27 working minutes and 3.3 hours to close). Work under an hour, or rows that all edit one shared file (a budget, a registry, a lockfile, a plan), go into one row.
+Cut a row to the light checklist (one repo, 1 to 5 paths, a check command, no open choice, not out of scope); bundle only where the repo's merge binds. `factory plan check` counts the seats and names each row that misses the checklist, with the seat it starts on.
 
 Give every filing a `--key` when a retry could run it twice. State every edge you know when filing.
 
