@@ -1,0 +1,83 @@
+# The storage map. docs/storage.md points here. One home per class of data; every other copy is made by a job.
+# Placeholders only: no server names, users, hostnames or addresses (dotfiles-private holds those).
+# Sizes and dates stay in docs/storage.md. backed_by lists the copy jobs that read the disk; classes say which folder each one covers.
+disks:
+  - id: SSD
+    where: home server, internal SSD
+    role: home of everything personal and small (documents, photos, books)
+    backed_by: [restic, ext-mirror]
+  - id: HDD
+    where: home server, one encrypted USB disk, no redundancy
+    role: home of everything big (camera RAWs and videos, films, audiobooks); also service state and machine backups
+    backed_by: [restic, ext-mirror]
+  - id: EXT
+    where: the always-on Mac, external USB SSD, FileVault
+    role: second local copy of what must not be lost, plus weatherorb's working data; home of nothing
+    backed_by: []
+  - id: B2
+    where: Backblaze, restic repository
+    role: the offsite copy
+    backed_by: []
+
+classes:
+  - class: Documents (tax, finance, studies, CV, sailing)
+    home: SSD/Dokumente
+    local_copy: EXT mirror
+    offsite: restic
+  - class: Fuji finals
+    home: Shutterflow library on the MacBook
+    local_copy: none
+    offsite: B2, by Shutterflow's own sync
+  - class: Phone photos up to the iCloud export cutoff
+    home: SSD/Bilder/iCloud
+    local_copy: frozen archive, the export is retired
+    offsite: restic
+  - class: Other photos (older phone archives, old libraries)
+    home: SSD/Bilder
+    local_copy: EXT mirror
+    offsite: restic
+  - class: Books, dev archive, small personal videos, public files
+    home: "SSD/{Bücher,Dev,Videos,Public}"
+    local_copy: EXT mirror
+    offsite: restic
+  - class: Fuji RAWs
+    home: HDD/fuji/RAWs
+    local_copy: EXT mirror
+    offsite: restic
+  - class: Fuji videos
+    home: HDD/fuji/Videos
+    local_copy: EXT mirror
+    offsite: none, owner decision
+  - class: Other big personal videos (drone, projects)
+    home: HDD/Videos
+    local_copy: EXT mirror
+    offsite: none
+  - class: Films, series, audiobooks, downloads
+    home: HDD
+    local_copy: none
+    offsite: none, replaceable
+  - class: Machine and service backups (Hermes, Postgres dumps, account dumps)
+    home: HDD/backups
+    local_copy: none
+    offsite: restic
+  - class: weatherorb working data
+    home: EXT/weatherorb
+    local_copy: none
+    offsite: its own archive bucket on the HDD (weatherorb ADR 0009)
+
+copies:
+  - job: restic
+    from: [SSD share, HDD/fuji/RAWs, HDD/backups, service state]
+    to: B2
+    when: daily 03:30
+    proof: push monitor, 25 h
+  - job: EXT mirror (com.jkrumm.ext-mirror)
+    from: [SSD share, HDD/fuji, HDD/Videos]
+    to: "EXT/mirror/{ssd,fuji,videos}"
+    when: nightly 05:00, then hourly to 22:00 while skipped or red
+    proof: jobrun grade and EXT/mirror/.status.json
+  - job: Shutterflow sync (its own app)
+    from: final photos on the MacBook (the RAW class stays manual)
+    to: B2
+    when: "automatic while the app is open, after a finalize, at start, then hourly (Settings > Storage: off, or every 3, 6, 12 or 24 h)"
+    proof: the app's pipeline view

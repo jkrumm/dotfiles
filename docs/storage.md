@@ -3,36 +3,19 @@
 One rule: **each class of data has one home. Every other copy is made by a job, never by hand.**
 A file that exists in two places because someone dragged it there is a bug.
 
-Measured on 2026-11-14; the B2 row, the restic figures and the link were re-measured on 2026-11-16. Server names, users and credentials are in `dotfiles-private` and the
+Measured on 2026-11-14; the B2 figures, the restic figures and the link were re-measured on 2026-11-16. Server names, users and credentials are in `dotfiles-private` and the
 `homelab` repo, not here.
 
 ## The four disks
 
-| Disk | Where | Size, used | Role |
-|-|-|-|-|
-| **SSD** share | HomeLab, internal SSD | 466 GiB, share holds 164 | Home of everything personal and small: documents, photos, books |
-| **HDD** share | HomeLab, one encrypted USB disk, no redundancy | 14 TiB, about 4.2 used (2026-12-06) | Home of everything big: camera RAWs and videos, films, audiobooks; also service state and machine backups |
-| **EXT** | Mac mini, external USB SSD, FileVault | 931 GiB, 526 used | Second local copy of what must not be lost, plus weatherorb's working data. Home of nothing |
-| **B2** | Backblaze, restic repository | 503 GiB stored (`restic stats --mode raw-data`, 2026-11-16; the latest snapshot restores to 425 GiB) | The offsite copy |
+The four disks, their roles and the copy jobs that read them are declared in `docs/storage.yaml` (`disks:`); measured sizes: the SSD share 466 GiB (164 used), the HDD share 14 TiB (about 4.2 used, 2026-12-06), EXT 931 GiB (526 used), B2 503 GiB stored (2026-11-16; the latest snapshot restores to 425 GiB).
 
 The MacBook and the phone are clients. Nothing lives on them that is not also somewhere above,
 with one exception: the Shutterflow library, which syncs its finals to B2 itself.
 
 ## What lives where
 
-| Class | Home | Local copy | Offsite |
-|-|-|-|-|
-| Documents (tax, finance, studies, CV, sailing) | `SSD/Dokumente` | EXT mirror | restic |
-| Fuji finals | the Shutterflow library on the MacBook | none | B2, by Shutterflow's own sync (proven 2026-11-16: 3,918 of 3,918 finals up to date) |
-| Phone photos to 2026-11-21 (20,989 exported) | `SSD/Bilder/iCloud` | frozen archive; the export is retired (§iCloud Photos export) | restic |
-| Other photos: phone archives to 2020, old libraries to 2019 | `SSD/Bilder` | EXT mirror | restic |
-| Books, dev archive, small personal videos, public files | `SSD/{Bücher,Dev,Videos,Public}` | EXT mirror | restic |
-| Fuji RAWs | `HDD/fuji/RAWs` | EXT mirror | restic |
-| Fuji videos | `HDD/fuji/Videos` | EXT mirror | none (owner, 2026-11-14) |
-| Other big personal videos (drone, projects) | `HDD/Videos` | EXT mirror | none |
-| Films, series, audiobooks, downloads | `HDD` | none | none (replaceable) |
-| Machine and service backups (Hermes, Postgres dumps, account dumps) | `HDD/backups` | none | restic |
-| weatherorb working data | `EXT/weatherorb` | none | its own archive bucket on the HDD (weatherorb ADR 0009) |
+Each class of data, its home, its local copy and its offsite copy are declared in `docs/storage.yaml` (`classes:`).
 
 Big videos have two copies in one flat and none outside it: the owner's call of 2026-11-14,
 they are not worth B2 storage. A fire or a break-in loses them.
@@ -56,11 +39,7 @@ SSD/                      HDD/                       EXT/
 
 ## Copies and who makes them
 
-| Job | From → to | When | Proof it ran |
-|-|-|-|-|
-| restic (`homelab` repo, `docs/backups.md`) | SSD share, `HDD/fuji/RAWs`, `HDD/backups`, service state → B2 | daily 03:30 | Uptime Kuma push monitor, 25 h |
-| EXT mirror (`com.jkrumm.ext-mirror`, dotfiles; §EXT mirror) | SSD share, `HDD/fuji` and `HDD/Videos` → `EXT/mirror/{ssd,fuji,videos}` | nightly 05:00 and hourly to 22:00 while skipped or red, pulled by the mini over S3 (`hl`), behind the volume gate | `jobrun` grade and `EXT/mirror/.status.json` |
-| Shutterflow sync (its own app) | Final photos on the MacBook → B2; the RAW class stays manual | automatic while the app is open: after a finalize, at start, then hourly (Settings > Storage: off, or every 3, 6, 12 or 24 h) | the app's pipeline view |
+The copy jobs, what each one reads and writes, when it runs and its proof are declared in `docs/storage.yaml` (`copies:`); the prose below explains them.
 
 The mirror pulls over S3 because the mini's S3 key cannot delete on the HomeLab, and because a
 pull does not depend on an SMB mount being healthy. A file deleted at home moves to

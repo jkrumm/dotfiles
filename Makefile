@@ -3196,6 +3196,11 @@ cargo-target-seed-test: ## Hermetic test for cargo-target-seed (a temp git repo,
 .PHONY: storage-status storage-status-test
 storage-status: ## Shares, mounts, free space, mirror and backup age (ARGS=--json for the contract, --no-remote skips Kuma)
 	@bash $(DOTFILES_DIR)/scripts/storage-status.sh $(ARGS)
+# The storage map (docs/storage.yaml, the file docs/storage.md points at): parses, and holds the shape the prose names.
+storage-yaml-test: ## Parse docs/storage.yaml, the storage map: disks, classes, copies, no host name
+	@bun test $(DOTFILES_DIR)/scripts/storage-yaml.test.ts
+CHECK_SERIAL += storage-yaml-test
+
 storage-status-test: ## Hermetic test for storage-status.sh (fake mount table, hanging-stat fixture, jq contract check)
 	@shellcheck -S warning $(DOTFILES_DIR)/scripts/storage-status.sh $(DOTFILES_DIR)/scripts/storage-status.test.sh
 	@/bin/bash $(DOTFILES_DIR)/scripts/storage-status.test.sh
@@ -4401,6 +4406,7 @@ help:
 	@echo "  make jobs-test          bun test jobrun + jobs-grade + the canary"
 	@echo "  make log-rotate-test    Hermetic suite for log-rotate.sh (list derived from plists)"
 	@echo "  make disk-sweep-test    Hermetic suite for disk-sweep.sh (every step that needs no live host)"
+	@echo "  make storage-yaml-test  Parse docs/storage.yaml (the storage map): disks, classes, copies, no host name"
 	@echo "  make disk-budget-test   Lint config/mini/disk-budget.yaml (caps under the commit limit, docs/disk.md in sync) + the check's suite"
 	@echo "  make volume-gate-test   Hermetic suite for the external volume gate, unlock job and check"
 	@echo "  make cargo-target-seed-test Hermetic suite for cargo-target-seed (the touch rule, key, clone, build, prune)"
