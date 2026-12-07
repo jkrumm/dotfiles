@@ -47,7 +47,8 @@ for v in work agents read say repos reap; do
   rd help "$v"
   has "rd help $v prints the same" "$out" "rd $v"
 done
-rd work --help; has "work --help lists its flags" "$out" "--role R"; has "work --help lists --kind" "$out" "--kind K"
+rd work --help; has "work --help lists its flags" "$out" "--role R"; has "work --help lists --kind" "$out" "--kind K"; has "work --help lists --tab" "$out" "--tab L"
+has "rd --help names --tab" "$top" "--tab L"
 rd reap -h;     has "reap -h lists --dry-run" "$out" "--dry-run"
 rd issue --help; has "a retired verb's --help points at the factory CLI" "$out" "factory issue new"
 

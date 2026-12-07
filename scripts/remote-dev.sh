@@ -497,11 +497,12 @@ cmd_repos() {
     done' | if [[ -n $filter ]]; then grep -i -- "$filter"; else cat; fi
 }
 
-# `--kind claude` (opencode is rejected) for `work`: sets AGENT_KIND and leaves the
+# `--kind claude` (opencode is rejected), `--role` and `--tab` for `work`: sets AGENT_KIND, ROLE, TAB and leaves the
 # remaining words in REST. Flags are consumed only in the two slots the usage
 # lines allow — before the repo and right after it. The first word after that
 # starts the prompt, so a prompt that itself contains `--kind` stays intact.
 AGENT_KIND=claude
+TAB=""
 REST=()
 # Consume leading --kind flags from "$@"; sets FLAGS_USED to the words eaten.
 parse_kind_flags() {
@@ -512,6 +513,8 @@ parse_kind_flags() {
       --kind=*) AGENT_KIND=${1#--kind=}; shift; FLAGS_USED=$((FLAGS_USED+1)) ;;
       --role)   [[ -n ${2:-} ]] || die "--role needs a value (lead|implementer|verifier|reviewer|Explore; factory role list)"; ROLE=$2; shift 2; FLAGS_USED=$((FLAGS_USED+2)) ;;
       --role=*) ROLE=${1#--role=}; [[ -n $ROLE ]] || die "--role needs a value (lead|implementer|verifier|reviewer|Explore; factory role list)"; shift; FLAGS_USED=$((FLAGS_USED+1)) ;;
+      --tab)    [[ -n ${2:-} ]] || usage_die "--tab needs a label"; TAB=$2; shift 2; FLAGS_USED=$((FLAGS_USED+2)) ;;
+      --tab=*)  TAB=${1#--tab=}; [[ -n $TAB ]] || usage_die "--tab needs a label"; shift; FLAGS_USED=$((FLAGS_USED+1)) ;;
       *)        break ;;
     esac
   done
@@ -568,31 +571,40 @@ pick_account() {
 # `work` is idempotent on purpose. Two Claude agents in one checkout race each
 # other's edits — the same hazard the CLAUDE.md file-ownership rule describes,
 # except across terminals where you cannot see it happening. So a second `work argo`
-# reports the first rather than stacking a terminal on the same tree.
+# reports the first rather than stacking a terminal on the same tree. `--tab <label>` is for work that does not edit
+# the checkout: it is idempotent on its own agent name instead.
 cmd_work() {
   parse_kind "$@"
   local name="${REST[0]:-}"
   local prompt="${REST[*]:1}"
-  [[ -n $name ]] || die "usage: work <repo> [--kind claude] [--role R] [<prompt…>]   (see 'repos')"
+  [[ -n $name ]] || die "usage: work <repo> [--kind claude] [--role R] [--tab L] [<prompt…>]   (see 'repos')"
+  # Spelled out, not [a-z]: a collating locale lets a range match capitals.
+  [[ $TAB != *[!abcdefghijklmnopqrstuvwxyz0123456789-]* ]] \
+    || usage_die "--tab label '$TAB': only lowercase letters, digits and dashes"
   require_core
 
   local path
   path=$(resolve_repo "$name") \
     || die "no git repo named '$name' under ~/SourceRoot or ~/IuRoot on $HOST — try 'repos $name'"
 
+  local agent
+  agent=$(agent_name "$name${TAB:+-$TAB}")
+  [[ -n $agent ]] || die "'$name' has no usable agent name — rename the repo or start it by hand"
+
   local existing
   hc_roster
-  existing=$(hc_match "$path" "$HC_ROSTER" | head -1)
+  if [[ -n $TAB ]]; then
+    # By terminal name alone: hc_match would also take a repo or cwd of that name.
+    existing=$(jq -r --arg n "$(hc_terminal_name "$agent")" "$HC_JQ_DEFS"'.[] | select(agent and .name == $n) | .address' <<<"$HC_ROSTER" | head -1)
+  else
+    existing=$(hc_match "$path" "$HC_ROSTER" | head -1)
+  fi
 
   if [[ -n $existing ]]; then
     echo "→ already running: agent $existing  ($path)"
     note "   'rd read $existing' to see it, or open the Herdr app"
     return 0
   fi
-
-  local agent
-  agent=$(agent_name "$name")
-  [[ -n $agent ]] || die "'$name' has no usable agent name — rename the repo or start it by hand"
 
   # `work` passes a model and effort only when --role asks for them; otherwise today's bare start. Resolved
   # before anything is created: an unknown role is a usage error, not a half-made terminal.
@@ -694,7 +706,7 @@ for t in hc:
     if not is_agent(t):
         continue
     status = (t.get("status") or {}).get("state") or ("done" if t.get("turn") else "?")
-    rows.append(("hc", clip(t.get("name") or t.get("title") or t.get("address"), 24), status,
+    rows.append(("hc", clip(t.get("name") or t.get("title") or t.get("address"), 32), status,
                  short(t.get("cwd")), t.get("address", "")))
 
 for a in claude:
@@ -895,8 +907,9 @@ usage() {
   Usage: rd <verb> [args]        rd <verb> --help   one verb in full
 
   Verbs:
-    rd work <repo> [--kind K] [--role R] [<prompt…>]
-        labelled tab + claude for that repo (idempotent: already running is reported, not duplicated)
+    rd work <repo> [--kind K] [--role R] [--tab L] [<prompt…>]
+        labelled tab + claude for that repo (idempotent: already running is reported, not duplicated; --tab: a second
+        agent for work that does not edit the checkout)
     rd agents
         every agent on the host: SOURCE NAME STATUS CWD ID (hc, bg, interactive)
     rd read <agent> [src]
@@ -937,17 +950,20 @@ EOF
 usage_verb() {
   case "${1:-}" in
     work) cat <<'EOF'
-rd work <repo> [--kind K] [--role R] [<prompt…>]
+rd work <repo> [--kind K] [--role R] [--tab L] [<prompt…>]
 
   <repo>       a repo name under ~/SourceRoot or ~/IuRoot on the host (never a path; `rd repos <filter>` finds it)
   --kind K     the agent kind; only `claude` exists (opencode is rejected: Herdr agents run on the Max subscriptions only)
   --role R     tier + effort from the factory role table: lead|implementer|verifier|reviewer|Explore (`factory role list`);
                a dead factory only costs one stderr line, an unknown role exits 2
+  --tab L      a further agent in its own tab, named <repo>-<L> (cut to 32 characters), beside any that already runs.
+               For work that does not edit the checkout (a planning sitting): two editing agents in one tree still race.
+               L is lowercase letters, digits and dashes, else exit 2. Idempotent on that name, not on the repo.
   <prompt…>    claude's first message; the first word after the repo starts it, so a prompt may itself contain --kind
-  --kind and --role are read only before the repo and right after it.
+  --kind, --role and --tab are read only before the repo and right after it.
 
 Opens a labelled tab in the repo's space and starts claude there on the account the picker chooses (interactive lane).
-Idempotent: a repo that already has an agent prints `already running: agent <addr>` and starts nothing.
+Idempotent: a repo that already has an agent (a --tab one too) prints `already running: agent <addr>` and starts nothing.
 Paused when no account has headroom (`paused: …`): work never spills to IU API tokens.
 RD_DRY_RUN=1 prints `would start …` and starts nothing. RD_EFFORT=<level> overrides the effort.
 EOF

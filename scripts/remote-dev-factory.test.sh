@@ -86,6 +86,41 @@ lacks "no role, no FACTORY_ROLE" "$hruns" "FACTORY_ROLE"
 rd work myrepo --role lead
 has "--role lead" "$hruns" '"FACTORY_ROLE":"lead"'
 
+echo "work --tab: a second agent beside the running one, idempotent on its own name"
+runs() { wc -l <"$STATE/runs.jsonl" | tr -d ' '; }
+# The roster the fake core would answer after the recorded runs: one idle claude per terminal.run, addressed from t99.
+roster_from_runs() { jq -sc 'to_entries | map({address:"t\(.key + 99)",name:.value.name,cwd:.value.cwd,argv:.value.argv,labels:.value.labels,status:{state:"idle"}})' "$STATE/runs.jsonl" >"$STATE/terminals.json"; }
+reset; echo 1 >"$STATE/health-rc"
+rd work myrepo; roster_from_runs
+rd work myrepo --tab plan-x
+is "exit 0" "$rc" "0"
+is "two terminals" "$(runs)" "2"
+has "named <repo>-<label>" "$out" "started claude 'myrepo-plan-x'"
+has "FACTORY_SESSION carries the name" "$(tail -1 "$STATE/runs.jsonl")" '"FACTORY_SESSION":"myrepo-plan-x"'
+is "a tab of its own" "$(jq -r '.labels["herdr.tab"]' "$STATE/runs.jsonl" | sort -u | wc -l | tr -d ' ')" "2"
+roster_from_runs
+rd work myrepo --tab plan-x
+has "again: already running" "$out" "already running: agent t100"
+is "still two terminals" "$(runs)" "2"
+rd work --tab=plan-y myrepo
+is "--tab before the repo: a third" "$(runs)" "3"
+roster_from_runs
+rd say myrepo-plan-x "go on"
+has "say finds it by name" "$hcalls" "send -- t100 go on"
+echo "work --tab: a bad label starts nothing"
+for label in Bad_Label PLAN a.b "a b"; do
+  reset; rd work myrepo --tab "$label"
+  is "'$label': exit 2" "$rc" "2"
+  is "'$label': nothing called" "$hcalls$hruns" ""
+done
+reset; rd work myrepo --tab
+is "no label: exit 2" "$rc" "2"
+echo "work --tab: dry run"
+reset; echo 1 >"$STATE/health-rc"
+RD_DRY_RUN=1 rd work myrepo --tab plan-x --role strong
+has "would start under the tab's name" "$out" "would start claude 'myrepo-plan-x'"
+no_hc_spawn "dry run starts nothing"
+
 # --- say ----------------------------------------------------------------------------------------------
 # The roster of hc: one agent `worker` (t5) in the clean checkout, labelled with its factory key. AGENT_STATUS sets its status.
 agents_json() {

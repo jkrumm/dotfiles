@@ -13,9 +13,8 @@ answers, never questions. He writes German; every artifact you write is English.
 ## Where it runs
 
 One sitting, one tab, on Opus high (`strong`); a Quick sitting may run on the lead row. Start:
-`rd work <home repo> --tab plan-<slug> --role strong "Run the plan skill for: <ask>"` <!-- cli-refs: ignore -->
-(until it exists: `rd work <home repo> --role strong "Run the plan skill for: <ask>"` in a repo with no agent, or run
-`/plan` in the session you are in).
+`rd work <home repo> --tab plan-<slug> --role strong "Run the plan skill for: <ask>"`
+(or run `/plan` in the session you are in).
 
 - Scratch and subagent memos: `~/.local/state/plan/<slug>/`, never the vault. Log: `~/.local/state/plan/log.md`.
 - **Ledger.** Every sitting keeps `~/.local/state/plan/<slug>/ledger.md` (format in step 4 of the reference). Planning

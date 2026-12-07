@@ -204,6 +204,11 @@ carries the pick reason. No Claude account with room pauses the spawn (`rd` refu
 `--kind opencode` is rejected). `rd agents` / `rd read` merge `claude agents --json` across every
 enabled account.
 
+**A second agent (`--tab`).** `rd work <repo> --tab <label>` starts another agent beside a running one, in its own tab of
+the repo's space, named `<repo>-<label>` (cut to 32 characters; that name is its idempotence key and what `rd read`,
+`rd say` and `rd agents` find). It shares the checkout, so it is for work that does not edit it (a planning sitting):
+two editing agents in one tree still race. Without `--tab` any agent in the repo, a tab one included, counts as running.
+
 **Factory session key.** `rd work` also passes `FACTORY_SESSION=<agent name>` in the spawn's `env`
 (`spawn_env` in `scripts/remote-dev.sh`; the name is the terminal's name). The software-factory hooks (source: software-factory `integrations/claude-code/hooks.json`, rendered into settings by `_render-settings`, `docs/hooks.md`) run
 only when it is set. Covered by `scripts/remote-dev-factory-env.test.sh`.
