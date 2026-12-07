@@ -319,6 +319,22 @@ index 860ea36..780d93e 100644
            }
          }
  
+diff --git a/delta/architecture-delta.mjs b/delta/architecture-delta.mjs
+index d10bac1..386a964 100644
+--- a/delta/architecture-delta.mjs
++++ b/delta/architecture-delta.mjs
+@@ -363,7 +363,10 @@ export function extractArchitectureSvg(html) {
+ export function extractArtifactCss(html) {
+   const match = html.match(/<style>([\s\S]*?)<\/style>/);
+   if (!match) fail('delta/css-missing', 'A validated Architecture artifact did not contain its stylesheet.');
+-  return match[1];
++  // Local patch (config/archify/basalt.patch): basalt's --basalt-* tokens sit in their
++  // own block, and the Delta page and its SVG export need them too.
++  const tokens = html.match(/<style id="basalt-tokens">([\s\S]*?)<\/style>/);
++  return tokens ? `${match[1]}\n${tokens[1]}` : match[1];
+ }
+ 
+ function changeMap(changes) {
 diff --git a/references/authoring-contract.md b/references/authoring-contract.md
 index 77f7121..beed2d6 100644
 --- a/references/authoring-contract.md

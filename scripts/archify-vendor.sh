@@ -149,6 +149,14 @@ $err"
     node "$SKILL/bin/archify.mjs" story stage "$tmp/story.json" "$tmp/stage.html" >/dev/null || die "basalt story stage failed"
     grep -q 'html\[data-theme="dark"\]\[data-preset="basalt"\]{' "$tmp/stage.html" || die "basalt story stage: no stage palette"
     grep -q 'svg\[data-story-switchable\]\[data-theme="dark"\]\[data-preset="basalt"\]{' "$tmp/stage.html" || die "basalt story stage: no diagram palette"
+    # compare builds its own page from the artifact's stylesheet; only its outer block counts, the
+    # Before/After iframes carry the tokens either way
+    jq '.meta.visual_preset = "basalt"' "$SKILL/examples/checkout-platform.base.architecture.json" > "$tmp/base.json"
+    jq '.meta.visual_preset = "basalt"' "$SKILL/examples/checkout-platform.head.architecture.json" > "$tmp/head.json"
+    node "$SKILL/bin/archify.mjs" compare architecture "$tmp/base.json" "$tmp/head.json" "$tmp/delta.html" --json >/dev/null \
+      || die "basalt compare failed"
+    sed -n '/^<style>$/,/^<\/style>/p' "$tmp/delta.html" > "$tmp/delta.css"
+    grep -q -- '--basalt-canvas: *#' "$tmp/delta.css" || die "basalt compare: the Delta page does not define the --basalt-* tokens"
     # another preset must stay free of the tokens
     jq '.meta.visual_preset = "classic"' "$(ls "$SKILL"/examples/*.architecture.json | head -1)" > "$tmp/c.json"
     node "$SKILL/bin/archify.mjs" deliver architecture "$tmp/c.json" "$tmp/c.html" --json >/dev/null || die "classic render failed"
@@ -158,7 +166,7 @@ $err"
     git -C "$tmp/repo" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m init
     env -u ARCHIFY_BIN HOME="$tmp" node "$PR_SKILL/bin/archify-pr.mjs" pr preflight --repo-root "$tmp/repo" --base HEAD --json >/dev/null \
       || die "archify-pr preflight does not run through skills/archify"
-    echo "archify: basalt preset renders (architecture, workflow, SVG export, story stage); classic is untouched; archify-pr resolves the core"
+    echo "archify: basalt preset renders (architecture, workflow, SVG export, story stage, compare); classic is untouched; archify-pr resolves the core"
     ;;
   *)
     sed -n '2,11p' "${BASH_SOURCE[0]}" >&2
