@@ -16,7 +16,7 @@ Pick the lowest level the ask fits. Move up when step 2 finds contradictions or 
 | **Lenses** | the subject is the system itself across five or more seams, or he called a plan shallow | none: recommend `/lenses` with a one-line reason; run it only on his word | | |
 
 Models: **locate** with Explore (Haiku); **judge** with Sonnet subagents; **decide** yourself. A fact outside the repos is
-`/research` (agw, API credits). A plan page of Program size gets one GPT critique (`astra`) before he reads it.
+`/research` (agw, API credits). A plan page of Program size gets a pre-mortem by this session or a Sonnet subagent before he reads it, never a paid API critique (`astra`): the owner, 2026-12-07.
 
 ## 1. Dossier, before the first question
 

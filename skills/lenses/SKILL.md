@@ -75,8 +75,8 @@ figures and eleven sentences of the confirmed concept were refuted and corrected
 9. **Further lenses:** only the angles *Contradictions* names with a risk that would change the plan, at most three.
 10. **One plan page.** What was found (ten lines), the order (one picture), the owner's decisions as an approval
     table (as it is, tendency, what it opens), the rows by stage, spikes with a pass mark and the build each
-    authorises, what is deferred and what brings it back, what is left afterwards. A GPT critique before he sees it
-    (`astra`). Then correct the concept in place. File nothing before he has read the plan.
+    authorises, what is deferred and what brings it back, what is left afterwards. Challenge it yourself before he
+    sees it (a pre-mortem on the Max seats, never a paid API critique). Then correct the concept in place. File nothing before he has read the plan.
 
 ### Rules of the seam form
 
