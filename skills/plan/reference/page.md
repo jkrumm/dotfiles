@@ -1,8 +1,7 @@
 # Plan: steps 9 to 11
 
 Reference for [SKILL.md](../SKILL.md): show the plan on one page, read it back, land it, record the sitting. Read it when
-the rows are drafted. Draft them in `~/.local/state/plan/<slug>/plan.yaml` (`factory plan check` proves it), also when
-they land in a folder: the picture is drawn from one file.
+the rows are drafted. Draft them in `~/.local/state/plan/<slug>/plan.yaml` (`factory plan check` proves it).
 
 ## 9. The plan page
 

@@ -29,7 +29,7 @@ slices (S) · cut to the merge price (R/S) · result tables instead of correctio
 
 **Order.** `after` only for output (S) · `needs` where a drop must hold (S) · width at landing (S) · spread across repos
 (S) · lane caps (R) · every row names its repo (S) · the plan's home, private when it names private repos (S) · release
-gates and cooldown (S) · his rank on the slate (O) · dated work as gates (S) · the core dated after his return (O) · work
+gates and cooldown (S) · his rank on the slate (O) · dated work as date waits (S) · the core dated after his return (O) · work
 repos parked while he is away (S) · the critical path shown (S).
 
 **Presentation.** the plan page as a Report (S) · the order picture (S) · rows as cards (S) · exhibits linked to rows (S) ·
