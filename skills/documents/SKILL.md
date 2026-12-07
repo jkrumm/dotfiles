@@ -51,8 +51,7 @@ After a filing, nothing shows for up to 5 minutes (the pipeline interval) and a 
 ## Print
 
 - `paper print check` first: state, toner (`tonerPercent`, `tonerLow`), queued jobs. `paper print capabilities` says which flags the queue accepts.
-- `paper print <file>` or `paper print --doc <id>` for a filed document. The edge follows the file: two-sided long edge by default, short edge when the first page is landscape,
-  one-sided when the job fits one sheet side; the reply says which and why. `--simplex` only when asked, `--pages 1-3`, `--copies N`, `--n-up N`.
+- `paper print <file>` or `paper print --doc <id>` for a filed document. Two-sided long edge for every document, landscape or not; one-sided when the job fits one sheet side. `--short-edge` only for a landscape-only deck that should flip like a book; the reply says which edge and why. `--simplex` only when asked, `--pages 1-3`, `--copies N`, `--n-up N`.
 - Envelopes and labels: `--media EnvDL|EnvC5|Env10` or `--media-type envelope|labels`; both imply the manual tray and one-sided, and the owner loads the tray first.
 - `paper print status [<jobId>]` follows a job; `paper print cancel <jobId>` stops it. A file named `check`, `status`, `capabilities` or `cancel` needs `./` in front.
 
