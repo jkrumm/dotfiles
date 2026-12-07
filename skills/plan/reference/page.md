@@ -39,9 +39,8 @@ after), then the decisions, pre-answers, appetite, the count of his questions, t
 He answers "land" or corrects.
 
 1. **Write the plan.** Today: rows in `docs/plan.yaml`, with Destination, Decided, Appetite and Bounds as its head
-   comment. Folder form: `docs/plan/<slug>/plan.md` and one file per row; where the check below refuses it, the storage
-   track has not landed and the file form applies.
-2. `factory plan check docs/plan.yaml`, or `factory plan check docs/plan/<slug>/`, exits 0.
+   comment. The folder form (`docs/plan/<slug>/`) passes the check, but the server files no row from it.
+2. `factory plan check docs/plan.yaml` exits 0.
 3. **Commit and push,** or open the home repo's pull request. A change that is plan files and Markdown only goes straight
    to master after the check, also where the repo requires pull requests (the owner's, 2026-12-06).
 4. `factory project sync --fetch true`, then `factory plan show <repo>` for each repo with rows.

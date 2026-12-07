@@ -7,15 +7,19 @@ when no owner question is left. The kinds table is in [kinds.md](kinds.md), the 
 ## 6. Slice
 
 1. **Spikes and prefactors first.** Each spike's facts carry a result-to-consequence table that the rows after it obey,
-   so a result never needs a correction row.
+   so a result never needs a correction row. A Mechanical sitting with a pilot adds a row that folds the pilot's findings
+   into the guide before the other rows. A Program lands the independent fixes first plus one `read` row that measures
+   "How we will know" and lists what is left; cutovers follow it.
 2. **Vertical slices** that each change something a check can see.
 3. **Each row against the light checklist.** `factory plan check <file>` prints, per row, the items it misses:
    `paths` (one to five files named in `what` or `change`), `check` (a command in backticks in `acceptance`),
    `choice` (no open choice in `change` or `decided`), `not` (a `not` that names the row doing the rest) and
-   `scope` (no migration, security or public-surface word). Read the lines before you land. Three things the verb
-   cannot read stay with you: one repo; the check's expected value comes from the filing, not from the code; the premise
-   re-checked on master. A row that fails says why in one line, and only then sits higher.
-4. **At most about ten files a row.** 22.5 % of rows of that size drew a fix, against 1.6 % at one or two.
+   `scope` (no migration, security or public-surface word anywhere in the facts, a file name like `MIGRATING.md`
+   included). Read the lines before you land. The verb reads words, not truth, so per row: one repo; open each named file
+   and quote `file:line` in `what`; run each acceptance command or its `--help`; the expected value comes from the
+   filing, not from the code. Two rows naming one file merge or get an edge. A row that fails says why in one line.
+4. **At most about ten files a row,** counted as what it will touch, not what it names: 22.5 % of rows of that size drew a
+   fix, against 1.6 % at one or two. A version bump that one commit must make is the exception; the row says so.
 5. **No row whose output is a plan, a Spec or a choice.** That is this sitting's work.
 6. **Cut to the repo's merge price,** read from the packet's `mergePrice` (`factory plan context --repo <r>`): ship via,
    the fast-check budget, the slot length, CI runs per merge, the merge window. **Bundle only where the repo's merge
@@ -24,7 +28,11 @@ when no owner question is left. The kinds table is in [kinds.md](kinds.md), the 
    light-sized. Never split rows to chase the light seat in a repo before the throughput track's slot cuts have landed
    there (lens G12, owner-neutral). Rows that edit one hot file (a registry, a lockfile, a budget) merge or get an edge.
 7. **Templates for known shapes:** `library-release`, `expand-contract`, `cutover`, `read` (a measurement after its
-   build). Write the rows from the template, then edit.
+   build). `factory plan new <repo>/<plan> --template <name> --var k=v` writes them in the folder form; fill each `<...>`.
+   The server does not file folder rows, so copy them into `docs/plan.yaml` (`needs` becomes `after` with
+   `after_needs: shipped`, `gates` become the waits of step 8).
+8. **Coverage before the check:** every friction in Ground and every recorded decision maps to a row, an in-session edit,
+   an Errand or "later".
 
 ## 7. Seat each row
 
@@ -35,7 +43,7 @@ Rows are light-sized by the checklist; the seat follows from what step 6 printed
 | none (light by checklist) | the checklist passes |
 | `{role: light, moveUp: true}` | a mechanical sweep proven by a check |
 | none (lead) | the default for a row that fails the checklist |
-| `{role: lead, moveUp: true}` | you doubt the lead row finishes it alone |
+| `{role: lead, moveUp: true}` | you doubt the lead row finishes it alone; or it deletes data, drops a copy, changes auth or a safety contract, or changes what the public sees, whatever the checklist says |
 | `{tier: opus, why: "..."}` | a shape later rows build on, or novel hard logic; `why` is one sentence, "Seat: opus because ..." |
 
 Size is no reason for opus: sharpen or split first. **At most one row in ten on opus,** a sentence each. The summary of
@@ -53,10 +61,16 @@ Size is no reason for opus: sharpen or split first. **At most one row in ten on 
   repo: rows land where the work is, and the dossier reads each repo. A plan whose rows mostly land in one repo lives
   there. A program across repos lives in its driver's repo (the library, for a release). A public repo's plan never names
   a private one, so such a program lives in a private home.
-- **Release gates.** A release chain uses `gates: [{release: <pkg>@<range>}]`, which waits out the three-day
-  release-age cooldown by itself.
+- **Release gates.** `gates: [{release: <pkg>@<range>}]` waits out the three-day release-age cooldown, but only the folder
+  form takes it and the server does not file that form. In `docs/plan.yaml`: `after` the release row with
+  `after_needs: shipped` and `after_days: 3`. `plan check` counts a release-gated row as free; do not.
 - **Rank, not prio.** The plan takes a place on the slate with his words as the reason; `prio` only orders rows inside
   the plan.
-- **Dated work is a `date` gate,** never a row that starts early to wait.
+  `factory plan rank` <!-- cli-refs: ignore --> is not live; until it exists: write the place and his words in the
+  plan's head comment.
+- **Dated work is a date wait** (`not_before`), never a row that starts early to wait. A row near a dated event in
+  Ground carries one.
+- **Visibility and existence.** `gh repo view <owner>/<repo> --json visibility` for the home and each repo a row names. A
+  repo that does not exist yet is created in the sitting, or its rows wait forever.
 - **Factory core rows** (filing, admission, edges, the brief) are dated after his return when he will be away.
 - **Work repos hear his words only;** their rows park while he is away.
