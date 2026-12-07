@@ -7,13 +7,9 @@ dotfiles-side machinery around it.
 
 ## The model, in one line
 
-**Git through GitHub is the only replication.** `com.jkrumm.brain-sync` runs on
-both machines every 300 s (`git pull --rebase --autostash`, then push); the
-MacBook commits when the tree is dirty; the mini's sync job does not commit, but
-its writers commit their own work and the nightly `com.jkrumm.brain-backup`
-(03:30) sweeps leftovers. No CouchDB, no Syncthing, no plugin
-committing on its own timer. Multi-writer sync was tried (LiveSync) and failed
-silently for ten days — the vault gained 13 commits while CouchDB sat untouched.
+**Sync is git through GitHub, the only replication.** `com.jkrumm.brain-sync` (every
+300 s) and `com.jkrumm.brain-backup` (03:30, mini) run it; the model, the sync
+script and conflict handling are `brain/docs/brain-access.md`.
 
 **Offline is not a job fault.** A pull or push that fails on the network (github.com
 unresolvable, a timeout, no route) counts toward the Kuma DOWN streak (3 ticks) but
