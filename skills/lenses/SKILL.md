@@ -1,6 +1,6 @@
 ---
 name: lenses
-description: Examine an undertaking through expert lenses before anything is decided. Seam form for a system that exists: 8 to 20 lenses, one per seam, each a visible session in a Herdr tab reading the code and the system's own record, two challengers, one plan. Wide form for a new concept across many fields: 40 to 90 lenses as workflow workers, audited web sources, a staged synthesis. Use when the user asks for a step back, a review of every area, "every angle", rejects a plan as shallow, or says "lenses". Only on the user's explicit ask.
+description: 'Examine an undertaking through expert lenses before anything is decided. Seam form for a system that exists: 8 to 20 lenses, one per seam, each a visible session in a Herdr tab reading the code and the system''s own record, two challengers, one plan. Wide form for a new concept across many fields: 40 to 90 lenses as workflow workers, audited web sources, a staged synthesis. Use when the user asks for a step back, a review of every area, "every angle", rejects a plan as shallow, or says "lenses". Only on the user''s explicit ask.'
 ---
 
 # Lenses: one question per expert, answers in files, one session decides

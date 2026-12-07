@@ -1,6 +1,6 @@
 ---
 name: apple-signing
-description: Apple developer account, certificates, keys and portal setup for our iOS/macOS apps: where each credential lives (1Password apple-developer, secrets-run), new-app portal steps (App Group, App IDs, Push, App Store Connect record), headless device signing, APNs, TestFlight, the shared Apple slot (one xcodebuild lock), the Mac release recipe (Developer ID, notarization, Sparkle appcast, formula vs cask). Use before creating, signing or releasing an Apple app, or when xcodebuild, codesign or notarytool fails on provisioning, entitlements, App Groups, Push, the signing keychain or a notary verdict.
+description: 'Apple developer account, certificates, keys and portal setup for our iOS/macOS apps: where each credential lives (1Password apple-developer, secrets-run), new-app portal steps (App Group, App IDs, Push, App Store Connect record), headless device signing, APNs, TestFlight, the shared Apple slot (one xcodebuild lock), the Mac release recipe (Developer ID, notarization, Sparkle appcast, formula vs cask). Use before creating, signing or releasing an Apple app, or when xcodebuild, codesign or notarytool fails on provisioning, entitlements, App Groups, Push, the signing keychain or a notary verdict.'
 ---
 
 # Apple signing

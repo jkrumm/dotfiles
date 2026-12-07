@@ -1,7 +1,7 @@
 ---
 name: img
 allowed-tools: Bash(agw schema --index *)
-description: Personal image stack: generate or edit images with agw image, look at one with agw image-read, remove a background ("make this transparent", "cut out"), make favicon, PWA, apple-touch-icon or macOS/iOS app icon sets, upload to the public CDN with transform URLs, share privately via presigned links. Use whenever an image needs a URL (article, blog post, vault note, README, OpenGraph tag) or the user says "upload this image", "CDN link", "private image", "generate an image", "host this screenshot", "resize this", or asks where an image lives.
+description: 'Personal image stack: generate or edit images with agw image, look at one with agw image-read, remove a background ("make this transparent", "cut out"), make favicon, PWA, apple-touch-icon or macOS/iOS app icon sets, upload to the public CDN with transform URLs, share privately via presigned links. Use whenever an image needs a URL (article, blog post, vault note, README, OpenGraph tag) or the user says "upload this image", "CDN link", "private image", "generate an image", "host this screenshot", "resize this", or asks where an image lives.'
 ---
 
 # Image stack

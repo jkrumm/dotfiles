@@ -1,6 +1,6 @@
 ---
 name: mail
-description: Read email through the mail core on the mini (5 accounts, about 55,800 messages): find a sender or thread, triage what needs the owner (tiers, weekly digest), browse topics, read attachments, list calendar events. Use for "which mails need me this week", "what did X write", "is there a mail about Y". Reads by default; drafts and labels need a write key; never send.
+description: 'Read email through the mail core on the mini (5 accounts, about 55,800 messages): find a sender or thread, triage what needs the owner (tiers, weekly digest), browse topics, read attachments, list calendar events. Use for "which mails need me this week", "what did X write", "is there a mail about Y". Reads by default; drafts and labels need a write key; never send.'
 ---
 
 # Mail

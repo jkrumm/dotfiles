@@ -1,6 +1,6 @@
 ---
 name: analyze
-description: Find what linters miss across a whole project: dead code, unused exports and packages, duplication, circular imports, complexity hotspots. Use after a refactor or removal, or when asked to clean up a codebase.
+description: 'Find what linters miss across a whole project: dead code, unused exports and packages, duplication, circular imports, complexity hotspots. Use after a refactor or removal, or when asked to clean up a codebase.'
 ---
 
 # Analyze — Deep Static Analysis

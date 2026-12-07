@@ -1,7 +1,7 @@
 ---
 name: excalidraw-diagram
 allowed-tools: Bash(agw schema --index *)
-description: Create Excalidraw diagram files that make visual arguments — workflows, architectures, concepts, protocols; create a new diagram or extend an existing one. Delegates JSON generation + hydration to `agw diagram`. Mini-only: needs agw.
+description: 'Create Excalidraw diagram files that make visual arguments — workflows, architectures, concepts, protocols; create a new diagram or extend an existing one. Delegates JSON generation + hydration to `agw diagram`. Mini-only: needs agw.'
 ---
 
 # Excalidraw Diagram Creator
