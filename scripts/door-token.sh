@@ -16,7 +16,8 @@ if [[ ! -f $file || -L $file ]]; then
 fi
 token=$(secrets-run read "$ref")
 [[ $token =~ ^[A-Za-z0-9]{32,}$ ]] || { echo "    ✗ $ref is not a door token (32+ letters and digits)" >&2; exit 1; }
-if grep -qxF -f <(printf '%s=%s\n' "$caller" "$token") "$file"; then
+# Done only when the caller has exactly one line and it is this one: a leftover second line is rewritten away.
+if [[ $(grep -c "^[[:space:]]*${caller}[[:space:]]*=" "$file" || true) == 1 ]] && grep -qxF -f <(printf '%s=%s\n' "$caller" "$token") "$file"; then
   exit 0
 fi
 

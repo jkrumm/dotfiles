@@ -25,6 +25,9 @@ out=$(run)
 [[ $(cat "$AGW_DOOR_CALLERS_FILE") == "hermes=keep"$'\n'"mail-core=$TOKEN" ]] || fail "the line was not replaced"
 [[ -n $(command find "$AGW_DOOR_CALLERS_FILE" -perm 600) ]] || fail "the mode is not 0600"
 [[ -z $(run) ]] || fail "a second run is not a no-op"
+printf 'mail-core=old\n' >>"$AGW_DOOR_CALLERS_FILE"
+run >/dev/null
+[[ $(grep -c '^mail-core=' "$AGW_DOOR_CALLERS_FILE") == 1 ]] || fail "a second line for the caller was left"
 
 FAKE_TOKEN=short
 ! run >/dev/null 2>&1 || fail "a short value must be refused"

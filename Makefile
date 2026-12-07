@@ -1874,7 +1874,8 @@ mail-core-setup: ## Install the mail-core env.tpl and LaunchAgent plist without 
 		echo "    ✓ $$CLI_TPL written"; \
 	fi; \
 	chmod 600 "$$CLI_TPL" || exit 1; \
-	bash "$(DOTFILES_DIR)/scripts/door-token.sh" mail-core op://mini/mail-core/GATEWAY_DOOR_TOKEN || exit 1; \
+	bash "$(DOTFILES_DIR)/scripts/door-token.sh" mail-core op://mini/mail-core/GATEWAY_DOOR_TOKEN || \
+		echo "    ! mail-core door token not written (see above): setup goes on, the classifier gets 401 until it is"; \
 	SRC="$(DOTFILES_DIR)/launchd/$(MAIL_CORE_LABEL).plist.template"; \
 	DST="$(LAUNCHAGENTS)/$(MAIL_CORE_LABEL).plist"; \
 	mkdir -p "$(LAUNCHAGENTS)" "$(HOME)/Library/Logs"; \
