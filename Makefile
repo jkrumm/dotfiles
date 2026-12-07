@@ -1806,8 +1806,8 @@ basalt-reference-setup: ## Install the basalt-reference env.tpl and LaunchAgent 
 # the `tailscale serve` row on :8797 (dotfiles-private/tailscale-serve.mini.conf, ACL grant tag:vps -> tag:devhost tcp:8797).
 # MAIL_CORE_TOKEN_WRITER is the host's write key (drafts, labels, flags, calendar events) and MAIL_CORE_TOKEN_VERIFY the key of
 # email-gateway's live write check (`make verify-writes`): MAIL_CORE_WRITE_KEYS=writer,verify names both (the lowercase name of a
-# MAIL_CORE_TOKEN_ entry; an unknown name stops the boot). Besides `session`, every other key gets 403 on the write routes. A
-# writing session needs its own cli.env.tpl or MAIL_TOKEN; the CLI file below keeps the read-only agent token.
+# MAIL_CORE_TOKEN_ entry; an unknown name stops the boot). Besides `session`, every other key gets 403 on the write routes. The
+# CLI file below carries the writer key: agents draft, label, flag and change calendar events, never send (owner, 2026-12-07).
 MAIL_CORE_LABEL := com.jkrumm.mail-core
 define MAIL_CORE_ENV
 IMAP_HOST=homelab
@@ -1840,9 +1840,9 @@ LLM_API_KEY=op://common/anthropic/API_KEY
 LLM_MODEL=gpt-6-luna
 endef
 export MAIL_CORE_ENV
-# The `mail` CLI's token: the agent key, read-only (the CLI runs `secrets-run export` on this file when MAIL_TOKEN is unset).
+# The `mail` CLI's token: the writer key (the CLI runs `secrets-run export` on this file when MAIL_TOKEN is unset).
 define MAIL_CORE_CLI_ENV
-MAIL_TOKEN=op://mini/mail-core/AGENT_TOKEN
+MAIL_TOKEN=op://mini/mail-core/WRITER_TOKEN
 endef
 export MAIL_CORE_CLI_ENV
 .PHONY: mail-core-setup
