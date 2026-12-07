@@ -1,0 +1,64 @@
+# Plan: steps 9 to 11
+
+Reference for [SKILL.md](../SKILL.md): show the plan on one page, read it back, land it, record the sitting. Read it when
+the rows are drafted. Draft them in `~/.local/state/plan/<slug>/plan.yaml` (`factory plan check` proves it), also when
+they land in a folder: the picture is drawn from one file.
+
+## 9. The plan page
+
+One factory Report per sitting, in the collection `plans`, written for reading, not for code.
+
+1. Copy `~/.software-factory/current/apps/console/templates/plan-page.html` into the sitting's scratch folder. Keep its
+   sections and their order, replace every example, keep the style block. The rules are in its head comment.
+2. Fill it:
+   - **Verdict** in two lines: what this plan makes true, for whom.
+   - **The order as a picture:** the SVG of `factory plan graph <scratch plan file>`, pasted whole into the figure. One
+     lane per repo, a card per row by starting seat, the longest chain heavy, gates as clocks, free rows dotted.
+   - **How we will know:** three to five numbers, today and target.
+   - **Decisions:** his answers quoted with the date; this plan's with their reason; pre-answers with their dates.
+   - **Beyond:** taken, later, declined.
+   - **Rows as cards:** key, repo, seat, paths, check, after, the exhibit it builds to.
+   - **Exhibits:** each look he chose, lettered, a picture as a `data:` URL.
+   - **Appetite and bounds:** what the Queue Manager may re-cut without him.
+3. File it:
+   `factory artifact new --repo <home> --title "Plan: <outcome>" --content @plan-page.html --content-format html`
+4. Put it in the collection. `factory artifact collection-list --format json` lists them. No `plans` yet (the first
+   sitting): `factory artifact collection-new --title plans --add <artifact> --key plans`. Else
+   `factory artifact collection-edit <collection> --add <artifact>`.
+5. **Exhibits reach their rows.** A row names its exhibit in `facts` (artifact and letter) and says in words what it
+   shows. Once a row has an Issue, `factory artifact link <artifact> --issue <n>` lets its lead read it.
+
+**His annotations are the next round.** Read them with `factory artifact show <artifact>`, answer each with
+`factory artifact annotation-reply <artifact> <annotation> --disposition applied|deferred|declined --note "..."`, then
+`factory artifact revise <artifact> --content @plan-page.html --note "what changed"`.
+
+## 10. Read-back and land
+
+Walk the [concerns](concerns.md) first. The read-back in chat is one table (key, title, repo, seat, paths, check,
+after), then the decisions, pre-answers, appetite, the count of his questions, the opus count and the width at landing.
+He answers "land" or corrects.
+
+1. **Write the plan.** Today: rows in `docs/plan.yaml`, with Destination, Decided, Appetite and Bounds as its head
+   comment. Folder form: `docs/plan/<slug>/plan.md` and one file per row; where the check below refuses it, the file form
+   applies.
+2. `factory plan check docs/plan.yaml`, or `factory plan check docs/plan/<slug>/`, exits 0.
+3. **Commit and push,** or open the home repo's pull request. A change that is plan files and Markdown only goes straight
+   to master after the check, also where the repo requires pull requests (the owner's, 2026-12-06).
+4. `factory project sync --fetch true`, then `factory plan show <repo>` for each repo with rows.
+5. Link the exhibits of the rows that now have an Issue (step 9).
+
+Done when the plan reads back as written and you print:
+
+`Landed: N rows in R repos, K start light, O on opus, W filable now, horizon H days`
+
+K and O come from `factory plan check`, W from `factory plan show`, H from `factory read roadmap`.
+
+## 11. After
+
+- **The log.** Append one entry to `~/.local/state/plan/log.md`: level, minutes, his questions, rows, what the skill
+  missed. It is a file the sitting writes, not an event.
+- **A lesson about this skill** is an edit to the skill in the same week, never an Issue.
+- **The 14-day numbers,** read for each repo of the plan; the next sitting on the product opens with them:
+  - his follow-ups: `factory read follow-ups --repo <r> --days 14 --format json`
+  - light share and handovers: `factory plan context --repo <r>` (`seats.lightShare`, `handovers`)
+  - first-pass share, factory-wide: `factory read seats --days 14 --format json` (`seats.rows[].firstPassRate`)
