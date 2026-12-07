@@ -1,15 +1,15 @@
 diff --git a/SKILL.md b/SKILL.md
-index fe0448d..5ea88ce 100644
+index 6146763..dbe8354 100644
 --- a/SKILL.md
 +++ b/SKILL.md
 @@ -1,6 +1,6 @@
  ---
  name: archify
--description: "Create validated architecture, workflow, sequence, data-flow, lifecycle/state, ERD, class, tree, timeline, and waterfall diagrams as explorable standalone HTML with dark/light themes, motion and image/SVG/WebM export. Accept requirements or Mermaid; inspect repository evidence for code-backed diagrams. Use when visualizing systems, API calls, pipelines, schemas, histories, timings, or everyday steps, parts, relationships and states. Also turn an answer into a one-page explainer, with the conclusion first, structured panels, native diagrams and charts, when the user asks for a page, an explainer or an answer to share (做成一页, 用页面讲), or proactively when the user's rules opt in with an [archify explainer: ...] line. Not for dashboards."
-+description: "Create validated architecture, workflow, sequence, data-flow, lifecycle/state, ERD, class, tree, timeline and waterfall diagrams as explorable standalone HTML with dark/light themes and image/SVG/WebM export, from requirements, Mermaid or repository evidence. Use when visualizing systems, API calls, pipelines, schemas, histories or timings. Also turns an answer into a one-page explainer (conclusion first, panels, diagrams, charts) when the user asks for a page or an explainer to share, or when an [archify explainer: ...] line opts in. Not for dashboards."
- license: MIT
+-description: "Create validated architecture, workflow, sequence, data-flow, lifecycle/state, ERD, class, tree, timeline, and waterfall diagrams as explorable standalone HTML with dark/light themes, motion and image/SVG/WebM export. Accept requirements or Mermaid and trace repository evidence for code-backed diagrams. Use when visualizing systems, API calls, pipelines, schemas, histories, timings, or everyday steps and relationships. Investigate repository architecture, coupling and refactoring scope with Code Analysis. Add guided stories and video to native diagrams. For page or explainer requests (做成一页, 用页面讲), turn the answer into a one-page Explainer with the conclusion first, structured panels, native diagrams and charts. By default, briefly offer a page for a complex flow, diagnosis, comparison or test/review report and generate only on request. Set [archify explainer: on-demand] to silence offers or [archify explainer: proactive] to generate for eligible answers unasked. Not for dashboards."
++description: "Create validated architecture, workflow, sequence, data-flow, lifecycle/state, ERD, class, tree, timeline and waterfall diagrams as explorable standalone HTML with image/SVG/WebM export, from requirements, Mermaid or repository evidence. Use when visualizing systems, API calls, pipelines, schemas, histories or timings. Also analyzes repository architecture and coupling, adds guided stories and video, and turns an answer into a one-page explainer when the user asks for a page or explainer, or an [archify explainer: ...] line opts in. Not for dashboards."
+ license: Apache-2.0
  metadata:
-   version: "3.2"
+   version: "3.3"
 diff --git a/assets/basalt-tokens.css b/assets/basalt-tokens.css
 new file mode 100644
 index 0000000..9f87580
@@ -207,10 +207,10 @@ index 0000000..9f87580
 +  }
 +}
 diff --git a/assets/template.html b/assets/template.html
-index 52960ed..12379a1 100644
+index 860ea36..780d93e 100644
 --- a/assets/template.html
 +++ b/assets/template.html
-@@ -477,6 +477,49 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
+@@ -512,6 +512,49 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
        --toolbar-menu-bg: #fbf8f1;
      }
  
@@ -260,15 +260,15 @@ index 52960ed..12379a1 100644
      * { margin: 0; padding: 0; box-sizing: border-box; }
  
      body {
-@@ -5083,6 +5126,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
-       svg [data-node-id], svg [data-edge-from], svg [data-detail], svg [data-detail-anchor], svg [data-legend-hit], svg { transition: none !important; }
-     }
+@@ -6140,6 +6183,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
+     .analysis-entry[data-tone="error"][data-count]::after { color: #fff; background: #E11D48; }
    </style>
+   <!-- ARCHIFY:DIAGNOSIS_END -->
 +  <!-- ARCHIFY:BASALT_TOKENS -->
  </head>
  <body>
    <!-- Toolbar: theme, live visual style, trace motion, presentation stage, and export.
-@@ -5680,9 +5724,12 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
+@@ -6961,9 +7005,12 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
          classic: viewerText('viewer.preset.classic.short'),
          'signal-flow': viewerText('viewer.preset.flow.short'),
          blueprint: viewerText('viewer.preset.blueprint'),
@@ -282,7 +282,7 @@ index 52960ed..12379a1 100644
        var svg = document.querySelector('.diagram-container svg');
        var btn = document.getElementById('btn-preset');
        var label = document.getElementById('preset-label');
-@@ -6335,16 +6382,18 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
+@@ -7635,16 +7682,18 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
            return names;
          })();
  
@@ -309,7 +309,7 @@ index 52960ed..12379a1 100644
              return {
                background: c.getPropertyValue('--bg').trim(),
                vars: varNames.map(function (n) {
-@@ -6352,7 +6401,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
+@@ -7652,7 +7701,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
                }).join(' ')
              };
            } finally {
@@ -320,7 +320,7 @@ index 52960ed..12379a1 100644
          }
  
 diff --git a/references/authoring-contract.md b/references/authoring-contract.md
-index 1e821f2..71adc3a 100644
+index 77f7121..beed2d6 100644
 --- a/references/authoring-contract.md
 +++ b/references/authoring-contract.md
 @@ -128,7 +128,8 @@ Omit `meta.visual_preset` by default. The renderer then opens the diagram in
@@ -346,8 +346,44 @@ index f3446ad..10af0d3 100644
    const blueprint = `${all}[data-preset="blueprint"]`;
    const editorial = `${all}[data-preset="editorial"]`;
    const dark = `:is([data-theme="dark"] ${all}, ${all}[data-theme="dark"])`;
+diff --git a/renderers/shared/svg-bake.mjs b/renderers/shared/svg-bake.mjs
+index d5e2640..8b5a7cb 100644
+--- a/renderers/shared/svg-bake.mjs
++++ b/renderers/shared/svg-bake.mjs
+@@ -10,6 +10,9 @@ const templatePath = path.join(skillRoot, 'assets', 'template.html');
+ 
+ export const BAKE_THEMES = ['light', 'dark'];
+ export const BAKE_PRESETS = ['classic', 'signal-flow', 'blueprint', 'editorial'];
++// Local patch (config/archify/basalt.patch): basalt is authored-only, so a switchable
++// output carries its variables only when the diagram opens in it.
++export const bakePresetsFor = (preset) => (preset === 'basalt' ? [...BAKE_PRESETS, preset] : BAKE_PRESETS);
+ export const CAMO_MAX_BYTES = 5 * 1024 * 1024;
+ 
+ const FONT_FALLBACK = "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Noto Sans Mono CJK SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', monospace";
+@@ -211,10 +214,20 @@ function hasCombinator(selector) {
+   return /[\s>+~]/.test(selector.replace(/\([^)]*\)/g, '').replace(/"[^"]*"/g, ''));
+ }
+ 
++// Local patch (config/archify/basalt.patch): a static bake has no page to supply
++// --basalt-*, so the basalt preset resolves them from the vendored tokens. Their
++// dark values sit in `@media not print` and their selectors use single quotes.
++let basaltRules;
++function basaltTokenRules() {
++  return basaltRules ??= parseStylesheet(
++    fs.readFileSync(path.join(skillRoot, 'assets', 'basalt-tokens.css'), 'utf8').replaceAll("'", '"'),
++  ).filter(({ media }) => !media || media === '@media not print').map((rule) => ({ ...rule, media: null }));
++}
++
+ export function resolveThemeVariables(rules, { theme, preset }) {
+   const root = { theme, preset };
+   const variables = new Map();
+-  for (const rule of rules) {
++  for (const rule of preset === 'basalt' ? [...basaltTokenRules(), ...rules] : rules) {
+     if (rule.media) continue;
+     const parts = splitTopLevel(rule.selector, ',');
+     if (!parts.some((part) => !hasCombinator(part) && compoundMatchesRoot(part, root))) continue;
 diff --git a/renderers/shared/utils.mjs b/renderers/shared/utils.mjs
-index 81c1249..73fae38 100644
+index aca2141..6324460 100644
 --- a/renderers/shared/utils.mjs
 +++ b/renderers/shared/utils.mjs
 @@ -1,3 +1,4 @@
@@ -372,7 +408,7 @@ index 81c1249..73fae38 100644
  // `extra` appends type-owned definitions (the entity renderer's cardinality
  // markers) inside the same <defs>. Callers that pass nothing keep the exact
  // bytes the five longer-standing renderers already emit.
-@@ -178,6 +189,9 @@ export function applyTemplate(template, {
+@@ -200,6 +211,9 @@ export function applyTemplate(template, {
    }
    // Function replacers: a literal `$&`, `$'`, `$\`` or `$$` in titles, labels,
    // or rendered SVG must not be interpreted as a replacement pattern.
@@ -380,21 +416,21 @@ index 81c1249..73fae38 100644
 +    throw new Error(`applyTemplate: the basalt preset requires placeholder ${JSON.stringify(BASALT_TOKENS_PLACEHOLDER)}`);
 +  }
    const sourceEvidenceJson = serializeScriptJson(sourceEvidence);
-   const resolvedLocale = resolveLocale(locale);
-   const i18nJson = serializeScriptJson({ locale: resolvedLocale, messages: viewerCatalog(resolvedLocale) });
-@@ -187,6 +201,7 @@ export function applyTemplate(template, {
+   const explanationsJson = serializeScriptJson(hasExplanations ? explanations : null);
+   const payloadsJson = serializeScriptJson(hasPayloads ? payloads : null);
+@@ -211,6 +225,7 @@ export function applyTemplate(template, {
    const i18nData = `    <script id="archify-i18n-data" type="application/json">${i18nJson}</script>`;
-   return localizeTemplate(template, resolvedLocale)
+   return localizeTemplate(template.replace(DIAGNOSIS_SECTION_RE, (_match, section) => diagramButton ? section : '').replace(FEEDBACK_SECTION_RE, (_match, section) => feedbackLinks ? section : ''), resolvedLocale)
      .replace(I18N_PLACEHOLDER, () => i18nData)
 +    .replace(BASALT_TOKENS_PLACEHOLDER, () => (visualPreset === 'basalt' ? basaltTokensStyle() : ''))
      .replace(TEMPLATE_PLACEHOLDERS[0], () => `<html lang="${esc(resolvedLocale)}" data-theme="dark" data-preset="${esc(visualPreset)}">`)
      .replace(TEMPLATE_PLACEHOLDERS[1], () => `<title>${esc(translateMessage(resolvedLocale, 'page.title', { title }))}</title>`)
      .replace(TEMPLATE_PLACEHOLDERS[2], () => `<h1>${esc(title)}</h1>`)
 diff --git a/schemas/README.md b/schemas/README.md
-index 151f7c7..b54b1c5 100644
+index 003f3f1..7aa913c 100644
 --- a/schemas/README.md
 +++ b/schemas/README.md
-@@ -47,7 +47,10 @@ lower-priority message and fails no render; `validate`/`render`/`deliver`
+@@ -51,7 +51,10 @@ lower-priority message and fails no render; `validate`/`render`/`deliver`
  report rejected entries and the final resolved coverage to stderr.
  `visual_preset` accepts `classic` (the stable default), `signal-flow` (luminous
  motion-forward presentation), `blueprint` (high-contrast engineering review),
@@ -404,10 +440,10 @@ index 151f7c7..b54b1c5 100644
 +rendered HTML inlines; an inline SVG on a page that already loads them needs only
 +`data-preset="basalt"`).
  Presets change only viewer styling; they do not alter semantic IDs or geometry.
- Sequence `meta` additionally accepts `column_fit`. The default `spread` applies whether or not `meta.viewBox` is supplied.
- Explicit `fixed` keeps the historical 108px column gap and 86px participant
+ Every diagram page, and the Explainer footer, ends with a quiet line linking to email
+ feedback, GitHub Issues and the GitHub repository (star). Set `meta.feedback_links: false`
 diff --git a/schemas/common.schema.json b/schemas/common.schema.json
-index a8a0ccc..522a59d 100644
+index ffed61d..4cf0920 100644
 --- a/schemas/common.schema.json
 +++ b/schemas/common.schema.json
 @@ -22,7 +22,7 @@
@@ -420,10 +456,10 @@ index a8a0ccc..522a59d 100644
      "qualityProfile": {
        "enum": ["standard", "showcase"]
 diff --git a/schemas/workflow.schema.json b/schemas/workflow.schema.json
-index dad1457..a61cd0b 100644
+index 1ba2293..e168d9d 100644
 --- a/schemas/workflow.schema.json
 +++ b/schemas/workflow.schema.json
-@@ -57,7 +57,8 @@
+@@ -61,7 +61,8 @@
              "classic",
              "signal-flow",
              "blueprint",
@@ -433,3 +469,75 @@ index dad1457..a61cd0b 100644
            ]
          },
          "quality_profile": {
+diff --git a/story/story-stage-html.mjs b/story/story-stage-html.mjs
+index 669e913..2d2b4e4 100644
+--- a/story/story-stage-html.mjs
++++ b/story/story-stage-html.mjs
+@@ -3,7 +3,7 @@ import path from 'node:path';
+ import { fileURLToPath } from 'node:url';
+ import { localizeTemplate, translateMessage } from '../renderers/shared/i18n.mjs';
+ import { softwareNoticesHtml } from '../renderers/shared/software-notices.mjs';
+-import { BAKE_PRESETS, BAKE_THEMES, loadViewerStyles, resolveThemeVariables } from './svg-bake.mjs';
++import { BAKE_PRESETS, BAKE_THEMES, bakePresetsFor, loadViewerStyles, resolveThemeVariables } from './svg-bake.mjs';
+ 
+ const here = path.dirname(fileURLToPath(import.meta.url));
+ const escapeHtml = (value) => String(value ?? '')
+@@ -51,7 +51,7 @@ const stageLabelsFor = (isZh) => (isZh
+       feedbackStarTitle: 'Support Archify on GitHub', feedbackStarBody: 'Every star helps us keep building and sharing it openly.',
+     });
+ 
+-function stageThemeCss(styles) {
++function stageThemeCss(styles, authored) {
+   const chrome = {
+     'stage-bg': 'bg', surface: 'panel', ink: 'text', muted: 'text-muted',
+     border: 'panel-border', accent: 'arrow-emphasis', 'control-bg': 'toolbar-bg',
+@@ -59,7 +59,7 @@ function stageThemeCss(styles) {
+     'control-hover': 'toolbar-hover', 'menu-bg': 'toolbar-menu-bg',
+   };
+   const toolbarTokens = ['bg', 'frontend-stroke', 'arrow-emphasis', 'cloud-stroke', 'toolbar-menu-bg', 'panel', 'panel-border', 'text', 'text-muted', 'text-faint'];
+-  return BAKE_PRESETS.flatMap(preset => BAKE_THEMES.map(theme => {
++  return bakePresetsFor(authored).flatMap(preset => BAKE_THEMES.map(theme => {
+     const vars = resolveThemeVariables(styles.rules, { theme, preset });
+     const css = [...Object.entries(chrome), ...toolbarTokens.map(key => [key, key])]
+       .map(([name, key]) => `--${name}:${vars.get(`--${key}`)}`).join(';');
+@@ -160,7 +160,7 @@ export function buildStoryStageHtml({ plan, stageSvg, lightSvg, darkSvg, default
+ ${softwareNoticesHtml}
+ <style>
+ :root{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC","Noto Sans",Roboto,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}
+-${stageThemeCss(styles)}
++${stageThemeCss(styles, preset)}
+ *{box-sizing:border-box}
+ body{margin:0;background:var(--stage-bg);color:var(--ink);min-height:100vh;display:flex;justify-content:center;padding:16px 20px}
+ .shell{width:min(1040px,100%);display:flex;flex-direction:column;gap:10px}
+diff --git a/story/story-svg.mjs b/story/story-svg.mjs
+index 090eb08..567bc18 100644
+--- a/story/story-svg.mjs
++++ b/story/story-svg.mjs
+@@ -12,7 +12,7 @@ import {
+ } from './component-stage.mjs';
+ import { failChoreography, validatePlanAgainstParts } from './choreography-plan.mjs';
+ import { highlightSourceLines } from './code-highlight.mjs';
+-import { BAKE_PRESETS, BAKE_THEMES, assertCamoSafeSvg, compileColorMix, loadViewerStyles, parseColor, resolveThemeVariables } from './svg-bake.mjs';
++import { BAKE_THEMES, assertCamoSafeSvg, bakePresetsFor, compileColorMix, loadViewerStyles, parseColor, resolveThemeVariables } from './svg-bake.mjs';
+ 
+ export const CANVAS_WIDTH = 960;
+ export const CANVAS_HEIGHT = 560;
+@@ -1220,14 +1220,14 @@ export function createCompiledStoryTheme({
+   if (switchable) {
+     // Keep the entire palette in the SVG so a frozen frame can be decoded as
+     // an independent image without inheriting anything from the Stage page.
+-    for (const preset of BAKE_PRESETS) {
++    for (const baked of bakePresetsFor(preset)) {
+       for (const theme of BAKE_THEMES) {
+         const variables = new Map([
+-          ...resolveThemeVariables(styles.rules, { theme, preset }),
+-          ...storyStageColors(styles, theme, preset),
++          ...resolveThemeVariables(styles.rules, { theme, preset: baked }),
++          ...storyStageColors(styles, theme, baked),
+         ]);
+         const declarations = [...variables].map(([key, value]) => `${key}:${value}`).join(';');
+-        staticCss.push(`svg[data-story-switchable][data-theme="${theme}"][data-preset="${preset}"]{${declarations}}`);
++        staticCss.push(`svg[data-story-switchable][data-theme="${theme}"][data-preset="${baked}"]{${declarations}}`);
+       }
+     }
+   }

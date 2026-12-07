@@ -3729,10 +3729,10 @@ lenses-test: ## bun test for the /lenses skill's tool (stubs, index, check, view
 	@bun test $(DOTFILES_DIR)/skills/lenses/
 
 .PHONY: archify-test archify-update archify-patch-save
-archify-test: ## The vendored archify still carries config/archify/basalt.patch and renders the basalt preset
+archify-test: ## The vendored archify carries config/archify/basalt.patch and renders basalt; archify-pr is unedited upstream
 	@$(DOTFILES_DIR)/scripts/archify-vendor.sh test
 
-archify-update: ## Vendor upstream archify (ARCHIFY_REF=v3.2.0, default: stable manifest), re-apply basalt.patch, fail if it no longer applies
+archify-update: ## Vendor upstream archify + archify-pr (ARCHIFY_REF=v3.3.5, default: stable manifest), re-apply basalt.patch
 	@$(DOTFILES_DIR)/scripts/archify-vendor.sh update $(ARCHIFY_REF)
 
 archify-patch-save: ## Rewrite config/archify/basalt.patch from skills/archify after re-doing the change on a new upstream

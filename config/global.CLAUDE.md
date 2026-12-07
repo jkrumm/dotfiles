@@ -34,6 +34,9 @@ Non-negotiable. Tone lives in `output-styles/Direct.md`; this is the behaviour.
 - Critique over validation — challenge a wrong premise or over-engineered design
   before answering it.
 
+[archify pr: on-demand]
+[archify explainer: on-demand]
+
 ### Finish
 
 - Deliver the **whole** ask before reporting. Route around obstacles and mention
@@ -155,8 +158,6 @@ Commit format and the amend rule: `rules/commit-conventions.md`.
   Codex lane `cx`/`cxa`/`astra`): `AGENTS.md` §Claude Code launchers.
 
 ## Waiting, and the host's shell
-
-Burn-in 2026-11-10: 116 blocked-`sleep` errors in 113 of 308 lead sessions.
 
 - **Never sleep-poll.** `sleep N` followed by anything is blocked; a `ScheduleWakeup` poll finds nothing. Run the long command in the background with its exit code written out (`make -C <dir> check > <dir>/.check.log 2>&1; echo rc=$?`), end the turn — the completion notice is the wake — then read the log. Waiting on a condition: `Monitor` (load via ToolSearch; it needs a `description`).
 - **Never pipe a waited command into `tail`/`head`** — the pipe's exit code is the tail's, so a red run reports 0.
