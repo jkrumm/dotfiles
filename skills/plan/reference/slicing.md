@@ -11,7 +11,7 @@ when no owner question is left. The kinds table is in [kinds.md](kinds.md), the 
    into the guide before the other rows. A Program lands the independent fixes first plus one `read` row that measures
    "How we will know" and lists what is left; cutovers follow it.
 2. **Vertical slices** that each change something a check can see.
-3. **Each row against the light checklist.** `factory plan check <file>` prints, per row, the items it misses:
+3. **Each row against the light checklist.** `factory plan check <file>` prints one line per row that misses the checklist, naming the seat it starts on and the items it misses (`row pg-away-drill: starts on the lead row, misses check`):
    `paths` (one to five files named in `what` or `change`), `check` (a command in backticks in `acceptance`),
    `choice` (no open choice in `change` or `decided`), `not` (a `not` that names the row doing the rest) and
    `scope` (no migration, security or public-surface word anywhere in the facts, a file name like `MIGRATING.md`
@@ -50,8 +50,8 @@ Rows are light-sized by the checklist; the seat follows from what step 6 printed
 | `{role: lead, moveUp: true}` | you doubt the lead row finishes it alone; or it deletes data, drops a copy, changes auth or a safety contract, or changes what the public sees, whatever the checklist says |
 | `{tier: opus, why: "..."}` | a shape later rows build on, or novel hard logic; `why` is one sentence, "Seat: opus because ..." |
 
-Size is no reason for opus: sharpen or split first. **At most one row in ten on opus,** a sentence each. The summary of
-`factory plan check` counts them (`light N, lead N, opus N`) and warns above one in ten; put the count in the read-back.
+Size is no reason for opus: sharpen or split first. **At most one row in ten on opus,** a sentence each. The summary line of
+`factory plan check` counts seats for the whole plan (`seats: N rows: light N, lead N, opus N`) and warns above one in ten; put the count in the read-back.
 
 ## 8. Order for throughput
 
