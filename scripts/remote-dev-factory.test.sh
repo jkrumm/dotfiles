@@ -115,6 +115,9 @@ for label in Bad_Label PLAN a.b "a b"; do
 done
 reset; rd work myrepo --tab
 is "no label: exit 2" "$rc" "2"
+reset; rd work myrepo --tab plan-abcdefghijklmnopqrstu
+is "a name over 32 characters: exit 2" "$rc" "2"
+is "nothing called" "$hcalls$hruns" ""
 echo "work --tab: dry run"
 reset; echo 1 >"$STATE/health-rc"
 RD_DRY_RUN=1 rd work myrepo --tab plan-x --role strong

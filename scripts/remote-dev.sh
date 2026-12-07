@@ -581,6 +581,9 @@ cmd_work() {
   # Spelled out, not [a-z]: a collating locale lets a range match capitals.
   [[ $TAB != *[!abcdefghijklmnopqrstuvwxyz0123456789-]* ]] \
     || usage_die "--tab label '$TAB': only lowercase letters, digits and dashes"
+  # Refused, never cut: two labels cut to one name would report each other as already running.
+  [[ -z $TAB ]] || (( ${#name} + 1 + ${#TAB} <= 32 )) \
+    || usage_die "--tab label '$TAB': '$name-$TAB' is over the 32 characters of an agent name — shorten the label"
   require_core
 
   local path
@@ -589,7 +592,6 @@ cmd_work() {
 
   local agent
   agent=$(agent_name "$name${TAB:+-$TAB}")
-  [[ -n $agent ]] || die "'$name' has no usable agent name — rename the repo or start it by hand"
 
   local existing
   hc_roster
@@ -605,6 +607,8 @@ cmd_work() {
     note "   'rd read $existing' to see it, or open the Herdr app"
     return 0
   fi
+
+  [[ -n $agent ]] || die "'$name' has no usable agent name — rename the repo or start it by hand"
 
   # `work` passes a model and effort only when --role asks for them; otherwise today's bare start. Resolved
   # before anything is created: an unknown role is a usage error, not a half-made terminal.
@@ -723,9 +727,10 @@ for a in claude:
 if not rows:
     print("  no agents running on the dev host")
 else:
-    print(f"  {'SOURCE':<12} {'NAME':<26} {'STATUS':<9} {'CWD':<30} {'ID / SINCE'}")
+    w = max([26] + [len(r[1]) for r in rows])
+    print(f"  {'SOURCE':<12} {'NAME':<{w}} {'STATUS':<9} {'CWD':<30} {'ID / SINCE'}")
     for lane, name, status, cwd, extra in rows:
-        print(f"  {lane:<12} {name:<26} {status:<9} {cwd:<30} {extra}")
+        print(f"  {lane:<12} {name:<{w}} {status:<9} {cwd:<30} {extra}")
 
     if any(r[0] == "interactive" for r in rows):
         print()
@@ -956,7 +961,7 @@ rd work <repo> [--kind K] [--role R] [--tab L] [<prompt…>]
   --kind K     the agent kind; only `claude` exists (opencode is rejected: Herdr agents run on the Max subscriptions only)
   --role R     tier + effort from the factory role table: lead|implementer|verifier|reviewer|Explore (`factory role list`);
                a dead factory only costs one stderr line, an unknown role exits 2
-  --tab L      a further agent in its own tab, named <repo>-<L> (cut to 32 characters), beside any that already runs.
+  --tab L      a further agent in its own tab, named <repo>-<L> (over 32 characters exits 2), beside any that already runs.
                For work that does not edit the checkout (a planning sitting): two editing agents in one tree still race.
                L is lowercase letters, digits and dashes, else exit 2. Idempotent on that name, not on the repo.
   <prompt…>    claude's first message; the first word after the repo starts it, so a prompt may itself contain --kind
