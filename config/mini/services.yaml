@@ -52,6 +52,7 @@ services:
   - { name: hermes-serve, repo: hermes-agent, kind: launchd, tier: core, label: com.jkrumm.hermes-serve, door: hermes-api, memory_mib: 290 }
   - { name: hermes-serve-liveness, repo: hermes-agent, kind: launchd, tier: core, label: com.jkrumm.hermes-serve-liveness, memory_mib: 50 }
   - { name: iris, repo: iris, kind: launchd, tier: core, label: com.jkrumm.iris, door: iris, memory_mib: 90 }
+  - { name: iris-backup, repo: iris, kind: launchd, tier: core, label: com.jkrumm.iris-backup, memory_mib: 50, note: "03:10 daily; scripts/db-backup.ts VACUUM INTO of iris.db, 14 dailies, rsync to the backups share" }
   - { name: iris-deploy, repo: iris, kind: launchd, tier: core, label: com.jkrumm.iris-deploy, memory_mib: 50 }
   - { name: iris-testflight-crashes, repo: iris, kind: launchd, tier: core, label: com.jkrumm.iris-testflight-crashes, memory_mib: 50 }
   - { name: jobrun-canary, repo: dotfiles, kind: launchd, tier: core, label: com.jkrumm.jobrun-canary, memory_mib: 50 }
