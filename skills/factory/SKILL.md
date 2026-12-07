@@ -5,11 +5,11 @@ description: "Filing sessions only (the orchestrator, a planning session, the ow
 
 # The factory, from any session
 
-If this session is a factory lead (`FACTORY_SESSION` is set), stop here: your token cannot file. Your brief says what to do: `factory signal file` for follow-up work, `docs/plan.yaml` rows for ordered work.
+In a lead session (`FACTORY_SESSION` is set) the brief's verbs rule, so stop here: `factory issue new` is the owner's and the orchestrator's, a lead files `factory signal file`.
 
-This page is for filing sessions. The factory takes an Issue for one repo and its lead builds, reviews, deploys and verifies it. The CLI is the contract:
-`factory issue schema` for filing, `factory <verb> --help` for the rest. Read them before a flag;
-this page holds only what the help cannot decide for you.
+The factory takes an Issue for one repo and its lead builds, reviews, deploys and verifies it. This page holds only what the help cannot decide for you: read `factory issue schema` before filing and a verb's `--help` before a flag. The verbs, live:
+
+!`factory --help 2>&1 || echo "factory is not on this machine"`
 
 ## Which repo, which lane
 
@@ -50,7 +50,7 @@ A mechanical sweep the light rule would not name (one pattern over many files, p
   facts, one sentence (`Seat: opus because ...`).
 - In a plan each row gets its own answer, never one seat for the whole plan: the foundation row may need opus, the rows that
   build on it rarely do.
-- Figures now: `factory read seats`. The seat an open Issue will start on: `factory issue show <id>` (`leadSeat`).
+- Figures now: `factory read seats`. An open Issue's `leadSeat` is the seat it will start on.
 
 ## One Issue, a few, or a plan
 
@@ -66,29 +66,16 @@ Size a row to what its repo's merge costs. Every row pays one CI run inside a me
 
 Give every filing a `--key` when a retry could run it twice. State every edge you know when filing.
 
-## Follow and change
+## After filing
 
-- `factory issue list`, `factory read chain` (what blocks what), `factory issue show <id>`. Nothing polls: the factory wakes a
-  lead (`factory issue defer`), and the owner reads Needs you.
-- An edge was wrong: `factory plan after` / `factory plan unafter` on the open Issue. A plan row: edit the row
-  and push.
-- A note to a running lead: `factory issue note <id> <text>`.
-- A filed Issue is corrected with `factory issue amend <id> --set <key>=<value> --reason "..."` (or `--facts @file`), never by a restating note, never by closing and filing again.
+Nothing polls: the factory wakes a waiting lead, and the owner reads Needs you. Correct a filed Issue by amending its facts, not with a restating note or by closing and filing again.
 
-## Rework a chain
+Asked to optimise a chain, a queue or its seats, read every open Issue and unfiled plan row with its seat, state and blockers, then:
 
-Asked to optimise a chain, a queue or its seats:
-
-1. `factory read chain --format json`: every open Issue and unfiled plan row with its seat, its state and what blocks it.
-2. Seats: hold each not-started node with a filed seat against the table in "The seat". Lower an Issue with
-   `factory issue seat <id> --role lead` (refused once a lead started; `--tier`/`--effort` name a row-less seat); for an
-   unfiled row, edit or delete its `seat` in that repo's `docs/plan.yaml` and push.
-3. Edges: an `after` stays only where the node needs the other's output. `factory plan unafter --issue <id> --after <id>`
-   frees an Issue; a row loses the entry in `docs/plan.yaml`.
-4. Report one table: node, seat before and after, edge removed, and why for each node left on opus.
+1. Hold each not-started node with a filed seat against the table in "The seat" and lower it where the table says so; an unfiled row's `seat` is edited in that repo's `docs/plan.yaml` and pushed.
+2. Keep an `after` edge only where the node needs the other's output; a plan row loses the entry in `docs/plan.yaml`.
+3. Report one table: node, seat before and after, edge removed, and why for each node left on opus.
 
 ## When the factory surprises you
 
-A refusal you could not predict from `--help`, a hidden limit, an id format, a wrong state: report it once with
-`factory signal file --from agent:<this-repo> --repo software-factory --title "<what happened>" --text "<command, answer, what you expected>"`. Triage merges duplicates
-into one Issue. Do not file the Issue yourself, and do not work around it silently.
+A refusal you could not predict from `--help`, a hidden limit, an id format, a wrong state: report it once with `factory signal file --repo software-factory`, giving the command, the answer and what you expected. Triage merges duplicates, so do not file the Issue yourself, and do not work around it silently.

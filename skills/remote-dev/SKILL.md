@@ -30,7 +30,7 @@ Lanes start agent work: a factory Issue (which repo, plans, edges and factory fr
 
 ### Looking at an agent
 
-The factory starts and babysits its agents; an orchestrator does not poll: it ends its turn after `factory issue defer <id> --attempt <n> --after issue_<m>` (or `--until`; the factory skill has the rest), and the factory wakes it when the Issues it waits for have closed. To look at one agent by hand: `rd read <agent>`, or `hc wait <t>` (returns when it stops working). A wake can mean `blocked` (an approval/question UI): read it before answering.
+The factory starts and babysits its agents; an orchestrator does not poll: it ends its turn after `factory issue defer <id> --attempt <n> --after issue_<m>` (or `--until`), and the factory wakes it when the Issues it waits for have closed. To look at one agent by hand: `rd read <agent>`, or `hc wait <t>` (returns when it stops working). A wake can mean `blocked` (an approval/question UI): read it before answering.
 
 ### Scripting hc directly (stack rules on top of the `herdr` skill)
 
