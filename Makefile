@@ -1808,6 +1808,9 @@ basalt-reference-setup: ## Install the basalt-reference env.tpl and LaunchAgent 
 # email-gateway's live write check (`make verify-writes`): MAIL_CORE_WRITE_KEYS=writer,verify names both (the lowercase name of a
 # MAIL_CORE_TOKEN_ entry; an unknown name stops the boot). Besides `session`, every other key gets 403 on the write routes. The
 # CLI file below carries the writer key: agents draft, label, flag and change calendar events, never send (owner, 2026-12-07).
+# The classifier runs on Haiku through the agw inference gateway on loopback, paid by the Claude API credit (owner, 2026-12-07;
+# effort low from email-gateway's replay of stored verdicts). LLM_API_KEY is the gateway's door token for caller `mail-core`:
+# setup writes the same value into the gateway's door-token file (scripts/door-token.sh).
 MAIL_CORE_LABEL := com.jkrumm.mail-core
 define MAIL_CORE_ENV
 IMAP_HOST=homelab
@@ -1835,9 +1838,11 @@ MAIL_CORE_TOKEN_WRITER=op://mini/mail-core/WRITER_TOKEN
 MAIL_CORE_TOKEN_VERIFY=op://mini/mail-core/TOKEN_VERIFY
 MAIL_CORE_WRITE_KEYS=writer,verify
 DOCUMENTS_DIR=$(HOME)/HomeLab/SSD/Dokumente
-LLM_BASE_URL=op://common/anthropic/OPENAI_BASE_URL
-LLM_API_KEY=op://common/anthropic/API_KEY
-LLM_MODEL=gpt-6-luna
+LLM_WIRE=anthropic
+LLM_BASE_URL=http://127.0.0.1:7794/anthropic
+LLM_API_KEY=op://mini/mail-core/GATEWAY_DOOR_TOKEN
+LLM_MODEL=claude-haiku-5-5
+LLM_EFFORT=low
 endef
 export MAIL_CORE_ENV
 # The `mail` CLI's token: the writer key (the CLI runs `secrets-run export` on this file when MAIL_TOKEN is unset).
@@ -1845,6 +1850,12 @@ define MAIL_CORE_CLI_ENV
 MAIL_TOKEN=op://mini/mail-core/WRITER_TOKEN
 endef
 export MAIL_CORE_CLI_ENV
+CHECK_SERIAL += door-token-test
+.PHONY: door-token-test
+door-token-test:
+	@shellcheck -S warning $(DOTFILES_DIR)/scripts/door-token.sh $(DOTFILES_DIR)/scripts/door-token.test.sh
+	@/bin/bash $(DOTFILES_DIR)/scripts/door-token.test.sh
+
 .PHONY: mail-core-setup
 mail-core-setup: ## Install the mail-core env.tpl and LaunchAgent plist without loading it (mini only)
 	@BACKEND=$$(tr -d '[:space:]' < "$(HOME)/.config/secrets/backend" 2>/dev/null || echo ""); \
@@ -1863,6 +1874,7 @@ mail-core-setup: ## Install the mail-core env.tpl and LaunchAgent plist without 
 		echo "    ✓ $$CLI_TPL written"; \
 	fi; \
 	chmod 600 "$$CLI_TPL" || exit 1; \
+	bash "$(DOTFILES_DIR)/scripts/door-token.sh" mail-core op://mini/mail-core/GATEWAY_DOOR_TOKEN || exit 1; \
 	SRC="$(DOTFILES_DIR)/launchd/$(MAIL_CORE_LABEL).plist.template"; \
 	DST="$(LAUNCHAGENTS)/$(MAIL_CORE_LABEL).plist"; \
 	mkdir -p "$(LAUNCHAGENTS)" "$(HOME)/Library/Logs"; \
