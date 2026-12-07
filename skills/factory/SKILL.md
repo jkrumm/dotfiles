@@ -1,5 +1,6 @@
 ---
 name: factory
+allowed-tools: Bash(factory --help *)
 description: "Filing sessions only (the orchestrator, a planning session, the owner's): file an Issue (`factory issue new`), choose its lead's seat, plan several dependent Issues (`docs/plan.yaml` rows or `--after` edges), follow them, rework a chain (seats, edges), and report friction with the factory (`factory signal file`). Use when work should ship on its own, when the user says issue, queue, plan, after, chain, seat or factory, or when a factory command refused or surprised you. Not for a factory lead (its brief covers it), nor for an edit this session must land itself (`@implementer`)."
 ---
 
