@@ -329,7 +329,8 @@ assert_contains "status: shows the title" "ING-Lesung" "$(bash "$AH" status "$id
 
 out="$(HUMAN_QUEUE_TEST_BUTTON=Run HUMAN_QUEUE_CAPTURE_ARGV="$cap" HUMAN_QUEUE_CAPTURE_SCRIPT="$scr" gui_run "$req")"
 assert_eq "mission: Run executes" "done" "$(json_field "$out" status)"
-assert_contains "mission: uses display alert with the title and message as variables" "display alert theTitle message theMsg" "$(cat "$scr")"
+assert_contains "mission: display dialog with the title and message as variables, under the lock icon" 'display dialog theMsg with title theTitle with icon (POSIX file "/System/Library/CoreServices/CoreTypes.bundle/Contents/Resources/LockedIcon.icns") buttons' "$(cat "$scr")"
+assert_not_contains "mission: no display alert (its icon is the process icon)" "display alert" "$(cat "$scr")"
 assert_not_contains "mission: no string is spliced into the script" "ING-Lesung" "$(cat "$scr")"
 assert_eq "mission: argv is title, mission + whole command, buttons, giveup" \
   "$(printf '%s\n' - "ING-Lesung" "$mission" "" "Befehl:" "echo mission-cmd-ok" Deny Run 600)" "$(cat "$cap")"
@@ -347,7 +348,7 @@ out="$(HUMAN_QUEUE_TEST_BUTTON=Run HUMAN_QUEUE_CAPTURE_ARGV="$cap" HUMAN_QUEUE_C
 assert_eq "no flags: argv unchanged" "$(printf '%s\n' - "human-queue: request from the mini" "plain request" "" \
   "Runs on THIS MacBook with your full privileges, proposed by an agent on the mini:" "" \
   "---- proposed command ----" "echo plain-ok" "---------------------------" Deny Run 600)" "$(cat "$cap")"
-assert_contains "no flags: display dialog as before" 'display dialog theMsg with title theTitle buttons {btnNo, btnYes} default button btnNo giving up after giveUp' "$(cat "$scr")"
+assert_contains "no flags: display dialog under the lock icon" 'display dialog theMsg with title theTitle with icon (POSIX file "/System/Library/CoreServices/CoreTypes.bundle/Contents/Resources/LockedIcon.icns") buttons {btnNo, btnYes} default button btnNo giving up after giveUp' "$(cat "$scr")"
 assert_not_contains "no flags: no alert" "display alert" "$(cat "$scr")"
 id_plain="$(bash "$AH" ask "plain" --cmd "echo hi" 2>/dev/null)"
 assert_eq "no flags: request has no title, mission or lang key" "false" \
@@ -355,7 +356,7 @@ assert_eq "no flags: request has no title, mission or lang key" "false" \
 
 req="$(build_req "20260914T000031-1" "info" "" | jq -c '. + {title:"ING-Lesung",mission:"Nur zur Info."}')"
 HUMAN_QUEUE_TEST_BUTTON="Not yet" HUMAN_QUEUE_CAPTURE_ARGV="$cap" HUMAN_QUEUE_CAPTURE_SCRIPT="$scr" gui_run "$req" >/dev/null
-assert_contains "informational with a mission: display alert" "display alert" "$(cat "$scr")"
+assert_contains "informational with a mission: display dialog under the lock icon" 'display dialog theMsg with title theTitle with icon (POSIX file "/System/Library/CoreServices/CoreTypes.bundle/Contents/Resources/LockedIcon.icns")' "$(cat "$scr")"
 assert_eq "informational with a mission: title is the alert title" "ING-Lesung" "$(sed -n 2p "$cap")"
 
 # The command guarantee holds for the alert too.

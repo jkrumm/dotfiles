@@ -631,8 +631,8 @@ so its denied dialog's `not_needed` close (an Errand no Issue raised) stays open
 Console (Needs you, "Back at desk"); `make human-queue` drains only the fallback.
 
 **`--title <short> --mission <text>`** (together; at most 40 and 200 characters, the mission at
-most two lines) names what a request is for. The dialog is then a native alert (`display alert`):
-the title in bold, below it the mission, a blank line, `Befehl:` and the whole command; the request
+most two lines) names what a request is for. The dialog then has the title as its window title and, below it, the mission, a blank line, `Befehl:` and the whole
+command, under a lock icon (`display dialog … with icon`; `display alert` shows the process's generic icon). The request
 text is not in the command alert. `--lang de` labels the buttons `Ablehnen`/`Starten`. Without
 them the dialog is as below. `gui-run` checks the same limits again and shows nothing past them.
 The title also leads the text (`<title>: <text>`) in the factory Errand, `list` and the notify
@@ -690,7 +690,7 @@ tries). The Herdr sidebar's human-queue rows carry ✓ (done) and × (drop), whi
   bounds the queue, not the mini, whose key runs any command directly: §mini → iumac.) Through the queue the mini
   only *proposes* a command string. `run <id>` (manual drain) prints it verbatim and
   requires a typed `yes` on a real TTY; `gui-run` (the `--push` target) shows it
-  in a native macOS dialog (`osascript display dialog`, or `display alert` with `--title`; buttons "Deny"/"Run",
+  in a native macOS dialog (`osascript display dialog` under a lock icon; with `--title` the title is the window title; buttons "Deny"/"Run",
   default "Deny", a `giving up after ${HUMAN_QUEUE_DIALOG_SECONDS:-600}` seconds
   timeout) and only executes on a click. Every string reaches AppleScript as
   **argv**, never spliced into the script source, so a crafted request can't

@@ -332,6 +332,8 @@ osascript_bin() { printf '%s' "${HUMAN_QUEUE_OSASCRIPT:-osascript}"; }
 # control-byte stripping exists to close one layer down. Echoes
 # `button returned:<label>, gave up:<true|false>` on success; a non-zero exit
 # means osascript itself failed to show anything (e.g. no GUI session).
+# The lock icon is set in the script text, not passed as argv: osascript's default
+# icon is the calling process's generic folder, which reads as a broken dialog.
 gui_dialog() {
   local title="$1" msg="$2" btn_no="$3" btn_yes="$4" giveup="$5"
   "$(osascript_bin)" - "$title" "$msg" "$btn_no" "$btn_yes" "$giveup" <<'OSA'
@@ -341,7 +343,7 @@ on run argv
   set btnNo to item 3 of argv
   set btnYes to item 4 of argv
   set giveUp to (item 5 of argv) as integer
-  set theResult to display dialog theMsg with title theTitle buttons {btnNo, btnYes} default button btnNo giving up after giveUp
+  set theResult to display dialog theMsg with title theTitle with icon (POSIX file "/System/Library/CoreServices/CoreTypes.bundle/Contents/Resources/LockedIcon.icns") buttons {btnNo, btnYes} default button btnNo giving up after giveUp
   -- A dialog record does not coerce to text (error -1700), so spell the fields out
   -- in the same "button returned:X, gave up:Y" shape `osascript -e` prints.
   return "button returned:" & (button returned of theResult) & ", gave up:" & ((gave up of theResult) as text)
@@ -349,8 +351,9 @@ end run
 OSA
 }
 
-# The mission form of gui_dialog: a native alert with the title in bold and the rest as
-# informational text. Same argv-only rule, same result shape.
+# The mission form of gui_dialog: the title is the window title, the mission and the command
+# the text, under the same lock icon. Not `display alert`: it takes the process's generic icon
+# and cannot be given another. Same argv-only rule, same result shape.
 gui_alert() {
   local title="$1" msg="$2" btn_no="$3" btn_yes="$4" giveup="$5"
   "$(osascript_bin)" - "$title" "$msg" "$btn_no" "$btn_yes" "$giveup" <<'OSA'
@@ -360,7 +363,7 @@ on run argv
   set btnNo to item 3 of argv
   set btnYes to item 4 of argv
   set giveUp to (item 5 of argv) as integer
-  set theResult to display alert theTitle message theMsg buttons {btnNo, btnYes} default button btnNo giving up after giveUp
+  set theResult to display dialog theMsg with title theTitle with icon (POSIX file "/System/Library/CoreServices/CoreTypes.bundle/Contents/Resources/LockedIcon.icns") buttons {btnNo, btnYes} default button btnNo giving up after giveUp
   return "button returned:" & (button returned of theResult) & ", gave up:" & ((gave up of theResult) as text)
 end run
 OSA
