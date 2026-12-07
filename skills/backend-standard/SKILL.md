@@ -48,3 +48,7 @@ Two servers need what one wrote. Do not copy it a third time and do not edit bas
 1. Find both paths: the file in the server that wrote it and the file or call in the second server that repeats it. A single server's need is not a pattern; leave it where it is.
 2. File a signal: `factory signal file --from agent:<repo> --repo basalt-server --title "<part>" --text "<why / what / change / acceptance, with both paths>"`. `factory signal file --help` has the flags.
 3. The package takes a part when two servers wrote it, the reference app uses it, and one named server adopts it in that release. Say in the signal which server adopts it. Until it ships, the part stays where it is, with a comment pointing at the signal.
+4. The consumer lead that meets the gap files the signal and names its own repo as the adopter in the text. It records `Decided: ask signal <id>` in its Issue facts or report.
+5. The planning session, not the lead, writes the adopt row in the consumer's plan after the package's row, with `after_needs: shipped`, so the bump opens by itself when the release ships.
+6. A consumer has at most two open asks at once; a third waits until one ships or is dropped.
+7. A weekly read of `factory signal list` is the ledger of these asks; no new file.
