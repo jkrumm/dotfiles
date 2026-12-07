@@ -61,6 +61,8 @@ export const CLIS: Record<string, Spec> = {
   "macbook-file": { verbs: true, deep: true },
   paper: { verbs: true, deep: true },
   mail: { verbs: true, deep: true },
+  fin: { verbs: true, deep: false },
+  hl: { verbs: true, deep: false, passthrough: true },
   home: { verbs: true, deep: false, passthrough: true },
 }
 
