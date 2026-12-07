@@ -33,6 +33,10 @@ when no owner question is left. The kinds table is in [kinds.md](kinds.md), the 
    `after_needs: shipped`, `gates` become the waits of step 8).
 8. **Coverage before the check:** every friction in Ground and every recorded decision maps to a row, an in-session edit,
    an Errand or "later".
+9. **Draft per track** at Program size: one Sonnet drafter per track gets the row format, the checklist, the decisions,
+   the stub keys for rows of other plans and its memos, and writes `rows-<track>.yaml` in scratch; the sitting merges
+   them, adds edges between rows that edit one hot file, and checks the merged home file. Drafters that open the files
+   find traps the memos miss (7 December: a deploy that restarts a stopped job, a registry line that must follow its job).
 
 ## 7. Seat each row
 
@@ -72,5 +76,8 @@ Size is no reason for opus: sharpen or split first. **At most one row in ten on 
   Ground carries one.
 - **Visibility and existence.** `gh repo view <owner>/<repo> --json visibility` for the home and each repo a row names. A
   repo that does not exist yet is created in the sitting, or its rows wait forever.
+- **Held rows on the path.** `factory plan show <repo> --all` for every plan a row waits on: a row held on a cancelled
+  Issue blocks its whole chain without a sign (7 December: one held row stopped Argo's 28-row v3 cutover). Fix the edge in
+  the sitting.
 - **Factory core rows** (filing, admission, edges, the brief) are dated after his return when he will be away.
 - **Work repos hear his words only;** their rows park while he is away.
