@@ -56,7 +56,7 @@ Size is no reason for opus: sharpen or split first. **At most one row in ten on 
 ## 8. Order for throughput
 
 - **`after` only where a row uses another's output;** `needs` where a dropped blocker must hold the dependent.
-- **Width at landing.** Count the rows with no edge (the summary prints "N free", per repo). Aim for at least one per repo
+- **Width at landing.** Aim for at least one per repo
   touched and two for a one-repo plan, so no lane idles while a chain waits.
 - **Spread across repos.** Merge windows run in parallel across repos, one repo's do not.
 - **Lane caps.** More ready rows in one capped lane (`browser`, `ui`, `snapshot`, `host`) than its cap only queue; the
