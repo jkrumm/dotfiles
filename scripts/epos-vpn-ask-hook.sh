@@ -5,4 +5,4 @@
 # closes it afterwards.
 [ "$1" = ask ] && [ -n "$2" ] || exit 2
 exec "$HOME/SourceRoot/dotfiles/scripts/ask-human.sh" ask "$2" --need hands --key epos-vpn-okta \
-  --check 'jq -e ".login_needed_since != null" "$HOME/IuRoot/epos-tool-athena/vpn/state/supervisor.json"'
+  --check '! jq -e ".login_needed_since == null" "$HOME/IuRoot/epos-tool-athena/vpn/state/supervisor.json"'
