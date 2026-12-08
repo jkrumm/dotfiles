@@ -236,7 +236,7 @@ the weatherorb session workflow.
 | `com.jkrumm.orb.serve` | weatherorb | KeepAlive, RunAtLoad — `orb serve` from `~/orb/current` |
 | `com.jkrumm.vps-gh-actions-telemetry` | vps | 60s — `jobrun` runs `scripts/gh-actions-telemetry.py` under `secrets-run`, log `~/Library/Logs/vps-gh-actions-telemetry.log` |
 | `com.jkrumm.finances-etf` | finances | Sunday 06:30 — `jobrun` runs `bin/fin.ts etf sync --json` from the release dir `~/.finances/releases/<sha>`, log `~/Library/Logs/finances-etf.log` |
-| `com.jkrumm.finances-inbox` | finances | 300s — `jobrun` runs `scripts/inbox-job.sh` from the release dir, log `~/Library/Logs/finances-inbox.log` |
+| `com.jkrumm.paper-inbox` | paper | 300s — `jobrun` runs `scripts/inbox-job.sh` from the paper checkout, log `~/Library/Logs/paper-inbox.log` |
 | `com.jkrumm.finances-freshness` | finances | 07:30 daily — `jobrun` (`--timeout 900`) runs `scripts/freshness-job.sh` from the release dir `~/.finances/releases/<sha>`, log `~/Library/Logs/finances-freshness.log` |
 
 Two of the four IU jobs (`epos-token`, `conduktor-token`) log to `/tmp` — a known gap, owned by `epos-tool-athena`,
