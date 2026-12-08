@@ -13,6 +13,18 @@ import { props as rawProps, theme, exec, shared, setShared, openOverlay, closeOv
 const MODE_MARK = { drain: "↓", reserve: "◆", paused: "‖" };
 export const modeMark = (a) => (a?.mode && !a.mode.expired ? (MODE_MARK[a.mode.kind] ?? "") : "");
 
+// A usage sample's staleness: `freshness` from claude-account usage --json (fresh, aging, stale, or none without a sample).
+export const isStale = (a) => a?.freshness === "stale" || a?.freshness === "none";
+
+// The sample's age from its `sampled_at` (epoch seconds), as "12m", "3h" or "2d"; '' without a sample.
+export function ageWord(sampledAt, nowS = Date.now() / 1000) {
+  if (sampledAt == null) return "";
+  const s = Math.max(0, nowS - sampledAt);
+  if (s < 3600) return `${Math.floor(s / 60)}m`;
+  if (s < 48 * 3600) return `${Math.floor(s / 3600)}h`;
+  return `${Math.floor(s / 86400)}d`;
+}
+
 // The forecast in words, only for an account that will not be full at its reset (status: no `full_at`, some of the week
 // unused). Null otherwise, or when status gave no forecast.
 export function forecastWords(a) {
@@ -43,8 +55,6 @@ const BARS = 90;
 const props = () => rawProps() ?? {};
 // Anthropic renamed the tiers on 2026-10-30: Max 5x is "Max", Max 20x is "Ultra".
 const PLAN = { max: "Max", ultra: "Ultra", max5x: "Max", max20x: "Ultra" };
-// Older than this, the numbers are a past sample, not the current state.
-const STALE_S = 3 * 3600;
 
 const mem = (kib) => (kib >= 1048576 ? `${Math.round(kib / 1048576)}G` : `${Math.round(kib / 1024)}M`);
 const name = (cmd) => cmd.replace(/\.app\/.*$/, ".app").split("/").pop();
@@ -164,7 +174,7 @@ export default class JkDetails extends View {
           .child(div().text_size(12.5).font_bold().text_color(a.auth_ok ? t.foreground : t.blocked).child(a.id))
           .child(div().text_size(11).text_color(t.dim).child(PLAN[a.plan] ?? a.plan ?? ""))
           .when(modeWords(a) != null, (el) => el.child(div().text_size(11).text_color(t.muted).child(`${modeMark(a)} ${modeWords(a)}`)))
-          .when((a.age_s ?? 0) > STALE_S, (el) => el.child(div().text_size(11).text_color(t.ansi3).child(`numbers ${Math.round(a.age_s / 3600)} h old`))))
+          .when(a.freshness === "aging" || a.freshness === "stale", (el) => el.child(div().text_size(11).text_color(isStale(a) ? t.ansi3 : t.dim).child(`numbers ${ageWord(a.sampled_at)} old`))))
         .when(forecastWords(a) != null, (el) => el.child(div().text_size(11).text_color(t.ansi3).child(forecastWords(a))))
         .child(row("5h", a.five_hour, a.five_hour_resets_at))
         .child(row("7d", a.seven_day, a.seven_day_resets_at))

@@ -48,6 +48,18 @@ describe.each([
     expect(mod.forecastWords({ forecast: null })).toBeNull()
     expect(mod.forecastWords({})).toBeNull()
   })
+
+  test("staleness comes from the sample's freshness, its age from sampled_at", () => {
+    const now = 1_800_000_000
+    expect(mod.isStale({ freshness: "fresh", sampled_at: now - 60 })).toBe(false)
+    expect(mod.isStale({ freshness: "aging", sampled_at: now - 4 * 3600 })).toBe(false)
+    expect(mod.isStale({ freshness: "stale", sampled_at: now - 3600 })).toBe(true)
+    expect(mod.isStale({ freshness: "none", sampled_at: null })).toBe(true)
+    expect(mod.ageWord(now - 720, now)).toBe("12m")
+    expect(mod.ageWord(now - 10800, now)).toBe("3h")
+    expect(mod.ageWord(now - 3 * 86400, now)).toBe("3d")
+    expect(mod.ageWord(null, now)).toBe("")
+  })
 })
 
 test("jk-details names the mode in words", () => {

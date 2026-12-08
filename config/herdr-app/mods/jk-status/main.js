@@ -70,6 +70,18 @@ export function pool(accounts, now = Date.now() / 1000) {
 const MODE_MARK = { drain: "↓", reserve: "◆", paused: "‖" };
 export const modeMark = (a) => (a?.mode && !a.mode.expired ? (MODE_MARK[a.mode.kind] ?? "") : "");
 
+// A usage sample's staleness: `freshness` from claude-account usage --json (fresh, aging, stale, or none without a sample).
+export const isStale = (a) => a?.freshness === "stale" || a?.freshness === "none";
+
+// The sample's age from its `sampled_at` (epoch seconds), as "12m", "3h" or "2d"; '' without a sample.
+export function ageWord(sampledAt, nowS = Date.now() / 1000) {
+  if (sampledAt == null) return "";
+  const s = Math.max(0, nowS - sampledAt);
+  if (s < 3600) return `${Math.floor(s / 60)}m`;
+  if (s < 48 * 3600) return `${Math.floor(s / 3600)}h`;
+  return `${Math.floor(s / 86400)}d`;
+}
+
 // The forecast in words, only for an account that will not be full at its reset (status: no `full_at`, some of the week
 // unused). Null otherwise, or when status gave no forecast.
 export function forecastWords(a) {
@@ -87,7 +99,6 @@ export function withStatus(rows, status) {
 const STATS_MS = 5000;
 const USAGE_MS = 60000;
 const HISTORY = 180; // samples per machine: 15 min at STATS_MS
-const STALE_S = 3 * 3600;
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -277,15 +288,16 @@ export default class JkStatus extends View {
 
   // "iu 46" (no five-hour window: weekly only) or "me 2/75": 5-hour / 7-day %, as in the Claude statusline; a mode mark
   // follows the id ("me2↓ 4/0"). No quota
-  // color (a full account is the picker's job, not an alarm); red only for a failed login, dim when stale.
+  // color (a full account is the picker's job, not an alarm); red only for a failed login, dim when stale, and an aging
+  // or stale sample shows its age.
   account(t, a) {
     const bad = !a.auth_ok;
-    const stale = (a.age_s ?? 0) > STALE_S;
-    const color = bad ? t.blocked : stale ? t.dim : t.muted;
+    const color = bad ? t.blocked : isStale(a) ? t.dim : t.muted;
     const week = a.seven_day ?? "?";
     const id = `${a.id}${modeMark(a)}`;
     const text = bad ? `${id} login` : a.five_hour == null ? `${id} ${week}` : `${id} ${a.five_hour}/${week}`;
-    return div().text_color(color).child(text);
+    const aged = !bad && (a.freshness === "aging" || a.freshness === "stale") ? ageWord(a.sampled_at) : "";
+    return div().text_color(color).child(aged ? `${text} ${aged}` : text);
   }
 
   render() {
