@@ -1,0 +1,11 @@
+title: "repo-standards: fold the release-notes pilot's learnings into release.md and name rollhook's files as the reference"
+kind: docs
+facts:
+  why: skills/repo-standards/release.md was written on 2026-11-29 from an audit and one local run of changie, before any repo had adopted it. rollhook was the pilot (plan row std-release-notes-pilot; find its Issue with "factory plan show dotfiles"). Four more repos adopt the flow after this row, and they read the skill as it stands then.
+  what: skills/repo-standards/release.md, and SKILL.md or ci.md only where the pilot contradicts them.
+  change: "Read the pilot Issue's ship note, section \"Standard feedback\" (\"factory issue show <id>\"), and its merged pull request in rollhook. For each item either change release.md or say in your ship note why not. Replace the lines that describe a mechanism in general words with a pointer to rollhook's file that implements it (the fragment gate, the notes step, how old CHANGELOG entries are kept, how a dry run keeps the fragments). Keep the file under 8,000 bytes: a pointer replaces prose, it is not added to it. rules/writing-for-agents.md applies."
+  acceptance: |-
+    - Every item of the pilot's "Standard feedback" is in release.md or named as rejected with its reason in the ship note.
+    - release.md names the rollhook paths of the gate script and the notes step, and those files exist on rollhook's master.
+    - wc -c of the three files before and after is in the ship note, each at most 8,000.
+    - make check passes.

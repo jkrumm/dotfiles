@@ -1,42 +1,4 @@
 version: 1
-rows:
-  - key: std-release-notes-learnings
-    kind: docs
-    title: "repo-standards: fold the release-notes pilot's learnings into release.md and name rollhook's files as the reference"
-    facts:
-      why: |-
-        skills/repo-standards/release.md was written on 2026-11-29 from an audit and one local run of changie, before any repo had adopted it. rollhook was the pilot (plan row std-release-notes-pilot; find its Issue with "factory plan show dotfiles"). Four more repos adopt the flow after this row, and they read the skill as it stands then.
-      what: |-
-        skills/repo-standards/release.md, and SKILL.md or ci.md only where the pilot contradicts them.
-      change: |-
-        Read the pilot Issue's ship note, section "Standard feedback" ("factory issue show <id>"), and its merged pull request in rollhook. For each item either change release.md or say in your ship note why not. Replace the lines that describe a mechanism in general words with a pointer to rollhook's file that implements it (the fragment gate, the notes step, how old CHANGELOG entries are kept, how a dry run keeps the fragments). Keep the file under 8,000 bytes: a pointer replaces prose, it is not added to it. rules/writing-for-agents.md applies.
-      acceptance: |-
-        - Every item of the pilot's "Standard feedback" is in release.md or named as rejected with its reason in the ship note.
-        - release.md names the rollhook paths of the gate script and the notes step, and those files exist on rollhook's master.
-        - wc -c of the three files before and after is in the ship note, each at most 8,000.
-        - make check passes.
+rows: []
 
-  - key: std-release-notes-basalt-ui
-    repo: basalt-ui
-    after: [std-release-notes-learnings]
-    after_needs: shipped
-    title: "Release notes after 3.0.0: a changie fragment with each user-visible change feeds releases/next.md"
-    facts:
-      why: |-
-        The owner on 2026-11-29: "we should go towards the more readable and nice and concise ... release messages. Also because ... we ... have all these AI-generated commits and commit messages that are kind of meaningless." basalt-ui already publishes hand-written notes: packages/basalt-ui/releases/next.md, written by the skill release-notes, and make release refuses a missing or stale file (docs/release.md lines 17 to 24). But the skill writes them at release time from the commit list, and 2.29.0 to 3.0.0 was more than two thousand commits. After 3.0.0 releases are small and frequent, and the lead that made a change knows its effect on an app better than a later reading of its subject. The standard is the skill repo-standards (read ~/.claude/skills/repo-standards/SKILL.md and release.md beside it first); rollhook's merged adoption is the reference it names.
-      what: |-
-        .changie.yaml and .changes/ (new, scoped to packages/basalt-ui), the fragment gate in make check-fast, .claude/skills/release-notes/SKILL.md, scripts/release.sh and scripts/release-plugin.ts where they read next.md, docs/release.md, AGENTS.md (lines 163 to 172).
-      change: |-
-        1. A change under packages/basalt-ui that an app or its agent can notice (a component, a prop, a token, a lint rule, the CLI, a shipped rule or skill) adds a fragment; the gate in make check-fast enforces it for feat and fix commits there.
-        2. The skill release-notes builds the release's notes from the fragments and adds the opening paragraph only for a major. make release keeps refusing a release without notes.
-        3. One notes file per release stays the single text for the GitHub Release, packages/basalt-ui/CHANGELOG.md and npm. Whether that file stays releases/next.md or becomes changie's .changes/<version>.md is yours to settle; say which in docs/release.md.
-      decided: |-
-        Decided: semantic-release through scripts/release-plugin.ts keeps the version and the publish.
-        Decided: this row cuts no release.
-      acceptance: |-
-        - A fix commit under packages/basalt-ui with no fragment fails make check-fast with the changie command in the message; a commit outside the package passes without one.
-        - make release-dry prints notes built from the fragments and leaves them in place.
-        - docs/release.md and AGENTS.md describe the flow; the skill no longer reads the commit list for a minor or patch.
-        - make check passes; the ship note says what, if anything, of release.md did not fit.
-
-  # Every merge goes live by itself (skills/repo-standards/SKILL.md, Makefile contract).
+# Every merge goes live by itself (skills/repo-standards/SKILL.md, Makefile contract).
