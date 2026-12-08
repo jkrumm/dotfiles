@@ -16,7 +16,7 @@ Caps are ceilings set above what each path measures today. `system_gib` (34) is 
 | `~/cache/shutterflow` | shutterflow | 15 | build | cargo-target-seed; sweep: seeds |
 | `~/ShutterflowLab` | shutterflow | 25 | data | shutterflow: make lab-clean |
 | `~/SourceRoot/basalt-ui` | basalt-ui | 22 | build | sweep: worktrees (build dirs of a closed Issue; its source stays); each live lead holds ~1.3 GiB beside the main checkout's ~4 GiB; the main checkout's .evidence and .design-parity are the owner repo's to prune |
-| `~/SourceRoot/argo` | argo | 10 | build | sweep: worktrees |
+| `~/SourceRoot/argo` | argo | 14 | build | sweep: worktrees; the cap is the main checkout (~9.2 GiB: node_modules ~3.9, screenshot evidence ~4.6 kept) plus four concurrent leads at ~1.2 GiB each (the largest seen) |
 | `~/SourceRoot/iris` | iris | 6 | build | sweep: worktrees |
 | `~/SourceRoot/free-planning-poker` | free-planning-poker | 10 | build | sweep: worktrees (node_modules, target and .venv of a closed Issue; its source copy stays); each live lead holds ~1.5 GiB of node_modules beside the main checkout's ~4 GiB |
 | `~/SourceRoot/software-factory` | software-factory | 10 | build | sweep: worktrees (target, node_modules and .venv of a closed Issue's worktree); each live lead holds ~0.6 GiB of node_modules beside the main checkout's ~0.6 GiB |
@@ -24,7 +24,7 @@ Caps are ceilings set above what each path measures today. `system_gib` (34) is 
 | `~/.colima` | dotfiles | 60 | cache | sweep: docker, colima-trim; named volumes are data |
 | `~/Library` | dotfiles | 70 | cache | sweep: sim-runtimes, simulators, lima-cache; app state |
 | `~/.cache` | dotfiles | 14 | cache | sweep: pkg-caches, scratch |
-| `~/.claude` | dotfiles | 12 | history | Claude Code: cleanupPeriodDays 7 |
+| `~/.claude` | dotfiles | 8 | history | Claude Code: cleanupPeriodDays 7 |
 | `~/.hermes` | hermes-agent | 10 | data | the app |
 | `~/.local/share/factory` | software-factory | 7 | history | the factory (archive, spikes) |
 | `~/.local/share/teamchat` | dotfiles | 9 | history | the owner: retired Teamchat backups (2026-11-24), delete when nothing needs them |
