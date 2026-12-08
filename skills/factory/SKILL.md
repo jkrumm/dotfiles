@@ -53,7 +53,7 @@ A mechanical sweep the light rule would not name (one pattern over many files, p
 |-|-|
 | One change | `factory issue new --repo <repo> --title <title> --facts @file.json` |
 | A few changes with an order | file the first, then the next with `--after <id>` (`609` or `issue_609`) where it needs that Issue's output or the owner's answer; `--after` names only open Issues |
-| A program of rows in one repo, or rows waiting on another repo | rows in that repo's `docs/plan.yaml`, pushed to its default branch; the factory files each row when its `after` rows closed. Format: software-factory's `docs/plan.md` |
+| A program of rows in one repo, or rows waiting on another repo | rows in that repo's `docs/plan.yaml` or plan folder `docs/plan/<plan>/`, pushed to its default branch; the factory files each row when its `after` rows closed. Format: software-factory's `docs/plan.md` |
 
 One change per row. A row that names more than about ten files is split: such Issues drew a fix 22.5 % of the time, against 1.6 % at one or two files. Dated work is filed with `--not-before <time>`, or `not_before` on a plan row, never as an Issue that starts early to wait.
 
@@ -67,8 +67,8 @@ Nothing polls: the factory wakes a waiting lead, and the owner reads Needs you. 
 
 Asked to optimise a chain, a queue or its seats, read every open Issue and unfiled plan row with its seat, state and blockers, then:
 
-1. Hold each not-started node with a filed seat against the table in "The seat" and lower it where the table says so; an unfiled row's `seat` is edited in that repo's `docs/plan.yaml` and pushed.
-2. Keep an `after` edge only where the node needs the other's output; a plan row loses the entry in `docs/plan.yaml`.
+1. Hold each not-started node with a filed seat against the table in "The seat" and lower it where the table says so; an unfiled row's `seat` is edited in its plan file (`docs/plan.yaml`, or the row's file in the folder) and pushed.
+2. Keep an `after` edge only where the node needs the other's output; a plan row loses the entry in its plan file.
 3. Report one table: node, seat before and after, edge removed, and why for each node left on opus.
 
 ## When the factory surprises you

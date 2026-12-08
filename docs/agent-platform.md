@@ -26,7 +26,7 @@ loop was switched off 2026-10-27 by agent-workflows P0; its design and the
 status rows that described it are in
 `docs/archive/agent-platform-2026-10-warden-era.md`. The workflow platform (`agw`,
 agent-workflows) is built; `docs/agent-workflows/concept.md` is its design record. This page wins over any older
-doc that contradicts it; open work is the factory's Issues and each repo's `docs/plan.yaml` (skill `factory`).
+doc that contradicts it; open work is the factory's Issues and each repo's plan (`docs/plan.yaml` or `docs/plan/<plan>/`, skill `factory`).
 Before-the-rewrite design: [[agent-platform-history]].
 
 | Part | State |

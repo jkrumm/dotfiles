@@ -29,8 +29,8 @@ when no owner question is left. The kinds table is in [kinds.md](kinds.md), the 
    there (lens G12, owner-neutral). Rows that edit one hot file (a registry, a lockfile, a budget) merge or get an edge.
 7. **Templates for known shapes:** `library-release`, `expand-contract`, `cutover`, `read` (a measurement after its
    build). `factory plan new <repo>/<plan> --template <name> --var k=v` writes them in the folder form; fill each `<...>`.
-   The server does not file folder rows, so copy them into `docs/plan.yaml` (`needs` becomes `after` with
-   `after_needs: shipped`, `gates` become the waits of step 8).
+   The server files folder rows, so they stay in the folder: do not also copy them into `docs/plan.yaml`, since a key in
+   both layouts is a plan error.
 8. **Coverage before the check:** every friction in Ground and every recorded decision maps to a row, an in-session edit,
    an Errand or "later".
 9. **Draft per track** at Program size: one Sonnet drafter per track gets the row format, the checklist, the decisions,
@@ -65,9 +65,9 @@ Size is no reason for opus: sharpen or split first. **At most one row in ten on 
   repo: rows land where the work is, and the dossier reads each repo. A plan whose rows mostly land in one repo lives
   there. A program across repos lives in its driver's repo (the library, for a release). A public repo's plan never names
   a private one, so such a program lives in a private home.
-- **Release gates.** `gates: [{release: <pkg>@<range>}]` waits out the three-day release-age cooldown, but only the folder
-  form takes it and the server does not file that form. In `docs/plan.yaml`: `after` the release row with
-  `after_needs: shipped` and `after_days: 3`. `plan check` counts a release-gated row as free; do not.
+- **Release gates.** `gates: [{release: <pkg>@<range>}]` waits out the three-day release-age cooldown. Write it in a folder
+  row. `docs/plan.yaml` cannot say it: there, `after` the release row with `after_needs: shipped` and `after_days: 3`. A
+  release-gated row is not free: `plan check` counts it as a wait.
 - **Rank, not prio.** The plan takes a place on the slate with his words as the reason; `prio` only orders rows inside
   the plan.
   `factory plan rank` <!-- cli-refs: ignore --> is not live; until it exists: write the place and his words in the

@@ -37,8 +37,9 @@ Walk the [concerns](concerns.md) first. The read-back in chat is one table (key,
 after), then the decisions, pre-answers, appetite, the count of his questions, the opus count and the width at landing.
 He answers "land" or corrects.
 
-1. **Write the plan.** Today: rows in `docs/plan.yaml`, with Destination, Decided, Appetite and Bounds as its head
-   comment. The folder form (`docs/plan/<slug>/`) passes the check, but the server files no row from it.
+1. **Write the plan.** Rows in `docs/plan.yaml`, with Destination, Decided, Appetite and Bounds as its head comment, or in
+   the folder `docs/plan/<slug>/` (`plan.md` frontmatter, one file per row). The server files both; a key used in both is a
+   plan error.
 2. `factory plan check docs/plan.yaml` exits 0.
 3. **Commit and push,** or open the home repo's pull request. A change that is plan files and Markdown only goes straight
    to master after the check, also where the repo requires pull requests (the owner's, 2026-12-06).
