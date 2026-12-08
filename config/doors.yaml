@@ -5,8 +5,8 @@
 doors:
   - { domain: vault, owner: brain, cli: agw vault, status: "cd ~/SourceRoot/brain && node .scripts/vault-lint.mjs" }
   - { domain: documents, owner: paper, cli: paper, status: "paper doctor" }
-  # One bucket listing: proves gateway and key. storage-status exits 0 on any warning, so it cannot turn a door red.
-  - { domain: files, owner: dotfiles, cli: hl, status: "hl lsd homelab:" }
+  # One listing of a named bucket: proves gateway, key and grant. storage-status exits 0 on any warning, so it cannot turn red.
+  - { domain: files, owner: dotfiles, cli: hl, status: "hl lsd homelab:ssd" }
   # fin summary answers while the vault is locked.
   - { domain: finance, owner: finances, cli: fin, status: "fin summary --json" }
   - { domain: mail, owner: email-gateway, cli: mail, status: "mail accounts" }
