@@ -66,8 +66,7 @@ Size is no reason for opus: sharpen or split first. **At most one row in ten on 
   there. A program across repos lives in its driver's repo (the library, for a release). A public repo's plan never names
   a private one, so such a program lives in a private home.
 - **Release gates.** `gates: [{release: <pkg>@<range>}]` waits out the three-day release-age cooldown. Write it in a folder
-  row. `docs/plan.yaml` cannot say it: there, `after` the release row with `after_needs: shipped` and `after_days: 3`. A
-  release-gated row is not free: `plan check` counts it as a wait.
+  row: `docs/plan.yaml` cannot say it.
 - **Rank, not prio.** The plan takes a place on the slate with his words as the reason; `prio` only orders rows inside
   the plan.
   `factory plan rank` <!-- cli-refs: ignore --> is not live; until it exists: write the place and his words in the
