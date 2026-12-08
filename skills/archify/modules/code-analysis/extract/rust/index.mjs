@@ -11,7 +11,7 @@ import { fail } from '../shared/diagnostics.mjs';
 
 export const id = 'rust';
 export const REQUIRED_ROOT_MANIFEST = 'Cargo.toml';
-export const REVISION = 15;
+export const REVISION = 16;
 export const CALL_MODEL = 'rust-source-direct-v15';
 export const detect = (root, config, files = listFiles(root, config)) => files.some(file => file.endsWith('.rs'));
 export const countSources = (root, config, files = listFiles(root, config)) => files.filter(file => file.endsWith('.rs')).length;

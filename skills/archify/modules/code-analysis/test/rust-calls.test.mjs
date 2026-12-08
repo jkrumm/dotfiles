@@ -72,6 +72,20 @@ fn guarded() {
  assert.ok(calls(facts, 'src/main.rs').some(call => call.line === 6 && call.target?.line === 1), 'the guard call must be recorded');
 });
 
+test('Rust untyped match arm bodies keep resolving names that their patterns bind', t => {
+ const root = fixture(t, {'src/main.rs': `fn log(_: i32) {}
+fn unknown_value() -> i32 { 0 }
+fn body() {
+    match unknown_value() {
+        Some(log) => log(1),
+        _ => {}
+    }
+}
+`});
+ const facts = capture(root);
+ assert.ok(calls(facts, 'src/main.rs').some(call => call.line === 5 && call.target?.line === 1), 'the arm body must still resolve to the module fn');
+});
+
 test('Rust native LF ranges preserve bare CR inside block comments', t => {
  const source = '/* a\rb */ pub fn work()->i32 {/* c\rd */ 1}\npub fn caller()->i32 {work()}\n';
  const root = fixture(t, {'src/lib.rs': source});

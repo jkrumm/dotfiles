@@ -407,9 +407,18 @@ index f6a4345..88af7a2 100644
  serde_json = "=1.0.154"
  quote = "=1.0.47"
 diff --git a/modules/code-analysis/extract/rust/index.mjs b/modules/code-analysis/extract/rust/index.mjs
-index 4c3bdbf..e676694 100644
+index 4c3bdbf..b9d62cd 100644
 --- a/modules/code-analysis/extract/rust/index.mjs
 +++ b/modules/code-analysis/extract/rust/index.mjs
+@@ -11,7 +11,7 @@ import { fail } from '../shared/diagnostics.mjs';
+ 
+ export const id = 'rust';
+ export const REQUIRED_ROOT_MANIFEST = 'Cargo.toml';
+-export const REVISION = 15;
++export const REVISION = 16;
+ export const CALL_MODEL = 'rust-source-direct-v15';
+ export const detect = (root, config, files = listFiles(root, config)) => files.some(file => file.endsWith('.rs'));
+ export const countSources = (root, config, files = listFiles(root, config)) => files.filter(file => file.endsWith('.rs')).length;
 @@ -140,7 +140,7 @@ export function extract(root, config, { onCapture } = {}) {
    const unresolved = { external: 0, outside: 0, unknown: imports.filter(edge => !edge.resolved).length, opaque: 0 };
    onCapture?.({ coverage: 'source-profile', model: CALL_MODEL, options: { toolchain, cargoVersion, helperHost, cfg, tests: Boolean(rust.tests), crates }, reads: metadata.map(input => [path.join(root, input.file), input.sourceText]) });
@@ -420,7 +429,7 @@ index 4c3bdbf..e676694 100644
      packageMarkers: metadata.filter(x => x.file.endsWith('Cargo.toml')).map(x => x.file), imports, symbols: [], functions: uniqueFunctions, calls: output.calls, traits, traitImplementations: output.traitImplementations, unresolved,
      ...(output.parse_errors.length ? { parse_errors: output.parse_errors } : {}),
 diff --git a/modules/code-analysis/extract/rust/src/main.rs b/modules/code-analysis/extract/rust/src/main.rs
-index d3b5f3c..23ba3c3 100644
+index d3b5f3c..46e4d20 100644
 --- a/modules/code-analysis/extract/rust/src/main.rs
 +++ b/modules/code-analysis/extract/rust/src/main.rs
 @@ -1170,6 +1170,7 @@ impl Analysis {
@@ -517,12 +526,21 @@ index d3b5f3c..23ba3c3 100644
              self.closure_types.insert(start, shapes);
          }
      }
-@@ -3985,13 +3995,14 @@ impl<'ast> Visit<'ast> for Scanner<'_> {
+@@ -3985,13 +3995,24 @@ impl<'ast> Visit<'ast> for Scanner<'_> {
          };
          let Some(TypeHint::Nominal(parts, absolute)) = scrutinee else {
              for arm in &node.arms {
--                self.visit_expr(&arm.body);
-+                self.visit_arm(arm);
++                let (pat, guard) = arm_parts(arm);
++                if let Some(guard) = guard {
++                    let mut scope = Scope::default();
++                    let mut names = Vec::new();
++                    pattern_names(pat, &mut names);
++                    scope.values.extend(names);
++                    self.scopes.push(scope);
++                    self.visit_expr(guard);
++                    self.scopes.pop();
++                }
+                 self.visit_expr(&arm.body);
              }
              return;
          };
@@ -534,7 +552,7 @@ index d3b5f3c..23ba3c3 100644
                  let Some(variant) =
                      tuple.path.segments.last().map(|s| s.ident.to_string())
                  else {
-@@ -4037,7 +4048,7 @@ impl<'ast> Visit<'ast> for Scanner<'_> {
+@@ -4037,7 +4058,7 @@ impl<'ast> Visit<'ast> for Scanner<'_> {
                  }
              }
              self.scopes.push(scope);
@@ -543,7 +561,7 @@ index d3b5f3c..23ba3c3 100644
                  self.visit_expr(guard);
              }
              self.visit_expr(&arm.body);
-@@ -4046,7 +4057,7 @@ impl<'ast> Visit<'ast> for Scanner<'_> {
+@@ -4046,7 +4067,7 @@ impl<'ast> Visit<'ast> for Scanner<'_> {
      }
      fn visit_expr_closure(&mut self, closure: &'ast ExprClosure) {
          let mut scope = Scope::default();
@@ -552,7 +570,7 @@ index d3b5f3c..23ba3c3 100644
          let bindings = self.closure_types.remove(&start);
          let generics: BTreeSet<String> = self
              .scopes
-@@ -4128,10 +4139,11 @@ impl<'ast> Visit<'ast> for Scanner<'_> {
+@@ -4128,10 +4149,11 @@ impl<'ast> Visit<'ast> for Scanner<'_> {
      fn visit_arm(&mut self, arm: &'ast Arm) {
          let mut scope = Scope::default();
          let mut names = Vec::new();
@@ -566,7 +584,7 @@ index d3b5f3c..23ba3c3 100644
              self.visit_expr(guard)
          }
          self.visit_expr(&arm.body);
-@@ -4207,7 +4219,7 @@ impl<'ast> Visit<'ast> for Metrics {
+@@ -4207,7 +4229,7 @@ impl<'ast> Visit<'ast> for Metrics {
          }
      }
      fn visit_arm(&mut self, a: &'ast Arm) {
@@ -576,10 +594,10 @@ index d3b5f3c..23ba3c3 100644
          }
          visit::visit_arm(self, a)
 diff --git a/modules/code-analysis/test/rust-calls.test.mjs b/modules/code-analysis/test/rust-calls.test.mjs
-index a824d68..7c631bf 100644
+index a824d68..e63c07e 100644
 --- a/modules/code-analysis/test/rust-calls.test.mjs
 +++ b/modules/code-analysis/test/rust-calls.test.mjs
-@@ -57,6 +57,21 @@ fn anonymous_block(worker: &Worker) {
+@@ -57,6 +57,35 @@ fn anonymous_block(worker: &Worker) {
   assert.equal(site(26).target.line, 11);
  });
  
@@ -596,6 +614,20 @@ index a824d68..7c631bf 100644
 +`});
 + const facts = capture(root);
 + assert.ok(calls(facts, 'src/main.rs').some(call => call.line === 6 && call.target?.line === 1), 'the guard call must be recorded');
++});
++
++test('Rust untyped match arm bodies keep resolving names that their patterns bind', t => {
++ const root = fixture(t, {'src/main.rs': `fn log(_: i32) {}
++fn unknown_value() -> i32 { 0 }
++fn body() {
++    match unknown_value() {
++        Some(log) => log(1),
++        _ => {}
++    }
++}
++`});
++ const facts = capture(root);
++ assert.ok(calls(facts, 'src/main.rs').some(call => call.line === 5 && call.target?.line === 1), 'the arm body must still resolve to the module fn');
 +});
 +
  test('Rust native LF ranges preserve bare CR inside block comments', t => {
