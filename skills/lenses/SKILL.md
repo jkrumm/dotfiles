@@ -35,12 +35,11 @@ Sized by the subject: the owner called 40 to 60 lenses on an existing system "ei
 | `reference/synthesis.md` | wide form: shape of the handover page and of the synthesis run |
 | `scripts/lenses.mjs`, `scripts/lens-workflow.js` | wide form: stubs, index, check, sections; the Workflow script |
 
-A run lives where the project's reasoning lives: `brain/wiki/<domain>/lenses-<yyyy-mm>/`, with the brain's rules
-(`/brain`): frontmatter, wikilinks, unique file names, `node .scripts/vault-lint.mjs` before every commit.
+A run's memos are Records: `brain/Records/Lenses/<domain>-<yyyy-mm>/` (a Records page: frontmatter `retire-after` 30 days after the decision note lands, name-only wikilinks, `node .scripts/vault-lint.mjs` before every commit); the decision and plan pages that come out of it go into `brain/wiki/<domain>/` as ordinary pages.
 
 ## Seam form
 
-First run, software-factory, 2026-11-26 (`~/SourceRoot/brain/wiki/software-factory/lenses-2026-11/`): 19 lenses in five
+First run, software-factory, 2026-11-26 (`~/SourceRoot/brain/Records/Lenses/software-factory-2026-11/`): 19 lenses in five
 waves (5, 5, 4, 2 challengers, 3 further), about 95 minutes of wall-clock, each wave done in 15 to 20 minutes, memos
 of 2,500 to 2,900 words. About 160 proposals became a plan of 37 rows, six spikes and nine owner decisions. Nine
 figures and eleven sentences of the confirmed concept were refuted and corrected.

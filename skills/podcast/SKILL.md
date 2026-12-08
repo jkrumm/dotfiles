@@ -16,7 +16,7 @@ editorial pass that decides format, roles, tone, humor and length *for this
 episode* → writers' room (outline, parallel segment writers, three reviewers,
 revision, metadata) → two-host script → multi-speaker TTS → ffmpeg mastering
 (−16 LUFS, ID3, chapters, cover) → Audiobookshelf upload → transcript note in
-the brain under `Areas/Podcasts/` → Slack notice. Mini-only (needs agw).
+the brain under `Records/Podcasts/` → Slack notice. Mini-only (needs agw).
 Models live in the route table, not here: agent-workflows
 `packages/audio/src/workflows/podcast/README.md` (§Models and wires).
 
