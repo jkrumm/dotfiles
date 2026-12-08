@@ -148,7 +148,7 @@ setup:
 	@$(MAKE) --no-print-directory _setup-factory-post-deploy
 	@$(MAKE) --no-print-directory _setup-epos-vpn-ask-hook
 	@$(MAKE) --no-print-directory claude-accounts-setup
-	@$(MAKE) --no-print-directory claude-accounts-keepalive-setup
+	@$(MAKE) --no-print-directory claude-accounts-poll-setup
 	@$(MAKE) --no-print-directory _setup-usage-tracker
 	@$(MAKE) --no-print-directory jobrun-canary-setup
 	@$(MAKE) --no-print-directory mini-apps-setup
@@ -1749,7 +1749,7 @@ claude-account-link: ## Point claude-account at the factory accounts package and
 	echo "    ↳ $$("$(CA_BIN)" --version) → $$(readlink "$(CA_BIN)")"
 
 # Read-only proof that every launcher/spawner lands on the intended account (also run by `make doctor`).
-.PHONY: claude-accounts-verify claude-accounts-stamp claude-accounts-e2e claude-accounts-keepalive-setup claude-accounts-keepalive-teardown
+.PHONY: claude-accounts-verify claude-accounts-stamp claude-accounts-e2e claude-accounts-poll-setup claude-accounts-poll-teardown
 claude-accounts-verify: ## Prove launchers, pickers, keychain, quota and attribution contracts for every Claude account (read-only)
 	@bash $(DOTFILES_DIR)/scripts/claude-accounts-verify.sh
 claude-accounts-stamp: ## Run verify; on no FAIL record the running Claude Code version as verified (clears the heartbeat's unverified-version WARN)
@@ -1759,21 +1759,25 @@ claude-accounts-stamp: ## Run verify; on no FAIL record the running Claude Code 
 claude-accounts-e2e: ## Real claude -p per account + usage-tracker ingest + break tests (spends a few Haiku tokens; ARGS=--subagent adds a subagent run)
 	@bash $(DOTFILES_DIR)/scripts/claude-accounts-e2e.sh $(ARGS)
 
-# Hourly quota + login keepalive (`claude-account refresh --all` under jobrun, every 3600 s). Both machines: an idle
-# account's sample must never age past the picker's 6 h window, wherever the pick runs (the mini and the MacBook
-# each keep their own cache). Teardown removes the jobrun state file too, or jobs-grade would grade the retired
-# label `unloaded` forever.
-claude-accounts-keepalive-setup:
-	@for b in jobrun claude-account; do \
-		[ -x "$(HOME)/.local/bin/$$b" ] || { echo "    ✗ ~/.local/bin/$$b missing — run make setup (claude-accounts-keepalive needs it)"; exit 1; }; done; \
+# Quota poller + login keepalive (`claude-account poll --daemon`, a KeepAlive agent). Both machines: an idle account's
+# sample must never age past the picker's 6 h window, wherever the pick runs (the mini and the MacBook each keep their
+# own cache). Setup retires the hourly jobrun job it replaces, so no machine runs both; its jobrun state file goes too,
+# or jobs-grade would grade the retired label `unloaded` forever. agent-refresh restarts a poller older than the
+# claude-account it runs.
+claude-accounts-poll-setup:
+	@[ -x "$(CA_BIN)" ] || { echo "    ✗ ~/.local/bin/claude-account missing — run make setup (claude-accounts-poll needs it)"; exit 1; }; \
+	OLD="$(LAUNCHAGENTS)/com.jkrumm.claude-accounts-keepalive.plist"; \
+	if [ -f "$$OLD" ]; then launchctl unload "$$OLD" 2>/dev/null || true; echo "    ✓ com.jkrumm.claude-accounts-keepalive retired"; fi; \
+	rm -f "$$OLD" "$(JOBRUN_STATE_DIR)/com.jkrumm.claude-accounts-keepalive.json"; \
 	mkdir -p "$(LAUNCHAGENTS)" "$(HOME)/Library/Logs"; \
-	$(MAKE) --no-print-directory _render-plists PLISTS="com.jkrumm.claude-accounts-keepalive" PLIST_DIR="$(DOTFILES_DIR)/launchd" || exit 1; \
-	echo "    ↳ hourly → claude-account refresh --all (0 tokens); log: ~/Library/Logs/claude-accounts-keepalive.log"
-claude-accounts-keepalive-teardown:
-	@PLIST="$(LAUNCHAGENTS)/com.jkrumm.claude-accounts-keepalive.plist"; \
+	$(MAKE) --no-print-directory _render-plists PLISTS="com.jkrumm.claude-accounts-poll" PLIST_DIR="$(DOTFILES_DIR)/launchd" || exit 1; \
+	bash "$(DOTFILES_DIR)/scripts/agent-refresh.sh" com.jkrumm.claude-accounts-poll "$$(realpath "$(CA_BIN)")" || exit 1; \
+	echo "    ↳ claude-account poll --daemon (0 tokens); log: ~/Library/Logs/claude-accounts-poll.log"
+claude-accounts-poll-teardown:
+	@PLIST="$(LAUNCHAGENTS)/com.jkrumm.claude-accounts-poll.plist"; \
 	launchctl unload "$$PLIST" 2>/dev/null || true; \
-	rm -f "$$PLIST" "$(JOBRUN_STATE_DIR)/com.jkrumm.claude-accounts-keepalive.json"; \
-	echo "  ✓ claude-accounts-keepalive torn down (unloaded, plist and jobrun state removed)"
+	rm -f "$$PLIST"; \
+	echo "  ✓ claude-accounts-poll torn down (unloaded, plist removed)"
 
 # basalt-server's reference app: the plist is installed and never loaded here. The basalt-server deploy creates
 # ~/.basalt-reference/current and loads the label on its first run, and reloads it when this file changes; until then a load

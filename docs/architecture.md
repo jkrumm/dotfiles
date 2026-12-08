@@ -136,7 +136,7 @@ row and `scripts/lib/brew-service.sh` resolves whichever exists.
 | `com.jkrumm.soloist-speaker` | KeepAlive | connects the Bluetooth speaker whenever the mini plays audio (Soloist or AirPlay); owner repo `home`, `make audio-setup` |
 | `com.jkrumm.restart-resume` | RunAtLoad + 900s | the after-boot half of a planned restart started on the mini (`scripts/restart-resume.sh`): without the restart's marker a no-op; with it, waits for `recovery-check` to read 0 waiting, then sets the factory queue back (unclean: stays drained, exit 1); `make restart-resume-setup`, log `~/Library/Logs/restart-resume.log`, `docs/recovery-drill.md` §4 |
 | `com.jkrumm.hc-reap` | 1800s | the herdr-core janitor (`rd reap`, `scripts/hc-reap.py` over `hc connect`, only while the core runs): the janitor rules on `terminal.list` — closes (`terminal.kill` + `rm`) finished agents with a clean, pushed checkout (`REAP_IDLE_H`, 12; idle age from the `jk.claude.session` label's transcript) (never a terminal without a `factory.key` label or a `plan:<repo>` one, a working agent, a dirty/unpushed tree or a terminal with live children), messages dirty ones, closes orphan shells, stops `claude --bg` leftovers > 24 h; `make hc-reap-setup`, actions in `~/Library/Logs/hc-reap.log` |
-| `com.jkrumm.claude-accounts-keepalive` | 3600s (also on the MacBook) | quota + login keepalive: `claude-account refresh --all` (the factory accounts package, `docs/claude-accounts.md` §Package) (OAuth usage endpoint sample, renewing an expired token via `claude mcp list` on a 401, else the `auth status` verdict, per enabled Claude account, 0 tokens) so an idle account stays inside the picker's 6 h window and its login verified; feeds the quota cache; log `~/Library/Logs/claude-accounts-keepalive.log` |
+| `com.jkrumm.claude-accounts-poll` | KeepAlive (also on the MacBook) | quota poller + login keepalive: `claude-account poll --daemon` (the factory accounts package, `docs/claude-accounts.md` §Package) samples an account a session feeds every 10 min, an idle one every 30 min (±20 %, 429 backoff), and every 60 min renews and verifies logins like `refresh --all` (0 tokens); feeds the quota cache; log `~/Library/Logs/claude-accounts-poll.log` |
 | `com.jkrumm.obsidian-autostart` | RunAtLoad | Obsidian app |
 | `com.jkrumm.collie` | KeepAlive | collie bridge, the phone control surface, standalone on herdr-core (`bin/collie _exec-bridge`, loopback `:8787`, pinned commit, log `~/Library/Logs/collie.log`); `docs/collie.md` |
 
@@ -262,7 +262,7 @@ rows to the list below (original text: this file's git history), and un-hide the
 
 `com.jkrumm.appearance-sync` (WatchPaths, Herdr app light/dark) ·
 `com.jkrumm.batt-reset` (09:00) · `com.jkrumm.brain-sync` (5 min) ·
-`com.jkrumm.claude-accounts-keepalive` (hourly, `jobrun`, the same job as on the mini) ·
+`com.jkrumm.claude-accounts-poll` (KeepAlive, the same poller as on the mini) ·
 `com.jkrumm.db-tunnel` (KeepAlive) ·
 `com.jkrumm.host-agent` (KeepAlive, the mini's collector with `host.name=macbook`; `make agent-setup`, `docs/host-agent.md`) ·
 `com.jkrumm.runner-mode` (KeepAlive, 10 s tick: keeps the MacBook awake and offers factory step slots at home on mains or when switched on; `docs/macbook.md` §Runner mode) ·

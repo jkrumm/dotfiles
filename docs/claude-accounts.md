@@ -221,15 +221,15 @@ are never written):
 | registry unreadable | `pick` exits 4 and answers `unset CLAUDE_CONFIG_DIR` |
 | `me` dir without credentials | `claude auth status` loggedIn=false; `refresh` marks it auth-failed; `bulk` never picks it |
 
-**Quota + login keepalive.** `com.jkrumm.claude-accounts-keepalive` (**hourly, on both machines**, under jobrun with
-`--every 3600`, `RunAtLoad`) runs `claude-account refresh --all`. Hourly sits far under the picker's 6 h eligibility window and
-survives a missed run or two. `make claude-accounts-keepalive-setup` (part of `make setup`) installs it; it needs
-`~/.local/bin/jobrun` and `claude-account` (both from `make setup`) and fails loudly without them. Each machine keeps its own
-cache, so each refreshes its own (the peer import tops up an idle account): the MacBook's picks route on the MacBook's
-samples. `jobs-grade`'s window for `every 3600` is 3 h (a sleeping laptop fires one run on wake, not a backlog);
-`make doctor` maps the label in `docs/architecture.md` (mini table and MacBook list). Log:
-`~/Library/Logs/claude-accounts-keepalive.log` (a green run prints nothing). What a refresh calls, when it exits 1 and when
-it asks for a re-login: the package docs.
+**Quota poller + login keepalive.** `com.jkrumm.claude-accounts-poll` (**a KeepAlive agent, on both machines**, not under
+jobrun) runs `claude-account poll --daemon`. An account a statusline fed in the last hour is attempted every 10 min, an idle
+one every 30 min, each wait ±20 %, with the 429 backoff, the auth cooldown and the 5 min claim holding; at start and every
+60 min it does what `refresh --all` does. `make claude-accounts-poll-setup` (part of `make setup`) installs it, retires the
+former hourly `claude-accounts-keepalive` job and restarts a poller older than the `claude-account` it runs; it needs
+`~/.local/bin/claude-account` and fails loudly without it. A release that arrives without a setup run reaches the poller only
+at its next restart. Each machine keeps its own cache, so each polls its own (the peer import tops up an idle account): the
+MacBook's picks route on the MacBook's samples. Log: `~/Library/Logs/claude-accounts-poll.log`. The cadence, what an attempt
+calls and when it asks for a re-login: the package docs.
 
 **Health on wake.** `claude-account health [--json] [--wake]` grades this machine and its peer; the rows, the transport and
 the exit codes are the package's. What dotfiles supplies: the registry's `host` block (§Registry), `scripts/claude-account-snapshot.sh`
@@ -344,7 +344,8 @@ yourself and paste the code at the prompt in the tab `relogin <id>`. **Manual fa
 `CLAUDE_CONFIG_DIR=$HOME/.claude-me command claude` (`iu`: unset it), `/login`, press `c` to copy the URL, open it in the
 right profile, approve, paste the code, then `claude-account refresh --ids <id>` and `make claude-accounts-verify`.
 
-**The ask (keepalive path).** The hourly `claude-account refresh --all` asks for a re-login by itself: when a refresh ends
+**The ask (keepalive path).** The poller's hourly run (what `claude-account refresh --all` does) asks
+for a re-login by itself: when a refresh ends
 `auth-failed` for an account on this machine, or `login/<id>` has a known end of life within 7 days (an unreadable item never
 asks), it runs `claude-relogin <id> --ask --reason …` detached. A login on the mini starts at once: the approval page opens on the MacBook when the MacBook is in use (the gate's `in-use`
 verb says `active`: screen unlocked and input within 5 minutes), else on the mini itself (`--page mini`: the browser runs there and
@@ -419,9 +420,9 @@ The gateway (`127.0.0.1:7794`, `com.jkrumm.agent-workflows-gateway`) holds one A
 | a `me` session shows `IU` quota | session started with `CLAUDE_CONFIG_DIR` unset (resumed without the `jk.claude.config` label) | restart the session through `c --account me` |
 | `quota/<id>` WARN "no usable quota sample" | neither `.claude.json` (only live sessions write `cachedUsageUtilization` now) nor the picker's `~/.cache/claude-accounts/<id>.sample.json` holds the plan's windows | `claude-account refresh --ids <id>`; an account whose sample is complete passes without the field |
 | `usage` shows `auth FAILED` right after a fresh `/login` | the mark only clears on a verdict, a sample or a statusline record | `claude-account refresh --ids <id>` (`auth status` loggedIn=true clears it) |
-| keepalive exits 1, log `no fresh sample and no auth verdict` or `logged in but still without a fresh sample` | neither the endpoint (Keychain locked / 429 / network) nor `claude auth status` answered, or only the verdict did and the stored sample is over 6 h old | `~/Library/Logs/claude-accounts-keepalive.log` says which; a locked Keychain on the mini needs the GUI session unlocked, retry `claude-account refresh --all` |
+| poll log says `no fresh sample and no auth verdict` or `logged in but still without a fresh sample` | neither the endpoint (Keychain locked / 429 / network) nor `claude auth status` answered, or only the verdict did and the stored sample is over 6 h old | `~/Library/Logs/claude-accounts-poll.log` says which; a locked Keychain on the mini needs the GUI session unlocked, retry `claude-account refresh --all` |
 | log `usage endpoint HTTP 401, renewing the access token via claude mcp list` | the idle account's Keychain access token expired (expected after hours idle); the run renews it and retries once | nothing, unless it repeats every hour with `no sample` after it: then the refresh token is dead, check `auth/<id>` and re-login |
-| an account's sample is hours old on the MacBook | keepalive agent not installed there (`launchctl list \| grep claude-accounts`) | `make setup` or `make claude-accounts-keepalive-setup` on that machine |
+| an account's sample is hours old on the MacBook | poller not installed or not running there (`launchctl list \| grep claude-accounts`) | `make setup` or `make claude-accounts-poll-setup` on that machine |
 | `usage` shows `src oauth` samples but old ages for an account | its refresh is failing quietly (429, Keychain) | run `claude-account refresh --ids <id>` and read the stderr line |
 
 ## Attribution (usage-tracker → Argo)

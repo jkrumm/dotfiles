@@ -33,7 +33,7 @@ services:
   - { name: brain-sync, repo: dotfiles, kind: launchd, tier: core, label: com.jkrumm.brain-sync, memory_mib: 50 }
   - { name: brain-web-refresh, repo: dotfiles, kind: launchd, tier: core, label: com.jkrumm.brain-web-refresh, memory_mib: 50 }
   - { name: browser-reap, repo: dotfiles, kind: launchd, tier: core, label: com.jkrumm.browser-reap, memory_mib: 50 }
-  - { name: claude-accounts-keepalive, repo: dotfiles, kind: launchd, tier: core, label: com.jkrumm.claude-accounts-keepalive, memory_mib: 50 }
+  - { name: claude-accounts-poll, repo: dotfiles, kind: launchd, tier: core, label: com.jkrumm.claude-accounts-poll, memory_mib: 80, exception: { keepalive-poll: "owner 2026-12-08: a poller per machine replaces the hourly keepalive" }, note: "the KeepAlive quota poller and login keepalive (claude-account poll --daemon); budget is a placeholder, the first deployed hour re-measures it" }
   - { name: collie, repo: dotfiles, kind: launchd, tier: core, label: com.jkrumm.collie, process_type: interactive, memory_mib: 300 }
   - { name: devhost-health, repo: dotfiles, kind: launchd, tier: core, label: com.jkrumm.devhost-health, memory_mib: 50 }
   - { name: disk-budget, repo: dotfiles, kind: launchd, tier: core, label: com.jkrumm.disk-budget, memory_mib: 100, note: "06:15 daily; du against config/mini/disk-budget.yaml, one factory signal per row over its cap" }
