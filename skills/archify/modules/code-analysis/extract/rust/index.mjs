@@ -140,7 +140,7 @@ export function extract(root, config, { onCapture } = {}) {
   const unresolved = { external: 0, outside: 0, unknown: imports.filter(edge => !edge.resolved).length, opaque: 0 };
   onCapture?.({ coverage: 'source-profile', model: CALL_MODEL, options: { toolchain, cargoVersion, helperHost, cfg, tests: Boolean(rust.tests), crates }, reads: metadata.map(input => [path.join(root, input.file), input.sourceText]) });
   return {
-    schema_version: 1, callModel: CALL_MODEL, repository: { ...describeRepository(root), language: id, adapter: 'rust-syn@2.0.119', adapterRevision: REVISION },
+    schema_version: 1, callModel: CALL_MODEL, repository: { ...describeRepository(root), language: id, adapter: 'rust-syn@3.0.10', adapterRevision: REVISION },
     files: [...selected].map(file => ({ path: file, sourceText: sources[file], loc: lineCount(sources[file]), role: /(?:^|\/)(?:tests|benches)\//.test(file) ? 'test' : classifyRole(file, config.roles) })),
     packageMarkers: metadata.filter(x => x.file.endsWith('Cargo.toml')).map(x => x.file), imports, symbols: [], functions: uniqueFunctions, calls: output.calls, traits, traitImplementations: output.traitImplementations, unresolved,
     ...(output.parse_errors.length ? { parse_errors: output.parse_errors } : {}),
