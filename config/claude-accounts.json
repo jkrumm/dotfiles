@@ -30,6 +30,7 @@
       }
     ],
     "reloginAsk": "bash \"${CLAUDE_ACCOUNTS_RELOGIN:-$HOME/SourceRoot/dotfiles/scripts/claude-relogin.sh}\" {id} --ask --reason {reason}",
+    "push": "bash \"$HOME/SourceRoot/dotfiles/scripts/claude-account-push.sh\" {message}",
     "reloginFix": "claude-relogin {id} --machine {machine}",
     "afterAdd": "make -C \"$HOME/SourceRoot/dotfiles\" claude-accounts-setup"
   },

@@ -2831,11 +2831,12 @@ rd-test:
 	@/bin/bash $(DOTFILES_DIR)/scripts/remote-dev-factory.test.sh
 	@/bin/bash $(DOTFILES_DIR)/scripts/factory-hooks.test.sh
 
-# Hermetic suites for the `claude` function's account marker (stubbed claude / claude-account / hc), the folder-trust sync, the verify suite's login/<id> grading, the heartbeat's login-expiry grading and the claude-relogin scripts.
+# Hermetic suites for the `claude` function's account marker (stubbed claude / claude-account / hc), the folder-trust sync, the verify suite's login/<id> grading, the heartbeat's login-expiry grading, the claude-relogin scripts and the accounts push.
 .PHONY: claude-launcher-test
 claude-launcher-test:
-	@shellcheck -S warning $(DOTFILES_DIR)/scripts/claude-launcher.test.sh $(DOTFILES_DIR)/scripts/claude-pretrust.sh $(DOTFILES_DIR)/scripts/claude-trust-sync.sh $(DOTFILES_DIR)/scripts/claude-trust-sync.test.sh $(DOTFILES_DIR)/scripts/claude-accounts-verify.test.sh $(DOTFILES_DIR)/scripts/claude-relogin.sh $(DOTFILES_DIR)/scripts/claude-login-browser.sh $(DOTFILES_DIR)/scripts/lib/claude-login.sh $(DOTFILES_DIR)/scripts/lib/claude-auth-check.sh $(DOTFILES_DIR)/scripts/claude-relogin.test.sh $(DOTFILES_DIR)/scripts/devhost-login-expiry.test.sh $(DOTFILES_DIR)/scripts/statusline.sh $(DOTFILES_DIR)/scripts/statusline.test.sh
+	@shellcheck -S warning $(DOTFILES_DIR)/scripts/claude-launcher.test.sh $(DOTFILES_DIR)/scripts/claude-pretrust.sh $(DOTFILES_DIR)/scripts/claude-trust-sync.sh $(DOTFILES_DIR)/scripts/claude-trust-sync.test.sh $(DOTFILES_DIR)/scripts/claude-accounts-verify.test.sh $(DOTFILES_DIR)/scripts/claude-relogin.sh $(DOTFILES_DIR)/scripts/claude-login-browser.sh $(DOTFILES_DIR)/scripts/lib/claude-login.sh $(DOTFILES_DIR)/scripts/lib/claude-auth-check.sh $(DOTFILES_DIR)/scripts/claude-relogin.test.sh $(DOTFILES_DIR)/scripts/devhost-login-expiry.test.sh $(DOTFILES_DIR)/scripts/statusline.sh $(DOTFILES_DIR)/scripts/statusline.test.sh $(DOTFILES_DIR)/scripts/claude-account-push.sh $(DOTFILES_DIR)/scripts/claude-account-push.test.sh
 	@/bin/bash $(DOTFILES_DIR)/scripts/claude-launcher.test.sh
+	@/bin/bash $(DOTFILES_DIR)/scripts/claude-account-push.test.sh
 	@/bin/bash $(DOTFILES_DIR)/scripts/claude-trust-sync.test.sh
 	@/bin/bash $(DOTFILES_DIR)/scripts/claude-accounts-verify.test.sh
 	@/bin/bash $(DOTFILES_DIR)/scripts/claude-relogin.test.sh

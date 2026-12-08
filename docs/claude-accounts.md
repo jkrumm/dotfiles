@@ -242,6 +242,12 @@ behind the gate verbs `account-snapshot` / `account-snapshot-core`, and `scripts
 have passed (the chip's "approve in browser" label follows the same key, on either machine), so the chip clears when the
 login lands.
 
+**Push.** The host block's `push` command (`scripts/claude-account-push.sh {message}`) sends one ntfy message (topic
+`factory`, title `Claude accounts`, priority high, cut at 300 characters) to the owner's phone and Macs: the mini posts it,
+the MacBook hands it to the mini over ssh. Its caller is the accounts package (the re-login follow-through and the
+peer-failure alert; a package version that does not read the key ignores it). It fails soft: exit 0 and one line on stderr,
+so a failed push never fails its caller.
+
 **After a Claude Code update.** The heartbeat shows `unverified Claude Code version`. Run `make claude-accounts-verify` (or `make claude-accounts-stamp`, which verifies and then stamps):
 
 1. No FAIL -> `make claude-accounts-stamp` records the version, the WARN clears on the next heartbeat.
