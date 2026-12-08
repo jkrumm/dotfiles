@@ -965,7 +965,8 @@ $(brew_row colima "$COLIMA_START_WRAPPER")
 com.jkrumm.agent-workflows-host|$HOME/Library/LaunchAgents/com.jkrumm.agent-workflows-host.plist
 com.jkrumm.agent-workflows-audio|$HOME/Library/LaunchAgents/com.jkrumm.agent-workflows-audio.plist
 ai.hermes.gateway|$HOME/Library/LaunchAgents/ai.hermes.gateway.plist
-com.jkrumm.collie|$HOME/Library/LaunchAgents/com.jkrumm.collie.plist"
+com.jkrumm.collie|$HOME/Library/LaunchAgents/com.jkrumm.collie.plist
+com.jkrumm.claude-accounts-poll|$HOME/Library/LaunchAgents/com.jkrumm.claude-accounts-poll.plist"
 
 # check_launchd_restarts lives in its own lib so the classification can be
 # driven hermetically (scripts/launchd-restarts.test.sh) — it reads

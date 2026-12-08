@@ -69,3 +69,6 @@ if ! mv "$WORK/claude-account" "$LIVE"; then
 fi
 rm -f "$LIVE.old"
 printf 'claude-account %s (updated)\n' "$ver"
+# The quota poller still runs the replaced file. Not with a test's DIR: that copy is not what the agent runs.
+[ -n "${CLAUDE_ACCOUNT_SYNC_DIR:-}" ] ||
+  bash "$(dirname "$0")/agent-refresh.sh" com.jkrumm.claude-accounts-poll "$LIVE" >&2 || true

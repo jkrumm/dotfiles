@@ -5,6 +5,8 @@
 # Tells the MacBook to pull the live jk-glance and the live claude-account (fixed verbs `herdr-glance-sync` and
 # `claude-account-sync` of scripts/iumac-gate.sh). Always exits 0: an unreachable or asleep MacBook means nothing to do;
 # the next deploy or `make herdr-app-setup` converges. A gate without the second verb answers "refused" and costs nothing.
+# First restarts this machine's quota poller (com.jkrumm.claude-accounts-poll), which still runs the previous release.
+bash "$(dirname "$(realpath "$0")")/agent-refresh.sh" com.jkrumm.claude-accounts-poll "$(realpath "$HOME/.local/bin/claude-account")"
 ssh -o BatchMode=yes -o ConnectTimeout=10 iumac herdr-glance-sync
 ssh -o BatchMode=yes -o ConnectTimeout=10 iumac claude-account-sync
 exit 0

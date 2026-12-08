@@ -72,7 +72,7 @@ ratios: 20x/5x ≈ 3.7× per session and ≈ 2.0× per week (mulletiq regression
 | Machine | `~/.local/bin/claude-account` is a link to | Kept level by |
 |-|-|-|
 | mini | `~/.software-factory/current/packages/accounts/bin/claude-account.ts` (the live release, as `factory` is linked) | the factory's deploy |
-| MacBook (no factory checkout) | `~/.local/share/claude-account/claude-account`, the package's built single file | `scripts/claude-account-sync.sh`: pulls it through the core (`hc exec --on mini cat`), swaps only if it differs and `--version` names the package; runs after every factory deploy (post-deploy hook, gate verb `claude-account-sync`), on `make herdr-app-setup` and on `make claude-account-link` |
+| MacBook (no factory checkout) | `~/.local/share/claude-account/claude-account`, the package's built single file | `scripts/claude-account-sync.sh`: pulls it through the core (`hc exec --on mini cat`), swaps only if it differs and `--version` names the package; runs after every factory deploy (post-deploy hook, gate verb `claude-account-sync`), on `make herdr-app-setup` and on `make claude-account-link`; a swap restarts the poller (§Operate) |
 
 `make claude-account-link` (run by `make setup`, `make claude-accounts-setup` and the MacBook's `dotfiles-sync`) links the CLI
 and links `config/claude-accounts.json` to `~/.config/claude-accounts/registry.json`, the path the package reads first.
@@ -226,8 +226,9 @@ jobrun) runs `claude-account poll --daemon`. An account a statusline fed in the 
 one every 30 min, each wait ±20 %, with the 429 backoff, the auth cooldown and the 5 min claim holding; at start and every
 60 min it does what `refresh --all` does. `make claude-accounts-poll-setup` (part of `make setup`) installs it, retires the
 former hourly `claude-accounts-keepalive` job and restarts a poller older than the `claude-account` it runs; it needs
-`~/.local/bin/claude-account` and fails loudly without it. A release that arrives without a setup run reaches the poller only
-at its next restart. Each machine keeps its own cache, so each polls its own (the peer import tops up an idle account): the
+`~/.local/bin/claude-account` and fails loudly without it. A new release restarts it too: on the mini the factory's
+post-deploy hook, on the MacBook a `claude-account-sync` that swapped the copy. The mini's heartbeat watches it for a
+restart loop. Each machine keeps its own cache, so each polls its own (the peer import tops up an idle account): the
 MacBook's picks route on the MacBook's samples. Log: `~/Library/Logs/claude-accounts-poll.log`. The cadence, what an attempt
 calls and when it asks for a re-login: the package docs.
 
