@@ -581,7 +581,7 @@ if [[ "$machine" != "$here" ]]; then
   if [[ "$host" == iumac ]]; then
     step ssh -o BatchMode=yes -o ConnectTimeout=8 "$host" "relogin $id$vis_arg"
   else
-    step ssh -o BatchMode=yes -o ConnectTimeout=8 "$host" "$REMOTE_PATH; $REMOTE_SCRIPT $id --machine $machine$vis_arg"
+    step ssh -o BatchMode=yes -o ConnectTimeout=8 "$host" "$REMOTE_PATH; $REMOTE_SCRIPT $id --machine $machine --page $page$vis_arg"
   fi
   exit $?
 fi

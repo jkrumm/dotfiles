@@ -304,6 +304,7 @@ claude-relogin me --dry-run    # print exactly what would run, run nothing
    127.0.0.1 only and kept open next to the CLI's paste prompt: checked 2026-11-22). The helper opens it in the browser signed
    in to that account, registry field `loginBrowser` (`iu` Google Chrome, `me` Helium; no field = the system default, and it
    says so). On the MacBook that is `open -a <app> <url>`: the callback lands on that machine's CLI, nothing to paste.
+   A mini login whose page is on the mini (`--page mini`, the MacBook was not in use at the ask) opens the page locally with no forward, and its callback lands on the mini's loopback.
    **On the mini the MacBook forwards the callback port.** The helper calls the gate verb `login-forward` (`ssh iumac
    login-forward`, stdin: app, port, the ORIGINAL URL). The MacBook refuses unless the URL is https, the port is 1024-65535
    and the one in the URL's loopback `redirect_uri`, and nothing listens on it there; then it runs `ssh -N -L
