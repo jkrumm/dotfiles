@@ -9,9 +9,9 @@ One SQLCipher-encrypted file, reached through `fin`. The CLI does deterministic 
 
 ## Unlock
 
-On the MacBook, the first call per few minutes triggers Touch ID through 1Password. Batch questions into one `fin sql` call. On the mini, commands reach the vault while the owner has unlocked it in Argo; the idle lock still applies. If the vault is locked, ask the owner to unlock it; do not work around it. `fin doc add` paths must exist on the mini.
+There is no unlock step and no idle lock: `fin serve` on the mini opens the vault at start and keeps it open. The MacBook forwards to it, and agents on the mini reach it through `fin serve`. Batch questions into one `fin sql` call. The only 1Password prompts are `fin sync ing`, `fin ing read` and credentials import, which run from the MacBook. A "vault is locked" error means the key read at start failed or someone locked it: read `~/Library/Logs/finances.out.log` and restart `com.jkrumm.finances`. `fin doc add` paths must exist on the mini.
 
-Only the MacBook runs `fin sync ing`, `fin ing read`, credentials import, init, restore and document retrieval. The mini service syncs ING on unlock. Remote mode on the MacBook uses the mini's vault over SSH; file paths remain local and are copied.
+Only the MacBook runs `fin sync ing`, `fin ing read`, credentials import, init, restore and document retrieval. The mini service syncs ING. Remote mode on the MacBook uses the mini's vault over SSH; file paths remain local and are copied.
 
 ## Commands
 
@@ -19,7 +19,7 @@ Only the MacBook runs `fin sync ing`, `fin ing read`, credentials import, init, 
 |-|-|
 | `fin status --json` | Health, counts and latest bookings |
 | `fin doc add <file> --kind <k> --year N --issuer <i>` | Store a document, deduplicating by hash and extracting text |
-| `fin doc inbox [<dir>] [--dry-run] [--no-split] [--json]` | Split, classify and file scans on the share with a brain index note; doubtful items go to review. Needs no unlock |
+| `fin doc inbox [<dir>] [--dry-run] [--no-split] [--json]` | Split, classify and file scans on the share with a brain index note; doubtful items go to review |
 | `fin doc inbox fix <share-path>` | Correct a filed document; decisions teach issuer lookup |
 | `fin doc list --year N --json` | Find vault documents |
 | `fin doc text <id>` | Read extracted text; for inbox-filed documents read the `.txt` beside the share file |
@@ -62,7 +62,7 @@ fin sql "SELECT counterparty, count(*) n, sum(amount_cents)/100.0 eur FROM trans
 
 ## Filing documents
 
-Find a filed scan without unlocking through the brain's `Areas/Documents/` index and the `.txt` beside the original on the share. File batches with `fin doc inbox`. For a file handed over directly:
+Find a filed scan through the brain's `Areas/Documents/` index and the `.txt` beside the original on the share. File batches with `fin doc inbox`. For a file handed over directly:
 
 1. Add it with kind, year and issuer.
 2. Copy it to the HomeLab `Dokumente` share: `Steuer/<year>/` for tax, `Firma/<year>/` for business costs, or `Finanzen/<Bank>/<year>/` for statements (year of the period covered). Name it `<YYYY-MM-DD> <Issuer> <What>.<ext>` using the document date.
