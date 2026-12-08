@@ -2,7 +2,8 @@
 # One row per report: <name><TAB><command>. The command is one fixed read-only shell line run with `bash -c`, stderr merged
 # into stdout, 60 s, 64 KB; the verb always exits 0 once it ran and ends the output with `[exit N]`. A row needs no secret, no write
 # and no network beyond what the command itself does. The factory mirrors the names in apps/server/src/domains/errands/triage.ts (software-factory)
-# (MACBOOK_REPORTS): add a row in both. A row reaches the MacBook with the next `dotfiles-sync`.
+# (MACBOOK_REPORTS) for the reports an Errand's check names: add such a row in both. A row reaches the MacBook with the next `dotfiles-sync`.
 smb-mounts	mount | grep smbfs
 ntfy-mac-update-check	ntfy-mac update --check
 iumac-gate-log	tail -n 50 ~/Library/Logs/iumac-gate.log
+macwhisper-schema	d=$(mktemp -d) && trap 'rm -rf "$d"' EXIT && sqlite3 -readonly "$HOME/Library/Application Support/MacWhisper/Database/main.sqlite" ".backup '$d/main.sqlite'" && sqlite3 "$d/main.sqlite" .schema | head -c 60000

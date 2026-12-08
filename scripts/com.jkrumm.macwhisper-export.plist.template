@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.jkrumm.macwhisper-export</string>
+  <!-- Nightly export of MacWhisper's recorded meetings on the MacBook into the vault's Records/Meetings, one commit per
+       run. A MacBook that does not answer is one "skipped" line, exit 0: the next run takes the backlog. -->
+  <key>ProgramArguments</key>
+  <array>
+    <string>__HOME__/.local/bin/jobrun</string>
+    <string>com.jkrumm.macwhisper-export</string>
+    <string>--owner</string><string>dotfiles</string>
+    <string>--every</string><string>86400</string>
+    <string>--timeout</string><string>1800</string>
+    <string>--lock</string><string>macwhisper-export</string>
+    <string>--</string>
+    <string>__HOME__/.bun/bin/bun</string>
+    <string>__DOTFILES_DIR__/scripts/macwhisper-export.ts</string>
+  </array>
+  <!-- jobrun is a bun script; the export needs macbook-file and agw (~/.local/bin), git and node (the vault's lint). -->
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>__HOME__/.local/bin:__HOME__/.bun/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <!-- 21:00: an hour at which the MacBook is more likely awake than in the small hours. -->
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key><integer>21</integer>
+    <key>Minute</key><integer>0</integer>
+  </dict>
+  <key>RunAtLoad</key><false/>
+  <key>ProcessType</key><string>Background</string>
+  <key>StandardOutPath</key><string>__HOME__/Library/Logs/macwhisper-export.log</string>
+  <key>StandardErrorPath</key><string>__HOME__/Library/Logs/macwhisper-export.log</string>
+</dict>
+</plist>

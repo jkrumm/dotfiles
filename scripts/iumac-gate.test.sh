@@ -222,6 +222,7 @@ names="$(awk -F'\t' '!/^#/ && NF { print $1 }' "$REAL" | tr '\n' ' ')"
 assert_contains "shipped table: smb-mounts" "smb-mounts " "$names"
 assert_contains "shipped table: ntfy-mac-update-check" "ntfy-mac-update-check " "$names"
 assert_contains "shipped table: iumac-gate-log" "iumac-gate-log " "$names"
+assert_contains "shipped table: macwhisper-schema" "macwhisper-schema " "$names"
 bad_rows="$(awk -F'\t' '!/^#/ && NF && ($1 !~ /^[a-z0-9][a-z0-9-]*$/ || $2 == "") { print $1 }' "$REAL")"
 assert_eq "shipped table: every row is a valid name and a command" "" "$bad_rows"
 

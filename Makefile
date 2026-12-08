@@ -166,6 +166,7 @@ setup:
 	@$(MAKE) --no-print-directory vps-steps-trim-setup
 	@$(MAKE) --no-print-directory ext-mirror-setup
 	@$(MAKE) --no-print-directory hl-manifest-setup
+	@$(MAKE) --no-print-directory macwhisper-export-setup
 	@$(MAKE) --no-print-directory shared-chrome-setup
 	@$(MAKE) --no-print-directory smb-keepalive-setup
 	@$(MAKE) --no-print-directory fseventsd-watch-setup
@@ -3686,6 +3687,24 @@ hl-manifest-test: ## Hermetic suite for hl manifest and find (stub rclone and se
 	@/bin/bash $(DOTFILES_DIR)/scripts/hl-manifest.test.sh
 CHECK_SERIAL += hl-manifest-test
 
+# MacWhisper's recorded meetings on the MacBook into the vault's Records/Meetings (scripts/macwhisper-export.ts). Dev host
+# only: it holds the vault port and the door to the MacBook. Its suite runs with jobs-test (bun test scripts/).
+.PHONY: macwhisper-export-setup macwhisper-export-teardown macwhisper-export-run
+macwhisper-export-setup:
+	@BACKEND=$$(tr -d '[:space:]' < "$(HOME)/.config/secrets/backend" 2>/dev/null || echo ""); \
+	if [ "$$BACKEND" != "cache" ]; then \
+		echo "    · not the dev host (backend=$${BACKEND:-unset}) — macwhisper-export skipped"; exit 0; fi; \
+	mkdir -p "$(LAUNCHAGENTS)" "$(HOME)/Library/Logs"; \
+	$(MAKE) --no-print-directory _render-plists PLISTS="com.jkrumm.macwhisper-export" PLIST_DIR="$(DOTFILES_DIR)/scripts" || exit 1; \
+	echo "    ↳ daily at 21:00 → MacWhisper meetings into the vault's Records/Meetings; log: ~/Library/Logs/macwhisper-export.log"
+macwhisper-export-teardown:
+	@PLIST="$(LAUNCHAGENTS)/com.jkrumm.macwhisper-export.plist"; \
+	launchctl unload "$$PLIST" 2>/dev/null || true; \
+	rm -f "$$PLIST" "$(JOBRUN_STATE_DIR)/com.jkrumm.macwhisper-export.json"; \
+	echo "  ✓ macwhisper-export torn down (unloaded, plist and jobrun state removed; the notes stay)"
+macwhisper-export-run: ## Export MacWhisper's meetings once now (the nightly job's own command, foreground)
+	@bun $(DOTFILES_DIR)/scripts/macwhisper-export.ts
+
 # The shared headless Chrome for UI checks (scripts/shared-chrome.ts): one Chrome, DevTools on 127.0.0.1:9223,
 # its own profile, one isolated context per agent. The job is loaded but not running; `shared-chrome ensure`
 # starts it and its supervisor stops it when no context is left. Any machine. Log: ~/Library/Logs/shared-chrome.log.
@@ -4572,6 +4591,7 @@ help:
 	@echo "  make steps-host-check          MacBook: Spotlight off for ~/.factory-steps, the steps VM's disk, the folder's size (read-only)"
 	@echo "  make ext-mirror-setup           Load the 05:00 mirror of the HomeLab onto the external volume (mini; -run, -status, -test, -teardown)"
 	@echo "  make hl-manifest-setup          Load the daily 05:30 HomeLab file manifest for hl find (mini; -run, -test, -teardown)"
+	@echo "  make macwhisper-export-setup    Load the 21:00 export of MacWhisper meetings into the vault (mini; -run, -teardown)"
 	@echo "  make disk-sweep-run             Run the sweep once now (deletes; every step, docker included)"
 	@echo "  make disk-sweep-teardown        Unload + remove the disk-sweep agent"
 	@echo "  make disk-budget-setup          Load the daily 06:15 disk budget check (du against config/mini/disk-budget.yaml, one signal per row over cap)"
