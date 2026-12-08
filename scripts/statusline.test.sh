@@ -31,10 +31,13 @@ NOW=$(date +%s)
 acct() {
   jq -nc --arg plan "$1" --argjson f "$2" --argjson w "$3" --argjson age "$4" --argjson auth "$5" --argjson en "$6" \
     --argjson wr "${7:-$((NOW + 302400))}" --argjson now "$NOW" '
-    {plan: (if $plan == "null" then null else $plan end),
-     five_hour: {utilization: $f, resets_at_epoch: ($now + 3600), age_s: $age, value: $f, value_resets_at_epoch: ($now + 3600)},
-     seven_day: {utilization: $w, resets_at_epoch: $wr, age_s: $age, value: $w, value_resets_at_epoch: $wr},
-     sampled_at: ($now - $age), source: "statusline", enabled: $en, auth_ok: $auth, exhausted_until: null}'
+    (if $age <= 600 then "fresh" elif $age <= 1800 then "aging" else "stale" end) as $fr
+    | (if $fr == "stale" then null else $f end) as $fu
+    | (if $fr == "stale" then null else $w end) as $wu
+    | {plan: (if $plan == "null" then null else $plan end),
+       five_hour: {utilization: $fu, resets_at_epoch: ($now + 3600), age_s: $age, value: $f, value_resets_at_epoch: ($now + 3600)},
+       seven_day: {utilization: $wu, resets_at_epoch: $wr, age_s: $age, value: $w, value_resets_at_epoch: $wr},
+       sampled_at: ($now - $age), freshness: $fr, source: "statusline", enabled: $en, auth_ok: $auth, exhausted_until: null}'
 }
 # accounts_file <iu json> <me json>
 accounts_file() {
@@ -46,7 +49,7 @@ render() {
   local own=${OWN:-iu} badge=${BADGE-IU}
   printf '%s %s\n' "$own" "$badge" > "$SLD/account_v2_default"
   echo "$NOW" > "$SLD/usage_push_default.stamp"
-  echo "$NOW" > "$SLD/usage_accounts.stamp"
+  echo "${ACC_STAMP:-$NOW}" > "$SLD/usage_accounts.stamp"
   jq -nc --arg model "${MODEL:-Opus 5.5}" --argjson wk "${WK:-17}" --argjson f "${FIVE:-43}" --argjson wr "$((NOW + 302400))" --argjson now "$NOW" '
     {model: {display_name: $model}, workspace: {current_dir: "/tmp"},
      rate_limits: {five_hour: {used_percentage: $f, resets_at: ($now + 5430)}, seven_day: {used_percentage: $wk, resets_at: $wr}}}' |
@@ -103,6 +106,16 @@ accounts_file "$FRESH_IU" "$(acct max5x 21 19 30 false true)"
 raw=$(line1); out=$(plain <<<"$raw")
 assert_contains "login failed: grey with a marker" "me 21/19 ✗login" "$out"
 assert_contains "login failed is grey" $'\033[90mme 21/19' "$raw"
+accounts_file "$FRESH_IU" "$(acct max5x 21 19 1900 true true)"
+raw=$(line1)
+assert_contains "1900 s old sample (over 30 min) is grey" $'\033[90mme 21/19' "$raw"
+accounts_file "$FRESH_IU" "$(acct max5x 21 19 1700 true true)"
+raw=$(line1)
+assert_contains "1700 s old sample (under 30 min) is coloured" $'me \033[32m21' "$raw"
+assert_lacks "1700 s old sample is not grey" $'\033[90mme' "$raw"
+accounts_file "$FRESH_IU" "$(acct max5x 21 19 30 true true | jq -c '.five_hour.utilization = null')"
+raw=$(line1)
+assert_contains "a 5 h sample over 30 min old greys its own figure only" $'me \033[90m21\033[39m/\033[32m19' "$raw"
 accounts_file "$FRESH_IU" "$(acct max5x null null 30 true true)"
 out=$(line1 | plain)
 assert_lacks "no figures at all: that account is omitted" "me " "$out"
@@ -166,16 +179,41 @@ assert_lacks "malformed badge: not rendered" "033" "$out"
 out=$(OWN='bad id' line1 | plain)
 assert_lacks "malformed own id: not rendered" "bad id" "$out"
 
-echo "CLAUDE_SL_DIR seam: no real refresher is spawned"
+echo "expired stamp: the background step runs claude-account (never uv) and rewrites usage_accounts.json"
+mkdir -p "$TMP/home/.local/bin" "$TMP/stub"
+jq -nc --argjson now "$NOW" '{default_account: "iu", accounts: [
+  {id: "iu", plan: "max", enabled: true, five_hour: 43, seven_day: 17, five_hour_resets_at: ($now + 5430), seven_day_resets_at: ($now + 302400), age_s: 30, five_hour_age_s: 30, seven_day_age_s: 30, source: "statusline", auth_ok: true, exhausted_until: null},
+  {id: "me", plan: "max", enabled: true, five_hour: 33, seven_day: 19, five_hour_resets_at: ($now + 3600), seven_day_resets_at: ($now + 302400), age_s: 30, five_hour_age_s: 30, seven_day_age_s: 30, source: "statusline", auth_ok: true, exhausted_until: null}]}' > "$TMP/home/.local/bin/usage.json"
+jq -nc '{accounts: [{id: "me", mode: {kind: "drain", for: null, until_at: null, expired: false}, forecast: null}]}' > "$TMP/home/.local/bin/status.json"
+cat > "$TMP/home/.local/bin/claude-account" <<'STUB'
+#!/bin/sh
+case "$1 $2" in
+  "usage --json") cat "$(dirname "$0")/usage.json" ;;
+  "status --json") cat "$(dirname "$0")/status.json" ;;
+  *) exit 2 ;;
+esac
+STUB
+chmod +x "$TMP/home/.local/bin/claude-account"
+printf '#!/bin/sh\n: > "%s"\n' "$TMP/uv.ran" > "$TMP/stub/uv"; chmod +x "$TMP/stub/uv"
 accounts_file "$FRESH_IU" "$FRESH_ME"
-# the real refresher would be `uv run $HOME/.claude/fetch_usage.py --accounts`: a script there that leaves a marker proves a spawn
-mkdir -p "$TMP/home/.claude"
-printf 'import sys\nopen(sys.argv[0] + ".ran", "w").close()\n' > "$TMP/home/.claude/fetch_usage.py"
-render >/dev/null; echo 0 > "$SLD/usage_accounts.stamp"   # an expired stamp would trigger the refresh
-jq -nc --argjson now "$NOW" '{model: {display_name: "x"}, workspace: {current_dir: "/tmp"}, rate_limits: {five_hour: {used_percentage: 1, resets_at: ($now + 600)}, seven_day: {used_percentage: 1, resets_at: ($now + 600000)}}}' |
-  env -i HOME="$TMP/home" PATH="$PATH" CLAUDE_SL_DIR="$SLD" /bin/bash "$SL" >/dev/null
-sleep 3
-[[ -e "$TMP/home/.claude/fetch_usage.py.ran" ]] && bad "refresher spawned despite CLAUDE_SL_DIR" || ok "expired stamp + seam: refresher not spawned"
+ACC_STAMP=0 render "PATH=$TMP/stub:$PATH" >/dev/null
+for _ in $(seq 1 50); do jq -e '.accounts.me.five_hour.value == 33' "$SLD/usage_accounts.json" >/dev/null 2>&1 && break; sleep 0.1; done
+jq -e '.accounts.me.five_hour.utilization == 33 and .accounts.me.freshness == "fresh" and .accounts.me.mode.kind == "drain" and .accounts.iu.five_hour.utilization == 43' "$SLD/usage_accounts.json" >/dev/null 2>&1 \
+  && ok "expired stamp: usage_accounts.json rewritten (fresh rows, mode merged from status)" || bad "refresh did not rewrite usage_accounts.json" "$(cat "$SLD/usage_accounts.json" 2>/dev/null)"
+[[ ! -e "$TMP/uv.ran" ]] && ok "no uv invoked" || bad "uv was invoked by the render"
+
+render_bare() { # the pre-first-response stdin: no rate_limits
+  printf '%s %s\n' "${OWN:-iu}" "${BADGE-IU}" > "$SLD/account_v2_default"
+  echo "$NOW" > "$SLD/usage_push_default.stamp"
+  echo "$NOW" > "$SLD/usage_accounts.stamp"
+  jq -nc '{model: {display_name: "Opus 5.5"}, workspace: {current_dir: "/tmp"}}' |
+    env -i HOME="$TMP/home" PATH="$PATH" CLAUDE_SL_DIR="$SLD" /bin/bash "$SL"
+}
+echo "pre-first-response fallback: the own row is read, a rejected login is named"
+accounts_file "$(acct max5x 21 19 30 true true)" "$FRESH_ME"
+assert_contains "fallback shows the own row's figures" "iu 21/19" "$(render_bare | plain)"
+accounts_file "$(acct max5x 21 19 30 false true)" "$FRESH_ME"
+assert_contains "rejected own login: fallback warns" "⚠ claude.ai login" "$(render_bare | plain)"
 
 echo "width: the 5h reset countdown is kept only while line 1 fits 130 columns"
 accounts_file "$FRESH_IU" "$FRESH_ME"

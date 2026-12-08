@@ -33,7 +33,7 @@ dotfiles | * master
   `usage/summary.ts`; only with more than one account). Numbers are coloured by the context
   thresholds (green < 50, yellow < 75, red). The session's own account is **bold** and shows
   the live `rate_limits` numbers from stdin; the others come from `usage_accounts.json` and go
-  grey when their sample is over 1 h old, plus `✗login` when their login failed (omitted
+  grey when their sample is over 30 min old (a window whose own sample is that old greys its figure alone), plus `✗login` when their login failed (omitted
   without figures). A single account shows `<id> 5h/wk` and no `∑`. The own 5h reset countdown
   ` ↺90m` follows the own entry only while line 1 stays within 130 visible columns (typical
   line: about 105 with it). `⚠ claude.ai login` (fallback fetch failed) stays as its own segment.
@@ -45,13 +45,9 @@ dotfiles | * master
 
 ### Accounts segment (files only)
 
-The render reads `usage_accounts.json` for the other accounts and the pool, and never spawns `claude-account`/bun or the network.
-`fetch_usage.py --accounts` rewrites it in the background, at most once a minute
-(`usage_accounts.stamp`), from `claude-account usage --json`: per account `plan`, and per
-window the fresh `utilization` plus the last known `value`/`value_resets_at_epoch` and
-`age_s`, and per account `mode` (`kind`, `for`, `until_at`, `expired`) and `forecast` (`weekly_at_reset`, `full_at`, `waste_percent`) from `claude-account status --json` (absent when that read fails; the mark above comes from `mode`). A window whose reset has passed counts as 0; a missing or unreadable file means no
-extras, no error. `CLAUDE_SL_DIR` relocates the render caches (test seam,
-`scripts/statusline.test.sh`, run by `make claude-launcher-test`).
+The render reads `usage_accounts.json` for the other accounts and the pool, and never spawns `claude-account` or touches the network. On Max, a background step in `scripts/statusline.sh` (`_refresh_accounts`) rewrites that file at most once a minute (`usage_accounts.stamp`), from `claude-account usage --json` and `claude-account status --json`, each bounded to 20 s and replaced atomically; a failed read keeps the last good file.
+
+Per account: `plan`, `freshness` (`fresh` up to 10 min, `aging` up to 30 min, `stale` beyond, `none` without a sample), `sampled_at`, `auth_ok`, `enabled`, and per window `value` (the last known figure), `value_resets_at_epoch` and `age_s`. `utilization` is the figure only while that window's own sample is at most 30 min old, otherwise null. Per account `mode` and `forecast` come from `status --json` (absent when that read fails; the mark above comes from `mode`). A window whose reset has passed counts as 0; a missing or unreadable file means no extras, no error. `CLAUDE_SL_DIR` relocates the render caches (test seam, `scripts/statusline.test.sh`, run by `make claude-launcher-test`).
 
 ## Context Color Coding
 
@@ -75,14 +71,9 @@ per-account sample (`claude-account record`, account = registry id resolved from
 (`docs/claude-accounts.md`). An `IU`/`ME` badge after the auth mode shows only when
 more than one account is enabled.
 
-**Fallback until then: `fetch_usage.py`**, an adapter over `claude-account` that never calls Anthropic itself
-(the API path retired 2026-10-31). It writes the default account's sample from `claude-account usage --json` to
-`/tmp/claude_sl/usage_api.json` (`source: claude-accounts`, empty `limits`/`extra_usage`), and all accounts to
-`/tmp/claude_sl/usage_accounts.json`. When the default sample is stale (> 5 min) it asks the owner,
-`claude-account refresh --ids <default>` (its rate-limit budget and claim apply), and reads again. Still stale:
-the old file is kept, or `{"error": …}` is written when claude-account reports the login rejected, so the line shows
-`⚠ claude.ai login`. Run via `uv run`, 5-min respawn gate, background via `disown`; it also reports through
-`agw quota-report`. Never spawned on the IU lane.
+**Fallback until then: the own row of `usage_accounts.json`.** Before the first API response the session reads its own row: `auth_ok: false` shows `⚠ claude.ai login`, and `utilization` gives the figures (none while the window's sample is over 30 min old or missing). An unresolved session reads the default account's row. No separate script, no `uv`, no spawn in the render: the refresh above fills the file, on every Max render once its stamp is over 60 s old.
+
+`scripts/fetch_usage.py` is no longer run by the statusline. The notes below describe the file it still writes for Tinycast, until its deletion row.
 
 - The usage endpoint is **rate-limited** (per-token 429s within a few requests/min), which is why only
   `claude-account refresh` calls it, under its budget and claim; this adapter never does.

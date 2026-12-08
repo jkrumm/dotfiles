@@ -194,12 +194,9 @@ fi
 
 # ── Subscription usage ─────────────────────────────────────────────────────────
 # Primary: stdin `rate_limits` (Max only, present from the first API response on).
-# Fallback until then: fetch_usage.py (Keychain OAuth → api.anthropic.com/api/oauth/
-# usage), cached 5 min, refreshed in the background — so it only ever spawns at
-# session start, and never on the IU lane, which has no subscription windows.
-_USAGE_CACHE="$_SL_DIR/usage_api.json"
-_USAGE_ACCOUNTS="$_SL_DIR/usage_accounts.json"   # every account, written by the same fetch_usage.py run
-_FETCH_SCRIPT="$HOME/.claude/fetch_usage.py"
+# Fallback until then: the session's own row of usage_accounts.json (refreshed below). A window whose sample is
+# over 30 min old, or missing, shows no figure. Never on the IU lane, which has no subscription windows.
+_USAGE_ACCOUNTS="$_SL_DIR/usage_accounts.json"   # every account, rewritten below from claude-account
 _now_s=$(date +%s)
 
 _5h_pct="$rl_5h"
@@ -207,36 +204,70 @@ _5h_reset="$rl_5h_reset"
 _wk_pct="$rl_wk"
 login_warn=""
 
-if [ -z "$_5h_pct" ] && [ "$auth_mode" = "MAX" ]; then
-  _fetched_at=0
-  [ -f "$_USAGE_CACHE" ] && _fetched_at=$(jq -r '.fetched_at // 0' "$_USAGE_CACHE" 2>/dev/null)
-  if [ $(( _now_s - ${_fetched_at:-0} )) -gt 300 ]; then
-    ( /opt/homebrew/bin/uv run "$_FETCH_SCRIPT" >/dev/null 2>&1 ) &
-    disown 2>/dev/null
+if [ -z "$_5h_pct" ] && [ "$auth_mode" = "MAX" ] && [ -f "$_USAGE_ACCOUNTS" ]; then
+  # A resolved session reads its own row; an unresolved one reads the default account's row.
+  if [ -n "$account_id" ] && [ "$account_id" != "?" ]; then _fb_key="$account_id"
+  else _fb_key=$(jq -r '.default_account // ""' "$_USAGE_ACCOUNTS" 2>/dev/null); fi
+  IFS=$'\x1f' read -r _5h_pct _5h_reset _wk_pct _fb_ok < <(jq -r --arg a "$_fb_key" '.accounts[$a] // {} | [
+    (.five_hour.utilization // "" | if . == "" then . else round end),
+    .five_hour.resets_at_epoch // "",
+    (.seven_day.utilization // "" | if . == "" then . else round end),
+    (if .auth_ok == false then "0" else "1" end)
+  ] | map(tostring) | join("\u001f")' "$_USAGE_ACCOUNTS" 2>/dev/null)
+  if [ "$_fb_ok" = "0" ]; then login_warn="\033[33m⚠ claude.ai login${reset}"; fi
+fi
+
+# Accounts refresh: a background step, at most once a minute on Max (usage_accounts.stamp), so the render itself
+# spawns nothing. Each claude-account read is bounded to 20 s; the file is replaced atomically, so a failed read
+# keeps the last good one. _USAGE_JQ shapes the two reads into the file the render and the fallback read.
+_USAGE_JQ='
+def fresh($age): if $age == null then "none" elif $age <= 600 then "fresh" elif $age <= 1800 then "aging" else "stale" end;
+def window($r; $k):
+  fresh($r[$k + "_age_s"]) as $f
+  | (if $f == "stale" or $f == "none" then null else $r[$k] end) as $u
+  | {utilization: $u, resets_at_epoch: (if $u == null then null else $r[$k + "_resets_at"] end),
+     age_s: $r[$k + "_age_s"], value: $r[$k], value_resets_at_epoch: $r[$k + "_resets_at"]};
+(($s.accounts // []) | map({key: .id, value: {
+    mode: {kind: .mode.kind, for: .mode.for, until_at: .mode.until_at, expired: (.mode.expired // false)},
+    forecast: (if .forecast then {weekly_at_reset: .forecast.weekly_at_reset, full_at: .forecast.full_at, waste_percent: .forecast.waste_percent} else null end)}})
+  | from_entries) as $st
+| {default_account: $u.default_account,
+   accounts: ($u.accounts | map({key: .id, value: ({
+       plan: .plan, five_hour: window(.; "five_hour"), seven_day: window(.; "seven_day"),
+       sampled_at: (if .age_s == null then null else $now - .age_s end),
+       freshness: fresh(.age_s), source: .source, enabled: .enabled, auth_ok: .auth_ok,
+       exhausted_until: .exhausted_until} + ($st[.id] // {}))}) | from_entries),
+   fetched_at: $now}'
+_refresh_accounts() {
+  local ca usage status tmp bound=()
+  ca="$HOME/.local/bin/claude-account"
+  [ -x "$ca" ] || ca=$(command -v claude-account 2>/dev/null)
+  [ -x "$ca" ] || return 0
+  if command -v timeout >/dev/null 2>&1; then bound=(timeout 20)
+  elif command -v gtimeout >/dev/null 2>&1; then bound=(gtimeout 20)
+  else bound=(perl -e 'alarm 20; exec @ARGV'); fi
+  usage=$("${bound[@]}" "$ca" usage --json 2>/dev/null) || return 0
+  status=$("${bound[@]}" "$ca" status --json 2>/dev/null)
+  jq -e . <<<"$status" >/dev/null 2>&1 || status='{"accounts":[]}'
+  mkdir -p "$_SL_DIR" 2>/dev/null || return 0
+  tmp=$(mktemp "$_SL_DIR/.usage_accounts.XXXXXX") || return 0
+  if jq -nc --argjson now "$(date +%s)" --argjson u "$usage" --argjson s "$status" "$_USAGE_JQ" > "$tmp" 2>/dev/null; then
+    mv "$tmp" "$_USAGE_ACCOUNTS"
+  else
+    rm -f "$tmp"
   fi
-  # usage_api.json (numbers and its login error) only ever covers the default account: a non-default session reads
-  # its own row from usage_accounts.json or shows nothing.
-  if [ -n "$account_id" ] && [ "$account_id" != "?" ] && [ -f "$_USAGE_ACCOUNTS" ] \
-    && [ "$(jq -r '.default_account // ""' "$_USAGE_ACCOUNTS" 2>/dev/null)" != "$account_id" ]; then
-    IFS=$'\x1f' read -r _5h_pct _5h_reset _wk_pct < <(jq -r --arg a "$account_id" '.accounts[$a] // {} | [
-      (.five_hour.utilization // "" | if . == "" then . else round end),
-      .five_hour.resets_at_epoch // "",
-      (.seven_day.utilization // "" | if . == "" then . else round end)
-    ] | map(tostring) | join("\u001f")' "$_USAGE_ACCOUNTS" 2>/dev/null)
-  elif [ -f "$_USAGE_CACHE" ] && jq -e '.error != null' "$_USAGE_CACHE" >/dev/null 2>&1; then
-    login_warn="\033[33m⚠ claude.ai login${reset}"
-  elif [ -f "$_USAGE_CACHE" ]; then
-    IFS=$'\x1f' read -r _5h_pct _5h_reset _wk_pct < <(jq -r '[
-      (.five_hour.utilization // "" | if . == "" then . else round end),
-      .five_hour.resets_at_epoch // "",
-      (.seven_day.utilization // "" | if . == "" then . else round end)
-    ] | map(tostring) | join("\u001f")' "$_USAGE_CACHE" 2>/dev/null)
+}
+if [ "$auth_mode" = "MAX" ]; then
+  _acc_at=$(cat "$_SL_DIR/usage_accounts.stamp" 2>/dev/null)
+  if [ $(( _now_s - ${_acc_at:-0} )) -gt 60 ]; then
+    mkdir -p "$_SL_DIR" && echo "$_now_s" > "$_SL_DIR/usage_accounts.stamp"
+    ( _refresh_accounts ) >/dev/null 2>&1 &
+    disown 2>/dev/null
   fi
 fi
 
-# Stdin figures also feed the host's quota view (`agw quota-report`, the same figures
-# fetch_usage.py reports) — throttled to once a minute, fire-and-forget. ~65 ms per call
-# against ~1.5 ms for a raw curl; both are backgrounded, and the CLI owns the host URL, secret
+# Stdin figures also feed the host's quota view (`agw quota-report`) — throttled to once a minute, fire-and-forget.
+# ~65 ms per call against ~1.5 ms for a raw curl; both are backgrounded, and the CLI owns the host URL, secret
 # and field names. Absent `agw` (the MacBook) or an absent host: silent no-op.
 # A plan without a 5 h window (Ultra) sends a weekly-only rate_limits: the feed still fires for it, `record` gets the
 # weekly figures alone and `quota-report` (which requires a 5 h figure) is skipped.
@@ -281,8 +312,8 @@ fi
 # One final segment: every enabled account as `<id> <5h>/<wk>` in registry order, then `∑<pool>%` (plan-weighted
 # weekly use, the formula of Tinycast's usage/summary.ts: weight = plan multiple, all 1 when one is unknown).
 # The own account uses the session's live numbers (stdin, or the pre-first-response fallback) and is bold; the
-# others come from usage_accounts.json (fetch_usage.py, from `claude-account usage --json`), grey when the sample is
-# over 1 h old or the login failed (✗login). No pool for a single account. Nothing here spawns claude-account/bun
+# others come from usage_accounts.json (the background refresh above), grey when the sample is
+# over 30 min old or the login failed (✗login). No pool for a single account. Nothing here spawns claude-account
 # or touches the network; a missing/unreadable file leaves just the own entry, no error.
 _pct_color() {   # sets _pc from a 0-100 figure: green < 50, yellow < 75, red
   if [ "$1" -lt 50 ]; then _pc="\033[32m"; elif [ "$1" -lt 75 ]; then _pc="\033[33m"; else _pc="\033[31m"; fi
@@ -290,16 +321,17 @@ _pct_color() {   # sets _pc from a 0-100 figure: green < 50, yellow < 75, red
 _num() {         # sets _n: a coloured figure ("\033[39m" resets only the colour, so the bold of the own entry survives)
   if [ -n "$1" ]; then _pct_color "$1"; _n="${_pc}$1\033[39m"; else _n="-"; fi
 }
-# $1 id ("" = unknown) $2 5h $3 wk $4 stale(1) $5 login failed(1) $6 own(1) $7 mode mark: sets _seg
+# $1 id ("" = unknown) $2 5h $3 wk $4 stale(1) $5 login failed(1) $6 own(1) $7 mode mark $8 5h sample stale(1) $9 wk sample stale(1): sets _seg
 _account_entry() {
-  local label="${1:+$1$7 }" body
+  local label="${1:+$1$7 }" body n5 nw
   if [ "$4" = "1" ] || [ "$5" = "1" ]; then
     body="\033[90m${label}${2:--}/${3:--}"
     [ "$5" = "1" ] && body="${body} ✗login"
     body="${body}\033[39m"
   else
-    _num "$2"; local n5="$_n"; _num "$3"
-    body="${label}${n5}/${_n}"
+    if [ "$8" = "1" ]; then n5="\033[90m${2:--}\033[39m"; else _num "$2"; n5="$_n"; fi
+    if [ "$9" = "1" ]; then nw="\033[90m${3:--}\033[39m"; else _num "$3"; nw="$_n"; fi
+    body="${label}${n5}/${nw}"
   fi
   if [ "$6" = "1" ]; then _seg="\033[1m${body}@CD@${reset}"; else _seg="${body}${reset}"; fi
 }
@@ -308,41 +340,27 @@ pool_part=""
 if [ "$auth_mode" = "MAX" ]; then
   _own_id=""
   [[ "$account_id" =~ ^[a-z][a-z0-9-]{0,15}$ ]] && _own_id="$account_id"
-  if [ -n "$account_badge" ] && [ -n "$_own_id" ]; then
-    _acc_stamp="$_SL_DIR/usage_accounts.stamp"
-    _acc_at=$(cat "$_acc_stamp" 2>/dev/null)
-    if [ $(( _now_s - ${_acc_at:-0} )) -gt 60 ]; then
-      mkdir -p "$_SL_DIR" && echo "$_now_s" > "$_acc_stamp"
-      # Bounded (20 s) so a wedged run cannot pile up; skipped under the CLAUDE_SL_DIR test seam (no real refresher).
-      if [ -z "${CLAUDE_SL_DIR:-}" ]; then
-        _bound=(perl -e 'alarm 20; exec @ARGV')
-        command -v timeout >/dev/null 2>&1 && _bound=(timeout 20)
-        command -v gtimeout >/dev/null 2>&1 && _bound=(gtimeout 20)
-        ( "${_bound[@]}" /opt/homebrew/bin/uv run "$_FETCH_SCRIPT" --accounts >/dev/null 2>&1 ) &
-        disown 2>/dev/null
-      fi
-    fi
-  fi
   _own_live=0
   [ -n "$_5h_pct$_wk_pct" ] && _own_live=1
   _own_done=0
   if [ -f "$_USAGE_ACCOUNTS" ]; then
     # First line: the pool (empty below two enabled accounts). Then one line per enabled account:
-    # id, 5h, wk, stale (sample > 1 h old), login failed, mode mark. A window whose reset has passed counts as 0.
-    # The mark is the account's mode from the file (claude-account status, written by fetch_usage.py): drain ↓,
+    # id, 5h, wk, stale (sample > 30 min old), login failed, mode mark, and each window's own staleness (its figure is
+    # the last known one, greyed). A window whose reset has passed counts as 0.
+    # The mark is the account's mode from the file (claude-account status, written by the refresh above): drain ↓,
     # reserve ◆, paused ‖, normal or an override past its end none. A fixed map: file text is never rendered.
     # The own weekly figure in the pool is the session's live one.
     {
       IFS= read -r _pool_pct
-      while IFS=$'\x1f' read -r _oid _o5 _ow _ostale _obad _omark; do
+      while IFS=$'\x1f' read -r _oid _o5 _ow _ostale _obad _omark _o5old _owold; do
         [[ "$_oid" =~ ^[a-z][a-z0-9-]{0,15}$ ]] || continue
         _own=0
         if [ "$_oid" = "$_own_id" ]; then
           _own=1
-          if [ "$_own_live" = "1" ]; then _o5="$_5h_pct"; _ow="$_wk_pct"; _ostale=0; _obad=0; _own_done=1; fi
+          if [ "$_own_live" = "1" ]; then _o5="$_5h_pct"; _ow="$_wk_pct"; _ostale=0; _obad=0; _o5old=0; _owold=0; _own_done=1; fi
         fi
         if [ -z "$_o5$_ow" ] && [ "$_obad" != "1" ]; then continue; fi
-        _account_entry "$_oid" "$_o5" "$_ow" "$_ostale" "$_obad" "$_own" "$_omark"
+        _account_entry "$_oid" "$_o5" "$_ow" "$_ostale" "$_obad" "$_own" "$_omark" "$_o5old" "$_owold"
         accounts_part="${accounts_part:+$accounts_part · }${_seg}"
       done
     } < <(jq -r --argjson now "$_now_s" --arg own "$_own_id" --arg ownwk "$_wk_pct" '
@@ -355,7 +373,9 @@ if [ "$auth_mode" = "MAX" ]; then
             mult: (($v.plan // "" | ascii_downcase) as $p
                    | if $p == "ultra" then 20 elif $p == "max" then 5
                      else ([$p | scan("([0-9]+)x")[0] | tonumber] | .[0]) end),
-            stale: (($v.sampled_at // 0) < ($now - 3600)),
+            stale: (($v.sampled_at // 0) < ($now - 1800)),
+            five_old: (($v.five_hour.utilization == null) and ($v.five_hour.value != null)),
+            wk_old: (($v.seven_day.utilization == null) and ($v.seven_day.value != null)),
             bad: ($v.auth_ok == false),
             mark: (if ($v.mode.expired // false) then ""
                    else ({drain: "↓", reserve: "◆", paused: "‖"}[$v.mode.kind // ""] // "") end) } ] as $acc
@@ -363,7 +383,7 @@ if [ "$auth_mode" = "MAX" ]; then
       | ($acc | map(select(.wk != null) | . + {w: (if $weighted then .mult else 1 end)})) as $known
       | (if ($acc | length) < 2 or ($known | length) == 0 then ""
          else (($known | map(.w * .wk) | add) / ($known | map(.w) | add) | round | tostring) end),
-        ($acc[] | [.id, (.five // "" | tostring), (.wk // "" | tostring), (if .stale then "1" else "0" end), (if .bad then "1" else "0" end), .mark]
+        ($acc[] | [.id, (.five // "" | tostring), (.wk // "" | tostring), (if .stale then "1" else "0" end), (if .bad then "1" else "0" end), .mark, (if .five_old then "1" else "0" end), (if .wk_old then "1" else "0" end)]
           | join("\u001f"))' "$_USAGE_ACCOUNTS" 2>/dev/null)
     if [ -n "$_pool_pct" ]; then
       _pct_color "$_pool_pct"

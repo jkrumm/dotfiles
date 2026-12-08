@@ -79,7 +79,7 @@ Run `make hooks-test` (`bun test hooks/`) after any hook edit.
 `session-env.ts` writes structured JSONL to `~/.claude/logs/YYYY-MM-DD.jsonl`
 (`fetch_usage.py` writes there too), with a 3-day cleanup on every invocation.
 `jq 'select(.event == "session_env")'` for launcher/billing context,
-`jq 'select(.src == "fetch_usage")'` for statusline fetch errors.
+`jq 'select(.src == "fetch_usage")'` for `fetch_usage.py` errors; no statusline path runs it any more.
 
 ## Exit Codes
 
