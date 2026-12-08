@@ -145,7 +145,10 @@ roles:
   umami:
     password: op://vps/umami/DB_PASSWORD
   usage:
-    connection_limit: 10
+    # usage-tracker's peak: ingest 4, each CLI command (make health, verify, budget) 4 more, one quota pass; plus the
+    # agent-workflows gateway's 1 as the same role. At 10 a check beside a running ingest and a report sat at the cap.
+    # A ceiling for a leaking pool, not a reservation.
+    connection_limit: 20
     password: op://mini/vps-dev/SHARED_USAGE_DB_PASSWORD
   usage_ro:
     connection_limit: 5
