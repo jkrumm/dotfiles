@@ -448,7 +448,7 @@ index 4c3bdbf..b9d62cd 100644
      packageMarkers: metadata.filter(x => x.file.endsWith('Cargo.toml')).map(x => x.file), imports, symbols: [], functions: uniqueFunctions, calls: output.calls, traits, traitImplementations: output.traitImplementations, unresolved,
      ...(output.parse_errors.length ? { parse_errors: output.parse_errors } : {}),
 diff --git a/modules/code-analysis/extract/rust/src/main.rs b/modules/code-analysis/extract/rust/src/main.rs
-index d3b5f3c..46e4d20 100644
+index d3b5f3c..23ba3c3 100644
 --- a/modules/code-analysis/extract/rust/src/main.rs
 +++ b/modules/code-analysis/extract/rust/src/main.rs
 @@ -1170,6 +1170,7 @@ impl Analysis {
@@ -545,21 +545,12 @@ index d3b5f3c..46e4d20 100644
              self.closure_types.insert(start, shapes);
          }
      }
-@@ -3985,13 +3995,24 @@ impl<'ast> Visit<'ast> for Scanner<'_> {
+@@ -3985,13 +3995,14 @@ impl<'ast> Visit<'ast> for Scanner<'_> {
          };
          let Some(TypeHint::Nominal(parts, absolute)) = scrutinee else {
              for arm in &node.arms {
-+                let (pat, guard) = arm_parts(arm);
-+                if let Some(guard) = guard {
-+                    let mut scope = Scope::default();
-+                    let mut names = Vec::new();
-+                    pattern_names(pat, &mut names);
-+                    scope.values.extend(names);
-+                    self.scopes.push(scope);
-+                    self.visit_expr(guard);
-+                    self.scopes.pop();
-+                }
-                 self.visit_expr(&arm.body);
+-                self.visit_expr(&arm.body);
++                self.visit_arm(arm);
              }
              return;
          };
@@ -571,7 +562,7 @@ index d3b5f3c..46e4d20 100644
                  let Some(variant) =
                      tuple.path.segments.last().map(|s| s.ident.to_string())
                  else {
-@@ -4037,7 +4058,7 @@ impl<'ast> Visit<'ast> for Scanner<'_> {
+@@ -4037,7 +4048,7 @@ impl<'ast> Visit<'ast> for Scanner<'_> {
                  }
              }
              self.scopes.push(scope);
@@ -580,7 +571,7 @@ index d3b5f3c..46e4d20 100644
                  self.visit_expr(guard);
              }
              self.visit_expr(&arm.body);
-@@ -4046,7 +4067,7 @@ impl<'ast> Visit<'ast> for Scanner<'_> {
+@@ -4046,7 +4057,7 @@ impl<'ast> Visit<'ast> for Scanner<'_> {
      }
      fn visit_expr_closure(&mut self, closure: &'ast ExprClosure) {
          let mut scope = Scope::default();
@@ -589,7 +580,7 @@ index d3b5f3c..46e4d20 100644
          let bindings = self.closure_types.remove(&start);
          let generics: BTreeSet<String> = self
              .scopes
-@@ -4128,10 +4149,11 @@ impl<'ast> Visit<'ast> for Scanner<'_> {
+@@ -4128,10 +4139,11 @@ impl<'ast> Visit<'ast> for Scanner<'_> {
      fn visit_arm(&mut self, arm: &'ast Arm) {
          let mut scope = Scope::default();
          let mut names = Vec::new();
@@ -603,7 +594,7 @@ index d3b5f3c..46e4d20 100644
              self.visit_expr(guard)
          }
          self.visit_expr(&arm.body);
-@@ -4207,7 +4229,7 @@ impl<'ast> Visit<'ast> for Metrics {
+@@ -4207,7 +4219,7 @@ impl<'ast> Visit<'ast> for Metrics {
          }
      }
      fn visit_arm(&mut self, a: &'ast Arm) {
@@ -613,10 +604,10 @@ index d3b5f3c..46e4d20 100644
          }
          visit::visit_arm(self, a)
 diff --git a/modules/code-analysis/test/rust-calls.test.mjs b/modules/code-analysis/test/rust-calls.test.mjs
-index a824d68..7c631bf 100644
+index a824d68..b4550e5 100644
 --- a/modules/code-analysis/test/rust-calls.test.mjs
 +++ b/modules/code-analysis/test/rust-calls.test.mjs
-@@ -57,6 +57,21 @@ fn anonymous_block(worker: &Worker) {
+@@ -57,6 +57,49 @@ fn anonymous_block(worker: &Worker) {
   assert.equal(site(26).target.line, 11);
  });
  
@@ -633,6 +624,34 @@ index a824d68..7c631bf 100644
 +`});
 + const facts = capture(root);
 + assert.ok(calls(facts, 'src/main.rs').some(call => call.line === 6 && call.target?.line === 1), 'the guard call must be recorded');
++});
++
++test('Rust untyped match arm bindings shadow module functions only inside their arm', t => {
++ const root = fixture(t, {'src/main.rs': `fn log(_: i32) {}
++fn check(_: fn(i32)) -> bool { true }
++fn unknown_value() -> Option<fn(i32)> { None }
++fn body() {
++    match unknown_value() {
++        Some(log) if check(log) => log(1),
++        _ => log(2),
++    }
++    match unknown_value() {
++        Some(log) => log(4),
++        _ => {},
++    }
++    log(3);
++}
++`});
++ const facts = capture(root);
++ const site = line => calls(facts, 'src/main.rs').filter(call => call.line === line);
++ assert.equal(site(6).find(call => call.target?.name === 'check')?.target.line, 2);
++ const bodyCall = site(6).find(call => call.resolution === 'unresolved');
++ assert.ok(bodyCall, 'the call to the pattern binding is recorded as unresolved');
++ assert.equal(bodyCall.target, undefined);
++ assert.equal(site(7)[0]?.target?.line, 1, 'the binding does not leak into another arm');
++ assert.equal(site(10)[0]?.resolution, 'unresolved', 'unguarded arms also shadow the module function');
++ assert.equal(site(10)[0]?.target, undefined);
++ assert.equal(site(13)[0]?.target?.line, 1, 'the binding does not leak past the match');
 +});
 +
  test('Rust native LF ranges preserve bare CR inside block comments', t => {

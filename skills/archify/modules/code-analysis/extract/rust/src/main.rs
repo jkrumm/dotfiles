@@ -3995,17 +3995,7 @@ impl<'ast> Visit<'ast> for Scanner<'_> {
         };
         let Some(TypeHint::Nominal(parts, absolute)) = scrutinee else {
             for arm in &node.arms {
-                let (pat, guard) = arm_parts(arm);
-                if let Some(guard) = guard {
-                    let mut scope = Scope::default();
-                    let mut names = Vec::new();
-                    pattern_names(pat, &mut names);
-                    scope.values.extend(names);
-                    self.scopes.push(scope);
-                    self.visit_expr(guard);
-                    self.scopes.pop();
-                }
-                self.visit_expr(&arm.body);
+                self.visit_arm(arm);
             }
             return;
         };

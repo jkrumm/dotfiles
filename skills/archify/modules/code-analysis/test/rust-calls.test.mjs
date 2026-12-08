@@ -72,6 +72,34 @@ fn guarded() {
  assert.ok(calls(facts, 'src/main.rs').some(call => call.line === 6 && call.target?.line === 1), 'the guard call must be recorded');
 });
 
+test('Rust untyped match arm bindings shadow module functions only inside their arm', t => {
+ const root = fixture(t, {'src/main.rs': `fn log(_: i32) {}
+fn check(_: fn(i32)) -> bool { true }
+fn unknown_value() -> Option<fn(i32)> { None }
+fn body() {
+    match unknown_value() {
+        Some(log) if check(log) => log(1),
+        _ => log(2),
+    }
+    match unknown_value() {
+        Some(log) => log(4),
+        _ => {},
+    }
+    log(3);
+}
+`});
+ const facts = capture(root);
+ const site = line => calls(facts, 'src/main.rs').filter(call => call.line === line);
+ assert.equal(site(6).find(call => call.target?.name === 'check')?.target.line, 2);
+ const bodyCall = site(6).find(call => call.resolution === 'unresolved');
+ assert.ok(bodyCall, 'the call to the pattern binding is recorded as unresolved');
+ assert.equal(bodyCall.target, undefined);
+ assert.equal(site(7)[0]?.target?.line, 1, 'the binding does not leak into another arm');
+ assert.equal(site(10)[0]?.resolution, 'unresolved', 'unguarded arms also shadow the module function');
+ assert.equal(site(10)[0]?.target, undefined);
+ assert.equal(site(13)[0]?.target?.line, 1, 'the binding does not leak past the match');
+});
+
 test('Rust native LF ranges preserve bare CR inside block comments', t => {
  const source = '/* a\rb */ pub fn work()->i32 {/* c\rd */ 1}\npub fn caller()->i32 {work()}\n';
  const root = fixture(t, {'src/lib.rs': source});
