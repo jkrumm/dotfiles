@@ -339,12 +339,12 @@ assert_contains "...and it says so" "no login started" "$(cat "$TMP/err")"
 as macbook; reset; STUB_IDLE_NS=900000000000 bash "$RELOGIN" me --ask >/dev/null 2>&1
 assert_eq "MacBook itself, 15 min without input: nothing opened" "no" "$([[ -e "$TMP/claude.runs" ]] && echo yes || echo no)"
 reset; STUB_LOCKED=1 bash "$RELOGIN" me --ask >/dev/null 2>&1
+assert_eq "MacBook itself, screen locked: nothing opened" "no" "$([[ -e "$TMP/claude.runs" ]] && echo yes || echo no)"
 
 echo "a mini login asked for from the MacBook carries its page across the ssh hop"
 as macbook; reset; STUB_IDLE_NS=900000000000 bash "$RELOGIN" me --ask --machine mini >/dev/null 2>"$TMP/err"
 assert_contains "idle MacBook: the hop runs the mini login with its page on the mini" "--machine mini --page mini]" "$(cat "$LOG")"
 assert_not_contains "...and never with the MacBook page" "--page macbook]" "$(cat "$LOG")"
-assert_eq "MacBook itself, screen locked: nothing opened" "no" "$([[ -e "$TMP/claude.runs" ]] && echo yes || echo no)"
 
 echo "relogin opens the login terminal in the mini's core"
 as mini; reset
