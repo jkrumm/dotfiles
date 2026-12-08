@@ -1,0 +1,15 @@
+# The agent doors on the mini: one row per domain with its owner repo, its CLI and one status command that exits 0
+# when the door works. scripts/door-check.ts runs them all daily (job com.jkrumm.door-check). Only the exit code and a
+# stderr excerpt are kept: stdout is discarded, since a status command may print personal data.
+# This repo is public: door names and local .test doors only, never a real hostname.
+doors:
+  - { domain: vault, owner: brain, cli: agw vault, status: "cd ~/SourceRoot/brain && node .scripts/vault-lint.mjs" }
+  - { domain: documents, owner: paper, cli: paper, status: "paper doctor" }
+  - { domain: files, owner: dotfiles, cli: hl, status: "make -s -C ~/SourceRoot/dotfiles storage-status ARGS=--json" }
+  # fin summary answers while the vault is locked.
+  - { domain: finance, owner: finances, cli: fin, status: "fin summary --json" }
+  - { domain: mail, owner: email-gateway, cli: mail, status: "mail accounts" }
+  - { domain: calendar, owner: email-gateway, cli: mail, status: "mail calendar list --limit 1" }
+  # /api/health is Argo's one route without a bearer. No TickTick-specific probe exists, so tasks shares it.
+  - { domain: tasks, owner: argo, cli: argo, status: "curl -sf https://argo-live.test/api/health" }
+  - { domain: argo, owner: argo, cli: argo, status: "curl -sf https://argo-live.test/api/health" }

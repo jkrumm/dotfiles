@@ -158,6 +158,7 @@ setup:
 	@$(MAKE) --no-print-directory disk-sweep-setup
 	@$(MAKE) --no-print-directory disk-sweep-fstrim-setup
 	@$(MAKE) --no-print-directory disk-budget-setup
+	@$(MAKE) --no-print-directory door-check-setup
 	@$(MAKE) --no-print-directory doctor-signals-setup
 	@$(MAKE) --no-print-directory browser-reap-setup
 	@$(MAKE) --no-print-directory photos-analysis-off
@@ -3149,6 +3150,28 @@ disk-budget-docs: ## Re-render the disk budget table into docs/disk.md after an 
 disk-budget-test:
 	@bun $(DOTFILES_DIR)/scripts/disk-budget.ts lint
 	@bun test $(DOTFILES_DIR)/scripts/disk-budget.test.ts
+
+# The daily door check (scripts/door-check.ts): every agent door's status command in config/doors.yaml, exit codes only; a red
+# door fails the jobrun run. Dev host only: the doors are the mini's. `door-check-run` probes them once now.
+.PHONY: door-check-setup door-check-teardown door-check-run door-check-test
+door-check-setup:
+	@BACKEND=$$(tr -d '[:space:]' < "$(HOME)/.config/secrets/backend" 2>/dev/null || echo ""); \
+	if [ "$$BACKEND" != "cache" ]; then \
+		echo "    · not the dev host (backend=$${BACKEND:-unset}) — door-check skipped"; exit 0; fi; \
+	chmod +x "$(DOTFILES_DIR)/scripts/door-check.ts"; \
+	mkdir -p "$(LAUNCHAGENTS)" "$(HOME)/Library/Logs"; \
+	$(MAKE) --no-print-directory _render-plists PLISTS="com.jkrumm.door-check" PLIST_DIR="$(DOTFILES_DIR)/scripts" || exit 1; \
+	echo "    ↳ daily at 06:30 → every door in config/doors.yaml; log: ~/Library/Logs/door-check.log"
+door-check-teardown:
+	@PLIST="$(LAUNCHAGENTS)/com.jkrumm.door-check.plist"; \
+	launchctl unload "$$PLIST" 2>/dev/null || true; \
+	rm -f "$$PLIST" "$(JOBRUN_STATE_DIR)/com.jkrumm.door-check.json"; \
+	echo "  ✓ door-check torn down (unloaded, plist and jobrun state removed)"
+door-check-run:
+	@bun $(DOTFILES_DIR)/scripts/door-check.ts
+door-check-test: ## Hermetic suite for scripts/door-check.ts (stub doors)
+	@bun test $(DOTFILES_DIR)/scripts/door-check.test.ts
+CHECK_SERIAL += door-check-test
 
 # The 4-hourly sweep (docs/disk.md): the bun-tmp and colima-trim steps, between the daily 04:40 runs.
 disk-sweep-fstrim-setup:

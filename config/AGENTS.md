@@ -56,6 +56,12 @@ negative-caching at two layers): `docs/remote-dev.md` §Dev-server doors. The ap
 services and a stopped dev server's door wakes it: `docs/mini-registry.md` §Apps page.
 
 
+## Agent doors
+
+`config/doors.yaml` holds one status command per agent door; `scripts/door-check.ts` (job `com.jkrumm.door-check`, daily;
+`make door-check-run`) fails on a red one and jobs-grade files it. A new door is one row. Public repo: `.test` doors only.
+
+
 ## Codex, OpenCode, tailnet
 
 - **Codex** (`cx`/`cxa`/`astra`) is the rare second opinion; Responses-only wire

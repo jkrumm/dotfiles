@@ -1,0 +1,70 @@
+import { afterAll, describe, expect, test } from "bun:test"
+import { spawnSync } from "node:child_process"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+
+const SCRIPT = join(import.meta.dir, "door-check.ts")
+const dir = mkdtempSync(join(tmpdir(), "door-check-"))
+afterAll(() => rmSync(dir, { recursive: true, force: true }))
+
+function table(name: string, doors: Record<string, string>): string {
+  const file = join(dir, `${name}.yaml`)
+  const rows = Object.entries(doors).map(([domain, status]) => ({ domain, owner: `${domain}-repo`, cli: "stub", status }))
+  writeFileSync(file, JSON.stringify({ doors: rows }))
+  return file
+}
+
+function run(args: string[], env: Record<string, string> = {}) {
+  const r = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8", env: { ...process.env, ...env } })
+  return { code: r.status, out: r.stdout + r.stderr }
+}
+
+describe("door-check", () => {
+  const mixed = table("mixed", {
+    good: "echo secret-figure-1",
+    bad: "echo secret-figure-2; echo broken pipe to the door >&2; exit 3",
+  })
+
+  test("names the failing door, exits 1 and never prints a command's stdout", () => {
+    const r = run(["--file", mixed])
+    expect(r.code).toBe(1)
+    expect(r.out).toMatch(/^ok good \d+$/m)
+    expect(r.out).toMatch(/^FAIL bad \(bad-repo\) 3 broken pipe to the door$/m)
+    // The stubs' stdout; the command text itself is only printed by --list.
+    expect(r.out).not.toContain("secret-figure")
+  })
+
+  test("--only runs one door and exits 0 when it works", () => {
+    const r = run(["--file", mixed, "--only", "good"])
+    expect(r.code).toBe(0)
+    expect(r.out).not.toContain("bad")
+    expect(run(["--file", mixed, "--only", "nope"]).code).toBe(2)
+  })
+
+  test("a failure carries at most 200 characters of stderr", () => {
+    const file = table("long", { loud: "printf 'x%.0s' $(seq 1 500) >&2; exit 1" })
+    expect(run(["--file", file]).out.trim()).toBe(`FAIL loud (loud-repo) 1 ${"x".repeat(200)}`)
+  })
+
+  test("a hanging door fails as a timeout, children included", () => {
+    const file = table("hang", { stuck: "sleep 30 & wait" })
+    const r = run(["--file", file], { DOOR_CHECK_TIMEOUT_MS: "300" })
+    expect(r.code).toBe(1)
+    expect(r.out).toContain("FAIL stuck (stuck-repo) timeout")
+  })
+
+  test("--list prints every row and runs nothing", () => {
+    const marker = join(dir, "ran")
+    const file = table("list", { one: `touch ${marker}`, two: "false" })
+    const r = run(["--file", file, "--list"])
+    expect(r.code).toBe(0)
+    expect(r.out.trim().split("\n")).toHaveLength(2)
+    expect(spawnSync("test", ["-e", marker]).status).toBe(1)
+  })
+
+  test("the committed table lists its eight domains", () => {
+    const rows = run(["--list"]).out.trim().split("\n")
+    expect(rows.map((l) => l.split(" ")[0])).toEqual(["vault", "documents", "files", "finance", "mail", "calendar", "tasks", "argo"])
+  })
+})
