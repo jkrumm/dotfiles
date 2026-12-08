@@ -7,7 +7,7 @@ doors:
   - { domain: documents, owner: paper, cli: paper, status: "paper doctor" }
   # One listing of a named bucket: proves gateway, key and grant. storage-status exits 0 on any warning, so it cannot turn red.
   - { domain: files, owner: dotfiles, cli: hl, status: "hl lsd homelab:ssd" }
-  # fin summary answers while the vault is locked.
+  # fin summary answers from the finance vault.
   - { domain: finance, owner: finances, cli: fin, status: "fin summary --json" }
   - { domain: mail, owner: email-gateway, cli: mail, status: "mail accounts" }
   - { domain: calendar, owner: email-gateway, cli: mail, status: "mail calendar list --limit 1" }
