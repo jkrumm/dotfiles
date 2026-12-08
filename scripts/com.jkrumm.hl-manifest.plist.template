@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.jkrumm.hl-manifest</string>
+  <!-- Daily listing of both HomeLab buckets into ~/.local/state/hl/manifest.tsv, which `hl find` reads.
+       Fails when a listing fails or the new manifest is more than 10 % shorter; the old one stays. -->
+  <key>ProgramArguments</key>
+  <array>
+    <string>__HOME__/.local/bin/jobrun</string>
+    <string>com.jkrumm.hl-manifest</string>
+    <string>--owner</string><string>dotfiles</string>
+    <string>--every</string><string>86400</string>
+    <string>--timeout</string><string>3600</string>
+    <string>--</string>
+    <string>__DOTFILES_DIR__/scripts/hl</string>
+    <string>manifest</string>
+  </array>
+  <!-- jobrun is a bun script; hl needs secrets-run (~/.local/bin), rclone and jq. -->
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>__HOME__/.bun/bin:__HOME__/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key><integer>5</integer>
+    <key>Minute</key><integer>30</integer>
+  </dict>
+  <key>RunAtLoad</key><false/>
+  <key>StandardOutPath</key><string>__HOME__/Library/Logs/hl-manifest.log</string>
+  <key>StandardErrorPath</key><string>__HOME__/Library/Logs/hl-manifest.log</string>
+</dict>
+</plist>

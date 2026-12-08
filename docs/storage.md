@@ -214,7 +214,8 @@ Mac: `docs/storage.md`. One home per class; a second copy is made by a job, neve
 **HomeLab files** — agents on the mini use **`hl`** (S3 against the HomeLab
 VersityGW, buckets `ssd` and `hdd` = the same roots as SMB: `hl lsd homelab:hdd/fuji`,
 `hl copy ./x homelab:hdd/inbox/…`, `hl presign <bucket>/<key> [ttl]`) for anything an
-S3 call does; the mini's key (`s3-agent`, in the headless cache) reads and writes both, no delete. For a bulk
+S3 call does; the mini's key (`s3-agent`, in the headless cache) reads and writes both, no delete. To find a
+file by name on the mini, use `hl find <words…>`, which searches the daily manifest of both buckets (`com.jkrumm.hl-manifest`; not in it: `hdd/restic`, `hdd/lost+found`, `hdd/weatherorb-capture`). For a bulk
 copy to or from the shares the mini has a self-healing SMB mount, `~/HomeLab/SSD` and `~/HomeLab/HDD`, kept by
 `com.jkrumm.smb-keepalive` (`docs/macbook.md` §HomeLab Samba; password from the cache, can delete: use it
 for copies, not as a scratch disk; absent while the HomeLab is down). The MacBook's `hl` resolves `s3-admin`

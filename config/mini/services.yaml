@@ -47,6 +47,7 @@ services:
   - { name: hc-reap, repo: dotfiles, kind: launchd, tier: core, label: com.jkrumm.hc-reap, memory_mib: 50 }
   - { name: hc-resume, repo: dotfiles, kind: launchd, tier: core, label: com.jkrumm.hc-resume, process_type: interactive, memory_mib: 50 }
   - { name: herdr-core, repo: dotfiles, kind: launchd, tier: core, label: com.jkrumm.herdr-core, memory_mib: 50 }
+  - { name: hl-manifest, repo: dotfiles, kind: launchd, tier: core, label: com.jkrumm.hl-manifest, memory_mib: 50, note: "05:30 daily; lists both HomeLab buckets into the manifest hl find reads" }
   - { name: hermes-backup, repo: hermes-agent, kind: launchd, tier: core, label: com.jkrumm.hermes-backup, memory_mib: 50 }
   - { name: hermes-liveness, repo: hermes-agent, kind: launchd, tier: core, label: com.jkrumm.hermes-liveness, memory_mib: 50 }
   - { name: hermes-serve, repo: hermes-agent, kind: launchd, tier: core, label: com.jkrumm.hermes-serve, door: hermes-api, memory_mib: 290 }

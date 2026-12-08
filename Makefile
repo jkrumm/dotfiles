@@ -164,6 +164,7 @@ setup:
 	@$(MAKE) --no-print-directory host-churn-setup
 	@$(MAKE) --no-print-directory vps-steps-trim-setup
 	@$(MAKE) --no-print-directory ext-mirror-setup
+	@$(MAKE) --no-print-directory hl-manifest-setup
 	@$(MAKE) --no-print-directory shared-chrome-setup
 	@$(MAKE) --no-print-directory smb-keepalive-setup
 	@$(MAKE) --no-print-directory fseventsd-watch-setup
@@ -3638,6 +3639,30 @@ ext-mirror-test: ## Hermetic suites for ext-mirror.py (real volume gate on a stu
 	@/bin/bash $(DOTFILES_DIR)/scripts/ext-mirror-check.test.sh
 	@python3 -W ignore $(DOTFILES_DIR)/scripts/ext-mirror.test.py
 
+# Daily listing of both HomeLab buckets for `hl find` (scripts/hl, verbs manifest and find). Dev host only: the manifest
+# lives there. docs/storage.md §HomeLab files.
+.PHONY: hl-manifest-setup hl-manifest-teardown hl-manifest-run hl-manifest-test
+hl-manifest-setup:
+	@BACKEND=$$(tr -d '[:space:]' < "$(HOME)/.config/secrets/backend" 2>/dev/null || echo ""); \
+	if [ "$$BACKEND" != "cache" ]; then \
+		echo "    · not the dev host (backend=$${BACKEND:-unset}) — hl-manifest skipped"; exit 0; fi; \
+	command -v rclone >/dev/null 2>&1 || { echo "    ✗ rclone missing — brew bundle"; exit 1; }; \
+	chmod +x "$(DOTFILES_DIR)/scripts/hl"; \
+	mkdir -p "$(LAUNCHAGENTS)" "$(HOME)/Library/Logs"; \
+	$(MAKE) --no-print-directory _render-plists PLISTS="com.jkrumm.hl-manifest" PLIST_DIR="$(DOTFILES_DIR)/scripts" || exit 1; \
+	echo "    ↳ daily at 05:30 → hl manifest into ~/.local/state/hl/manifest.tsv; log: ~/Library/Logs/hl-manifest.log"
+hl-manifest-teardown:
+	@PLIST="$(LAUNCHAGENTS)/com.jkrumm.hl-manifest.plist"; \
+	launchctl unload "$$PLIST" 2>/dev/null || true; \
+	rm -f "$$PLIST" "$(JOBRUN_STATE_DIR)/com.jkrumm.hl-manifest.json"; \
+	echo "  ✓ hl-manifest torn down (unloaded, plist and jobrun state removed; the manifest stays)"
+hl-manifest-run: ## Build the HomeLab file manifest once now (the daily job's own command, foreground)
+	@bash $(DOTFILES_DIR)/scripts/hl manifest
+hl-manifest-test: ## Hermetic suite for hl manifest and find (stub rclone and secrets-run)
+	@shellcheck -S warning $(DOTFILES_DIR)/scripts/hl $(DOTFILES_DIR)/scripts/hl-manifest.test.sh
+	@/bin/bash $(DOTFILES_DIR)/scripts/hl-manifest.test.sh
+CHECK_SERIAL += hl-manifest-test
+
 # The shared headless Chrome for UI checks (scripts/shared-chrome.ts): one Chrome, DevTools on 127.0.0.1:9223,
 # its own profile, one isolated context per agent. The job is loaded but not running; `shared-chrome ensure`
 # starts it and its supervisor stops it when no context is left. Any machine. Log: ~/Library/Logs/shared-chrome.log.
@@ -4523,6 +4548,7 @@ help:
 	@echo "  make vps-steps-trim            Empty the VPS step bun cache if its disk is over 75 %; ARGS=--dry-run; vps-steps-trim-setup runs it hourly"
 	@echo "  make steps-host-check          MacBook: Spotlight off for ~/.factory-steps, the steps VM's disk, the folder's size (read-only)"
 	@echo "  make ext-mirror-setup           Load the 05:00 mirror of the HomeLab onto the external volume (mini; -run, -status, -test, -teardown)"
+	@echo "  make hl-manifest-setup          Load the daily 05:30 HomeLab file manifest for hl find (mini; -run, -test, -teardown)"
 	@echo "  make disk-sweep-run             Run the sweep once now (deletes; every step, docker included)"
 	@echo "  make disk-sweep-teardown        Unload + remove the disk-sweep agent"
 	@echo "  make disk-budget-setup          Load the daily 06:15 disk budget check (du against config/mini/disk-budget.yaml, one signal per row over cap)"

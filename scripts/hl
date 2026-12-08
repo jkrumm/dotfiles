@@ -10,6 +10,8 @@
 #   hl mount <bucket>          MacBook: Finder-visible mount at ~/Homelab/<bucket>
 #                              via `rclone nfsmount` (no FUSE); `hl umount <bucket>`
 #                              (first run from a Terminal: grant Network Volumes)
+#   hl manifest                list every file of ssd and hdd into a local manifest
+#   hl find [-n N] <words…>    manifest lines whose path holds every word (50 max)
 #
 # One key per machine, resolved through `secrets-run` (live biometric `op` on the
 # MacBook, the age-encrypted offline cache on the mini) and handed to rclone/aws
@@ -27,6 +29,7 @@ set -euo pipefail
 MARKER="${XDG_CONFIG_HOME:-$HOME/.config}/secrets/backend"
 MOUNT_ROOT="${HOME}/Homelab"
 MAX_PRESIGN_SECONDS=604800
+MANIFEST="${XDG_STATE_HOME:-$HOME/.local/state}/hl/manifest.tsv"
 
 die() { printf 'hl: %s\n' "$*" >&2; exit 1; }
 
@@ -153,8 +156,79 @@ cmd_umount() {
   umount "$MOUNT_ROOT/$1" || diskutil unmount force "$MOUNT_ROOT/$1"
 }
 
+# --- manifest / find ----------------------------------------------------------
+# One line per file: bucket, path, size, modification time (tab-separated).
+count_lines() { wc -l < "$1" | tr -d ' '; }
+
+age_hours() { printf '%s' $((($(date +%s) - $(date -r "$1" +%s)) / 3600)); }
+
+cmd_manifest() {
+  [ $# -eq 0 ] || die "usage: hl manifest"
+  need rclone
+  need jq
+  load_config
+  export_rclone_env
+  mkdir -p "$(dirname "$MANIFEST")"
+  MANIFEST_TMP=$(mktemp "$MANIFEST.XXXXXX")
+  trap 'rm -f "$MANIFEST_TMP"' EXIT
+
+  local bucket new old skip
+  for bucket in ssd hdd; do
+    skip=()
+    # The gateway answers 500 on lost+found and inside restic (unreadable
+    # directories, restic names are hashes anyway); weatherorb-capture is
+    # millions of machine-written files.
+    [ "$bucket" != hdd ] || skip=(--exclude '/lost+found/**' --exclude '/restic/**' --exclude '/weatherorb-capture/**')
+    # lsjson writes one object per line (documented), so memory stays flat.
+    # --use-server-modtime: without it rclone asks S3 once per object for the time.
+    rclone lsjson -R --files-only --no-mimetype --use-server-modtime ${skip[@]+"${skip[@]}"} "homelab:$bucket" \
+      | LC_ALL=C sed -n 's/,$//; /^{/p' \
+      | jq -r --arg b "$bucket" '[$b, .Path, .Size, .ModTime] | @tsv' >> "$MANIFEST_TMP" \
+      || die "listing homelab:$bucket failed — manifest left as it was"
+  done
+
+  new=$(count_lines "$MANIFEST_TMP")
+  if [ -f "$MANIFEST" ]; then
+    old=$(count_lines "$MANIFEST")
+    [ $((new * 10)) -ge $((old * 9)) ] \
+      || die "manifest shrank by more than 10 %: $old files before, $new now. Kept the old one ($(age_hours "$MANIFEST") h old); if the files are really gone, delete $MANIFEST and run again"
+  fi
+  mv "$MANIFEST_TMP" "$MANIFEST"
+  printf 'hl: manifest: %s files\n' "$new"
+}
+
+cmd_find() {
+  local max=50
+  local words=()
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      -n) [ $# -ge 2 ] || die "-n needs a number"; max="$2"; shift 2 ;;
+      *)  words+=("$1"); shift ;;
+    esac
+  done
+  [ "${#words[@]}" -gt 0 ] || die "usage: hl find [-n N] <words…>"
+  case "$max" in '' | *[!0-9]* | 0*) die "invalid -n: $max" ;; esac
+  [ -f "$MANIFEST" ] || die "no manifest yet — build it with 'hl manifest' (the mini does so daily)"
+
+  printf 'hl: manifest of %s files, %s h old\n' "$(count_lines "$MANIFEST")" "$(age_hours "$MANIFEST")" >&2
+  # Names written through a Mac mount keep umlauts decomposed (NFD), so each
+  # word is tried in both forms. UTF-8-MAC is macOS iconv; elsewhere as typed.
+  local typed nfd
+  typed=$(printf '%s\n' "${words[@]}")
+  nfd=$(printf '%s' "$typed" | iconv -f UTF-8 -t UTF-8-MAC 2>/dev/null) || nfd=$typed
+  # A UTF-8 locale so umlauts fold too; words travel by environment, unescaped.
+  HL_WORDS="$typed" HL_NFD="$nfd" LC_ALL=en_US.UTF-8 awk -F '\t' -v max="$max" '
+    BEGIN { n = split(tolower(ENVIRON["HL_WORDS"]), word, "\n"); split(tolower(ENVIRON["HL_NFD"]), decomposed, "\n") }
+    {
+      path = tolower($2)
+      for (i = 1; i <= n; i++) if (!index(path, word[i]) && !index(path, decomposed[i])) next
+      if (++hits > max) { print "hl: more than " max " matches, -n raises the cap" > "/dev/stderr"; exit }
+      print
+    }' "$MANIFEST"
+}
+
 usage() {
-  sed -n '2,12p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '2,14p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 # --- dispatch ---------------------------------------------------------------
@@ -163,6 +237,8 @@ case "${1:-}" in
   presign) shift; cmd_presign "$@" ;;
   mount)   shift; cmd_mount "$@" ;;
   umount)  shift; cmd_umount "$@" ;;
+  manifest) shift; cmd_manifest "$@" ;;
+  find)    shift; cmd_find "$@" ;;
   *)
     need rclone
     load_config
