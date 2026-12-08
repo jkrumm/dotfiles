@@ -32,7 +32,7 @@ What links where, and what is rendered or copied instead. Edit at either end of 
 | `skills/{name}/` | `~/.claude/skills/{name}/` | **Global skills** — load in every session, symlinked individually |
 | `hooks/{session-env,protect-branches,docker-makefile,broad-kill-guard,review-bypass-guard,herdr-core-guard,launchd-env-guard,test-slot,permission-allow,machine-role,model-discipline,iu-model-guard,nested-agents}.ts` | `~/.claude/hooks/` | Live symlinks — an edit applies on the next tool call |
 | `config/settings.template.json` | merged into `~/.claude/settings.json` | Never edit the live file (`config/AGENTS.md` §settings.json merge) |
-| `scripts/statusline.sh` · `scripts/fetch_usage.py` | `~/.claude/` | Statusline · usage adapter over `claude-account` (uv script, no API calls) — `docs/statusline.md` |
+| `scripts/statusline.sh` | `~/.claude/` | Statusline, reads `claude-account` directly — `docs/statusline.md` |
 | `scripts/shared-chrome.ts` | `~/.local/bin/shared-chrome` | `ensure`/`devtools`/`status`/`stop` for the one headless Chrome behind `/browse` (and the one chrome-devtools daemon on it); its supervisor is `com.jkrumm.shared-chrome` (`make shared-chrome-setup`, in `make setup`) |
 | `scripts/secrets-run` | `~/.local/bin/secrets-run` | Drop-in `op` shim (`AGENTS.md` §Secrets, `scripts/AGENTS.md` §Secrets) |
 | `scripts/remote-dev.sh` | `~/.local/bin/rd` | Place work on the mini — `rd work\|agents\|read\|say` (`AGENTS.md` §Machines & remote dev) |

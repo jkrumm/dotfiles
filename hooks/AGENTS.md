@@ -31,4 +31,4 @@ The Bash and Write|Edit guards also run under OpenCode (`config/opencode/plugins
 
 ## Debug logs
 
-`hooks/session-env.ts` and `scripts/fetch_usage.py` write structured JSONL to `~/.claude/logs/YYYY-MM-DD.jsonl`, cleaned after 3 days. Filter with `jq 'select(.event == "session_env")'` or `select(.src == "fetch_usage")`.
+`hooks/session-env.ts` writes structured JSONL to `~/.claude/logs/YYYY-MM-DD.jsonl`, cleaned after 3 days. Filter with `jq 'select(.event == "session_env")'`.

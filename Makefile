@@ -1441,10 +1441,7 @@ _setup-scripts:
 	@$(MAKE) --no-print-directory _link \
 		SRC="$(DOTFILES_DIR)/scripts/statusline.sh" \
 		DST="$(CLAUDE_DIR)/statusline.sh"
-	@chmod +x $(DOTFILES_DIR)/scripts/fetch_usage.py
-	@$(MAKE) --no-print-directory _link \
-		SRC="$(DOTFILES_DIR)/scripts/fetch_usage.py" \
-		DST="$(CLAUDE_DIR)/fetch_usage.py"
+	@[ -L $(CLAUDE_DIR)/fetch_usage.py ] && rm -f $(CLAUDE_DIR)/fetch_usage.py || true
 	@# keyprobe is the ONLY unambiguous test for the Hyper key, and both brain
 	@# cards tell you to run it — so it has to exist on every machine, not just
 	@# the one where it was first written. ~/.local/bin so it is on PATH for
@@ -2165,7 +2162,6 @@ status:
 	@$(MAKE) --no-print-directory _check DST="$(CLAUDE_DIR)/hooks/iu-model-guard.ts"
 	@echo "  Scripts"
 	@$(MAKE) --no-print-directory _check DST="$(CLAUDE_DIR)/statusline.sh"
-	@$(MAKE) --no-print-directory _check DST="$(CLAUDE_DIR)/fetch_usage.py"
 	@echo "  Gitignore"
 	@$(MAKE) --no-print-directory _check DST="$(HOME)/.gitignore_global"
 	@echo "  Ghostty"

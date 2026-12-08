@@ -73,23 +73,8 @@ more than one account is enabled.
 
 **Fallback until then: the own row of `usage_accounts.json`.** Before the first API response the session reads its own row: `auth_ok: false` shows `⚠ claude.ai login`, and `utilization` gives the figures (none while the window's sample is over 30 min old or missing). An unresolved session reads the default account's row. No separate script, no `uv`, no spawn in the render: the refresh above fills the file, on every Max render once its stamp is over 60 s old.
 
-`scripts/fetch_usage.py` is no longer run by the statusline. The notes below describe the file it still writes for Tinycast, until its deletion row.
-
 - The usage endpoint is **rate-limited** (per-token 429s within a few requests/min), which is why only
-  `claude-account refresh` calls it, under its budget and claim; this adapter never does.
-- Fields used: `five_hour.utilization` (5h window %, color-coded),
-  `five_hour.resets_at` → the "↺Nm" countdown, `seven_day.utilization` (weekly).
-  `seven_day_sonnet` is also captured (legacy; `null` on current plans).
-- Additive keys for other consumers (tinycast-extensions' Claude Usage):
-  `limits` — the endpoint's generic limit list, normalized to `{kind, group,
-  label, percent, resets_at_epoch, severity, is_active,
-  allowance_percent_of_weekly}`; `kind` is `session` / `weekly_all` /
-  `weekly_scoped`, and a scoped limit's `label` is the model name (Fable on a
-  Max plan as of 2026-10) — and `extra_usage` (passed through as returned).
-  The unmodified response lands in `/tmp/claude_sl/usage_raw.json` for
-  checking what the endpoint returns today.
-- Errors are written into the cache file as `{"error": …}` and logged to
-  `~/.claude/logs/YYYY-MM-DD.jsonl` (`src: fetch_usage`), 3-day cleanup.
+  `claude-account refresh` calls it, under its budget and claim; the statusline never does.
 
 ## Known Gotchas
 
