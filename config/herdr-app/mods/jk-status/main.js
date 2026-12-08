@@ -107,20 +107,23 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 // quota is ~6 px a character: icon 12 + 8 gaps + "iu 46 me 2/75 me2 29/45 ∑56" is ~200 for three accounts, 220 kept.
 // Before (measured 2026-11-16 on the MacBook): MacBook chip 144, mini chip 135, quota 236, branch 56, Kuma 60.
 // A drop costs nothing, an overlap does.
+// An aging or stale account adds its age (" 12m", about 24 px) after its quota: AGE_ROOM per such account.
 const ROOM = { local: 104, usage: 220, kuma: 80, logins: 140, remote: 144, palette: 110 };
+const AGE_ROOM = 24;
 const BAR_PAD = 24;
 
 // The items that fit `width`, in the order they matter (a missing width, before the first measurement, is everything).
 // `want` is the set of items that exist now; `remotes` how many machines are connected.
-export function fit(width, want, remotes = 0) {
+export function fit(width, want, remotes = 0, aged = 0) {
   const order = ["local", "usage", "kuma", "logins", ...Array.from({ length: remotes }, (_, i) => `remote${i}`), "palette"];
   const shown = new Set();
   let left = (width ?? Infinity) - BAR_PAD;
   for (const key of order) {
     const kind = key.startsWith("remote") ? "remote" : key;
     if (kind !== "remote" && !want.has(key)) continue;
-    if (ROOM[kind] > left) break;
-    left -= ROOM[kind];
+    const room = ROOM[kind] + (kind === "usage" ? aged * AGE_ROOM : 0);
+    if (room > left) break;
+    left -= room;
     shown.add(key);
   }
   return shown;
@@ -306,7 +309,8 @@ export default class JkStatus extends View {
     if (this.usage.length > 0) want.add("usage");
     if (this.issues.length > 0) want.add("logins");
     if (this.kuma) want.add("kuma");
-    const shown = fit(this.width, want, this.remotes.length);
+    const aged = this.usage.filter((a) => a.auth_ok && (a.freshness === "aging" || a.freshness === "stale")).length;
+    const shown = fit(this.width, want, this.remotes.length, aged);
     const sep = () => div().w(1).h(12).bg(t.border);
     return h_flex().size_full().px(8).gap(10).overflow_hidden().on_size_change((size, cx) => {
       const width = Math.floor(size.width);
