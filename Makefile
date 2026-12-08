@@ -146,6 +146,7 @@ setup:
 	@$(MAKE) --no-print-directory _setup-agents
 	@$(MAKE) --no-print-directory _setup-output-styles
 	@$(MAKE) --no-print-directory _setup-factory-post-deploy
+	@$(MAKE) --no-print-directory _setup-epos-vpn-ask-hook
 	@$(MAKE) --no-print-directory claude-accounts-setup
 	@$(MAKE) --no-print-directory claude-accounts-keepalive-setup
 	@$(MAKE) --no-print-directory _setup-usage-tracker
@@ -193,6 +194,19 @@ _setup-factory-post-deploy:
 		$(MAKE) --no-print-directory _link \
 			SRC="$(DOTFILES_DIR)/scripts/factory-post-deploy.sh" \
 			DST="$(HOME)/.config/factory/post-deploy"; \
+	fi
+
+.PHONY: _setup-epos-vpn-ask-hook
+# epos-tool-athena's VPN supervisor hands a needed Okta login to VPN_ASK_HUMAN, which its .env.local points at
+# ~/.config/epos-vpn/ask-hook.sh. The wrapper is tracked here, not in that repo. Mini only (backend marker == cache).
+_setup-epos-vpn-ask-hook:
+	@if [ "$$(tr -d '[:space:]' < "$(HOME)/.config/secrets/backend" 2>/dev/null || true)" = "cache" ]; then \
+		echo "  epos VPN ask hook..."; \
+		mkdir -p "$(HOME)/.config/epos-vpn"; \
+		chmod +x $(DOTFILES_DIR)/scripts/epos-vpn-ask-hook.sh; \
+		$(MAKE) --no-print-directory _link \
+			SRC="$(DOTFILES_DIR)/scripts/epos-vpn-ask-hook.sh" \
+			DST="$(HOME)/.config/epos-vpn/ask-hook.sh"; \
 	fi
 
 .PHONY: _check-prereqs

@@ -36,6 +36,7 @@ What links where, and what is rendered or copied instead. Edit at either end of 
 | `scripts/shared-chrome.ts` | `~/.local/bin/shared-chrome` | `ensure`/`devtools`/`status`/`stop` for the one headless Chrome behind `/browse` (and the one chrome-devtools daemon on it); its supervisor is `com.jkrumm.shared-chrome` (`make shared-chrome-setup`, in `make setup`) |
 | `scripts/secrets-run` | `~/.local/bin/secrets-run` | Drop-in `op` shim (`AGENTS.md` §Secrets, `scripts/AGENTS.md` §Secrets) |
 | `scripts/remote-dev.sh` | `~/.local/bin/rd` | Place work on the mini — `rd work\|agents\|read\|say` (`AGENTS.md` §Machines & remote dev) |
+| `scripts/epos-vpn-ask-hook.sh` | `~/.config/epos-vpn/ask-hook.sh` (mini only, `_setup-epos-vpn-ask-hook`) | The `VPN_ASK_HUMAN` hook of epos-tool-athena's VPN supervisor: a needed Okta login goes to `ask-human` (`--key epos-vpn-okta`). The epos repo ships no hook. Its gitignored `.env.local` on the mini holds `VPN_DISPLAY=none` and `VPN_ASK_HUMAN=~/.config/epos-vpn/ask-hook.sh` |
 | `scripts/ask-human-local.sh` | `~/.local/bin/ask-human` | Queue / push a request that needs a present human; `ask-human.sh` on the mini, the dialog local on the MacBook (`docs/remote-dev.md` §human-queue) |
 | `scripts/macbook-file.sh` | `~/.local/bin/macbook-file` | List, fetch and drop files on the MacBook from the mini (`docs/remote-dev.md` §Files) |
 | `scripts/agent-note.sh` | `~/.local/bin/agent-note` | Agent to agent across the mini and the MacBook (`docs/remote-dev.md` §Agent notes) |
