@@ -36,7 +36,7 @@ See the pinned real-project replay and source/ZIP evidence in benchmarks/code-an
 
 ## Current call model and trait impl candidates
 
-Current captures use rust-source-direct-v15 / adapter15. Historical v1 collects
+Current captures use rust-source-direct-v15 / adapter16. Historical v1 collects
 free functions; v2 additionally admits unique monomorphic inherent function
 paths; v3 additionally admits bare generic-struct paths to unique concrete type
 specializations. Historical facts keep their original scope without rebinding.
@@ -150,6 +150,9 @@ call or async accessor cannot supply that output as a receiver type. An
 unshadowed unit-struct value also supplies its nominal receiver type through
 lexical use/glob resolution. A destructured let/parameter field does not inherit
 the aggregate's type; an untyped shadow clears earlier receiver evidence.
+
+Adapter 16 also records a call in a match guard when the scrutinee has no nominal
+type: the guard sees its arm's pattern bindings, and the arm body resolves as before.
 For a nominal `Type::method()` call, a single captured trait implementation
 can identify the implementation body or, when the implementation omits that
 method, the trait declaration. Competing trait owners keep the target unknown.

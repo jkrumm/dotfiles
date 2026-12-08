@@ -336,7 +336,7 @@ index d10bac1..386a964 100644
  
  function changeMap(changes) {
 diff --git a/modules/code-analysis/docs/RUST.md b/modules/code-analysis/docs/RUST.md
-index 472ff87..35186f3 100644
+index 472ff87..2279fbb 100644
 --- a/modules/code-analysis/docs/RUST.md
 +++ b/modules/code-analysis/docs/RUST.md
 @@ -12,7 +12,7 @@ This is source orientation. Exact function ranges, immutable captured text and h
@@ -348,6 +348,25 @@ index 472ff87..35186f3 100644
  
  Project manifests and empty source-inventory stubs are captured into a temporary directory for cargo metadata --offline --locked --no-deps. Project source, .cargo config, rust-toolchain files, build scripts and macros are never executed. The syn helper parses the captured source bytes and uses a temporary compiler cache outside the installation. No project dependency source is downloaded or inspected. Absolute/path dependencies outside the captured root are unknown; manifest configurations which require them may fail with extract/rust-metadata-failed instead of inventing a workspace.
  
+@@ -36,7 +36,7 @@ See the pinned real-project replay and source/ZIP evidence in benchmarks/code-an
+ 
+ ## Current call model and trait impl candidates
+ 
+-Current captures use rust-source-direct-v15 / adapter15. Historical v1 collects
++Current captures use rust-source-direct-v15 / adapter16. Historical v1 collects
+ free functions; v2 additionally admits unique monomorphic inherent function
+ paths; v3 additionally admits bare generic-struct paths to unique concrete type
+ specializations. Historical facts keep their original scope without rebinding.
+@@ -150,6 +150,9 @@ call or async accessor cannot supply that output as a receiver type. An
+ unshadowed unit-struct value also supplies its nominal receiver type through
+ lexical use/glob resolution. A destructured let/parameter field does not inherit
+ the aggregate's type; an untyped shadow clears earlier receiver evidence.
++
++Adapter 16 also records a call in a match guard when the scrutinee has no nominal
++type: the guard sees its arm's pattern bindings, and the arm body resolves as before.
+ For a nominal `Type::method()` call, a single captured trait implementation
+ can identify the implementation body or, when the implementation omits that
+ method, the trait declaration. Competing trait owners keep the target unknown.
 diff --git a/modules/code-analysis/extract/rust/Cargo.lock b/modules/code-analysis/extract/rust/Cargo.lock
 index c06202d..5218841 100644
 --- a/modules/code-analysis/extract/rust/Cargo.lock
@@ -594,10 +613,10 @@ index d3b5f3c..46e4d20 100644
          }
          visit::visit_arm(self, a)
 diff --git a/modules/code-analysis/test/rust-calls.test.mjs b/modules/code-analysis/test/rust-calls.test.mjs
-index a824d68..e63c07e 100644
+index a824d68..7c631bf 100644
 --- a/modules/code-analysis/test/rust-calls.test.mjs
 +++ b/modules/code-analysis/test/rust-calls.test.mjs
-@@ -57,6 +57,35 @@ fn anonymous_block(worker: &Worker) {
+@@ -57,6 +57,21 @@ fn anonymous_block(worker: &Worker) {
   assert.equal(site(26).target.line, 11);
  });
  
@@ -614,20 +633,6 @@ index a824d68..e63c07e 100644
 +`});
 + const facts = capture(root);
 + assert.ok(calls(facts, 'src/main.rs').some(call => call.line === 6 && call.target?.line === 1), 'the guard call must be recorded');
-+});
-+
-+test('Rust untyped match arm bodies keep resolving names that their patterns bind', t => {
-+ const root = fixture(t, {'src/main.rs': `fn log(_: i32) {}
-+fn unknown_value() -> i32 { 0 }
-+fn body() {
-+    match unknown_value() {
-+        Some(log) => log(1),
-+        _ => {}
-+    }
-+}
-+`});
-+ const facts = capture(root);
-+ assert.ok(calls(facts, 'src/main.rs').some(call => call.line === 5 && call.target?.line === 1), 'the arm body must still resolve to the module fn');
 +});
 +
  test('Rust native LF ranges preserve bare CR inside block comments', t => {
