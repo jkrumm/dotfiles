@@ -5,11 +5,12 @@
 doors:
   - { domain: vault, owner: brain, cli: agw vault, status: "cd ~/SourceRoot/brain && node .scripts/vault-lint.mjs" }
   - { domain: documents, owner: paper, cli: paper, status: "paper doctor" }
-  - { domain: files, owner: dotfiles, cli: hl, status: "make -s -C ~/SourceRoot/dotfiles storage-status ARGS=--json" }
+  # One bucket listing: proves gateway and key. storage-status exits 0 on any warning, so it cannot turn a door red.
+  - { domain: files, owner: dotfiles, cli: hl, status: "hl lsd homelab:" }
   # fin summary answers while the vault is locked.
   - { domain: finance, owner: finances, cli: fin, status: "fin summary --json" }
   - { domain: mail, owner: email-gateway, cli: mail, status: "mail accounts" }
   - { domain: calendar, owner: email-gateway, cli: mail, status: "mail calendar list --limit 1" }
   # /api/health is Argo's one route without a bearer. No TickTick-specific probe exists, so tasks shares it.
-  - { domain: tasks, owner: argo, cli: argo, status: "curl -sf https://argo-live.test/api/health" }
-  - { domain: argo, owner: argo, cli: argo, status: "curl -sf https://argo-live.test/api/health" }
+  - { domain: tasks, owner: argo, cli: argo, status: "curl -sSf https://argo-live.test/api/health" }
+  - { domain: argo, owner: argo, cli: argo, status: "curl -sSf https://argo-live.test/api/health" }
