@@ -9,7 +9,7 @@ One SQLCipher-encrypted file, reached through `fin`. The CLI does deterministic 
 
 ## Unlock
 
-There is no unlock step and no idle lock: `fin serve` on the mini opens the vault at start and keeps it open. The MacBook forwards to it, and agents on the mini reach it through `fin serve`. Batch questions into one `fin sql` call. The only 1Password prompts are `fin sync ing`, `fin ing read` and credentials import, which run from the MacBook. A "vault is locked" error means the key read at start failed or someone locked it: read `~/Library/Logs/finances.out.log` and restart `com.jkrumm.finances`. `fin doc add` paths must exist on the mini.
+There is no unlock step and no idle lock: `fin serve` on the mini opens the vault at start and keeps it open. The MacBook forwards to it, and agents on the mini reach it through `fin serve`. Batch questions into one `fin sql` call. The only 1Password prompts are `fin sync ing`, `fin ing read` and credentials import, which run from the MacBook. A "vault is locked" error means the key read at start failed: read `~/Library/Logs/finances.out.log` and restart `com.jkrumm.finances`. `fin doc add` paths must exist on the mini.
 
 Only the MacBook runs `fin sync ing`, `fin ing read`, credentials import, init, restore and document retrieval. The mini service syncs ING. Remote mode on the MacBook uses the mini's vault over SSH; file paths remain local and are copied.
 
