@@ -3995,7 +3995,7 @@ impl<'ast> Visit<'ast> for Scanner<'_> {
         };
         let Some(TypeHint::Nominal(parts, absolute)) = scrutinee else {
             for arm in &node.arms {
-                self.visit_expr(&arm.body);
+                self.visit_arm(arm);
             }
             return;
         };

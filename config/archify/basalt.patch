@@ -420,7 +420,7 @@ index 4c3bdbf..e676694 100644
      packageMarkers: metadata.filter(x => x.file.endsWith('Cargo.toml')).map(x => x.file), imports, symbols: [], functions: uniqueFunctions, calls: output.calls, traits, traitImplementations: output.traitImplementations, unresolved,
      ...(output.parse_errors.length ? { parse_errors: output.parse_errors } : {}),
 diff --git a/modules/code-analysis/extract/rust/src/main.rs b/modules/code-analysis/extract/rust/src/main.rs
-index d3b5f3c..a4ea064 100644
+index d3b5f3c..23ba3c3 100644
 --- a/modules/code-analysis/extract/rust/src/main.rs
 +++ b/modules/code-analysis/extract/rust/src/main.rs
 @@ -1170,6 +1170,7 @@ impl Analysis {
@@ -517,7 +517,14 @@ index d3b5f3c..a4ea064 100644
              self.closure_types.insert(start, shapes);
          }
      }
-@@ -3991,7 +4001,8 @@ impl<'ast> Visit<'ast> for Scanner<'_> {
+@@ -3985,13 +3995,14 @@ impl<'ast> Visit<'ast> for Scanner<'_> {
+         };
+         let Some(TypeHint::Nominal(parts, absolute)) = scrutinee else {
+             for arm in &node.arms {
+-                self.visit_expr(&arm.body);
++                self.visit_arm(arm);
+             }
+             return;
          };
          for arm in &node.arms {
              let mut scope = Scope::default();
@@ -568,6 +575,32 @@ index d3b5f3c..a4ea064 100644
              self.complexity += 1
          }
          visit::visit_arm(self, a)
+diff --git a/modules/code-analysis/test/rust-calls.test.mjs b/modules/code-analysis/test/rust-calls.test.mjs
+index a824d68..7c631bf 100644
+--- a/modules/code-analysis/test/rust-calls.test.mjs
++++ b/modules/code-analysis/test/rust-calls.test.mjs
+@@ -57,6 +57,21 @@ fn anonymous_block(worker: &Worker) {
+  assert.equal(site(26).target.line, 11);
+ });
+ 
++test('Rust match guards on an untyped scrutinee record their calls', t => {
++ const root = fixture(t, {'src/main.rs': `fn check(_: i32) -> bool { true }
++fn run(_: i32) {}
++fn unknown_value() -> i32 { 0 }
++fn guarded() {
++    match unknown_value() {
++        x if check(x) => run(x),
++        _ => {}
++    }
++}
++`});
++ const facts = capture(root);
++ assert.ok(calls(facts, 'src/main.rs').some(call => call.line === 6 && call.target?.line === 1), 'the guard call must be recorded');
++});
++
+ test('Rust native LF ranges preserve bare CR inside block comments', t => {
+  const source = '/* a\rb */ pub fn work()->i32 {/* c\rd */ 1}\npub fn caller()->i32 {work()}\n';
+  const root = fixture(t, {'src/lib.rs': source});
 diff --git a/references/authoring-contract.md b/references/authoring-contract.md
 index 77f7121..beed2d6 100644
 --- a/references/authoring-contract.md

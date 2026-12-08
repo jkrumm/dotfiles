@@ -57,6 +57,21 @@ fn anonymous_block(worker: &Worker) {
  assert.equal(site(26).target.line, 11);
 });
 
+test('Rust match guards on an untyped scrutinee record their calls', t => {
+ const root = fixture(t, {'src/main.rs': `fn check(_: i32) -> bool { true }
+fn run(_: i32) {}
+fn unknown_value() -> i32 { 0 }
+fn guarded() {
+    match unknown_value() {
+        x if check(x) => run(x),
+        _ => {}
+    }
+}
+`});
+ const facts = capture(root);
+ assert.ok(calls(facts, 'src/main.rs').some(call => call.line === 6 && call.target?.line === 1), 'the guard call must be recorded');
+});
+
 test('Rust native LF ranges preserve bare CR inside block comments', t => {
  const source = '/* a\rb */ pub fn work()->i32 {/* c\rd */ 1}\npub fn caller()->i32 {work()}\n';
  const root = fixture(t, {'src/lib.rs': source});
