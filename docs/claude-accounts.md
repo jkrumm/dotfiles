@@ -265,7 +265,7 @@ mini|macbook` reaches the other one over ssh.
 
 ```
 claude-relogin me              # log in on this machine behind the scenes, approve in the browser, get a notification
-claude-relogin me --ask        # wait until the MacBook is in use, then start the same thing; no dialog
+claude-relogin me --ask        # a mini login: start now, page on the MacBook if in use else on the mini; a MacBook login: wait for the MacBook, then start; no dialog
 claude-relogin me --visible    # debugging: a Terminal window / core terminal that stays open, no notification
 claude-relogin me --dry-run    # print exactly what would run, run nothing
 ```
@@ -347,10 +347,12 @@ right profile, approve, paste the code, then `claude-account refresh --ids <id>`
 
 **The ask (keepalive path).** The hourly `claude-account refresh --all` asks for a re-login by itself: when a refresh ends
 `auth-failed` for an account on this machine, or `login/<id>` has a known end of life within 7 days (an unreadable item never
-asks), it runs `claude-relogin <id> --ask --reason …` detached. That waits until the MacBook is in use (the gate's `in-use`
-verb says `active`: screen unlocked and input within 5 minutes; `idle`, `locked` and a MacBook that cannot be asked are
-waited out, polling every 2 minutes for at most 24 h), then starts the login as `claude-relogin <id> --machine <m>` does: no
-dialog and no Errand, the approval page is the ask and nothing finishes until the owner approves there. At most one ask per account
+asks), it runs `claude-relogin <id> --ask --reason …` detached. A login on the mini starts at once: the approval page opens on the MacBook when the MacBook is in use (the gate's `in-use`
+verb says `active`: screen unlocked and input within 5 minutes), else on the mini itself (`--page mini`: the browser runs there and
+its callback lands on the mini's own loopback, nothing is forwarded and no code is asked). A login the MacBook owns
+(`--machine macbook`) waits until the MacBook is in use (`idle`, `locked` and a MacBook that cannot be asked are waited out,
+polling every 2 minutes for at most 24 h), since only the MacBook can approve it there. Either way no dialog and no Errand:
+nothing finishes until the owner approves the page. At most one ask per account
 per 24 h and one per machine per hour. Both slots are claimed atomically (exclusive create of
 `~/.cache/claude-accounts/<id>.relogin-ask.json` and `relogin-ask.cap`, so two keepalive runs never ask twice) and given back
 when the ask process fails to start (logged `ask failed`, retried next run), so a 24 h mute only follows an ask that really
@@ -406,7 +408,7 @@ The gateway (`127.0.0.1:7794`, `com.jkrumm.agent-workflows-gateway`) holds one A
 | `claude-relogin` prints the URL and a paste hint | `iumac` sshd is down or its `open-url` refused, or `open` failed on the MacBook | open the URL in the account's browser yourself and paste the code at the CLI prompt in the tab `relogin <id>` |
 | the terminal says `could not forward the callback port … (port-busy)` | something already listens on that port on the MacBook, or its ssh to the mini failed (`forward`, `ssh`) | nothing to fix: the code dialog on the MacBook is the flow then; the reason word names the cause |
 | the mini login waits after the approve click, no dialog | the page showed a code (fallback) and the dialog was cancelled or timed out | `claude-relogin <id>` again reopens the page and the dialog |
-| a warn login did not start by itself | the MacBook was idle, locked or unreachable (the ask waits up to 24 h for it) | `ssh iumac in-use` says what the gate sees; or run `claude-relogin <id>` there |
+| a warn login did not start by itself | a MacBook login: the MacBook was idle, locked or unreachable (the ask waits up to 24 h for it); a mini login opens its page on the mini at once | `ssh iumac in-use` says what the gate sees; or run `claude-relogin <id>` there |
 | no notification after a re-login, no window either | the windowless MacBook login is still waiting for your approval, or failed | `~/Library/Logs/claude-relogin.log` says which; a stuck one falls back to a Terminal window after 10 minutes without output, or run `claude-relogin <id> --visible` |
 | `plan/<id>` WARN "Keychain tier … says ultra, registry says 'max'" | the account was upgraded or the registry plan is wrong | set `"plan"` in `config/claude-accounts.json` (the default units follow it) |
 | `plan/<id>` WARN "not detectable" | Keychain item unreadable (locked) or without `rateLimitTier` | unlock the GUI session and rerun; `claude-account expiry --json` shows `tier` |

@@ -295,20 +295,47 @@ assert_eq "no stub called" "" "$(calls)"
 assert_contains "prints the open-url step" "login_open_on_mac Helium" "$out"
 assert_contains "prints the notify step" "login_mac_notify 'Claude login me'" "$out"
 
+echo "helper on the mini, page here: opened in this machine's browser, no forward, the URL kept for a repeated relogin"
+reset; mkdir -p "$TMP/state"
+out=$(CLAUDE_LOGIN_ACCOUNT=me CLAUDE_LOGIN_MACHINE=mini CLAUDE_LOGIN_PAGE_HOST=mini CLAUDE_LOGIN_URL_FILE="$TMP/state/me.relogin-url" bash "$BROWSER_SH" "$URL" 2>&1)
+assert_contains "opens the page in the account's browser here" "open[-a][Helium][$URL]" "$(cat "$LOG")"
+assert_not_contains "no forward" "login-forward" "$(cat "$LOG")"
+assert_eq "the URL is kept for a repeated relogin" "$URL" "$(cat "$TMP/state/me.relogin-url")"
+reset; mkdir -p "$TMP/state"
+out=$(CLAUDE_LOGIN_ACCOUNT=me CLAUDE_LOGIN_MACHINE=mini CLAUDE_LOGIN_PAGE_HOST=mini CLAUDE_LOGIN_URL_FILE="$TMP/state/me.relogin-url" bash "$BROWSER_SH" --dry-run "$URL" 2>&1)
+assert_contains "dry run: says it opens here" "'-a' 'Helium'" "$out"
+assert_eq "dry run: nothing called, nothing kept" "" "$(cat "$LOG")$([[ -e "$TMP/state/me.relogin-url" ]] && echo kept)"
+reset; CLAUDE_LOGIN_ACCOUNT=me CLAUDE_LOGIN_MACHINE=mini bash "$BROWSER_SH" "$URL" >/dev/null 2>&1
+assert_contains "a mini login without a page host still forwards to the MacBook" "login-forward" "$(cat "$LOG")"
+
 # ── relogin ─────────────────────────────────────────────────────────────────────────────────────
 echo "relogin --ask waits until the MacBook is in use, then starts the login"
 as macbook; reset; bash "$RELOGIN" me --ask --reason "login dead" >/dev/null 2>"$TMP/err"
 assert_eq "MacBook itself, in use: the login starts" "yes" "$([[ -e "$TMP/claude.runs" ]] && echo yes || echo no)"
 assert_contains "...and it says why" "(login dead)" "$(cat "$TMP/err")"
-as mini; reset; printf 'idle\nlocked\nactive\n' > "$TMP/inuse.seq"
-STUB_INUSE_SEQ_FILE="$TMP/inuse.seq" bash "$RELOGIN" me --ask >/dev/null 2>"$TMP/err"
-assert_eq "idle, locked, then active: three probes" "3" "$(grep -c 'iumac\]\[in-use' "$LOG")"
-assert_contains "...then it starts" "the MacBook is in use, starting it" "$(cat "$TMP/err")"
-for state in idle fail; do
+as mini; reset; STUB_INUSE=active bash "$RELOGIN" me --ask >/dev/null 2>"$TMP/err"; rc=$?
+assert_eq "mini login, MacBook in use: one probe, no wait" "1" "$(grep -c 'iumac\]\[in-use' "$LOG")"
+assert_contains "...the page opens on the MacBook" "--page macbook" "$(cat "$LOG")"
+assert_contains "...and it says so" "the approval page opens on the MacBook, starting it" "$(cat "$TMP/err")"
+for state in idle locked fail; do
   reset; STUB_INUSE=$state bash "$RELOGIN" me --ask >/dev/null 2>"$TMP/err"; rc=$?
-  assert_eq "in-use says $state until the limit: rc 0, nothing opened" "0/no" "$rc/$([[ -e "$TMP/claude.runs" ]] && echo yes || echo no)"
-  assert_contains "...and it says so" "no login started" "$(cat "$TMP/err")"
+  assert_eq "mini login, MacBook $state: one probe, no wait" "1" "$(grep -c 'iumac\]\[in-use' "$LOG")"
+  assert_contains "...the page opens on this mini" "--page mini" "$(cat "$LOG")"
+  assert_not_contains "...no MacBook page" "--page macbook" "$(cat "$LOG")"
+  assert_not_contains "...no login-forward" "login-forward" "$(cat "$LOG")"
+  assert_contains "...and it says so" "the approval page opens on this mini, starting it" "$(cat "$TMP/err")"
 done
+echo "relogin --ask: a repeated mini login waiting here opens its page here again"
+as mini; reset; mkdir -p "$TMP/state"; printf '%s\n' "$URL" > "$TMP/state/me.relogin-url"
+STUB_HC_EXISTING=live bash "$RELOGIN" me --page mini >/dev/null 2>"$TMP/err"; rc=$?
+assert_eq "waiting login on the mini: rc 0" 0 "$rc"
+assert_contains "...its page opens in the account's browser here" "open[-a][Helium][$URL]" "$(cat "$LOG")"
+assert_not_contains "...nothing forwarded to the MacBook" "login-forward" "$(cat "$LOG")"
+as mini; reset; STUB_INUSE=idle bash "$RELOGIN" me --ask --machine macbook >/dev/null 2>"$TMP/err"; rc=$?
+probes=$(grep -c 'iumac\]\[in-use' "$LOG")
+assert_eq "a MacBook login waits for the MacBook: rc 0, nothing opened" "0/no" "$rc/$([[ -e "$TMP/claude.runs" ]] && echo yes || echo no)"
+assert_eq "...and polls until the limit" "yes" "$([[ $probes -ge 2 ]] && echo yes || echo no)"
+assert_contains "...and it says so" "no login started" "$(cat "$TMP/err")"
 as macbook; reset; STUB_IDLE_NS=900000000000 bash "$RELOGIN" me --ask >/dev/null 2>&1
 assert_eq "MacBook itself, 15 min without input: nothing opened" "no" "$([[ -e "$TMP/claude.runs" ]] && echo yes || echo no)"
 reset; STUB_LOCKED=1 bash "$RELOGIN" me --ask >/dev/null 2>&1
@@ -319,10 +346,10 @@ as mini; reset
 bash "$RELOGIN" me --visible >/dev/null; rc=$?
 assert_eq "rc 0" 0 "$rc"
 assert_contains "hc run in HOME, named for the account" "hc[run][--bg][--json][--no-parent][--no-notify][--name][relogin-me][--cwd][$HOME]" "$(calls)"
-assert_contains "the --in-pane run is the terminal's command" "bash '$HERE/claude-relogin.sh' me --machine mini --in-pane; exec" "$(calls)"
+assert_contains "the --in-pane run is the terminal's command" "bash '$HERE/claude-relogin.sh' me --machine mini --in-pane --page macbook; exec" "$(calls)"
 as macbook; reset
 bash "$RELOGIN" me --visible >/dev/null
-assert_contains "MacBook --visible: Terminal via osascript, command as argv" "osascript:open[-][bash '$HERE/claude-relogin.sh' me --machine macbook --in-pane]" "$(calls)"
+assert_contains "MacBook --visible: Terminal via osascript, command as argv" "osascript:open[-][bash '$HERE/claude-relogin.sh' me --machine macbook --in-pane --page macbook]" "$(calls)"
 as mini; reset
 bash "$RELOGIN" me --machine macbook >/dev/null
 assert_contains "mini -> MacBook: one ssh hop to iumac, the relogin verb" "ssh[-o][BatchMode=yes][-o][ConnectTimeout=8][iumac][relogin me]" "$(calls)"
@@ -394,7 +421,7 @@ reset; STUB_CLAUDE_HANG=1 STUB_WIN_EXISTS=false bash "$RELOGIN" me --machine mac
 assert_contains "a stuck background login (no output for the idle window) falls back to Terminal" "osascript:open" "$(calls)"
 assert_contains "...and says so in the log" "background login failed (rc 3)" "$(cat "$CLAUDE_RELOGIN_LOG")"
 reset; bash "$RELOGIN" me --machine macbook --visible >/dev/null
-assert_contains "--visible: today's Terminal window, no result file" "osascript:open[-][bash '$HERE/claude-relogin.sh' me --machine macbook --in-pane]" "$(calls)"
+assert_contains "--visible: today's Terminal window, no result file" "osascript:open[-][bash '$HERE/claude-relogin.sh' me --machine macbook --in-pane --page macbook]" "$(calls)"
 assert_eq "--visible: no notification, no close" "0/0" "$(count 'osascript:notify')/$(count 'osascript:close')"
 
 echo "a probe that could not ask never reads as closed"
@@ -443,7 +470,7 @@ as mini; reset
 STUB_PANE_RESULT="ok 2027-01-01" bash "$RELOGIN" me >/dev/null; rc=$?
 c=$(calls)
 assert_eq "rc 0" 0 "$rc"
-assert_contains "hc run: background, no parent, named, labelled into the space and tab, removed on exit" "hc[run][--bg][--json][--no-parent][--no-notify][--name][relogin-me][--cwd][$HOME][--label][herdr.space=$SPACE_ID][--label][herdr.tab=tb-relogin-me][--rm][bash '$HERE/claude-relogin.sh' me --machine mini --in-pane --result-file '" "$c"
+assert_contains "hc run: background, no parent, named, labelled into the space and tab, removed on exit" "hc[run][--bg][--json][--no-parent][--no-notify][--name][relogin-me][--cwd][$HOME][--label][herdr.space=$SPACE_ID][--label][herdr.tab=tb-relogin-me][--rm][bash '$HERE/claude-relogin.sh' me --machine mini --in-pane --page macbook --result-file '" "$c"
 assert_contains "...a failed login drops into a shell, a clean one exits" 'if [ "$rc" -ne 0 ]; then exec "${SHELL:-/bin/zsh}" -l; fi; exit "$rc"' "$c"
 assert_eq "the herdr-app doc is read for the space, then once more to name the tab (no entry yet: no write)" "2/0" "$(count 'rpc:doc.get')/$(count 'rpc:doc.set')"
 assert_contains "terminal swept after success: hc rm of the address it created, no other" "hc[rm][t9]" "$c"
@@ -482,7 +509,7 @@ reset; STUB_PANE_RESULT="ok 2027-01-01" bash "$RELOGIN" me --visible >/dev/null
 c=$(calls)
 assert_not_contains "--visible: no --rm, no result file, no watcher call" "--rm" "$c"
 assert_not_contains "--visible: no result file in the command" "--result-file" "$c"
-assert_contains "--visible: always ends in a shell" "--in-pane; exec \"\${SHELL:-/bin/zsh}\" -l" "$c"
+assert_contains "--visible: always ends in a shell" "--in-pane --page macbook; exec \"\${SHELL:-/bin/zsh}\" -l" "$c"
 assert_eq "--visible: nothing swept, no notification" "0/0" "$(count 'hc\[rm\]')/$(count 'osascript - ')"
 echo "the opener marks the login before the terminal exists"
 as mini; reset
@@ -694,12 +721,15 @@ assert_contains "me dry run: config dir set" "CLAUDE_CONFIG_DIR=$HOME/.claude-me
 reset; out=$(bash "$RELOGIN" me --ask --dry-run 2>&1)
 assert_eq "--ask --dry-run: no dialog" "" "$(calls)"
 assert_contains "--ask --dry-run: prints the wait and the start" "'me' '--machine' 'mini'" "$out"
+assert_contains "--ask --dry-run on the mini: the MacBook page" "'--page' 'macbook'" "$out"
+assert_contains "--ask --dry-run on the mini: this mini's page" "'--page' 'mini'" "$out"
 
 echo "argument errors"
 bash "$RELOGIN" nobody >/dev/null 2>&1; assert_eq "unknown account" 2 "$?"
 bash "$RELOGIN" nope >/dev/null 2>&1; assert_eq "unregistered account" 2 "$?"
 bash "$RELOGIN" off --dry-run >/dev/null 2>&1; assert_eq "disabled account (first login) allowed" 0 "$?"
 bash "$RELOGIN" me --machine laptop >/dev/null 2>&1; assert_eq "bad machine" 2 "$?"
+bash "$RELOGIN" me --page laptop >/dev/null 2>&1; assert_eq "bad page" 2 "$?"
 bash "$RELOGIN" >/dev/null 2>&1; assert_eq "no id" 2 "$?"
 
 echo

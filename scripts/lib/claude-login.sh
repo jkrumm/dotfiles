@@ -25,6 +25,15 @@ login_open_on_mac() { # <app> <url>
   printf '%s\n%s\n' "${1-}" "${2-}" | "${CLAUDE_LOGIN_SSH:-ssh}" -o BatchMode=yes -o ConnectTimeout=8 "${CLAUDE_LOGIN_MAC_HOST:-iumac}" open-url
 }
 
+# Open <url> in <app> (empty = the default browser) on THIS machine: the page of a login that runs here (page host mini).
+login_open_here() { # <app> <url>
+  if [[ -n "${1-}" ]]; then "${CLAUDE_LOGIN_OPEN:-open}" -a "$1" "$2"; else "${CLAUDE_LOGIN_OPEN:-open}" "$2"; fi
+}
+# The approval page of a waiting login on the page host it was started for: the MacBook (over ssh) or this machine.
+login_page_open() { # <page> <app> <url>
+  if [[ "${1-}" == mini ]]; then login_open_here "${2-}" "${3-}"; else login_open_on_mac "${2-}" "${3-}"; fi
+}
+
 # A native notification on the MacBook, best effort: the gate's `notify` verb, the title and then the text on stdin.
 login_mac_notify() { # <title> <text>
   printf '%s\n%s\n' "${1-}" "${2-}" | "${CLAUDE_LOGIN_SSH:-ssh}" -o BatchMode=yes -o ConnectTimeout=8 "${CLAUDE_LOGIN_MAC_HOST:-iumac}" notify >/dev/null 2>&1 || true

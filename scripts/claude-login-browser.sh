@@ -9,6 +9,8 @@
 #
 # Where the login runs decides how the approval page is reached:
 #   macbook  `open -a <app> <url>` — the browser's callback lands on localhost here, no code to paste.
+#   mini, page here (CLAUDE_LOGIN_PAGE_HOST=mini: the MacBook was not in use when the ask started)  `open -a <app> <url>` on
+#            this machine: the callback lands on its loopback, nothing is forwarded and no code is asked.
 #   mini     the browser is on the MacBook, whose localhost is not the mini's. So the MacBook forwards that port to the
 #            mini's loopback for the life of the login and opens the ORIGINAL URL (`ssh iumac login-forward`, stdin: the
 #            app, the port, the URL): the browser's callback to localhost:<port> reaches the mini's listener and the login
@@ -23,7 +25,8 @@
 #
 # Environment: CLAUDE_LOGIN_ACCOUNT (registry id), CLAUDE_LOGIN_MACHINE (mini|macbook; default: detected),
 # CLAUDE_LOGIN_URL_FILE (where the mini's approval URL is kept while the login waits; the forward lives while it exists),
-# CLAUDE_LOGIN_TERMINAL (the login terminal's hc name, where the code goes), CLAUDE_ACCOUNTS_REGISTRY.
+# CLAUDE_LOGIN_TERMINAL (the login terminal's hc name, where the code goes), CLAUDE_LOGIN_PAGE_HOST (macbook|mini, where the
+# approval page opens; default macbook), CLAUDE_ACCOUNTS_REGISTRY.
 # Test seams: CLAUDE_LOGIN_OPEN, CLAUDE_LOGIN_SSH, CLAUDE_LOGIN_MAC_HOST, CLAUDE_LOGIN_HC, CLAUDE_LOGIN_MSG_FILE (default
 # /dev/tty, else stderr).
 set -u
@@ -79,10 +82,14 @@ else
   [[ -n "$app" ]] || say "claude-login: no loginBrowser for '$account' in the registry, using the system default browser"
 fi
 
-if [[ "$machine" != mini ]]; then
+# The page is on this machine when the login is the MacBook's, or the mini's with its page here (CLAUDE_LOGIN_PAGE_HOST=mini):
+# the callback lands on this machine's loopback, so nothing is forwarded and no code is asked.
+if [[ "$machine" != mini || "${CLAUDE_LOGIN_PAGE_HOST:-macbook}" == mini ]]; then
   open_args=("$url")
   [[ -n "$app" ]] && open_args=(-a "$app" "$url")
   say "claude-login: opening the approval page in ${app:-the default browser}"
+  # a mini login's page keeps its URL, so a repeated claude-relogin can open it again
+  if [[ "$machine" == mini && -n "$URL_FILE" ]] && (( ! dry )); then ( umask 077; printf '%s\n' "$url" >"$URL_FILE" ) 2>/dev/null; fi
   step "$OPEN" "${open_args[@]}" || { fallback "could not run open"; exit 1; }
   exit 0
 fi

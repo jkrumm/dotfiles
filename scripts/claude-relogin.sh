@@ -32,9 +32,11 @@
 #               notification.
 #
 #   (no flag)   from any machine: reach the owning machine and start the login there
-#   --ask       the keepalive's form: wait until the MacBook is in use (the gate's `in-use`), then start the login as
-#               with no flag. The page it opens is the ask: nothing finishes until the owner approves there.
+#   --ask       the keepalive's form. A login on the mini starts at once: its approval page opens on the MacBook when the
+#               MacBook is in use (the gate's `in-use` says `active`), else on the mini itself (--page mini). A login the
+#               MacBook owns waits until the MacBook is in use, then starts. Nothing finishes until the owner approves the page.
 #   --dry-run   print exactly what would run, run nothing
+#   --page macbook|mini   internal, set by --ask: the machine whose browser shows the approval page (default macbook)
 #   --in-pane / --worker / --watch <hc:address> / --result-file <file>   internal
 #
 # Automating the login itself (driving the browser, reading the mail) is out of bounds: a human always approves.
@@ -71,10 +73,11 @@ SAMPLE_URL='https://claude.ai/oauth/authorize?client_id=sample&response_type=cod
 
 die() { echo "claude-relogin: $*" >&2; exit 2; }
 
-id=""; machine=""; ask=0; dry=0; in_pane=0; reason=""; visible=0; worker=0; watch_ws=""; result_file=""; url_file=""
+id=""; machine=""; page=macbook; ask=0; dry=0; in_pane=0; reason=""; visible=0; worker=0; watch_ws=""; result_file=""; url_file=""
 while (( $# )); do
   case "$1" in
     --machine) [[ $# -ge 2 ]] || die "--machine needs mini or macbook"; machine=$2; shift ;;
+    --page) [[ $# -ge 2 ]] || die "--page needs macbook or mini"; page=$2; shift ;;
     --reason) [[ $# -ge 2 ]] || die "--reason needs a text"; reason=$2; shift ;;
     --ask) ask=1 ;;
     --dry-run) dry=1 ;;
@@ -98,6 +101,7 @@ jq -e --arg id "$id" '.accounts | has($id)' "$REGISTRY" >/dev/null 2>&1 \
 here=$(login_local_machine)
 machine=${machine:-$here}
 case "$machine" in mini|macbook) ;; *) die "--machine must be mini or macbook" ;; esac
+case "$page" in macbook|mini) ;; *) die "--page must be macbook or mini" ;; esac
 app=$(login_browser_for "$REGISTRY" "$id") || die "cannot read loginBrowser for '$id' from $REGISTRY"
 
 # Run a command, or (dry run) print it shell-quoted.
@@ -120,6 +124,21 @@ if (( ask )); then
     else out=$(ssh -o BatchMode=yes -o ConnectTimeout=8 iumac in-use 2>/dev/null) || out=""; fi
     case "$out" in active|idle|locked) echo "$out" ;; *) echo unknown ;; esac
   }
+  if [[ "$machine" == mini ]]; then
+    # A login on the mini starts now, its page on the MacBook when it is in use, else on the mini: no wait (an idle MacBook
+    # would hold it for a day).
+    if (( dry )); then
+      echo "would ask the MacBook once (ssh iumac in-use): active opens the approval page on the MacBook, anything else on this mini, then:"
+      step bash "$SELF" "$id" --machine "$machine" --page macbook
+      echo "or:"
+      step bash "$SELF" "$id" --machine "$machine" --page mini
+      exit 0
+    fi
+    state=$(mac_state)
+    if [[ "$state" == active ]]; then page=macbook; where="the MacBook"; else page=mini; where="this mini"; fi
+    echo "claude-relogin: re-login of '$id' on the $machine${reason:+ ($reason)}: the MacBook is $state, the approval page opens on $where, starting it" >&2
+    exec bash "$SELF" "$id" --machine "$machine" --page "$page"
+  fi
   if (( dry )); then
     echo "would wait until the MacBook is in use (ssh iumac in-use says active), then:"
     step bash "$SELF" "$id" --machine "$machine"
@@ -146,7 +165,7 @@ login_env() { # [extra NAME=value…] — builds login_cmd
   # unset for it (setting it changes the Keychain service)
   login_cmd=(env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN -u CLAUDE_CODE_OAUTH_TOKEN -u ANTHROPIC_BASE_URL)
   [[ -z "$dir" ]] && login_cmd+=(-u CLAUDE_CONFIG_DIR)
-  login_cmd+=("USER=${USER:-$(id -un)}" "BROWSER=$HELPER" "CLAUDE_LOGIN_ACCOUNT=$id" "CLAUDE_LOGIN_MACHINE=$machine" "CLAUDE_LOGIN_URL_FILE=$url_file" "CLAUDE_LOGIN_TERMINAL=$(hc_term_name "$id")")
+  login_cmd+=("USER=${USER:-$(id -un)}" "BROWSER=$HELPER" "CLAUDE_LOGIN_ACCOUNT=$id" "CLAUDE_LOGIN_MACHINE=$machine" "CLAUDE_LOGIN_URL_FILE=$url_file" "CLAUDE_LOGIN_TERMINAL=$(hc_term_name "$id")" "CLAUDE_LOGIN_PAGE_HOST=$page")
   [[ -n "$dir" ]] && login_cmd+=("CLAUDE_CONFIG_DIR=${dir/#\~/$HOME}")
   login_cmd+=("$@" claude auth login --claudeai)
 }
@@ -362,7 +381,7 @@ if (( in_pane )); then
   if (( dry )); then
     step "${login_cmd[@]}"
     echo "the helper then opens the approval page (sample URL):"
-    CLAUDE_LOGIN_ACCOUNT=$id CLAUDE_LOGIN_MACHINE=$machine bash "$HELPER" --dry-run "$SAMPLE_URL" 2>&1
+    CLAUDE_LOGIN_ACCOUNT=$id CLAUDE_LOGIN_MACHINE=$machine CLAUDE_LOGIN_PAGE_HOST=$page bash "$HELPER" --dry-run "$SAMPLE_URL" 2>&1
     echo "would run: claude-account expiry --json --ids $id before and after the login (it must move), claude-account refresh --ids $id, then claude-account usage and expiry for $id"
     exit 0
   fi
@@ -427,7 +446,7 @@ worker_macbook() {
     login_env "CLAUDE_LOGIN_MSG_FILE=$RELOGIN_LOG"
     step "${login_cmd[@]}"
     echo "  (stdin held open and silent, output redacted into $RELOGIN_LOG; stuck after ${BG_IDLE_S}s without output)"
-    CLAUDE_LOGIN_ACCOUNT=$id CLAUDE_LOGIN_MACHINE=$machine bash "$HELPER" --dry-run "$SAMPLE_URL" 2>&1
+    CLAUDE_LOGIN_ACCOUNT=$id CLAUDE_LOGIN_MACHINE=$machine CLAUDE_LOGIN_PAGE_HOST=$page bash "$HELPER" --dry-run "$SAMPLE_URL" 2>&1
     echo "on success:"; echo "  would run: claude-account refresh --ids $id"
     notify "$(ok_text "<date>")"
     echo "if it fails, gets stuck, or this is not the Aqua GUI session, fall back to an interactive Terminal that is closed again after success:"
@@ -580,7 +599,7 @@ if [[ "$visible" != 1 ]]; then
   if (( dry )); then result_file="<result file>"; else result_file=$(new_result_file) || die "mktemp failed"; fi
   result_arg=" --result-file $(login_shquote "$result_file")"
 fi
-inner="bash $(login_shquote "$SELF") $id --machine $machine --in-pane$result_arg"
+inner="bash $(login_shquote "$SELF") $id --machine $machine --in-pane --page $page$result_arg"
 if [[ "$machine" == mini ]]; then
   # The mini's herdr-core (a launchd GUI-session child: the Keychain works).
   tab="tb-relogin-$id"; tname=$(hc_term_name "$id")
@@ -595,7 +614,7 @@ if [[ "$machine" == mini ]]; then
   }
   if (( dry )); then
     build_hc_args "<the dotfiles space>"; step hc "${hc_args[@]}" "$hc_cmd"
-    echo "then, in that terminal:"; bash "$SELF" "$id" --machine "$machine" --in-pane --dry-run
+    echo "then, in that terminal:"; bash "$SELF" "$id" --machine "$machine" --in-pane --page "$page" --dry-run
     [[ "$visible" == 1 ]] || watcher_mini "hc:<address>" "<result file>"
     exit 0
   fi
@@ -622,7 +641,7 @@ if [[ "$machine" == mini ]]; then
           # it again: the page opens with it; "port-busy" means the old one still lives and only the page is opened again.
           # Without a forward the code page and its dialog take over, the same login completes with the code.
           opened=0
-          if ! login_url_is_paste "$waiting_url"; then
+          if [[ "$page" != mini ]] && ! login_url_is_paste "$waiting_url"; then
             fport=$(login_redirect_port "$waiting_url")
             if [[ -n "$fport" ]] && login_forward_open "$app" "$fport" "$waiting_url" "$url_file"; then opened=1
             elif [[ "${CLAUDE_LOGIN_FWD_WHY:-}" != port-busy ]]; then
@@ -630,9 +649,10 @@ if [[ "$machine" == mini ]]; then
               ( umask 077; printf '%s\n' "$waiting_url" >"$url_file" ) 2>/dev/null
             fi
           fi
-          if (( ! opened )) && ! login_open_on_mac "$app" "$waiting_url"; then
+          on=$([[ "$page" == mini ]] && echo "this mini" || echo "the MacBook")
+          if (( ! opened )) && ! login_page_open "$page" "$app" "$waiting_url"; then
             notify "The login for $id still waits for you, but the approval page could not be opened. See the terminal."
-            die "the login for '$id' waits in $where; could not open its approval page on the MacBook. Open it yourself ($waiting_url) and approve; if the page shows a code, paste it at the prompt there"
+            die "the login for '$id' waits in $where; could not open its approval page on $on. Open it yourself ($waiting_url) and approve; if the page shows a code, paste it at the prompt there"
           fi
           if login_url_is_paste "$waiting_url"; then
             # paste mode: the page shows a code, the dialog on the MacBook takes it (again, when the first one was closed)
