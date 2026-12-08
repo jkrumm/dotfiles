@@ -113,5 +113,19 @@ what none of them holds goes to him. A sitting that settles a point another one 
 ## 5. Pre-answers
 
 Before the frontier closes, list every point where a row would later wait for him: a pick, a look, a verdict, hands. Each
-gets an answer now, a default with a date ("if no word by 20 December, the factory takes A"), or an Errand done now. An
-owner gate without a default stays only for product direction, spend and what cannot be undone.
+gets an answer now, a default with a date ("if no word by 20 December, the factory takes A"), or an Errand done now.
+
+An owner gate that stays is the card he answers, so `factory plan check` refuses one he cannot act on. Write all four; for
+product direction, spend and what cannot be undone the default is the answer that does nothing:
+
+```yaml
+gates:
+  - owner: Should the export run as a nightly job?   # the question itself, never a title or "round 2 answer on ..."
+    answers:
+      - answer: nightly
+        does: the job is built and runs at night
+      - answer: on demand
+        does: only the button is built, and the job row closes dropped
+    default: on demand
+    by: '2027-01-15'
+```
