@@ -1817,10 +1817,12 @@ basalt-reference-setup: ## Install the basalt-reference env.tpl and LaunchAgent 
 # loaded here. The argo deploy creates ~/.mail-core/current and loads the label on its first run, and reloads it when
 # this file changes; until then a load would crash-loop on the missing launch script. Mini only (the backend check
 # mini-apps-setup uses), so the MacBook's setup skips it. It also writes the env.tpl launch.sh reads through secrets-run: op://
-# references, the Bridge address (the homelab's tailnet name, tcp:1143 granted to tag:devhost) and the documents root (the
+# references, the Bridge address (the homelab's tailnet name, tcp:1143 granted to tag:devhost; Bridge runs in combined mode: one
+# login, IMAP_USER and IMAP_PASSWORD, and IMAP_ADDRESSES names the addresses the core makes an account of) and the documents root (the
 # Dokumente share's mount on this host; the attachment export writes Eingang/Mail below it through `hc exec`), never a value. The
 # Google OAuth client (op://mini/google-mail-oauth, served by the mini's service account) is in the file as well, with the key the
-# core encrypts the Google refresh token with (op://mini/mail-core/GOOGLE_TOKEN_KEY: 32 random bytes in base64).
+# core encrypts the Google refresh token with (op://mini/mail-core/GOOGLE_TOKEN_KEY: 32 random bytes in base64) and the one
+# Gmail account it reads through the API (GOOGLE_ACCOUNT): no Gmail password is held. Every mail secret and its reader: docs/mail-secrets.md.
 # MAIL_CORE_TOKEN_FINANCES is the finances app's own read key (the ING read-due report).
 # MAIL_CORE_TOKEN_SESSION is the owner-session bearer (the name must stay `session`: launch.sh derives it from the variable): the VPS
 # app's cleanup page forwards as that caller, the only one that may execute or dismiss a batch. The VPS reaches the core through
@@ -1837,16 +1839,10 @@ MAIL_CORE_LABEL := com.jkrumm.mail-core
 define MAIL_CORE_ENV
 IMAP_HOST=homelab
 IMAP_PORT=1143
-IMAP_USER=op://vps/email-gateway/IMAP_USER
-IMAP_PASSWORD=op://vps/email-gateway/IMAP_PASSWORD
-IMAP_USER_2=op://vps/email-gateway/IMAP_USER_2
-IMAP_PASSWORD_2=op://vps/email-gateway/IMAP_PASSWORD_2
-IMAP_USER_3=op://vps/email-gateway/IMAP_USER_3
-IMAP_PASSWORD_3=op://vps/email-gateway/IMAP_PASSWORD_3
-IMAP_USER_4=op://vps/email-gateway/IMAP_USER_4
-IMAP_PASSWORD_4=op://vps/email-gateway/IMAP_PASSWORD_4
-GMAIL_IMAP_USER=op://vps/email-gateway/GMAIL_IMAP_USER
-GMAIL_IMAP_APP_PASSWORD=op://vps/email-gateway/GMAIL_IMAP_APP_PASSWORD
+IMAP_USER=op://mini/mail-core/BRIDGE_USER
+IMAP_PASSWORD=op://mini/mail-core/BRIDGE_PASSWORD
+IMAP_ADDRESSES=op://mini/mail-core/BRIDGE_ADDRESSES
+GOOGLE_ACCOUNT=op://mini/mail-core/GOOGLE_ACCOUNT
 GOOGLE_CLIENT_ID=op://mini/google-mail-oauth/CLIENT_ID
 GOOGLE_CLIENT_SECRET=op://mini/google-mail-oauth/CLIENT_SECRET
 GOOGLE_REDIRECT_URL=op://mini/google-mail-oauth/REDIRECT_URL
