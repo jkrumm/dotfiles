@@ -322,10 +322,11 @@ hc_name_tab() { # <tab id> <name>
 # claude's argv as a JSON array: ["claude", flags…, "<prompt>"] (the prompt is the last argument; nothing is typed later).
 # Model and effort come from rd_spawn_flags (SPAWN_MODEL / SPAWN_EFFORT).
 CLAUDE_MCP_ARGS=(--strict-mcp-config) # no repo .mcp.json server in any session (docs/browser.md §Strict MCP)
-claude_argv() { # <skip-permissions 1|0> [prompt]
+claude_argv() { # <skip-permissions 1|0> [prompt] [remote-control name]
   local -a a=(claude)
   (( $1 )) && a+=(--dangerously-skip-permissions)
   a+=("${CLAUDE_MCP_ARGS[@]}")
+  [[ ${RD_REMOTE_CONTROL:-} == 1 && -n ${3:-} ]] && a+=(--remote-control "$3") # opt-in spike: docs/remote-dev.md §Remote Control
   [[ -n $SPAWN_MODEL ]] && a+=(--model "$SPAWN_MODEL")
   [[ -n $SPAWN_EFFORT ]] && a+=(--effort "$SPAWN_EFFORT")
   [[ -n ${2:-} ]] && a+=("$2")
@@ -353,7 +354,7 @@ hc_start_agent() {
   local argv env name labels tab resp kind
   HC_START_ERR=""
   [[ $prompt != -* ]] || die "a prompt cannot start with '-' (claude would read it as an option)"
-  argv=$(claude_argv "$skip" "$prompt") || { HC_START_ERR="could not build claude's argv"; return 1; }
+  argv=$(claude_argv "$skip" "$prompt" "$agent") || { HC_START_ERR="could not build claude's argv"; return 1; }
   env=$(spawn_env "$agent" "$role" "$lane") || { HC_START_ERR="could not build the spawn environment"; return 1; }
   name=$(hc_terminal_name "$agent")
   hc_pretrust "$cwd"
@@ -935,7 +936,7 @@ usage() {
 
   Environment: REMOTE_DEV_HOST (ssh host when not on the dev host, default mini) · RD_DRY_RUN=1 (work/say: resolve and
   print what would happen, start and send nothing) · RD_EFFORT (low|medium|high|xhigh|max for a spawned agent) ·
-  REAP_IDLE_H (reap: idle hours before a finished terminal closes, default 12)
+  RD_REMOTE_CONTROL=1 (work: the session also serves Claude Remote Control, named after the agent) · REAP_IDLE_H (reap: idle hours before a finished terminal closes, default 12)
   Exit: 0 ok · 1 failed · 2 usage error.
 
   Lanes for starting agent work (docs/agent-platform.md):

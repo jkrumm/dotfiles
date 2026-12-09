@@ -181,9 +181,22 @@ sec_unknown() {
 
 }
 
+sec_remote() {
+  echo "remote control: opt-in, named after the agent, after the strict-MCP flag"
+  spawn work myrepo
+  lacks "RD_REMOTE_CONTROL unset: no remote-control flag" "$start" "--remote-control"
+  is "RD_REMOTE_CONTROL unset: today's bare start" "$start" "claude --strict-mcp-config"
+  RD_REMOTE_CONTROL=0 spawn work myrepo
+  lacks "RD_REMOTE_CONTROL=0: no remote-control flag" "$start" "--remote-control"
+  RD_REMOTE_CONTROL=1 spawn work myrepo
+  is "RD_REMOTE_CONTROL=1: flag carries the agent name" "$start" "claude --strict-mcp-config --remote-control myrepo"
+  RD_REMOTE_CONTROL=1 spawn work myrepo --tab rc-spike "Reply with the word ok and stop."
+  is "RD_REMOTE_CONTROL=1 with a tab and a prompt: prompt stays last" "$start" "claude --strict-mcp-config --remote-control myrepo-rc-spike Reply with the word ok and stop."
+}
+
 # Sections are independent (each sets its own stub replies), so they run concurrently, each on a private $STATE,
 # and their buffered output is printed in order. Every spawn costs ~0.5 s of process forks, which dominated the suite.
-secs=(work table nobare envwins failopen timeout unknown)
+secs=(work table nobare envwins failopen timeout unknown remote)
 for s in "${secs[@]}"; do
   ( STATE="$TMP/state.$s"; mkdir -p "$STATE"; export STATE; "sec_$s" ) >"$TMP/out.$s" 2>&1 &
 done

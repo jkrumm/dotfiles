@@ -323,6 +323,16 @@ Collie is remote shell access by design; the gate is the ACL (`tag:phone` only â
 discriminate tagged devices. Chosen over raw ssh to the phone: no port-22 grant,
 no SSH key on a losable device. Full model: `docs/collie.md`.
 
+## Remote Control
+
+`rd work` starts Claude Remote Control only with `RD_REMOTE_CONTROL=1`: claude then gets `--remote-control <agent name>` after the strict-MCP flag. Unset, the argv is unchanged. Spike 2026-12-09, one line per account:
+
+- **me2** (picked by the picker, reason `spill`): Remote Control connects. No confirmation or login prompt; `/rc active` and a session URL show; `claude-account session` maps the session to me2. The first `rd say` was unconfirmed (hc send, 30 s, nothing typed); the retry was delivered and answered. Table row 3 (connects on some accounts only) applies, with a working list of one.
+- **me**: Remote Control not tried. The picker had it on `drain` (an override set in the Console, until the 2026-12-10 06:00 UTC reset); not forced.
+- **iu**: Remote Control not tried. At 99% weekly and not in the interactive pick order.
+
+Consequence: the flag stays opt-in and off by default. Whether the Claude app lists the session on the phone is the follow Issue's first check, and so is measuring `me` and `iu` once the picker can pick them.
+
 ## Inbound and outbound access
 
 ### Inbound: MacBook â†’ mini (OpenSSH)
