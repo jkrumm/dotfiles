@@ -9,11 +9,9 @@ The standard is code: `~/SourceRoot/basalt-server` holds the packages (`packages
 
 ## A. A new server
 
-Nothing is scaffolded or copied by a tool: you read the reference app and write the server by hand.
-
-1. Read `apps/reference/README.md` (layout, where each part came from, the test shapes), then `src/index.ts`, `src/app.ts` and `src/compose.ts`. Take the folder layout and the composition root. Do not copy what the package owns: the bearer guard, the request span, the event stream helper, signals, health and the test kit.
-2. `bun add basalt-server basalt-config --exact`, then `elysia` and `@elysia/openapi` at the versions in `node_modules/basalt-server/versions.json`, and the four tools `basalt-config` names. Any range or second Elysia copy is a doctor finding.
-3. In the entry file call lifecycle first, then telemetry, in the boot order of `MIGRATING.md` step 3. Only the entry file reads `process.env`. Zod stays for the environment and rows; routes take Elysia `t` schemas, one per status they answer, and answer errors as problem documents.
+1. Run `bunx basalt-server init <dir> --name <name>` in a new or empty directory. It writes the smallest full server and refuses a directory that holds anything; it installs nothing. Then `bun install` and `make check` in the copy. The copy's `AGENTS.md` says what to replace first.
+2. Read what the copy holds instead of writing it: the folder layout (the entry `src/main.ts`; `src/core`, `src/http`, `src/services`), with `apps/reference/README.md` for the test shapes. Do not reimplement what the package owns: the bearer guard, the request span, the event stream helper, signals, health and the test kit.
+3. Check the copy's pins against `node_modules/basalt-server/versions.json`: exact versions for `basalt-server`, `basalt-config`, `elysia` and `@elysia/openapi`, with no range and no second Elysia copy (either is a doctor finding). Check the boot order in its entry file against `MIGRATING.md` step 3: lifecycle first, then telemetry. Only the entry file reads `process.env`.
 4. Lint: `.oxlintrc.json` extends `./node_modules/basalt-server/oxlint.json`; format and tsconfig extend `basalt-config` by path. An edge folder not named `http` needs the override in the package AGENTS.md, `## Lint`.
 5. `project.yaml` and the CI check: skill `repo-standards` for the choices; the workflow is a call of `jkrumm/basalt-server/.github/workflows/check.yml@<40-character sha>` as in basalt-server's `README.md` (a commit on its master, never a branch). A private repo passes `runs-on`.
 6. `make check` with `bunx --no-install basalt-server doctor .` in it, then run it once by hand: zero findings, or each exception in `package.json` under `basaltServer.doctor.allow` with its reason.
