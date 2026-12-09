@@ -49,7 +49,7 @@ services:
   - { name: hc-resume, repo: dotfiles, kind: launchd, tier: core, label: com.jkrumm.hc-resume, process_type: interactive, memory_mib: 50 }
   - { name: herdr-core, repo: dotfiles, kind: launchd, tier: core, label: com.jkrumm.herdr-core, memory_mib: 50 }
   - { name: hl-manifest, repo: dotfiles, kind: launchd, tier: core, label: com.jkrumm.hl-manifest, memory_mib: 50, note: "05:30 daily; lists both HomeLab buckets into the manifest hl find reads" }
-  - { name: macwhisper-export, repo: dotfiles, kind: launchd, tier: core, label: com.jkrumm.macwhisper-export, memory_mib: 100, note: "21:00 daily; MacWhisper meetings from the MacBook into the vault's Records/Meetings, skipped while it is unreachable" }
+  - { name: macwhisper-export, repo: dotfiles, kind: launchd, tier: core, label: com.jkrumm.macwhisper-export, memory_mib: 100, note: "every 10 minutes; MacWhisper meetings from the MacBook into the vault's Records/Meetings, skipped while it is unreachable" }
   - { name: hermes-backup, repo: hermes-agent, kind: launchd, tier: core, label: com.jkrumm.hermes-backup, memory_mib: 50 }
   - { name: hermes-liveness, repo: hermes-agent, kind: launchd, tier: core, label: com.jkrumm.hermes-liveness, memory_mib: 50 }
   - { name: hermes-serve, repo: hermes-agent, kind: launchd, tier: core, label: com.jkrumm.hermes-serve, door: hermes-api, memory_mib: 290 }

@@ -5,39 +5,75 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { safeTitle } from "./macwhisper-export.ts"
 
+const MINUTE = 60_000
 const roots: string[] = []
 afterAll(() => roots.forEach((r) => rmSync(r, { recursive: true, force: true })))
 
-function fixtureDb(path: string): void {
+/** MacWhisper's timestamp, UTC: `2026-11-30 09:45:12.179`. */
+const ago = (ms: number) => new Date(Date.now() - ms).toISOString().replace("T", " ").replace("Z", "")
+
+interface Spec {
+  n: string
+  date: string
+  aiTitle?: string | null
+  done?: number
+  created?: string
+  updated?: string | null
+  retranscribed?: string | null
+  /** No transcript text and no lines: due, never exportable. */
+  silent?: boolean
+}
+
+/** Old meetings: one run writes both finished ones. */
+const OLD: Spec[] = [
+  { n: "1", date: "2026-11-30 09:45:12.179", aiTitle: "Meeting – Daily: A/B", done: 1 },
+  { n: "2", date: "2026-12-02 13:51:41.969", done: 1 },
+  { n: "3", date: "2026-12-04 10:00:00.000", aiTitle: "not transcribed yet", done: 0 },
+]
+
+/** The live database's shape: WAL, and the columns the export reads. `drop` removes one column, as a schema change would. */
+function fixtureDb(path: string, specs: Spec[], drop?: [string, string]): void {
   const db = new Database(path)
-  db.run("PRAGMA journal_mode = WAL") // like a real snapshot
+  db.run("PRAGMA journal_mode = WAL")
   db.run("CREATE TABLE recordedmeeting (id BLOB, date TEXT, title TEXT, matchedCalendarTitle TEXT, appName TEXT, duration REAL, dateDeleted REAL)")
-  db.run("CREATE TABLE session (id BLOB, recordedMeetingID BLOB, dateCreated TEXT, userChosenTitle TEXT, aiTitle TEXT, aiSummary TEXT, fullText TEXT, dateDeleted REAL, isTransient INT, isBeingRetranscribed INT, isIncomingLiveStream INT, transcriptionDidSucceed INT)")
+  db.run(
+    "CREATE TABLE session (id BLOB, recordedMeetingID BLOB, dateCreated TEXT, dateUpdated TEXT, dateRetranscribed TEXT, userChosenTitle TEXT, aiTitle TEXT, aiSummary TEXT, fullText TEXT, dateDeleted REAL, isTransient INT, isBeingRetranscribed INT, isIncomingLiveStream INT, transcriptionDidSucceed INT)",
+  )
   db.run("CREATE TABLE transcriptline (sessionId BLOB, speakerID BLOB, start INT, orderIndex INT, text TEXT)")
   db.run("CREATE TABLE speaker (id BLOB, name TEXT)")
   db.run("INSERT INTO speaker VALUES (x'aa', 'Speaker 1')")
-  const meeting = (n: string, date: string, aiTitle: string | null, done: number) => {
-    db.run("INSERT INTO recordedmeeting VALUES (unhex(?), ?, NULL, NULL, 'Teams', 125, NULL)", [n.repeat(32), date])
-    db.run("INSERT INTO session VALUES (unhex(?), unhex(?), ?, NULL, ?, NULL, 'full', NULL, 0, 0, 0, ?)", [`${n}f`.repeat(16), n.repeat(32), date, aiTitle, done])
-    db.run("INSERT INTO transcriptline VALUES (unhex(?), x'aa', 0, 1, 'Hallo [[x]]'), (unhex(?), x'aa', 4000, 2, 'zusammen.')", [`${n}f`.repeat(16), `${n}f`.repeat(16)])
+  for (const s of specs) {
+    const session = `${s.n}f`.repeat(16)
+    db.run("INSERT INTO recordedmeeting VALUES (unhex(?), ?, NULL, NULL, 'Teams', 125, NULL)", [s.n.repeat(32), s.date])
+    db.run("INSERT INTO session VALUES (unhex(?), unhex(?), ?, ?, ?, NULL, ?, NULL, ?, NULL, 0, 0, 0, ?)", [
+      session,
+      s.n.repeat(32),
+      s.created ?? s.date,
+      s.updated ?? null,
+      s.retranscribed ?? null,
+      s.aiTitle ?? null,
+      s.silent ? "" : "full",
+      s.done ?? 1,
+    ])
+    if (!s.silent) db.run("INSERT INTO transcriptline VALUES (unhex(?), x'aa', 0, 1, 'Hallo [[x]]'), (unhex(?), x'aa', 4000, 2, 'zusammen.')", [session, session])
   }
-  meeting("1", "2026-11-30 09:45:12.179", "Meeting – Daily: A/B", 1)
-  meeting("2", "2026-12-02 13:51:41.969", null, 1)
-  meeting("3", "2026-12-04 10:00:00.000", "not transcribed yet", 0)
+  if (drop) db.run(`ALTER TABLE ${drop[0]} DROP COLUMN ${drop[1]}`)
   db.close()
 }
 
-/** A vault, a MacBook that is a folder, and stubs for ssh, macbook-file and agw. */
-function world() {
+/** A vault, a fixture database, and stubs for ssh (which runs sqlite3 on the fixture) and agw. */
+function world(specs: Spec[] = OLD, drop?: [string, string]) {
   const root = mkdtempSync(join(tmpdir(), "mw-"))
   roots.push(root)
   const vault = join(root, "vault")
   mkdirSync(vault)
-  const git = (...args: string[]) => Bun.spawnSync(["git", "-C", vault, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args])
+  const git = (...args: string[]) =>
+    Bun.spawnSync(["git", "-C", vault, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args])
   git("init", "-q")
   git("commit", "-q", "--allow-empty", "-m", "init")
   const db = join(root, "main.sqlite")
-  fixtureDb(db)
+  fixtureDb(db, specs, drop)
+  const sshLog = join(root, "ssh.log")
   const stub = (name: string, body: string) => {
     const path = join(root, name)
     writeFileSync(path, `#!/bin/bash\n${body}\n`)
@@ -53,22 +89,26 @@ function world() {
     GIT_COMMITTER_EMAIL: "t@example.com",
     GIT_CONFIG_GLOBAL: "/dev/null",
     MACWHISPER_VAULT: vault,
-    MACWHISPER_SSH: stub("ssh", `case "${"$"}{!#}" in rm*) exit 0 ;; *) echo /tmp/macwhisper-export.abc123 ;; esac`),
-    MACWHISPER_FILE: stub("macbook-file", `cp '${db}' "$3/main.sqlite"`),
+    // The SQL arrives on stdin; the remote command is ignored and sqlite3 reads the fixture.
+    MACWHISPER_SSH: stub("ssh", `echo ssh >> '${sshLog}'\nsqlite3 -readonly -list -noheader '${db}'`),
     // Commits like the port: the named paths, one commit.
-    MACWHISPER_AGW: stub("agw", `shift 2; paths=(); while [[ $1 != --from-disk ]]; do paths+=("$1"); shift; done
-git -C '${vault}' add -- "${"$"}{paths[@]}" && git -C '${vault}' commit -qm "$3"`),
+    MACWHISPER_AGW: stub(
+      "agw",
+      `shift 2; paths=(); while [[ $1 != --from-disk ]]; do paths+=("$1"); shift; done
+git -C '${vault}' add -- "${"$"}{paths[@]}" && git -C '${vault}' commit -qm "$3"`,
+    ),
   }
   const run = (extra: Record<string, string> = {}) => {
     const p = Bun.spawnSync(["bun", join(import.meta.dir, "macwhisper-export.ts")], { env: { ...env, ...extra } })
     return { rc: p.exitCode, out: p.stdout.toString() + p.stderr.toString() }
   }
   const commits = () => Number(git("rev-list", "--count", "HEAD").stdout.toString())
-  return { vault, run, stub, git, commits }
+  const sshCalls = () => (existsSync(sshLog) ? readFileSync(sshLog, "utf8").trim().split("\n").length : 0)
+  return { vault, run, stub, git, commits, sshCalls }
 }
 
 describe("macwhisper-export", () => {
-  test("one note per finished meeting in one commit, nothing on the second run", () => {
+  test("one note per due meeting in one commit; a run with nothing new is one ssh call", () => {
     const w = world()
     expect(w.run().rc).toBe(0)
     const notes = readdirSync(join(w.vault, "Records/Meetings/2026")).sort()
@@ -79,7 +119,9 @@ describe("macwhisper-export", () => {
     expect(note).not.toContain("retire-after")
     expect(readFileSync(join(w.vault, "Records/Meetings/Meetings.md"), "utf8")).toContain("- [[2026-12-02 1451 Teams meeting|Teams meeting]] — 2026-12-02")
     expect(w.commits()).toBe(2)
-    expect(w.run().out).toContain("nothing new")
+    const before = w.sshCalls()
+    expect(w.run().out).toContain("nothing new: 2 meetings, all exported")
+    expect(w.sshCalls() - before).toBe(1)
     expect(w.commits()).toBe(2)
   })
 
@@ -92,16 +134,6 @@ describe("macwhisper-export", () => {
     expect(existsSync(join(w.vault, "Records/Meetings/2026"))).toBe(false)
   })
 
-  test("a refused commit keeps nothing, so the next run retries", () => {
-    const w = world()
-    const red = w.run({ MACWHISPER_AGW: w.stub("agw-red", "echo VAULT_CAP_REACHED >&2; exit 1") })
-    expect(red.rc).toBe(1)
-    expect(red.out).toContain("VAULT_CAP_REACHED")
-    expect(existsSync(join(w.vault, "Records/Meetings"))).toBe(false)
-    expect(w.run().rc).toBe(0)
-    expect(w.commits()).toBe(2)
-  })
-
   test("notes a killed run left uncommitted are committed by the next one", () => {
     const w = world()
     w.run()
@@ -111,16 +143,58 @@ describe("macwhisper-export", () => {
     expect(readdirSync(join(w.vault, "Records/Meetings/2026")).filter((f) => f.endsWith(" 2.md"))).toEqual([])
   })
 
+  test("a commit refused at the vault cap keeps nothing and waits for the next run", () => {
+    const w = world([{ n: "4", date: ago(60 * MINUTE) }])
+    const capped = w.run({ MACWHISPER_AGW: w.stub("agw-capped", "echo VAULT_CAP_REACHED >&2; exit 1") })
+    expect(capped.rc).toBe(0)
+    expect(capped.out).toContain("deferred: vault cap reached, 1 meetings wait")
+    expect(existsSync(join(w.vault, "Records/Meetings"))).toBe(false)
+    expect(w.run().rc).toBe(0)
+    expect(w.commits()).toBe(2)
+  })
+
+  test("a vault cap that holds past a day fails the run", () => {
+    const w = world()
+    const r = w.run({ MACWHISPER_AGW: w.stub("agw-capped-old", "echo VAULT_CAP_REACHED >&2; exit 1") })
+    expect(r.rc).toBe(1)
+    expect(r.out).toContain("deferred: vault cap reached, 2 meetings wait")
+    expect(r.out).toContain("2 finished meetings older than 24 hours still not exported")
+    expect(w.commits()).toBe(1)
+  })
+
+  test("a meeting is due ten minutes after its last edit, not before", () => {
+    const early = world([{ n: "4", date: ago(3 * 60 * MINUTE), updated: ago(5 * MINUTE) }])
+    expect(early.run().out).toContain("nothing new: 1 meetings, 1 still settling")
+    expect(early.commits()).toBe(1)
+    const late = world([{ n: "5", date: ago(3 * 60 * MINUTE), updated: ago(11 * MINUTE) }])
+    expect(late.run().rc).toBe(0)
+    expect(late.commits()).toBe(2)
+  })
+
+  test("a due meeting with no transcript is not silent: it reaches the stale check", () => {
+    const w = world([{ n: "6", date: ago(30 * 60 * MINUTE), silent: true }])
+    const r = w.run()
+    expect(r.rc).toBe(1)
+    expect(r.out).toContain("1 finished meetings older than 24 hours still not exported")
+    expect(w.commits()).toBe(1)
+  })
+
+  test("a missing column stops the run, naming table and column", () => {
+    const r = world(OLD, ["session", "dateRetranscribed"]).run()
+    expect(r.rc).toBe(1)
+    expect(r.out).toContain("session.dateRetranscribed")
+  })
+
   test("an unreachable MacBook is skipped, exit 0", () => {
     const w = world()
-    for (const extra of [{ MACWHISPER_SSH: w.stub("ssh-away", "exit 255") }, { MACWHISPER_FILE: w.stub("file-away", "exit 69") }]) {
-      const r = w.run(extra)
+    for (const code of [255, 69]) {
+      const r = w.run({ MACWHISPER_SSH: w.stub(`ssh-${code}`, `exit ${code}`) })
       expect(r.rc).toBe(0)
       expect(r.out).toContain("skipped: MacBook unreachable")
     }
   })
 
-  test("a snapshot that fails on a reachable MacBook is a failure", () => {
+  test("a query that fails on a reachable MacBook is a failure", () => {
     const w = world()
     expect(w.run({ MACWHISPER_SSH: w.stub("ssh-broken", "echo 'unable to open database' >&2; exit 1") }).rc).toBe(1)
   })

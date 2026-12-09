@@ -1,30 +1,42 @@
 #!/usr/bin/env bun
-// macwhisper-export — MacWhisper's recorded meetings on the MacBook into the vault's Records/Meetings (nightly, under jobrun).
+// macwhisper-export — MacWhisper's recorded meetings on the MacBook into the vault's Records/Meetings (every 10 minutes, under jobrun).
 //
-// Snapshot on the MacBook with sqlite3's `.backup` (never a copy of a live -wal database), fetched with `macbook-file get`,
-// read read-only here. One note per meeting not yet exported, the folder note rebuilt, ONE commit through `agw vault write`
-// (the vault port allows 3 records commits a day). A MacBook that does not answer is "skipped", exit 0.
+// Read-only queries on the MacBook's live database over `ssh iumac`; nothing is copied. A run with nothing due is one ssh
+// call. A due meeting (no edit to its session in the last 10 minutes, so a title edit or a late update lands in its note)
+// gets a second call for its transcript. One note per due meeting, the folder note rebuilt, ONE commit through
+// `agw vault write` (the vault port allows 3 records commits a day). A MacBook that does not answer is "skipped", exit 0.
 //
 // A record is write-once: a meeting counts as exported when its `source:` line is anywhere in git history, so a note the
 // owner deleted does not come back, and one a killed run left uncommitted is written again and committed.
 //
-// Test seams: MACWHISPER_SSH, MACWHISPER_FILE, MACWHISPER_AGW replace the programs, MACWHISPER_VAULT the vault.
-import { Database } from "bun:sqlite"
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs"
-import { homedir, tmpdir } from "node:os"
+// Test seams: MACWHISPER_SSH (it gets the SQL on stdin) and MACWHISPER_AGW replace the programs, MACWHISPER_VAULT the vault.
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs"
+import { homedir } from "node:os"
 import { dirname, join } from "node:path"
 
 const HOST = "iumac"
 const DIR = "Records/Meetings"
 const FOLDER_NOTE = `${DIR}/Meetings.md`
 const COMMIT_MESSAGE = "records: meetings export"
-/** `agw vault write` takes 50 paths: 49 notes and the folder note. A longer backlog goes the next night. */
+/** `agw vault write` takes 50 paths: 49 notes and the folder note. A longer backlog goes to the next run. */
 const MAX_NOTES = 49
+/** A meeting is due once no edit to its session is younger than this. */
+const SETTLE_MS = 10 * 60_000
+/** A finished meeting still not exported this long after its last edit fails the run. */
+const STALE_MS = 24 * 3_600_000
 const SSH_OPTS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8"]
 const DB = '$HOME/Library/Application Support/MacWhisper/Database/main.sqlite'
-/** Prints the snapshot's directory. Runs in the MacBook's login shell. */
-const SNAPSHOT = `d=$(mktemp -d "${"$"}{TMPDIR:-/tmp}/macwhisper-export.XXXXXX") && { sqlite3 -readonly "${DB}" ".backup '$d/main.sqlite'" && echo "$d" || { rm -rf "$d"; exit 1; }; }`
-const SNAPSHOT_DIR = /^\/[\w./-]+\/macwhisper-export\.\w+$/
+const SESSION_ID = /^[0-9A-F]{32}$/
+/** The columns the queries read. One missing is a schema change: the run names it and stops. */
+const COLUMNS: Record<string, string[]> = {
+  recordedmeeting: ["id", "date", "title", "matchedCalendarTitle", "appName", "duration", "dateDeleted"],
+  session: [
+    "id", "recordedMeetingID", "dateCreated", "dateUpdated", "dateRetranscribed", "userChosenTitle", "aiTitle", "aiSummary",
+    "fullText", "dateDeleted", "isTransient", "isBeingRetranscribed", "isIncomingLiveStream", "transcriptionDidSucceed",
+  ],
+  transcriptline: ["sessionId", "speakerID", "start", "orderIndex", "text"],
+  speaker: ["id", "name"],
+}
 
 export interface Line {
   speaker: string | null
@@ -42,56 +54,75 @@ export interface Meeting {
   summary: string | null
   fullText: string
   lines: Line[]
+  /** When the meeting was last edited, in ms: the newest of its session's dates. */
+  touched: number
 }
 
-/** Every meeting with a finished transcript. One that is still recording or transcribing waits for a later run. */
-export function readMeetings(path: string): Meeting[] {
-  // Not opened readonly: the snapshot keeps the source's WAL flag, and SQLite cannot open such a file readonly without its -shm.
-  const db = new Database(path)
-  try {
-    db.run("PRAGMA query_only = 1")
-    const rows = db
-      .query<Record<string, string | number | null>, []>(
-        `SELECT lower(hex(m.id)) AS id, m.date AS date, m.title AS title, m.matchedCalendarTitle AS calendarTitle,
-                m.appName AS app, m.duration AS duration, hex(s.id) AS session, s.userChosenTitle AS userTitle,
-                s.aiTitle AS aiTitle, s.aiSummary AS summary, s.fullText AS fullText
-         FROM recordedmeeting m JOIN session s ON s.recordedMeetingID = m.id
-         WHERE m.dateDeleted IS NULL AND s.dateDeleted IS NULL AND s.isTransient = 0 AND s.isBeingRetranscribed = 0
-           AND s.isIncomingLiveStream = 0 AND s.transcriptionDidSucceed = 1
-         ORDER BY m.date, s.dateCreated DESC`,
-      )
-      .all()
-    const lines = db.query<{ speaker: string | null; startMs: number; text: string }, [string]>(
-      `SELECT p.name AS speaker, t.start AS startMs, t.text AS text
-       FROM transcriptline t LEFT JOIN speaker p ON p.id = t.speakerID
-       WHERE hex(t.sessionId) = ? ORDER BY t.orderIndex, t.start`,
-    )
-    const meetings = new Map<string, Meeting>()
-    for (const r of rows) {
-      const id = uuid(String(r.id))
-      if (meetings.has(id)) continue // the newest session of a meeting
-      const app = String(r.app)
-      const title = [r.userTitle, r.title, r.calendarTitle, r.aiTitle].map((t) => String(t ?? "").trim()).find(Boolean)
-      const meeting: Meeting = {
-        id,
-        date: String(r.date),
-        title: title ?? `${app} meeting`,
-        app,
-        durationS: typeof r.duration === "number" ? r.duration : null,
-        summary: String(r.summary ?? "").trim() || null,
-        fullText: String(r.fullText ?? "").trim(),
-        lines: lines.all(String(r.session)),
-      }
-      if (meeting.fullText || meeting.lines.length) meetings.set(id, meeting)
-    }
-    return [...meetings.values()]
-  } finally {
-    db.close()
-  }
+/** One row of the meeting list: the meeting's newest finished session. */
+interface Listed {
+  id: string
+  date: string
+  title: string | null
+  calendarTitle: string | null
+  app: string
+  duration: number | null
+  session: string
+  created: string
+  updated: string | null
+  retranscribed: string | null
 }
+
+interface ColumnRow {
+  table: string
+  column: string
+}
+
+interface SessionRow {
+  session: string
+  userTitle: string | null
+  aiTitle: string | null
+  summary: string | null
+  fullText: string | null
+}
+
+interface LineRow extends Line {
+  session: string
+  orderIndex: number
+}
+
+/** Every finished session: one still recording or transcribing waits for a later run. */
+const FINISHED =
+  "m.dateDeleted IS NULL AND s.dateDeleted IS NULL AND s.isTransient = 0 AND s.isBeingRetranscribed = 0 " +
+  "AND s.isIncomingLiveStream = 0 AND s.transcriptionDidSucceed = 1"
+const COLUMN_SQL = `SELECT json_group_array(json_object('table', t, 'column', c)) FROM (${Object.keys(COLUMNS)
+  .map((t) => `SELECT '${t}' AS t, name AS c FROM pragma_table_info('${t}')`)
+  .join(" UNION ALL ")});`
+const LIST_SQL =
+  "SELECT json_group_array(json_object('id', id, 'date', date, 'title', title, 'calendarTitle', calendarTitle, 'app', app, " +
+  "'duration', duration, 'session', session, 'created', created, 'updated', updated, 'retranscribed', retranscribed)) FROM " +
+  "(SELECT lower(hex(m.id)) AS id, m.date AS date, m.title AS title, m.matchedCalendarTitle AS calendarTitle, m.appName AS app, " +
+  "m.duration AS duration, hex(s.id) AS session, s.dateCreated AS created, s.dateUpdated AS updated, " +
+  `s.dateRetranscribed AS retranscribed FROM recordedmeeting m JOIN session s ON s.recordedMeetingID = m.id WHERE ${FINISHED});`
+const sessionSql = (ids: string) =>
+  "SELECT json_group_array(json_object('session', hex(id), 'userTitle', userChosenTitle, 'aiTitle', aiTitle, " +
+  `'summary', aiSummary, 'fullText', fullText)) FROM session WHERE hex(id) IN (${ids});`
+const lineSql = (ids: string) =>
+  "SELECT json_group_array(json_object('session', session, 'orderIndex', orderIndex, 'startMs', startMs, 'speaker', speaker, " +
+  "'text', text)) FROM (SELECT hex(t.sessionId) AS session, t.orderIndex AS orderIndex, t.start AS startMs, p.name AS speaker, " +
+  `t.text AS text FROM transcriptline t LEFT JOIN speaker p ON p.id = t.speakerID WHERE hex(t.sessionId) IN (${ids}));`
 
 const uuid = (hex: string) => hex.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5")
+const utcMs = (date: string): number => {
+  const ms = Date.parse(`${date.replace(" ", "T")}Z`)
+  if (Number.isNaN(ms)) throw new Error(`unreadable MacWhisper date: ${date}`)
+  return ms
+}
 const pad = (n: number) => String(n).padStart(2, "0")
+
+/** When a meeting was last edited, in ms: the newest of its session's three dates. */
+function touchedMs(m: Pick<Listed, "created" | "updated" | "retranscribed">): number {
+  return Math.max(...[m.created, m.updated, m.retranscribed].filter((d): d is string => !!d).map(utcMs))
+}
 
 /** The meeting's start in this host's time zone. */
 function local(date: string): { year: string; day: string; hhmm: string; time: string } {
@@ -167,7 +198,7 @@ function notes(vault: string): string[] {
 const SOURCE = /^\+source: macwhisper:([0-9a-f-]{36})$/gm
 
 function exported(vault: string): Set<string> {
-  const history = run(["git", "-C", vault, "log", "--no-color", "--format=", "-p", "-G^source: macwhisper:", "--", DIR])
+  const history = run(["git", "-C", vault, "log", "--no-color", "--format=", "-p", "-G^source: macwhisper:", "--", DIR], 60_000)
   if (history.rc !== 0) throw new Error(`git log failed in ${vault}: ${history.out}`)
   return new Set([...history.out.matchAll(SOURCE)].map((m) => m[1] as string))
 }
@@ -184,12 +215,10 @@ export function renderFolderNote(vault: string): string {
   return ["---", "title: Meetings", "tags: [meeting]", "---", "", "# Meetings", "", "Recorded meetings, exported from MacWhisper.", "", ...items, ""].join("\n")
 }
 
-/** Writes the notes not yet exported plus the folder note; `undo` puts the vault back when the commit fails. */
-export function writeNotes(vault: string, meetings: Meeting[]): { paths: string[]; left: number; undo: () => void } {
-  const done = exported(vault)
-  const fresh = meetings.filter((m) => !done.has(m.id))
-  const batch = fresh.slice(0, MAX_NOTES)
-  if (!batch.length) return { paths: [], left: 0, undo: () => {} }
+/** Writes the notes of meetings not yet exported (at most MAX_NOTES) plus the folder note; `undo` puts the vault back when the commit fails. */
+export function writeNotes(vault: string, meetings: Meeting[]): { batch: Meeting[]; paths: string[]; undo: () => void } {
+  const batch = meetings.slice(0, MAX_NOTES)
+  if (!batch.length) return { batch, paths: [], undo: () => {} }
   const folderNote = join(vault, FOLDER_NOTE)
   const before = existsSync(folderNote) ? readFileSync(folderNote, "utf8") : null
   const paths: string[] = []
@@ -214,57 +243,121 @@ export function writeNotes(vault: string, meetings: Meeting[]): { paths: string[
       } catch {}
     }
   }
-  return { paths: [...paths, FOLDER_NOTE], left: fresh.length - batch.length, undo }
+  return { batch, paths: [...paths, FOLDER_NOTE], undo }
 }
 
-function run(cmd: string[], timeout = 120_000): { rc: number; stdout: string; out: string } {
-  const p = Bun.spawnSync(cmd, { stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout, env: process.env, maxBuffer: 256 * 1024 * 1024 })
+function run(cmd: string[], timeout = 120_000, stdin?: string): { rc: number; stdout: string; out: string } {
+  const p = Bun.spawnSync(cmd, {
+    stdin: stdin === undefined ? "ignore" : new TextEncoder().encode(stdin),
+    stdout: "pipe",
+    stderr: "pipe",
+    timeout,
+    env: process.env,
+    maxBuffer: 256 * 1024 * 1024,
+  })
   const stdout = p.stdout.toString()
   return { rc: p.exitCode ?? 1, stdout, out: `${stdout}${p.stderr.toString()}`.trim() }
 }
 
 class Skipped extends Error {}
 
-/** ssh's own 255, `macbook-file`'s 69 (unreachable) and 99 (its Herdr core is down): the MacBook is not there tonight. */
-function reach(cmd: string[], what: string): string {
-  const r = run(cmd, 600_000)
+/** Runs the statements on the MacBook, one ssh call. Each answers one JSON line, in order; a failing one leaves its line out. */
+function ask(statements: string[]): { answers: unknown[]; rc: number; err: string } {
+  const r = run(
+    [process.env.MACWHISPER_SSH ?? "ssh", ...SSH_OPTS, HOST, `sqlite3 -readonly -list -noheader "${DB}"`],
+    60_000,
+    statements.map((s) => `${s}\n`).join(""),
+  )
+  // ssh's own 255, and the 69 and 99 the MacBook's helpers gave before: the MacBook is not there tonight.
   if (r.rc === 255 || r.rc === 69) throw new Skipped("MacBook unreachable")
   if (r.rc === 99) throw new Skipped("the MacBook's Herdr core is down")
-  if (r.rc !== 0) throw new Error(`${what} failed (rc ${r.rc}): ${r.out}`)
-  return r.stdout
+  const answers = r.stdout.split("\n").filter((line) => line.startsWith("[")).map((line) => JSON.parse(line) as unknown)
+  return { answers, rc: r.rc, err: r.out }
 }
 
-function fetchMeetings(): Meeting[] {
-  const ssh = [process.env.MACWHISPER_SSH ?? "ssh", ...SSH_OPTS, HOST]
-  const remote = reach([...ssh, SNAPSHOT], "the snapshot on the MacBook").trim().split("\n").at(-1) ?? ""
-  if (!SNAPSHOT_DIR.test(remote)) throw new Error(`the MacBook named no snapshot directory: ${remote}`)
-  const local = mkdtempSync(join(tmpdir(), "macwhisper-export-"))
-  try {
-    reach([process.env.MACWHISPER_FILE ?? "macbook-file", "get", `${remote}/main.sqlite`, local], "macbook-file get")
-    return readMeetings(join(local, "main.sqlite"))
-  } finally {
-    rmSync(local, { recursive: true, force: true })
-    const rm = run([...ssh, `rm -rf '${remote}'`])
-    if (rm.rc !== 0) console.log(`left on the MacBook: ${remote} (rm rc ${rm.rc})`)
+/** The meetings with a finished transcript, each with its newest session. One ssh call: the schema check, then the list. */
+function listMeetings(): Listed[] {
+  const { answers, rc, err } = ask([COLUMN_SQL, LIST_SQL])
+  const [columns, rows] = answers as [ColumnRow[] | undefined, (Listed)[] | undefined]
+  if (!columns) throw new Error(`the MacWhisper query failed (rc ${rc}): ${err}`)
+  const present = new Set(columns.map((c) => `${c.table}.${c.column}`))
+  const missing = Object.entries(COLUMNS).flatMap(([table, names]) =>
+    names.filter((n) => !present.has(`${table}.${n}`)).map((n) => `${table}.${n}`),
+  )
+  if (missing.length) throw new Error(`MacWhisper's database lacks ${missing.join(", ")}`)
+  if (!rows) throw new Error(`the MacWhisper meeting query failed (rc ${rc}): ${err}`)
+  const newest = new Map<string, Listed>()
+  for (const r of rows) {
+    const id = uuid(r.id)
+    const kept = newest.get(id)
+    if (!kept || r.created > kept.created) newest.set(id, { ...r, id })
   }
+  return [...newest.values()]
+}
+
+/** The due meetings with their transcripts; a meeting with neither text nor lines is left out. */
+function transcripts(due: Listed[]): Meeting[] {
+  for (const m of due) if (!SESSION_ID.test(m.session)) throw new Error(`unreadable session id: ${m.session}`)
+  const ids = due.map((m) => `'${m.session}'`).join(",")
+  const { answers, rc, err } = ask([sessionSql(ids), lineSql(ids)])
+  const [sessions, lines] = answers as [SessionRow[] | undefined, LineRow[] | undefined]
+  if (!sessions || !lines) throw new Error(`the MacWhisper transcript query failed (rc ${rc}): ${err}`)
+  const bySession = new Map(sessions.map((s) => [s.session, s] as const))
+  return due.flatMap((m) => {
+    const s = bySession.get(m.session)
+    if (!s) return []
+    const mine = lines
+      .filter((l) => l.session === m.session)
+      .sort((a, b) => a.orderIndex - b.orderIndex || a.startMs - b.startMs)
+    const title = [s.userTitle, m.title, m.calendarTitle, s.aiTitle].map((t) => String(t ?? "").trim()).find(Boolean)
+    const meeting: Meeting = {
+      id: m.id,
+      date: m.date,
+      title: title ?? `${m.app} meeting`,
+      app: m.app,
+      durationS: typeof m.duration === "number" ? m.duration : null,
+      summary: String(s.summary ?? "").trim() || null,
+      fullText: String(s.fullText ?? "").trim(),
+      lines: mine.map(({ speaker, startMs, text }) => ({ speaker, startMs, text })),
+      touched: touchedMs(m),
+    }
+    return meeting.fullText || meeting.lines.length ? [meeting] : []
+  })
 }
 
 function main(): void {
   const vault = process.env.MACWHISPER_VAULT ?? join(homedir(), "SourceRoot", "brain")
-  const meetings = fetchMeetings()
-  const { paths, left, undo } = writeNotes(vault, meetings)
-  if (!paths.length) {
-    console.log(`nothing new: ${meetings.length} meetings, all exported`)
+  const now = Date.now()
+  const listed = listMeetings()
+  const done = exported(vault)
+  const exportedCount = listed.filter((m) => done.has(m.id)).length
+  const due = listed.filter((m) => !done.has(m.id) && now - touchedMs(m) >= SETTLE_MS)
+  if (!due.length) {
+    const settling = listed.length - exportedCount
+    console.log(`nothing new: ${listed.length} meetings, ${settling ? `${settling} still settling` : "all exported"}`)
     return
   }
-  const agw = process.env.MACWHISPER_AGW ?? "agw"
-  const commit = run([agw, "vault", "write", ...paths, "--from-disk", "--message", COMMIT_MESSAGE, "--vault", vault, "--commit"], 600_000)
-  if (commit.rc !== 0) {
-    undo()
-    throw new Error(`agw vault write failed (rc ${commit.rc}), nothing kept: ${commit.out}`)
+  const meetings = transcripts(due)
+  const { batch, paths, undo } = writeNotes(vault, meetings)
+  let wrote: string[] = []
+  if (paths.length) {
+    const agw = process.env.MACWHISPER_AGW ?? "agw"
+    const commit = run([agw, "vault", "write", ...paths, "--from-disk", "--message", COMMIT_MESSAGE, "--vault", vault, "--commit"], 400_000)
+    if (commit.rc === 0) {
+      wrote = batch.map((m) => m.id)
+      for (const p of paths) console.log(`wrote ${p}`)
+    } else {
+      undo()
+      if (!commit.out.includes("VAULT_CAP_REACHED")) throw new Error(`agw vault write failed (rc ${commit.rc}), nothing kept: ${commit.out}`)
+      console.log(`deferred: vault cap reached, ${due.length} meetings wait`)
+    }
   }
-  for (const p of paths) console.log(`wrote ${p}`)
-  console.log(`exported ${paths.length - 1} of ${meetings.length} meetings in one commit${left ? `, ${left} left for the next run` : ""}`)
+  // A due meeting with no transcript is waiting too: it reaches the stale check instead of staying silent.
+  const waiting = due.filter((m) => !wrote.includes(m.id))
+  if (wrote.length) console.log(`exported ${wrote.length} of ${due.length} due meetings in one commit${waiting.length ? `, ${waiting.length} left for the next run` : ""}`)
+  else if (!meetings.length) console.log(`nothing new: ${listed.length} meetings, no due one has a transcript`)
+  const stale = waiting.filter((m) => now - touchedMs(m) >= STALE_MS)
+  if (stale.length) throw new Error(`${stale.length} finished meetings older than 24 hours still not exported`)
 }
 
 if (import.meta.main) {
