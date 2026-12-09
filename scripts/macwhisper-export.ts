@@ -14,7 +14,7 @@
 // 10 minutes. Every run logs `trigger=bell` (the bell came after the previous run started) or `trigger=poll`; the 10-minute
 // poll stays as the backstop for a bell that never came (MacBook offline, mini restarting).
 //
-// Test seams: MACWHISPER_STATE (the state directory), MACWHISPER_SSH (it gets the SQL on stdin) and MACWHISPER_AGW replace the programs, MACWHISPER_VAULT the vault.
+// Test seams: MACWHISPER_STATE (the state directory), MACWHISPER_BELL_SETTLE_MS (the 60 s), MACWHISPER_SSH (it gets the SQL on stdin) and MACWHISPER_AGW replace the programs, MACWHISPER_VAULT the vault.
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
@@ -28,7 +28,7 @@ const MAX_NOTES = 49
 /** A meeting is due once no edit to its session is younger than this. */
 const SETTLE_MS = 10 * 60_000
 /** A meeting last edited before the latest bell is due after this. */
-const BELL_SETTLE_MS = Number(process.env.MACWHISPER_BELL_SETTLE_MS) || 60_000
+const BELL_SETTLE_MS = Math.max(1, Number(process.env.MACWHISPER_BELL_SETTLE_MS) || 60_000)
 /** A finished meeting still not exported this long after its last edit fails the run. */
 const STALE_MS = 24 * 3_600_000
 const SSH_OPTS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8"]
@@ -359,7 +359,7 @@ function main(): void {
   const dueNow = () => listed.filter((m) => !done.has(m.id) && now - touchedMs(m) >= settleMs(touchedMs(m), bell))
   let due = dueNow()
   // The bell can come seconds after a meeting's last edit: the run it started waits out the rest of the 60 s, not the poll.
-  if (rung && !due.length) {
+  if (rung) {
     const waits = listed.filter((m) => !done.has(m.id) && touchedMs(m) < (bell as number)).map((m) => touchedMs(m) + BELL_SETTLE_MS - now)
     const wait = Math.max(0, ...waits.filter((w) => w > 0 && w <= BELL_SETTLE_MS))
     if (wait > 0) {

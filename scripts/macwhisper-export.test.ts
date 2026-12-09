@@ -208,6 +208,17 @@ describe("macwhisper-export", () => {
     expect(w.commits()).toBe(2)
   })
 
+  test("the bell wait does not depend on an old meeting that is due and cannot be exported", () => {
+    const w = world([
+      { n: "c", date: ago(30 * 60 * MINUTE), silent: true },
+      { n: "d", date: ago(3 * 60 * MINUTE), updated: ago(200) },
+    ])
+    w.ring()
+    const r = w.run({ MACWHISPER_BELL_SETTLE_MS: "1200" })
+    expect(r.out).toContain("waiting 1s for a rung meeting to settle")
+    expect(w.commits()).toBe(2)
+  })
+
   test("the next run after a bell is a poll", () => {
     const w = world([{ n: "b", date: ago(3 * 60 * MINUTE), updated: ago(2 * MINUTE) }])
     w.ring(Date.now() - 1000)
