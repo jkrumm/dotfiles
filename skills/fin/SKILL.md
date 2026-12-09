@@ -19,10 +19,8 @@ Only the MacBook runs `fin sync ing`, `fin ing read`, credentials import, init, 
 |-|-|
 | `fin status --json` | Health, counts and latest bookings |
 | `fin doc add <file> --kind <k> --year N --issuer <i>` | Store a document, deduplicating by hash and extracting text |
-| `fin doc inbox [<dir>] [--dry-run] [--no-split] [--json]` | Split, classify and file scans on the share with a brain index note; doubtful items go to review |
-| `fin doc inbox fix <share-path>` | Correct a filed document; decisions teach issuer lookup |
 | `fin doc list --year N --json` | Find vault documents |
-| `fin doc text <id>` | Read extracted text; for inbox-filed documents read the `.txt` beside the share file |
+| `fin doc text <id>` | Read extracted text; for a filed scan or mail document use `paper docs text <id>` |
 | `fin doc get <id> --out <path>` | Write decrypted document bytes to an explicit path |
 | `fin doc reextract --missing` | Re-run missing text extraction or OCR |
 | `fin doc set <id> --kind <k>` | Correct document metadata |
@@ -62,7 +60,7 @@ fin sql "SELECT counterparty, count(*) n, sum(amount_cents)/100.0 eur FROM trans
 
 ## Filing documents
 
-Find a filed scan through the brain's `Areas/Documents/` index and the `.txt` beside the original on the share. File batches with `fin doc inbox`. For a file handed over directly:
+Find a filed scan through `paper docs list` (skill documents); scans and mail attachments are filed by paper, never by fin. For a file handed over directly:
 
 1. Add it with kind, year and issuer.
 2. Copy it to the HomeLab `Dokumente` share: `Steuer/<year>/` for tax, `Firma/<year>/` for business costs, or `Finanzen/<Bank>/<year>/` for statements (year of the period covered). Name it `<YYYY-MM-DD> <Issuer> <What>.<ext>` using the document date.

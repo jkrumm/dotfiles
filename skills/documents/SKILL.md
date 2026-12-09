@@ -16,9 +16,9 @@ One CLI, `paper`, on both Macs. Every call prints one JSON line; exit 0 is `ok: 
 | Step | Where | Owner |
 |-|-|-|
 | Scan: pages wait as a *pending scan* until Submit | state on the mini, once | paper |
-| Inbox: `Dokumente/Eingang/Scans/`, `scan-<date>-<time>.pdf`, pairs `-vorne` / `-hinten` | the Dokumente share | paper writes, finances reads |
-| Pipeline every 5 min: collate, turn, OCR, split, classify, file; unclear files go to `review/` with a `.why.txt` | mini | finances, `docs/inbox.md` |
-| Index: one note per document, `Areas/Documents/<year>/<name>.md` in the brain | brain | finances writes, paper reads |
+| Inbox: `Dokumente/Eingang/Scans/`, `scan-<date>-<time>.pdf`, pairs `-vorne` / `-hinten` | the Dokumente share | paper |
+| Pipeline every 5 min: collate, turn, OCR, split, classify, file; unclear files go to `review/` with a `.why.txt` | mini | paper, the paper repo's inbox page |
+| Index: one note per document, `Areas/Documents/<year>/<name>.md` in the brain | brain | paper writes and reads |
 | Print: the CUPS queue of the same device | each Mac has its own | paper |
 
 On the MacBook `scan`, `inbox` and `docs` run on the mini (`host` in `~/.config/paper/config.json`), so `paper scan status` gives the same answer on both
@@ -61,4 +61,4 @@ After a filing, nothing shows for up to 5 minutes (the pipeline interval) and a 
 - **Paste document contents anywhere.** No text, issuer or name of a filed document in another repo, an Issue, a commit, a log or a web request.
 - **Rename, move or edit inbox files by hand.** A review file is decided with `paper inbox decide`; `inbox decide` never runs against the real review folder in a test.
 
-Why a step is built the way it is: `~/SourceRoot/paper/AGENTS.md`, `docs/scanner.md`, `docs/printer.md`; the pipeline: finances `docs/inbox.md`.
+Why a step is built the way it is: `~/SourceRoot/paper/AGENTS.md`, `docs/scanner.md`, `docs/printer.md`; the pipeline: `~/SourceRoot/paper/docs/inbox.md`.
