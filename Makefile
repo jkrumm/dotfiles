@@ -4235,7 +4235,12 @@ human-queue-deny:
 # migration (boots the old agent out on deploy) plus the brew-upgrade stamp seed.
 # ----------------------------------------------------------------------------
 DRIFT_PUSH_URL_FILE ?= $(HOME)/.config/uptime-kuma/drift-push-url
-.PHONY: drift-check-setup drift-check-teardown
+.PHONY: drift-check-setup drift-check-teardown drift-findings
+
+# The factory's weekly hygiene probe (project.yaml hygiene.probes, name mini-drift): one FACTORY-FINDING line per aged
+# brew-upgrade or collie drift, nothing for the classes a person applies. Exits 0 whenever the drift state was read.
+drift-findings:
+	@/bin/bash $(DOTFILES_DIR)/scripts/drift-check.sh --findings
 
 # ----------------------------------------------------------------------------
 # The applier for the one drift item drift-check cannot clear on its own. Paired
@@ -4632,6 +4637,7 @@ help:
 	@echo "  make obsidian-autostart-teardown  Unload + remove the autostart agent"
 	@echo "  make drift-check-setup          Dev-host only: seed the drift stamps, retire the old drift agent (drift now rides the heartbeat daily)"
 	@echo "  make drift-check-teardown       Unload + remove the retired drift agent"
+	@echo "  make drift-findings            The factory's mini-drift probe: FACTORY-FINDING lines for aged brew-upgrade and collie drift"
 	@echo "  make agent-setup                Both machines: build the pinned host-agent collector, install + load it (host metrics + loopback OTLP → ClickStack)"
 	@echo "  make agent-status               host-agent health (LaunchAgent, receiver, export errors, queue)"
 	@echo "  make agent-uninstall            Unload + remove the host-agent LaunchAgent (leaves binary, queue, env file alone)"

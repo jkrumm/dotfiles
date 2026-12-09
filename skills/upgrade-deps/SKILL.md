@@ -101,6 +101,13 @@ project, skip Phases 1–6 and run this instead, on **both** Macs (the mini over
 8. **Verify:** `make doctor` from the MacBook (recurses into the mini). Compare
    failures against their `persisted N runs` count before blaming the upgrade.
 
+### A mini-drift finding (factory lead)
+
+A `mini-brew-upgrade` or `mini-collie` finding (`make drift-findings`, the weekly hygiene probe) names its fix in the evidence.
+Run that command on the mini, then `make doctor` and compare its failures with their `persisted N runs` count (step 8). A reboot
+the upgrade needs goes in the Issue, never `planned-restart` from a lead (step 7). Then stop. Tailscale, macOS, the Herdr core and
+the caddy pins are never filed: they stay report-only on the Kuma monitor.
+
 ### Tailscale
 
 Not `make brew-upgrade`: held on the mini, and its restart ends the ssh session doing it. `make tailscale-status` shows each

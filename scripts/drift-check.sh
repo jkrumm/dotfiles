@@ -51,12 +51,17 @@ set -euo pipefail
 
 # --no-push: for an on-demand caller (scripts/doctor.sh) that wants the same
 # report without touching Kuma — the daily heartbeat side job is still the only
-# thing that pushes on a schedule. No other flags exist; anything else is a usage error.
+# thing that pushes on a schedule.
+# --findings: the factory's hygiene probe (project.yaml hygiene.probes, name mini-drift). It implies --no-push and
+# prints one FACTORY-FINDING line per aged drift a lead can apply unattended: brew-upgrade and collie only. Every other
+# class stays report-only. Exits 0 whenever the state could be read; it fails before any line when it could not.
 NO_PUSH=0
+FINDINGS=0
 for arg in "$@"; do
   case "$arg" in
     --no-push) NO_PUSH=1 ;;
-    *) echo "usage: $(basename "$0") [--no-push]" >&2; exit 1 ;;
+    --findings) FINDINGS=1; NO_PUSH=1 ;;
+    *) echo "usage: $(basename "$0") [--no-push] [--findings]" >&2; exit 1 ;;
   esac
 done
 
@@ -388,10 +393,23 @@ check_power_posture
 # reset the clock to zero forever and the grace would never expire.
 /bin/mkdir -p "$STATE_DIR" 2>/dev/null || true
 /bin/rm -f "$STATE_DIR/macos-window-signal" 2>/dev/null || true
+
+# --findings reads the state its ages come from. A first-seen it cannot read or write, or a state dir it cannot
+# write, would age every drift 0 and file nothing without a word, so it fails before any line is printed.
+probe_state_ok() {
+  [[ -w "$STATE_DIR" ]] || return 1
+  [[ -e "$FIRST_SEEN_FILE" ]] || return 0
+  [[ -f "$FIRST_SEEN_FILE" && -r "$FIRST_SEEN_FILE" && -w "$FIRST_SEEN_FILE" ]]
+}
+if (( FINDINGS )) && ! probe_state_ok; then
+  echo "drift-findings: cannot read or write the drift state under $STATE_DIR, so no ages to report" >&2
+  exit 1
+fi
 NEW_FIRST_SEEN=""
 STALE=""
 FRESH=""
 WAITING=""
+STALE_AGED=""
 
 while IFS=$'\t' read -r key desc; do
   [[ -n "$key" ]] || continue
@@ -405,6 +423,8 @@ while IFS=$'\t' read -r key desc; do
   age_d=$(( (NOW - seen) / 86400 ))
   if (( age_d >= DRIFT_GRACE_DAYS )) || /usr/bin/grep -qxF -- "$key" < <(printf '%s' "$IMMEDIATE_KEYS"); then
     STALE_KEYS="${STALE_KEYS}${key}
+"
+    STALE_AGED="${STALE_AGED}${key}	${age_d}
 "
     if [[ "$key" == macos ]]; then
       # Waiting for the owner's restart window (install is off by policy): reported, never a page or a signal.
@@ -456,6 +476,29 @@ if (( fresh_n > 0 )); then printf '%s' "$FRESH" | /usr/bin/grep -v '^$' | /usr/b
 if (( stale_n > 0 )); then printf '%s' "$STALE" | /usr/bin/grep -v '^$' | /usr/bin/sed 's/^/    ✗ /'; fi
 if (( wait_n > 0 )); then printf '%s' "$WAITING" | /usr/bin/grep -v '^$' | /usr/bin/sed 's/^/    … /'; fi
 if (( skip_n > 0 )); then printf '%s' "$SKIPPED" | /usr/bin/grep -v '^$' | /usr/bin/sed 's/^/    ? /'; fi
+
+# Only two classes are filed: a lead applies each unattended, and the evidence names the command. tailscale (Touch ID),
+# macos (restart window), herdr-core (the core guard) and the caddy pins (a reviewed bump) stay report-only.
+findings_for_factory() {
+  local key age evidence
+  while IFS=$'\t' read -r key age; do
+    [[ -n "$key" ]] || continue
+    case "$key" in
+      brew-upgrade) evidence="make brew-upgrade-dry, then make brew-upgrade in a quiet hour (factory read flow)" ;;
+      collie) evidence="COLLIE_UPGRADE_YES=1 make collie-upgrade, read the scope it prints" ;;
+      *) continue ;;
+    esac
+    printf 'FACTORY-FINDING {"key":"mini-%s","repo":"dotfiles","figure":{"value":%s,"unit":"days"},"fixed":{"op":"<=","value":0},"evidence":"%s"}\n' \
+      "$key" "$age" "$evidence"
+  done <<EOF
+$STALE_AGED
+EOF
+}
+# --findings: the probe's output. The factory reads only the prefixed lines, so the report above is ignored by it.
+if (( FINDINGS )); then
+  findings_for_factory
+  exit 0
+fi
 
 # The push URL file is optional and its absence is silent — same contract as the
 # collie and secrets monitors. A machine that never wired this must not fail.

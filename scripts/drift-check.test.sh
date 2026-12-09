@@ -447,5 +447,27 @@ assert_contains "env URL wins over the file" "$(cat "$ST/push.log")" "https://ku
 reset; touch "$ST/push_fail"; run
 assert_eq "failed push fails the run even when clean" "$RC" 1
 
+echo "findings (the factory's hygiene probe)"
+collie_drifted() { printf 'COLLIE_REF = bbbbbbb\nXCADDY_VERSION = v0.4.2\nCADDY_DNS_MODULE_VERSION = v0.0.3\n' > "$DRIFT_MAKEFILE"; }
+findings_n() { printf '%s\n' "$OUT" | grep -c '^FACTORY-FINDING ' || true; }
+reset; run --findings
+assert_eq "clean state: exit 0" "$RC" 0
+assert_eq "clean state: no finding" "$(findings_n)" 0
+reset; collie_drifted; printf 'Client: 1.101.0\nDaemon: 1.101.0\n' > "$ST/ts_daemon"; printf 'hc 0.1.21\n' > "$ST/hc_version"
+first_seen collie:20 tailscale:20 herdr-core:20; run --findings
+assert_eq "aged drift of three classes: exit 0" "$RC" 0
+assert_eq "only the collie class is filed" "$(findings_n)" 1
+assert_contains "collie finding: key, repo, figure in days, fixed at 0" "$OUT" 'FACTORY-FINDING {"key":"mini-collie","repo":"dotfiles","figure":{"value":20,"unit":"days"},"fixed":{"op":"<=","value":0},'
+assert_contains "collie evidence names the guarded command" "$OUT" "COLLIE_UPGRADE_YES=1 make collie-upgrade"
+assert_eq "findings never push" "$(pushed)" no
+reset; collie_drifted; first_seen collie:13; run --findings
+assert_eq "collie drift inside the grace: no finding" "$(findings_n)" 0
+reset; touch_age "$BREW_UPGRADE_STAMP" 31; first_seen brew-upgrade:20; run --findings
+assert_contains "aged brew-upgrade: mini-brew-upgrade" "$OUT" '"key":"mini-brew-upgrade"'
+assert_contains "brew evidence: dry run first, then the guarded upgrade" "$OUT" "make brew-upgrade-dry, then make brew-upgrade"
+reset; rm -f "$DRIFT_STATE_DIR/first-seen"; mkdir "$DRIFT_STATE_DIR/first-seen"; run --findings
+assert_eq "unreadable state: exit 1" "$RC" 1
+assert_eq "unreadable state: no finding line" "$(findings_n)" 0
+
 echo
 if [ "$fails" -eq 0 ]; then echo "drift-check: all passed"; else echo "drift-check: $fails failed"; exit 1; fi
