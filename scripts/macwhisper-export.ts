@@ -9,7 +9,12 @@
 // A record is write-once: a meeting counts as exported when its `source:` line is anywhere in git history, so a note the
 // owner deleted does not come back, and one a killed run left uncommitted is written again and committed.
 //
-// Test seams: MACWHISPER_SSH (it gets the SQL on stdin) and MACWHISPER_AGW replace the programs, MACWHISPER_VAULT the vault.
+// A bell rings it early: mini-apps' POST /_hooks/macwhisper (MacWhisper's custom webhook, body discarded unread) writes the time
+// to <state>/bell and kickstarts this job. A meeting last edited before the bell is finished, so it is due after 60 s instead of
+// 10 minutes. Every run logs `trigger=bell` (the bell came after the previous run started) or `trigger=poll`; the 10-minute
+// poll stays as the backstop for a bell that never came (MacBook offline, mini restarting).
+//
+// Test seams: MACWHISPER_STATE (the state directory), MACWHISPER_SSH (it gets the SQL on stdin) and MACWHISPER_AGW replace the programs, MACWHISPER_VAULT the vault.
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
@@ -22,6 +27,8 @@ const COMMIT_MESSAGE = "records: meetings export"
 const MAX_NOTES = 49
 /** A meeting is due once no edit to its session is younger than this. */
 const SETTLE_MS = 10 * 60_000
+/** A meeting last edited before the latest bell is due after this. */
+const BELL_SETTLE_MS = 60_000
 /** A finished meeting still not exported this long after its last edit fails the run. */
 const STALE_MS = 24 * 3_600_000
 const SSH_OPTS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8"]
@@ -325,13 +332,31 @@ function transcripts(due: Listed[]): Meeting[] {
   })
 }
 
+/** A time saved by a run or a bell, in ms; null when there is none or it is unreadable. */
+function savedAt(file: string): number | null {
+  if (!existsSync(file)) return null
+  const ms = Date.parse(readFileSync(file, "utf8").trim())
+  return Number.isNaN(ms) ? null : ms
+}
+
+/** How long a meeting must rest after its last edit: a bell after that edit says its transcript is finished. */
+export function settleMs(touched: number, bell: number | null): number {
+  return bell !== null && touched < bell ? BELL_SETTLE_MS : SETTLE_MS
+}
+
 function main(): void {
   const vault = process.env.MACWHISPER_VAULT ?? join(homedir(), "SourceRoot", "brain")
+  const stateDir = process.env.MACWHISPER_STATE ?? join(homedir(), ".local", "state", "macwhisper-export")
   const now = Date.now()
+  const bell = savedAt(join(stateDir, "bell"))
+  const previous = savedAt(join(stateDir, "lastrun"))
+  console.log(`trigger=${bell !== null && (previous === null || bell > previous) ? "bell" : "poll"}`)
+  mkdirSync(stateDir, { recursive: true, mode: 0o700 })
+  writeFileSync(join(stateDir, "lastrun"), `${new Date(now).toISOString()}\n`)
   const listed = listMeetings()
   const done = exported(vault)
   const exportedCount = listed.filter((m) => done.has(m.id)).length
-  const due = listed.filter((m) => !done.has(m.id) && now - touchedMs(m) >= SETTLE_MS)
+  const due = listed.filter((m) => !done.has(m.id) && now - touchedMs(m) >= settleMs(touchedMs(m), bell))
   if (!due.length) {
     const settling = listed.length - exportedCount
     console.log(`nothing new: ${listed.length} meetings, ${settling ? `${settling} still settling` : "all exported"}`)

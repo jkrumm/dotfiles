@@ -80,8 +80,10 @@ function world(specs: Spec[] = OLD, drop?: [string, string]) {
     chmodSync(path, 0o755)
     return path
   }
+  const state = join(root, "state")
   const env = {
     ...process.env,
+    MACWHISPER_STATE: state,
     TZ: "Europe/Berlin",
     GIT_AUTHOR_NAME: "t",
     GIT_AUTHOR_EMAIL: "t@example.com",
@@ -104,7 +106,12 @@ git -C '${vault}' add -- "${"$"}{paths[@]}" && git -C '${vault}' commit -qm "$3"
   }
   const commits = () => Number(git("rev-list", "--count", "HEAD").stdout.toString())
   const sshCalls = () => (existsSync(sshLog) ? readFileSync(sshLog, "utf8").trim().split("\n").length : 0)
-  return { vault, run, stub, git, commits, sshCalls }
+  /** The doorbell's file, as mini-apps writes it. */
+  const ring = (at = Date.now()) => {
+    mkdirSync(state, { recursive: true })
+    writeFileSync(join(state, "bell"), `${new Date(at).toISOString()}\n`)
+  }
+  return { vault, run, stub, git, commits, sshCalls, ring }
 }
 
 describe("macwhisper-export", () => {
@@ -169,6 +176,38 @@ describe("macwhisper-export", () => {
     const late = world([{ n: "5", date: ago(3 * 60 * MINUTE), updated: ago(11 * MINUTE) }])
     expect(late.run().rc).toBe(0)
     expect(late.commits()).toBe(2)
+  })
+
+  test("a bell after a meeting's last edit makes it due after 60 s, not 10 minutes", () => {
+    const quiet = world([{ n: "7", date: ago(3 * 60 * MINUTE), updated: ago(2 * MINUTE) }])
+    const polled = quiet.run()
+    expect(polled.out).toContain("trigger=poll")
+    expect(polled.out).toContain("nothing new: 1 meetings, 1 still settling")
+    expect(quiet.commits()).toBe(1)
+
+    const rung = world([{ n: "8", date: ago(3 * 60 * MINUTE), updated: ago(2 * MINUTE) }])
+    rung.ring()
+    const r = rung.run()
+    expect(r.rc).toBe(0)
+    expect(r.out).toContain("trigger=bell")
+    expect(rung.commits()).toBe(2)
+  })
+
+  test("a bell does not hurry a meeting edited after it, nor one younger than 60 s", () => {
+    const edited = world([{ n: "9", date: ago(3 * 60 * MINUTE), updated: ago(2 * MINUTE) }])
+    edited.ring(Date.now() - 5 * MINUTE)
+    expect(edited.run().out).toContain("nothing new: 1 meetings, 1 still settling")
+    const fresh = world([{ n: "a", date: ago(3 * 60 * MINUTE), updated: ago(20_000) }])
+    fresh.ring()
+    expect(fresh.run().out).toContain("nothing new: 1 meetings, 1 still settling")
+    expect(fresh.commits()).toBe(1)
+  })
+
+  test("the next run after a bell is a poll", () => {
+    const w = world([{ n: "b", date: ago(3 * 60 * MINUTE), updated: ago(2 * MINUTE) }])
+    w.ring(Date.now() - 1000)
+    expect(w.run().out).toContain("trigger=bell")
+    expect(w.run().out).toContain("trigger=poll")
   })
 
   test("a due meeting with no transcript is not silent: it reaches the stale check", () => {

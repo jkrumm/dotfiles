@@ -6,11 +6,19 @@
 //   POST /_apps/stop/<name>          `mini-registry down <name>` (same-origin POST only; a core service is refused)
 //   GET  /_wake/...                  the wake: Caddy's handle_errors sends a door's 502 here, with the door's Host
 //   POST /_wake/start                the Start button of a manual service's wake page
+//   POST /_hooks/macwhisper          MacWhisper's custom webhook: a doorbell for the meeting export (any other method 405)
+//
+// The doorbell never reads, parses or logs the request body (it is a full meeting transcript). It writes the time to
+// ~/.local/state/macwhisper-export/bell and kickstarts the export's LaunchAgent (no -k: a running export is not restarted, so
+// bells in a row coalesce into one run), then answers 202. No same-origin check: the caller is the MacWhisper app on the
+// tailnet, and the wildcard block's source guard admits tailnet peers only.
 //
 // It holds no service list of its own and runs nothing the registry does not hold: a request value picks a registry
 // entry by name, then `mini-registry` runs that entry's registered command as an argv array, never through a shell.
 // Bound to 127.0.0.1; Caddy's wildcard tailnet block (scripts/caddy-tailnet.sh) is the only way in. Runs under launchd
 // KeepAlive: com.jkrumm.mini-apps.
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs"
+import { homedir } from "node:os"
 import { join } from "node:path"
 import type { Row } from "../scripts/mini-registry"
 
@@ -18,6 +26,8 @@ export type Verb = "up" | "down"
 export type Deps = {
   rows: () => Promise<Row[]>
   run: (verb: Verb, name: string) => Promise<{ rc: number; out: string }>
+  /** Rings the meeting export: records the time and starts its job. Never receives the webhook's body. */
+  bell: () => Promise<void>
   log?: (line: string) => void
   now?: () => number
 }
@@ -211,6 +221,11 @@ export function createApp(deps: Deps) {
         if (!NAME.test(m[2])) return text(404, "unknown service\n")
         return change(req, m[1] as "start" | "stop", m[2], caller)
       }
+      if (path === "/_hooks/macwhisper") {
+        if (req.method !== "POST") return text(405, "method not allowed\n", { allow: "POST" })
+        await deps.bell()
+        return json(202, { queued: true })
+      }
       if (path === "/_wake" || path.startsWith("/_wake/")) {
         if (!["GET", "HEAD", "POST"].includes(req.method)) return text(405, "method not allowed\n", { allow: "GET, HEAD, POST" })
         return wake(req, req.headers.get("host") ?? "", caller)
@@ -232,7 +247,27 @@ async function spawnRegistry(args: string[], timeoutMs: number): Promise<{ rc: n
   return { rc: await p.exited, out: out + err }
 }
 
+const EXPORT_LABEL = "com.jkrumm.macwhisper-export"
+
+async function ringExport(): Promise<void> {
+  const dir = process.env.MACWHISPER_STATE ?? join(homedir(), ".local", "state", "macwhisper-export")
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  chmodSync(dir, 0o700)
+  const bell = join(dir, "bell")
+  writeFileSync(bell, `${new Date().toISOString()}\n`, { mode: 0o600 })
+  chmodSync(bell, 0o600)
+  const { rc, out } = await spawnLaunchctl(["kickstart", `gui/${process.getuid?.()}/${EXPORT_LABEL}`])
+  if (rc !== 0) throw new Error(`launchctl kickstart exited ${rc}: ${out.trim().slice(-200)}`)
+}
+
+async function spawnLaunchctl(args: string[]): Promise<{ rc: number; out: string }> {
+  const p = Bun.spawn(["/bin/launchctl", ...args], { stdout: "pipe", stderr: "pipe", timeout: 15000 })
+  const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()])
+  return { rc: await p.exited, out: out + err }
+}
+
 export const productionDeps: Deps = {
+  bell: ringExport,
   rows: async () => {
     const { rc, out } = await spawnRegistry(["ps", "--format", "json"], 60000)
     if (rc !== 0) throw new Error(`mini-registry ps exited ${rc}: ${out.slice(-200)}`)

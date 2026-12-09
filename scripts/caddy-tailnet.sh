@@ -608,6 +608,8 @@ emit_app_upstream() {
 #  - handle_errors: an app that is not running answers 502 from its reverse_proxy; that 502 (and only that: not a
 #    /_up probe, not the landing host) is sent to the endpoint with the original Host, which starts an on-demand service and
 #    answers a page that reloads until the door answers. A manual service gets a Start button, a core one a plain 502.
+#  - /_hooks/* on the landing host reaches the control endpoint too: MacWhisper's webhook rings the meeting export there.
+#    It is a control route like the others (not logged, never woken).
 #  - the door log: one JSON line per request to a door, world-readable (mode 0644; the main access log is root-only), so the
 #    idle job can read when each door was last used. The landing host and the status, wake and page routes are skipped.
 emit_apps_control() {
@@ -620,7 +622,7 @@ emit_apps_control() {
   echo "		}"
   echo "	}"
   echo "	@landing host $LANDING_NAME.$DEV_DOMAIN $DEV_DOMAIN"
-  echo "	@control path /_up/* /_wake/* /_apps/*"
+  echo "	@control path /_up/* /_wake/* /_apps/* /_hooks/*"
   echo "	log_skip @landing"
   echo "	log_skip @control"
   echo "	handle /_wake/* {"
@@ -629,7 +631,7 @@ emit_apps_control() {
   echo "	handle_errors {"
   echo "		@down {"
   echo "			expression {err.status_code} == 502"
-  echo "			not path /_up/* /_wake/* /_apps/*"
+  echo "			not path /_up/* /_wake/* /_apps/* /_hooks/*"
   echo "			not host $LANDING_NAME.$DEV_DOMAIN $DEV_DOMAIN"
   echo "		}"
   echo "		handle @down {"
@@ -746,6 +748,9 @@ fi
     echo "	# rather than refusing (a refused connection 502s instantly)."
     echo "	handle {"
     echo "		handle /_apps/* {"
+    echo "			reverse_proxy 127.0.0.1:$MINI_APPS_PORT"
+    echo "		}"
+    echo "		handle /_hooks/* {"
     echo "			reverse_proxy 127.0.0.1:$MINI_APPS_PORT"
     echo "		}"
     for (( i = 0; i < ${#APP_NAME[@]}; i++ )); do

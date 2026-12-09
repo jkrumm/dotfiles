@@ -19,12 +19,14 @@ const ROWS: Row[] = [
 function setup(opts: { rc?: number; hold?: Promise<void> } = {}) {
   const calls: [Verb, string][] = []
   const lines: string[] = []
+  const bells: number[] = []
   const app = createApp({
+    bell: async () => { bells.push(1) },
     rows: async () => ROWS,
     run: async (verb, name) => { calls.push([verb, name]); await opts.hold; return { rc: opts.rc ?? 0, out: "" } },
     log: (l) => lines.push(l),
   })
-  return { app, calls, lines }
+  return { app, calls, lines, bells }
 }
 
 const post = (path: string, headers: Record<string, string> = {}) =>
@@ -199,6 +201,48 @@ describe("the wake", () => {
     expect(res.status).toBe(503)
     expect(res.headers.get("x-wake")).toBeNull()
     expect(calls).toEqual([])
+  })
+})
+
+describe("the MacWhisper doorbell", () => {
+  const hook = (method: string, body?: string, headers: Record<string, string> = {}) =>
+    new Request("http://apps.example/_hooks/macwhisper", { method, body, headers: { host: "apps.example", ...headers } })
+
+  test("a POST rings once and answers 202", async () => {
+    const { app, bells, calls } = setup()
+    const res = await app(hook("POST", JSON.stringify({ title: "t", transcript: "x" }), { "content-type": "application/json", "x-forwarded-for": "100.64.0.9" }))
+    expect(res.status).toBe(202)
+    expect(await res.json()).toEqual({ queued: true })
+    expect(bells).toHaveLength(1)
+    expect(calls).toEqual([])
+  })
+
+  test("any other method is 405 and rings nothing", async () => {
+    const { app, bells } = setup()
+    for (const method of ["GET", "PUT", "DELETE"]) {
+      const res = await app(hook(method))
+      expect(res.status).toBe(405)
+      expect(res.headers.get("allow")).toBe("POST")
+    }
+    expect(bells).toHaveLength(0)
+  })
+
+  test("the body is never read or logged", async () => {
+    const { app, lines } = setup()
+    const req = hook("POST", JSON.stringify({ title: "t", transcript: "SECRET-TRANSCRIPT" }))
+    expect((await app(req)).status).toBe(202)
+    expect(req.bodyUsed).toBe(false)
+    expect(lines.join("\n")).not.toContain("SECRET-TRANSCRIPT")
+    expect(lines.some((l) => l.includes("POST /_hooks/macwhisper 202"))).toBe(true)
+  })
+
+  test("a bell that fails is a 500 and says why in the log only", async () => {
+    const lines: string[] = []
+    const app = createApp({ rows: async () => ROWS, run: async () => ({ rc: 0, out: "" }), bell: async () => { throw new Error("kickstart failed") }, log: (l) => lines.push(l) })
+    const res = await app(hook("POST", "{}"))
+    expect(res.status).toBe(500)
+    expect(await res.text()).toBe("internal error\n")
+    expect(lines.some((l) => l.includes("kickstart failed"))).toBe(true)
   })
 })
 

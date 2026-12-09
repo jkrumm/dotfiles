@@ -5,7 +5,7 @@
   <key>Label</key><string>com.jkrumm.macwhisper-export</string>
   <!-- Every 10 minutes: MacWhisper's recorded meetings on the MacBook into the vault's Records/Meetings, one commit per run
        that has a due meeting. A run with nothing due is one ssh call. A MacBook that does not answer is one "skipped" line,
-       exit 0: the next run takes the backlog. -->
+       exit 0: the next run takes the backlog. MacWhisper's webhook rings it early through mini-apps (`launchctl kickstart`). -->
   <key>ProgramArguments</key>
   <array>
     <string>__HOME__/.local/bin/jobrun</string>
