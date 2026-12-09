@@ -1,8 +1,9 @@
 import { Database } from "bun:sqlite"
 import { afterAll, describe, expect, test } from "bun:test"
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { acquireLock } from "./jobrun.ts"
 import { safeTitle } from "./macwhisper-export.ts"
 
 const MINUTE = 60_000
@@ -41,7 +42,8 @@ function fixtureDb(path: string, specs: Spec[], drop?: [string, string]): void {
   )
   db.run("CREATE TABLE transcriptline (sessionId BLOB, speakerID BLOB, start INT, orderIndex INT, text TEXT)")
   db.run("CREATE TABLE speaker (id BLOB, name TEXT)")
-  db.run("INSERT INTO speaker VALUES (x'aa', 'Speaker 1')")
+  db.run("CREATE TABLE mediafile (id BLOB, type TEXT, filename TEXT, recordedMeetingID BLOB)")
+  db.run("INSERT INTO speaker VALUES (x'aa', 'Ada')")
   for (const s of specs) {
     const session = `${s.n}f`.repeat(16)
     db.run("INSERT INTO recordedmeeting VALUES (unhex(?), ?, NULL, NULL, 'Teams', 125, NULL)", [s.n.repeat(32), s.date])
@@ -55,13 +57,25 @@ function fixtureDb(path: string, specs: Spec[], drop?: [string, string]): void {
       s.silent ? "" : "full",
       s.done ?? 1,
     ])
+    db.run("INSERT INTO mediafile VALUES (x'01', 'meetingMicAudio', ?, unhex(?)), (x'02', 'meetingAppAudio', ?, unhex(?))", [`mic-${s.n}.m4a`, s.n.repeat(32), `app-${s.n}.m4a`, s.n.repeat(32)])
     if (!s.silent) db.run("INSERT INTO transcriptline VALUES (unhex(?), x'aa', 0, 1, 'Hallo [[x]]'), (unhex(?), x'aa', 4000, 2, 'zusammen.')", [session, session])
   }
   if (drop) db.run(`ALTER TABLE ${drop[0]} DROP COLUMN ${drop[1]}`)
   db.close()
 }
 
-/** A vault, a fixture database, and stubs for ssh (which runs sqlite3 on the fixture) and agw. */
+const ADA = { speaker: "Ada", start: 0, end: 3, text: "Hallo [[x]] zusammen." }
+const BEA = { speaker: "Bea", start: 3.5, end: 5, text: "Hi." }
+const ADA_AGAIN = { speaker: "Ada", start: 6, end: 7, text: "Weiter." }
+const UNKNOWN = { speaker: "Speaker 2", start: 3.5, end: 5, text: "Hi." }
+/** What `agw audio meeting --format json` prints. */
+const flowJson = (turns: object[]) =>
+  JSON.stringify({ runId: "r1", workflowId: "audio.meeting", status: "done", output: { turns, speakers: [], chunks: [], appTrack: { path: "x", segments: [] }, costUsd: 0 } })
+const LIBRARY_1 = JSON.stringify({ status: "done", output: { people: [{ name: "Cleo", clips: 1, matches: 0, lastMatch: null }] } })
+const LIBRARY_2 = JSON.stringify({ status: "done", output: { people: [{ name: "Cleo", clips: 1, matches: 0, lastMatch: null }, { name: "Bea", clips: 1, matches: 0, lastMatch: null }] } })
+const MEETING_4 = "44444444-4444-4444-4444-444444444444"
+
+/** A vault, a fixture database, and stubs for ssh (which runs sqlite3 on the fixture), agw and macbook-file. */
 function world(specs: Spec[] = OLD, drop?: [string, string]) {
   const root = mkdtempSync(join(tmpdir(), "mw-"))
   roots.push(root)
@@ -74,16 +88,19 @@ function world(specs: Spec[] = OLD, drop?: [string, string]) {
   const db = join(root, "main.sqlite")
   fixtureDb(db, specs, drop)
   const sshLog = join(root, "ssh.log")
+  const state = join(root, "state")
+  const put = (name: string, body: string) => writeFileSync(join(root, name), body)
+  put("flow.json", flowJson([ADA, BEA, ADA_AGAIN]))
+  put("library.json", LIBRARY_1)
+  put("library-next.json", LIBRARY_2)
   const stub = (name: string, body: string) => {
     const path = join(root, name)
     writeFileSync(path, `#!/bin/bash\n${body}\n`)
     chmodSync(path, 0o755)
     return path
   }
-  const state = join(root, "state")
   const env = {
     ...process.env,
-    MACWHISPER_STATE: state,
     TZ: "Europe/Berlin",
     GIT_AUTHOR_NAME: "t",
     GIT_AUTHOR_EMAIL: "t@example.com",
@@ -91,28 +108,51 @@ function world(specs: Spec[] = OLD, drop?: [string, string]) {
     GIT_COMMITTER_EMAIL: "t@example.com",
     GIT_CONFIG_GLOBAL: "/dev/null",
     MACWHISPER_VAULT: vault,
+    MACWHISPER_STATE: state,
+    JOBRUN_STATE_DIR: join(root, "jobs"),
     // The SQL arrives on stdin; the remote command is ignored and sqlite3 reads the fixture.
     MACWHISPER_SSH: stub("ssh", `echo ssh >> '${sshLog}'\nsqlite3 -readonly -list -noheader '${db}'`),
-    // Commits like the port: the named paths, one commit.
+    // `macbook-file get <path> <dir>`: refuses an existing name, as the real one does.
+    MACWHISPER_FILES: stub("macbook-file", `echo "$2" >> '${root}/files.log'\n[ -e "$3/$(basename "$2")" ] && exit 1\necho audio > "$3/$(basename "$2")"`),
+    // The vault port commits the named paths in one commit; the flow and the library answer from files; `fail` and `pending` make the flow fail or run on.
     MACWHISPER_AGW: stub(
       "agw",
-      `shift 2; paths=(); while [[ $1 != --from-disk ]]; do paths+=("$1"); shift; done
-git -C '${vault}' add -- "${"$"}{paths[@]}" && git -C '${vault}' commit -qm "$3"`,
+      `case "$1 $2" in
+"vault write")
+  shift 2; paths=(); while [[ $1 != --from-disk ]]; do paths+=("$1"); shift; done
+  git -C '${vault}' add -- "${"$"}{paths[@]}" && git -C '${vault}' commit -qm "$3" ;;
+"audio meeting")
+  echo "$@" >> '${root}/flow.log'
+  [ -e '${root}/pending' ] && exit 10
+  [ -e '${root}/fail' ] && { echo boom >&2; exit 1; }
+  cat '${root}/flow.json' ;;
+"audio voices")
+  if [ "$3" = list ]; then cat '${root}/library.json'; else echo "$@" >> '${root}/name.log'; cp '${root}/library-next.json' '${root}/library.json'; fi ;;
+esac`,
     ),
   }
-  const run = (extra: Record<string, string> = {}) => {
-    const p = Bun.spawnSync(["bun", join(import.meta.dir, "macwhisper-export.ts")], { env: { ...env, ...extra } })
+  const run = (extra: Record<string, string> = {}, args: string[] = []) => {
+    const p = Bun.spawnSync(["bun", join(import.meta.dir, "macwhisper-export.ts"), ...args], { env: { ...env, ...extra } })
     return { rc: p.exitCode, out: p.stdout.toString() + p.stderr.toString() }
   }
   const commits = () => Number(git("rev-list", "--count", "HEAD").stdout.toString())
   const sshCalls = () => (existsSync(sshLog) ? readFileSync(sshLog, "utf8").trim().split("\n").length : 0)
+  const note = (n = 0) => {
+    const dir = join(vault, "Records/Meetings/2026")
+    const name = readdirSync(dir).sort()[n] as string
+    return readFileSync(join(dir, name), "utf8")
+  }
   /** The doorbell's file, as mini-apps writes it. */
   const ring = (at = Date.now()) => {
     mkdirSync(state, { recursive: true })
     writeFileSync(join(state, "bell"), `${new Date(at).toISOString()}\n`)
   }
-  return { vault, run, stub, git, commits, sshCalls, ring }
+  const folder = (id: string) => join(state, "meetings", id)
+  return { vault, root, db, run, stub, git, commits, sshCalls, put, note, folder, ring }
 }
+
+/** One meeting an hour old: due, recent. */
+const RECENT: Spec[] = [{ n: "4", date: ago(60 * MINUTE) }]
 
 describe("macwhisper-export", () => {
   test("one note per due meeting in one commit; a run with nothing new is one ssh call", () => {
@@ -122,8 +162,14 @@ describe("macwhisper-export", () => {
     expect(notes).toEqual(["2026-11-30 1045 Meeting – Daily A B.md", "2026-12-02 1451 Teams meeting.md"])
     const note = readFileSync(join(w.vault, "Records/Meetings/2026", notes[0] as string), "utf8")
     expect(note).toContain('title: "Meeting – Daily: A/B"\ndate: 2026-11-30\nsource: macwhisper:11111111-1111-1111-1111-111111111111\n')
-    expect(note).toContain("**Speaker 1** [00:00] Hallo [ [x]] zusammen.")
+    expect(note).toContain(`speakers: named\nsession: ${"1F".repeat(16)}\n---`)
+    expect(note.indexOf("**Ada** [00:00] Hallo [ [x]] zusammen.")).toBeGreaterThan(0)
+    expect(note.indexOf("**Ada** [00:00]")).toBeLessThan(note.indexOf("**Bea** [00:03] Hi."))
+    expect(note.indexOf("**Bea** [00:03]")).toBeLessThan(note.indexOf("**Ada** [00:06] Weiter."))
+    expect(note).not.toContain("Unknown voices")
+    expect(note).toContain("\n2026-11-30 10:45 · Teams · 2 min\n")
     expect(note).not.toContain("retire-after")
+    expect(existsSync(w.folder("11111111-1111-1111-1111-111111111111"))).toBe(false)
     expect(readFileSync(join(w.vault, "Records/Meetings/Meetings.md"), "utf8")).toContain("- [[2026-12-02 1451 Teams meeting|Teams meeting]] — 2026-12-02")
     expect(w.commits()).toBe(2)
     const before = w.sshCalls()
@@ -252,6 +298,173 @@ describe("macwhisper-export", () => {
   test("a query that fails on a reachable MacBook is a failure", () => {
     const w = world()
     expect(w.run({ MACWHISPER_SSH: w.stub("ssh-broken", "echo 'unable to open database' >&2; exit 1") }).rc).toBe(1)
+  })
+
+  test("unnamed labels render as Speaker N with the naming hint; the audio is kept private, the mic file is gone", () => {
+    const w = world(RECENT)
+    w.put("flow.json", flowJson([ADA, UNKNOWN]))
+    expect(w.run().rc).toBe(0)
+    const note = w.note()
+    expect(note).toContain("speakers: partial\n")
+    expect(note).toContain("**Speaker 2** [00:03] Hi.")
+    expect(note).toContain(`Unknown voices: tell any agent which name a Speaker label is, e.g. Speaker 2 in this meeting is <name>;`)
+    expect(note).toContain(`macwhisper-export.ts name ${MEETING_4} "Speaker 2" <name>`)
+    const dir = w.folder(MEETING_4)
+    expect(readdirSync(dir).sort()).toEqual(["app-4.m4a", "meeting.json", "meta.json"])
+    expect(statSync(dir).mode & 0o777).toBe(0o700)
+    expect(statSync(join(dir, "app-4.m4a")).mode & 0o777).toBe(0o600)
+    expect(statSync(join(dir, "meeting.json")).mode & 0o777).toBe(0o600)
+    expect(readFileSync(join(w.root, "flow.log"), "utf8")).toContain(`--owner Ada --format json`)
+  })
+
+  test("a failed flow leaves MacWhisper's lines and speakers: pending", () => {
+    const w = world(RECENT)
+    w.put("fail", "")
+    const r = w.run()
+    expect(r.rc).toBe(0)
+    expect(r.out).toContain("speaker flow failed")
+    const note = w.note()
+    expect(note).toContain("speakers: pending\n")
+    expect(note).toContain("**Ada** [00:00] Hallo [ [x]] zusammen.")
+    expect(note).not.toContain("Unknown voices")
+    expect(existsSync(join(w.folder(MEETING_4), "mic-4.m4a"))).toBe(false)
+  })
+
+  test("a file the MacBook refuses is a pending note; any other fetch failure waits", () => {
+    const w = world(RECENT)
+    // The real helper names a missing file `reason: notfound` with exit 1.
+    const gone = w.run({ MACWHISPER_FILES: w.stub("files-gone", "echo 'reason: notfound' >&2; exit 1") })
+    expect(gone.rc).toBe(0)
+    expect(w.note()).toContain("speakers: pending\n")
+    for (const code of [69, 1]) {
+      const w2 = world(RECENT)
+      expect(w2.run({ MACWHISPER_FILES: w2.stub("files-down", `exit ${code}`) }).out).toContain("waiting: 1 meetings")
+      expect(w2.commits()).toBe(1)
+    }
+  })
+
+  test("name does not run beside the scheduled export; the schedule then redoes the note itself", () => {
+    const w = world(RECENT)
+    w.put("flow.json", flowJson([ADA, UNKNOWN]))
+    w.run()
+    const release = acquireLock(join(w.root, "jobs"), "macwhisper-export")
+    const r = w.run({}, ["name", MEETING_4, "Speaker 2", "Bea"])
+    release?.()
+    expect(r.rc).toBe(0)
+    expect(r.out).toContain("the scheduled export is running")
+    expect(w.note()).toContain("speakers: partial\n")
+    expect(readFileSync(join(w.root, "name.log"), "utf8")).toContain("Speaker 2 Bea")
+    w.put("flow.json", flowJson([ADA, BEA]))
+    expect(w.run().out).toContain("replaced 1 notes")
+    expect(w.note()).toContain("speakers: named\n")
+  })
+
+  test("a flow still running writes nothing and is picked up by the next run", () => {
+    const w = world(RECENT)
+    w.put("pending", "")
+    expect(w.run().out).toContain("waiting: 1 meetings")
+    expect(w.commits()).toBe(1)
+    rmSync(join(w.root, "pending"))
+    expect(w.run().rc).toBe(0)
+    expect(w.commits()).toBe(2)
+    expect(readFileSync(join(w.root, "flow.log"), "utf8").match(/--idempotency-key (\S+)/g)?.length).toBe(2)
+  })
+
+  test("a partial note is replaced once the voice library changed, and only while untouched", () => {
+    const w = world(RECENT)
+    w.put("flow.json", flowJson([ADA, UNKNOWN]))
+    w.run()
+    expect(w.run().out).toContain("nothing new")
+    expect(w.commits()).toBe(2)
+    w.put("library.json", LIBRARY_2)
+    w.put("flow.json", flowJson([ADA, BEA]))
+    const r = w.run()
+    expect(r.out).toContain("replaced 1 notes")
+    expect(w.commits()).toBe(3)
+    expect(w.note()).toContain("speakers: named\n")
+    expect(w.note()).toContain("**Bea** [00:03] Hi.")
+    expect(existsSync(w.folder(MEETING_4))).toBe(false)
+    expect(w.git("log", "--format=%s").stdout.toString().trim().split("\n")).toEqual(["records: meetings export", "records: meetings export", "init"])
+  })
+
+  test("a note the owner edited is not replaced", () => {
+    const w = world(RECENT)
+    w.put("flow.json", flowJson([ADA, UNKNOWN]))
+    w.run()
+    const path = join(w.vault, "Records/Meetings/2026", readdirSync(join(w.vault, "Records/Meetings/2026"))[0] as string)
+    appendFileSync(path, "my own line\n")
+    w.git("commit", "-qam", "my edit")
+    w.put("library.json", LIBRARY_2)
+    w.put("flow.json", flowJson([ADA, BEA]))
+    const r = w.run()
+    expect(r.out).toContain("edited by hand")
+    expect(w.commits()).toBe(3)
+    expect(w.note()).toContain("speakers: partial\n")
+    expect(w.note()).toContain("my own line")
+  })
+
+  test("a newer MacWhisper session replaces an untouched note", () => {
+    const w = world(RECENT)
+    w.run()
+    expect(w.note()).toContain(`session: ${"4F".repeat(16)}`)
+    const db = new Database(w.db)
+    db.run("UPDATE session SET id = unhex(?)", ["AB".repeat(16)])
+    db.run("UPDATE transcriptline SET sessionId = unhex(?)", ["AB".repeat(16)])
+    db.close()
+    expect(w.run().out).toContain("replaced 1 notes")
+    expect(w.note()).toContain(`session: ${"AB".repeat(16)}`)
+    expect(w.commits()).toBe(3)
+  })
+
+  test("a deleted note is not written again even with a newer session", () => {
+    const w = world(RECENT)
+    w.run()
+    w.git("rm", "-qr", "Records/Meetings/2026")
+    w.git("commit", "-qm", "delete")
+    const db = new Database(w.db)
+    db.run("UPDATE session SET id = unhex(?)", ["AB".repeat(16)])
+    db.close()
+    expect(w.run().out).toContain("nothing new")
+    expect(existsSync(join(w.vault, "Records/Meetings/2026"))).toBe(false)
+  })
+
+  test("name enrolls the voice and redoes the note from the kept app track", () => {
+    const w = world(RECENT)
+    w.put("flow.json", flowJson([ADA, UNKNOWN]))
+    w.run()
+    const filesBefore = readFileSync(join(w.root, "files.log"), "utf8").trim().split("\n").length
+    w.put("flow.json", flowJson([ADA, BEA]))
+    const r = w.run({}, ["name", MEETING_4, "Speaker 2", "Bea"])
+    expect(r.rc).toBe(0)
+    expect(readFileSync(join(w.root, "name.log"), "utf8")).toContain(`${join(w.folder(MEETING_4), "meeting.json")} Speaker 2 Bea --commit`)
+    // Only the mic file is fetched again: the app track was kept.
+    expect(readFileSync(join(w.root, "files.log"), "utf8").trim().split("\n").length - filesBefore).toBe(1)
+    expect(w.note()).toContain("speakers: named\n")
+    expect(w.commits()).toBe(3)
+  })
+
+  test("name answers for a meeting whose audio is gone, and prints its usage", () => {
+    const w = world(RECENT)
+    const r = w.run({}, ["name", MEETING_4, "Speaker 2", "Bea"])
+    expect(r.rc).toBe(1)
+    expect(r.out).toContain("audio no longer kept; name the voice from a newer meeting")
+    const help = w.run({}, ["name", "--help"])
+    expect(help.rc).toBe(0)
+    expect(help.out.trim()).toBe("usage: bun scripts/macwhisper-export.ts name <meeting-id> <label> <name>")
+  })
+
+  test("audio is purged after 14 days, and a folder whose note was deleted after a day", () => {
+    const w = world(RECENT)
+    w.put("flow.json", flowJson([ADA, UNKNOWN]))
+    w.run()
+    const meta = join(w.folder(MEETING_4), "meta.json")
+    const aged = (days: number) => writeFileSync(meta, JSON.stringify({ exportedAt: new Date(Date.now() - days * 86_400_000).toISOString(), session: "4F".repeat(16), voices: "x" }))
+    aged(13)
+    w.run()
+    expect(existsSync(w.folder(MEETING_4))).toBe(true)
+    aged(15)
+    w.run()
+    expect(existsSync(w.folder(MEETING_4))).toBe(false)
   })
 
   test("a title is a legal file name", () => {
