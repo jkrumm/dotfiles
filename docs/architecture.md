@@ -240,8 +240,6 @@ the weatherorb session workflow.
 | `com.jkrumm.finances-etf` | finances | Sunday 06:30 — `jobrun` runs `bin/fin.ts etf sync --json` from the release dir `~/.finances/releases/<sha>`, log `~/Library/Logs/finances-etf.log` |
 | `com.jkrumm.paper-inbox` | paper | 300s — `jobrun` runs `scripts/inbox-job.sh` from the paper checkout, log `~/Library/Logs/paper-inbox.log` |
 | `com.jkrumm.finances-freshness` | finances | 07:30 daily — `jobrun` (`--timeout 900`) runs `scripts/freshness-job.sh` from the release dir `~/.finances/releases/<sha>`, log `~/Library/Logs/finances-freshness.log` |
-| `com.jkrumm.finances-inbox` | finances | 300s — `jobrun` (`--timeout 900`) runs `scripts/inbox-job.sh` from the release dir `~/.finances/releases/<sha>`, log `~/Library/Logs/finances-inbox.log` |
-| `com.jkrumm.finances-inbox-eval` | finances | Monday 06:15 weekly — `jobrun` (`--every 604800 --timeout 900`) runs `scripts/inbox-eval-job.sh` from the release dir `~/.finances/releases/<sha>`, log `~/Library/Logs/finances-inbox-eval.log` |
 | `com.jkrumm.paper-inbox-eval` | paper | Monday 06:15 weekly — `jobrun` (`--every 604800 --timeout 900`) runs `scripts/inbox-eval-job.sh` from the paper checkout, log `~/Library/Logs/paper-inbox-eval.log` |
 
 Two of the four IU jobs (`epos-token`, `conduktor-token`) log to `/tmp` — a known gap, owned by `epos-tool-athena`,
