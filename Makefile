@@ -1392,6 +1392,9 @@ _setup-hooks:
 		SRC="$(DOTFILES_DIR)/hooks/hc-session-label.ts" \
 		DST="$(CLAUDE_DIR)/hooks/hc-session-label.ts"
 	@$(MAKE) --no-print-directory _link \
+		SRC="$(DOTFILES_DIR)/hooks/hermes-notify.ts" \
+		DST="$(CLAUDE_DIR)/hooks/hermes-notify.ts"
+	@$(MAKE) --no-print-directory _link \
 		SRC="$(DOTFILES_DIR)/hooks/protect-branches.ts" \
 		DST="$(CLAUDE_DIR)/hooks/protect-branches.ts"
 	@$(MAKE) --no-print-directory _link \
@@ -2153,6 +2156,7 @@ status:
 	@echo "  Hooks"
 	@$(MAKE) --no-print-directory _check DST="$(CLAUDE_DIR)/hooks/session-env.ts"
 	@$(MAKE) --no-print-directory _check DST="$(CLAUDE_DIR)/hooks/hc-session-label.ts"
+	@$(MAKE) --no-print-directory _check DST="$(CLAUDE_DIR)/hooks/hermes-notify.ts"
 	@$(MAKE) --no-print-directory _check DST="$(CLAUDE_DIR)/hooks/protect-branches.ts"
 	@$(MAKE) --no-print-directory _check DST="$(CLAUDE_DIR)/hooks/docker-makefile.ts"
 	@$(MAKE) --no-print-directory _check DST="$(CLAUDE_DIR)/hooks/broad-kill-guard.ts"

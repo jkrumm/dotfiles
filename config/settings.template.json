@@ -191,6 +191,28 @@
           }
         ]
       }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/hermes-notify.ts",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Notification": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/hermes-notify.ts",
+            "timeout": 5
+          }
+        ]
+      }
     ]
   },
   "statusLine": {

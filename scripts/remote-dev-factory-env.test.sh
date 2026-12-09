@@ -31,7 +31,7 @@ printf '#!/usr/bin/env bash\n[ ! -f "${STATE:-/nonexistent}/sock_down" ]\n' >"$T
 clean_path=""; IFS=: read -ra dirs <<<"$PATH"
 for d in "${dirs[@]}"; do [ -x "$d/factory" ] || clean_path+="${clean_path:+:}$d"; done
 export PATH="$TMP/bin:$clean_path" STATE="$TMP/state" HOME="$TMP/home" XDG_CONFIG_HOME="$TMP/xdg"
-unset RD_DRY_RUN RD_REMOTE_CONTROL RD_REMOTE_CONTROL_ACCOUNTS FACTORY_SESSION HC_SESSION HC_TERMINAL_ID
+unset RD_DRY_RUN RD_REMOTE_CONTROL RD_REMOTE_CONTROL_ACCOUNTS RD_STARTED_BY FACTORY_SESSION HC_SESSION HC_TERMINAL_ID
 
 # fsess: the FACTORY_SESSION value in the recorded terminal.run (env)
 fsess() { jq -r '.env.FACTORY_SESSION // empty' <<<"$create"; }
@@ -182,6 +182,17 @@ sec_unknown() {
 
 }
 
+sec_startedby() {
+  echo "RD_STARTED_BY: copied into the spawn's env only when rd's own environment sets it"
+  RD_STARTED_BY=hermes run work myrepo
+  is "RD_STARTED_BY=hermes: in the recorded terminal.run env" "$(jq -r '.env.RD_STARTED_BY // empty' <<<"$create")" "hermes"
+  is "RD_STARTED_BY=hermes: FACTORY_SESSION still set" "$(fsess)" "myrepo"
+  run work myrepo
+  is "RD_STARTED_BY unset: absent from the env" "$(jq -r '.env | has("RD_STARTED_BY")' <<<"$create")" "false"
+  RD_STARTED_BY='' run work myrepo
+  is "RD_STARTED_BY empty: absent from the env" "$(jq -r '.env | has("RD_STARTED_BY")' <<<"$create")" "false"
+}
+
 sec_remote() {
   echo "remote control: opt-in, named after the agent, after the strict-MCP flag (picked account me2, on the list)"
   echo me2 >"$STATE/pick-id"
@@ -219,7 +230,7 @@ sec_remote() {
 
 # Sections are independent (each sets its own stub replies), so they run concurrently, each on a private $STATE,
 # and their buffered output is printed in order. Every spawn costs ~0.5 s of process forks, which dominated the suite.
-secs=(work table nobare envwins failopen timeout unknown remote)
+secs=(work table nobare envwins failopen timeout unknown remote startedby)
 for s in "${secs[@]}"; do
   ( STATE="$TMP/state.$s"; mkdir -p "$STATE"; export STATE; "sec_$s" ) >"$TMP/out.$s" 2>&1 &
 done
