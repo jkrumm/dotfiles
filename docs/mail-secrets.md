@@ -21,6 +21,7 @@ through `secrets-run` at launch, so a changed value needs `launchctl kickstart -
 | `mail-core/TOKEN_VERIFY` | the core's live write check (`make verify-writes`) presents (caller `verify`) | write routes |
 | `mail-core/AGENT_TOKEN` | the core verifies (caller `agent`); nothing presents it today | a read-only caller kept for a reader that should not write |
 | `mail-core/GATEWAY_DOOR_TOKEN` | the core (`LLM_API_KEY`) and the inference gateway's door-token file (`scripts/door-token.sh`) | the classifier's door on the gateway |
+| `agent-workflows/OTEL_EXPORTER_OTLP_ENDPOINT`, `vps/argo/HYPERDX_API_KEY_PROD` | the core (`OTEL_EXPORTER_OTLP_*`; `launch.sh` builds the header); shared with Argo and the other services that export to the same collector | telemetry export; owned elsewhere, listed because the core's env file carries them |
 
 ## The send door (`op://vps/email-gateway`)
 
