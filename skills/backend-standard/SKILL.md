@@ -1,6 +1,6 @@
 ---
 name: backend-standard
-description: Build a new Bun and Elysia server, bring an existing one onto basalt-server, move it to Elysia 2, or move a pattern into the package. Use when the owner says backend standard, basalt-server, basalt-config, new server, adopt the package, Elysia 2, doctor, or a server wrote something a second server needs.
+description: Build a new Bun and Elysia server, bring an existing one onto basalt-server, move it to Elysia 2, or move a pattern into the package. Use when the owner says backend standard, basalt-server, basalt-config, new server, adopt the package, Elysia 2, Effect, doctor, or a server wrote something a second server needs.
 ---
 
 # Backend standard
@@ -10,7 +10,7 @@ The standard is code: `~/SourceRoot/basalt-server` holds the packages (`packages
 ## A. A new server
 
 1. Run `bunx basalt-server init <dir> --name <name>` in a new or empty directory. It writes the smallest full server and refuses a directory that holds anything; it installs nothing. Then `bun install` and `make check` in the copy. The copy's `AGENTS.md` says what to replace first.
-2. Read what the copy holds instead of writing it: the folder layout (the entry `src/main.ts`; `src/core`, `src/http`, `src/services`), with `apps/reference/README.md` for the test shapes. Do not reimplement what the package owns: the bearer guard, the request span, the event stream helper, signals, health and the test kit.
+2. Read what the copy holds instead of writing it: the folder layout (the entry `src/main.ts`; `src/core`, `src/http`, `src/services`), with `apps/reference/README.md` for the test shapes. Do not reimplement what the package owns: the bearer guard, the request span, the event stream helper, signals, health and the test kit. Its services are Effect already: a new service follows `rules/effect.md`, never a hand-written `fetch` or pool to migrate later.
 3. Check the copy's pins against `node_modules/basalt-server/versions.json`: exact versions for `basalt-server`, `basalt-config`, `elysia` and `@elysia/openapi`, with no range and no second Elysia copy (either is a doctor finding). Check the boot order in its entry file against `MIGRATING.md` step 3: lifecycle first, then telemetry. Only the entry file reads `process.env`; Zod stays for the environment and rows, routes take Elysia `t` schemas (one per status they answer) and answer errors as problem documents.
 4. Lint: `.oxlintrc.json` extends `./node_modules/basalt-server/oxlint.json`; format and tsconfig extend `basalt-config` by path. An edge folder not named `http` needs the override in the package AGENTS.md, `## Lint`.
 5. `project.yaml` and the CI check: skill `repo-standards` for the choices; the workflow is a call of `jkrumm/basalt-server/.github/workflows/check.yml@<40-character sha>` as in basalt-server's `README.md` (a commit on its master, never a branch). A private repo passes `runs-on`.
@@ -50,3 +50,7 @@ Two servers need what one wrote. Do not copy it a third time and do not edit bas
 5. The planning session, not the lead, writes the adopt row in the consumer's plan after the package's row, with `after_needs: shipped`, so the bump opens by itself when the release ships.
 6. A consumer has at most two open asks at once; a third waits until one ships or is dropped.
 7. A weekly read of `factory signal list` is the ledger of these asks; no new file.
+
+## E. Move a server's I/O to Effect
+
+A server with hand-written I/O (its own `fetch` with retries, a pool, a transaction helper, a `ManagedRuntime` it builds and disposes itself) moves in step 11 of "Adopting 1.0" in the basalt-server checkout's `MIGRATING.md`, read there, not in the npm package. Step 11 sets the procedure: "One commit per part, `make check` green after each; `src/effect/EFFECT.md` of the package has the API." Its nine parts go in their order. A server with no Effect needs nothing (the "Effect services" section of the same file).
