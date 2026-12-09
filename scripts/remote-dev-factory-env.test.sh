@@ -195,7 +195,7 @@ sec_remote() {
   RD_REMOTE_CONTROL=1 spawn work myrepo --tab rc-spike "Reply with the word ok and stop."
   is "RD_REMOTE_CONTROL=1 with a tab and a prompt: prompt stays last" "$start" "claude --strict-mcp-config --remote-control myrepo-rc-spike Reply with the word ok and stop."
 
-  echo "remote control: working-list gate (default list: me2)"
+  echo "remote control: working-list gate (default list: me2 me)"
   echo me2 >"$STATE/pick-id"
   RD_REMOTE_CONTROL=1 spawn work myrepo
   is "me2 is on the list: flag passes" "$start" "claude --strict-mcp-config --remote-control myrepo"
@@ -203,10 +203,15 @@ sec_remote() {
   is "me2 on the list, flag unset: argv unchanged" "$start" "claude --strict-mcp-config"
   echo me >"$STATE/pick-id"
   RD_REMOTE_CONTROL=1 spawn work myrepo
-  is "me is not on the list: argv unchanged" "$start" "claude --strict-mcp-config"
-  has "me is not on the list: one line says why" "$out" "Remote Control not started: account 'me' is not on its working list"
-  RD_REMOTE_CONTROL=1 RD_REMOTE_CONTROL_ACCOUNTS="me2 me" spawn work myrepo
-  is "RD_REMOTE_CONTROL_ACCOUNTS adds me: flag passes" "$start" "claude --strict-mcp-config --remote-control myrepo"
+  is "me is on the list: flag passes" "$start" "claude --strict-mcp-config --remote-control myrepo"
+  echo iu >"$STATE/pick-id"
+  RD_REMOTE_CONTROL=1 spawn work myrepo
+  is "iu is not on the list: argv unchanged" "$start" "claude --strict-mcp-config"
+  has "iu is not on the list: one line says why" "$out" "Remote Control not started: account 'iu' is not on its working list"
+  RD_REMOTE_CONTROL=1 RD_REMOTE_CONTROL_ACCOUNTS="me2 iu" spawn work myrepo
+  is "RD_REMOTE_CONTROL_ACCOUNTS adds iu: flag passes" "$start" "claude --strict-mcp-config --remote-control myrepo"
+  RD_REMOTE_CONTROL=1 RD_REMOTE_CONTROL_ACCOUNTS="me2" spawn work myrepo
+  is "RD_REMOTE_CONTROL_ACCOUNTS=me2 alone: iu stays off" "$start" "claude --strict-mcp-config"
   rm -f "$STATE/pick-id"
   RD_REMOTE_CONTROL=1 spawn work myrepo
   is "iu (unset account) is not on the list: argv unchanged" "$start" "claude --strict-mcp-config"

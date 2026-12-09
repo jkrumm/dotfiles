@@ -324,7 +324,7 @@ hc_name_tab() { # <tab id> <name>
 CLAUDE_MCP_ARGS=(--strict-mcp-config) # no repo .mcp.json server in any session (docs/browser.md §Strict MCP)
 # Remote Control only where it was measured to connect (docs/remote-dev.md §Remote Control): RD_REMOTE_CONTROL=1 AND the
 # picked account (PICK_ID) on the working list. RD_REMOTE_CONTROL_ACCOUNTS (space-separated ids) overrides the list, to measure one.
-RC_ACCOUNTS_DEFAULT="me2"
+RC_ACCOUNTS_DEFAULT="me2 me"
 rc_on_list() { [[ " ${RD_REMOTE_CONTROL_ACCOUNTS:-$RC_ACCOUNTS_DEFAULT} " == *" ${PICK_ID:-} "* ]]; }
 rc_enabled() { [[ ${RD_REMOTE_CONTROL:-} == 1 ]] && rc_on_list; }
 claude_argv() { # <skip-permissions 1|0> [prompt] [remote-control name]
@@ -943,7 +943,7 @@ usage() {
 
   Environment: REMOTE_DEV_HOST (ssh host when not on the dev host, default mini) · RD_DRY_RUN=1 (work/say: resolve and
   print what would happen, start and send nothing) · RD_EFFORT (low|medium|high|xhigh|max for a spawned agent) ·
-  RD_REMOTE_CONTROL=1 (work: the session also serves Claude Remote Control, named after the agent, on accounts of the working list only: RD_REMOTE_CONTROL_ACCOUNTS, default me2) · REAP_IDLE_H (reap: idle hours before a finished terminal closes, default 12)
+  RD_REMOTE_CONTROL=1 (work: the session also serves Claude Remote Control, named after the agent, on accounts of the working list only: RD_REMOTE_CONTROL_ACCOUNTS, default "me2 me") · REAP_IDLE_H (reap: idle hours before a finished terminal closes, default 12)
   Exit: 0 ok · 1 failed · 2 usage error.
 
   Lanes for starting agent work (docs/agent-platform.md):
