@@ -126,7 +126,7 @@ triage rules: `docs/herdr-core.md` §Updates. Done when both machines report the
 2. **Preflight.** `bash scripts/herdr-core-preflight.sh`: installed vs latest (exit 3 = current), headlines, the new bundle's
    signing requirement vs the installed one (exit 4 = Full Disk Access must be re-granted at the screen after the update; it
    is unchanged for 0.1.18 to 0.1.21), agents mid-turn (exit 5). Compare the app too: `~/Applications/Herdr.app`
-   `CFBundleShortVersionString` vs `releases.herdr.dev/app/latest.json`.
+   `CFBundleShortVersionString` vs `releases.herdr.dev/app/latest.json`. The daily drift check names a behind core too (`scripts/drift-check.sh`); applying it stays step 4, by the owner's hand.
 3. **Quiet window.** An update is possible with agents live: terminals and programs survive (measured 2026-11-13), the open
    risk is upstream herdr-core #133. `make herdr-core-update` refuses while a terminal is `working`; wait for idle or done,
    `FORCE=1` only on the owner's word. The invoking session counts: never run it from the session being updated.

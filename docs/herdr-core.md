@@ -360,7 +360,7 @@ rewrite those links).
 `hc update` (run again when hc asks). Preflight, read-only: latest vs installed (equal = exit 0, nothing to do); the
 changelog headlines between the two (`scripts/herdr-changelog.sh` prints them in full, core and app); the tarball's SHA-256
 and its `Herdr Core.app` designated requirement against the installed bundle's; the live agents. Afterwards it checks
-`hc --version`, `core_up`, the terminal count, responsibility, that the requirement did not change, and runs `make tcc-probe`.
+`hc --version`, `core_up`, the terminal count, responsibility, that the requirement did not change, and runs `make tcc-probe`. The daily drift check names a behind core (`check_herdr` in `scripts/drift-check.sh`); applying it stays the owner's, by hand.
 
 **Measured on 0.1.18 to 0.1.21 (2026-11-13, mini, 39 terminals, 18 Claude sessions idle):**
 - The update itself kept every program (its own `make` kept running under the old holder). Upstream: "Updates restart the

@@ -74,6 +74,9 @@ DATE_BIN="${DATE_BIN:-/bin/date}"
 DEFAULTS_BIN="${DEFAULTS_BIN:-/usr/bin/defaults}"
 PMSET_BIN="${PMSET_BIN:-/usr/bin/pmset}"
 SYSADMINCTL_BIN="${SYSADMINCTL_BIN:-/usr/sbin/sysadminctl}"
+HC_BIN="${HC_BIN:-$HOME/.local/bin/hc}"
+PLUTIL_BIN="${PLUTIL_BIN:-/usr/bin/plutil}"
+APP_PLIST="${APP_PLIST:-$HOME/Applications/Herdr.app/Contents/Info.plist}"
 BACKEND_FILE="${BACKEND_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/secrets/backend}"
 SU_DOMAIN="/Library/Preferences/com.apple.SoftwareUpdate"
 
@@ -307,6 +310,37 @@ check_tailscale() {
   done
 }
 
+# The Herdr core, read-only: the installed `hc` against the release feed's latest. Attended, never applied: the update
+# is the owner's, by hand, in a quiet window (docs/herdr-core.md §Updates; hooks/herdr-core-guard.ts denies it to agents),
+# and a wrong restart ends every program in the core's terminals. The desktop app is info only: it updates itself.
+# Same grace as every other key, so a fresh release is named in the msg and pages only once it has waited.
+herdr_feed_version() {
+  /usr/bin/curl -fsS --max-time 8 "$1" 2>/dev/null \
+    | "$PYTHON_BIN" -c "import json,sys; print(json.load(sys.stdin).get('version') or '')" 2>/dev/null
+}
+check_herdr() {
+  local installed latest app_v app_latest
+  installed=$("$HC_BIN" --version 2>/dev/null | /usr/bin/awk '{print $2}') || installed=""
+  if [[ -z "$installed" ]]; then
+    skip_add "herdr-core (hc --version unreadable)"
+  else
+    latest=$(herdr_feed_version https://releases.herdr.dev/core/latest.json) || latest=""
+    if [[ -z "$latest" ]]; then skip_add "herdr-core (releases.herdr.dev unreachable)"
+    elif [[ "$installed" == "$latest" ]]; then info_add "herdr-core current ($installed)"
+    else drift_add "herdr-core" "herdr-core $installed → $latest (attended: make herdr-core-update in a quiet window from a core terminal, the herdr-core guard denies agents)"
+    fi
+  fi
+
+  [[ -f "$APP_PLIST" ]] || { skip_add "herdr app (not installed)"; return; }
+  app_v=$("$PLUTIL_BIN" -extract CFBundleShortVersionString raw "$APP_PLIST" 2>/dev/null) || app_v=""
+  [[ -n "$app_v" ]] || { skip_add "herdr app (version unreadable)"; return; }
+  app_latest=$(herdr_feed_version https://releases.herdr.dev/app/latest.json) || app_latest=""
+  if [[ -z "$app_latest" ]]; then skip_add "herdr app (releases.herdr.dev unreachable)"
+  elif [[ "$app_v" == "$app_latest" ]]; then info_add "herdr app current ($app_v)"
+  else info_add "herdr app $app_v → $app_latest (updates itself, not drift: docs/herdr-core.md §What it costs)"
+  fi
+}
+
 # Power/boot posture of the dev host (secrets backend `cache`; the MacBook is not unattended).
 # After a power cut the mini only comes back by itself with `autorestart` on, and only
 # serves anything after a reboot with automatic login on (`make lock-at-boot-setup`).
@@ -336,6 +370,7 @@ check_brew
 check_macos
 check_macos_autoinstall
 check_tailscale
+check_herdr
 check_power_posture
 
 # --- Age grace ---------------------------------------------------------------

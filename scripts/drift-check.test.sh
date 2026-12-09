@@ -114,10 +114,22 @@ case "$*" in
   *mode=json*)
     [ -f "$ST/ts_feed_fail" ] && exit 22
     cat "$ST/ts_feed" ;;
+  *releases.herdr.dev/core/latest.json*) [ -f "$ST/herdr_feed_fail" ] && exit 22; cat "$ST/herdr_core_feed" ;;
+  *releases.herdr.dev/app/latest.json*) [ -f "$ST/herdr_feed_fail" ] && exit 22; cat "$ST/herdr_app_feed" ;;
   *)
     [ -f "$ST/push_fail" ] && exit 22
     for a in "$@"; do printf '%s\n' "$a"; done > "$ST/push.log" ;;
 esac
+EOF
+# hc --version: the installed core, from $ST/hc_version (absent = no readable version)
+cat > "$BIN/hc" <<'EOF'
+#!/bin/sh
+[ -f "$ST/hc_version" ] && cat "$ST/hc_version"
+EOF
+# plutil -extract CFBundleShortVersionString raw <plist>: the app's version, from $ST/app_version
+cat > "$BIN/plutil" <<'EOF'
+#!/bin/sh
+[ -f "$ST/app_version" ] && cat "$ST/app_version"
 EOF
 cat > "$BIN/ssh" <<'EOF'
 #!/bin/sh
@@ -137,6 +149,7 @@ export DEFAULTS_BIN="$BIN/defaults" PMSET_BIN="$BIN/pmset" SYSADMINCTL_BIN="$BIN
 PYTHON_BIN=$(command -v python3); export PYTHON_BIN
 export DRIFT_STATE_DIR="$TMP/state" BREW_UPGRADE_STAMP="$TMP/brew-stamp"
 export DRIFT_PUSH_URL_FILE="$TMP/push-url" BACKEND_FILE="$TMP/backend"
+export HC_BIN="$BIN/hc" PLUTIL_BIN="$BIN/plutil" APP_PLIST="$TMP/Info.plist"
 
 COLLIE_SHA=aaaaaaa1111111111111111111111111111111aa
 touch_age() {  # $1 file, $2 age in days relative to NOW
@@ -165,6 +178,8 @@ reset() {
   : > "$ST/pmset_out"; : > "$ST/autologin_out"; : > "$ST/ts_plain"; : > "$ST/ts_feed"
   echo "https://kuma.example.com/api/push/abc" > "$DRIFT_PUSH_URL_FILE"
   ts_current
+  herdr_current
+  : > "$APP_PLIST"
 }
 # Dev-host tailscale in the brew variant, all three nodes current.
 ts_current() {
@@ -173,6 +188,13 @@ ts_current() {
   printf '{"TarballsVersion":"1.102.3"}\n' > "$ST/ts_feed"
   printf 'Client: 1.102.3\nDaemon: 1.102.3\n' > "$ST/ssh_homelab"
   printf 'Client: 1.102.3\nDaemon: 1.102.3\n' > "$ST/ssh_vps"
+}
+# Herdr core hc 0.1.23 and app 0.1.21, both current against the feeds.
+herdr_current() {
+  printf 'hc 0.1.23\n' > "$ST/hc_version"
+  printf '{"version":"0.1.23"}\n' > "$ST/herdr_core_feed"
+  printf '{"version":"0.1.21"}\n' > "$ST/herdr_app_feed"
+  printf '0.1.21\n' > "$ST/app_version"
 }
 first_seen() {  # lines "key<TAB>days-ago"
   local line
@@ -379,6 +401,26 @@ reset; printf 'op\n' > "$BACKEND_FILE"; printf 'autorestart 0\n' > "$ST/pmset_ou
 assert_eq "non-dev backend ignores power posture entirely" "$(push_msg)" "everything current"
 reset; printf 'autorestart 0\n' > "$ST/pmset_out"; run
 assert_eq "no backend file ignores power posture" "$(push_msg)" "everything current"
+
+echo "herdr core and app"
+reset; run
+assert_eq "herdr current: everything current" "$(push_msg)" "everything current"
+assert_contains "current core is info" "$OUT" "· herdr-core current (0.1.23)"
+assert_contains "current app is info" "$OUT" "· herdr app current (0.1.21)"
+reset; printf 'hc 0.1.21\n' > "$ST/hc_version"; printf '0.1.15\n' > "$ST/app_version"; run
+assert_eq "core behind is fresh drift: exit 0" "$RC" 0
+assert_eq "core behind pushes up while fresh" "$(push_status)" up
+assert_contains "core behind names the attended update" "$(push_msg)" "drifting: herdr-core 0.1.21 → 0.1.23 (attended: make herdr-core-update in a quiet window from a core terminal, the herdr-core guard denies agents) [0d]"
+assert_contains "core behind is a ~ line" "$OUT" "    ~ herdr-core 0.1.21 → 0.1.23"
+assert_contains "app behind is info" "$OUT" "· herdr app 0.1.15 → 0.1.21"
+assert_not_contains "app behind is never drift" "$(push_msg)" "herdr app"
+reset; printf 'hc 0.1.21\n' > "$ST/hc_version"; first_seen herdr-core:14; run
+assert_eq "core behind 14d pages" "$(push_status)" down
+reset; rm "$ST/hc_version"; run
+assert_contains "unreadable hc is skipped, never drift" "$(push_msg)" "skipped: herdr-core (hc --version unreadable)"
+reset; touch "$ST/herdr_feed_fail"; run
+assert_eq "feed unreachable: exit 0" "$RC" 0
+assert_contains "feed unreachable is skipped, never drift" "$(push_msg)" "skipped: herdr-core (releases.herdr.dev unreachable); herdr app (releases.herdr.dev unreachable)"
 
 echo "push contract"
 reset; run --no-push
