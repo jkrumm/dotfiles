@@ -571,8 +571,8 @@ than 200 s: the composite push is reached by ~230 s (200 s budget from script st
 daily). `DEVHOST_DRIFT_CHECK_BIN` overrides the script path for tests.
 
 It watches the collie commit pin (`COLLIE_REF`), the versions compiled into caddy
-(`XCADDY_VERSION`, `CADDY_DNS_MODULE_VERSION`), brew-upgrade recency and pending
-macOS updates and, on the dev host, the two automatic-install keys. **Pins are read out of the Makefile, never duplicated.** Tag
+(`XCADDY_VERSION`, `CADDY_DNS_MODULE_VERSION`), brew-upgrade recency, pending
+macOS updates, the Herdr core against its release feed (drift, applied by hand) and, on the dev host, the two automatic-install keys. The Herdr app is info only. **Pins are read out of the Makefile, never duplicated.** Tag
 resolution is shared with `make collie-upgrade` via `scripts/lib/github-tags.sh`:
 the subtle half is `tag_commit`'s annotated-tag peel, since
 Collie is built from the *dereferenced* commit, and reading the tag

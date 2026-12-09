@@ -420,7 +420,13 @@ reset; rm "$ST/hc_version"; run
 assert_contains "unreadable hc is skipped, never drift" "$(push_msg)" "skipped: herdr-core (hc --version unreadable)"
 reset; touch "$ST/herdr_feed_fail"; run
 assert_eq "feed unreachable: exit 0" "$RC" 0
-assert_contains "feed unreachable is skipped, never drift" "$(push_msg)" "skipped: herdr-core (releases.herdr.dev unreachable); herdr app (releases.herdr.dev unreachable)"
+assert_contains "feed unreachable is skipped, never drift" "$(push_msg)" "skipped: herdr-core (releases.herdr.dev unreachable or no version); herdr app (releases.herdr.dev unreachable or no version)"
+
+reset; printf 'hc 0.1.24\n' > "$ST/hc_version"; run
+assert_eq "core ahead of the feed is never drift" "$(push_msg)" "everything current"
+assert_contains "core ahead of the feed is info" "$OUT" "· herdr-core 0.1.24 ahead of the feed 0.1.23"
+reset; printf 'hc 0.1.9\n' > "$ST/hc_version"; run
+assert_contains "versions compare numerically, not as text" "$(push_msg)" "drifting: herdr-core 0.1.9 → 0.1.23"
 
 echo "push contract"
 reset; run --no-push

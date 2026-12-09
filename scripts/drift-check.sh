@@ -314,9 +314,15 @@ check_tailscale() {
 # is the owner's, by hand, in a quiet window (docs/herdr-core.md §Updates; hooks/herdr-core-guard.ts denies it to agents),
 # and a wrong restart ends every program in the core's terminals. The desktop app is info only: it updates itself.
 # Same grace as every other key, so a fresh release is named in the msg and pages only once it has waited.
+# Its own parse, not scripts/herdr-core-preflight.sh's jq: drift-check runs under launchd (no jq on its PATH) and must
+# report, never fail. A renamed field reads as "no version", so the skip says so.
 herdr_feed_version() {
   /usr/bin/curl -fsS --max-time 8 "$1" 2>/dev/null \
     | "$PYTHON_BIN" -c "import json,sys; print(json.load(sys.stdin).get('version') or '')" 2>/dev/null
+}
+# True when $1 is an older version than $2. sort -V orders them numerically (0.1.9 before 0.1.23).
+herdr_older() {
+  [[ "$1" != "$2" && "$(printf '%s\n%s\n' "$1" "$2" | /usr/bin/sort -V | /usr/bin/head -1)" == "$1" ]]
 }
 check_herdr() {
   local installed latest app_v app_latest
@@ -325,9 +331,10 @@ check_herdr() {
     skip_add "herdr-core (hc --version unreadable)"
   else
     latest=$(herdr_feed_version https://releases.herdr.dev/core/latest.json) || latest=""
-    if [[ -z "$latest" ]]; then skip_add "herdr-core (releases.herdr.dev unreachable)"
+    if [[ -z "$latest" ]]; then skip_add "herdr-core (releases.herdr.dev unreachable or no version)"
     elif [[ "$installed" == "$latest" ]]; then info_add "herdr-core current ($installed)"
-    else drift_add "herdr-core" "herdr-core $installed → $latest (attended: make herdr-core-update in a quiet window from a core terminal, the herdr-core guard denies agents)"
+    elif herdr_older "$installed" "$latest"; then drift_add "herdr-core" "herdr-core $installed → $latest (attended: make herdr-core-update in a quiet window from a core terminal, the herdr-core guard denies agents)"
+    else info_add "herdr-core $installed ahead of the feed $latest"
     fi
   fi
 
@@ -335,9 +342,10 @@ check_herdr() {
   app_v=$("$PLUTIL_BIN" -extract CFBundleShortVersionString raw "$APP_PLIST" 2>/dev/null) || app_v=""
   [[ -n "$app_v" ]] || { skip_add "herdr app (version unreadable)"; return; }
   app_latest=$(herdr_feed_version https://releases.herdr.dev/app/latest.json) || app_latest=""
-  if [[ -z "$app_latest" ]]; then skip_add "herdr app (releases.herdr.dev unreachable)"
+  if [[ -z "$app_latest" ]]; then skip_add "herdr app (releases.herdr.dev unreachable or no version)"
   elif [[ "$app_v" == "$app_latest" ]]; then info_add "herdr app current ($app_v)"
-  else info_add "herdr app $app_v → $app_latest (updates itself, not drift: docs/herdr-core.md §What it costs)"
+  elif herdr_older "$app_v" "$app_latest"; then info_add "herdr app $app_v → $app_latest (updates itself, not drift: docs/herdr-core.md §What it costs)"
+  else info_add "herdr app $app_v ahead of the feed $app_latest"
   fi
 }
 
