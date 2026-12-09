@@ -327,7 +327,7 @@ no SSH key on a losable device. Full model: `docs/collie.md`.
 
 `rd work` starts Claude Remote Control only with `RD_REMOTE_CONTROL=1`: claude then gets `--remote-control <agent name>` after the strict-MCP flag. Unset, the argv is unchanged. Spike 2026-12-09, one line per account:
 
-- **me2** (picked by the picker, reason `spill`): Remote Control connects. No confirmation or login prompt; `/rc active` and a session URL show; `claude-account session` maps the session to me2. The first `rd say` was unconfirmed (hc send, 30 s, nothing typed); the retry was delivered and answered. Table row 3 (connects on some accounts only) applies, with a working list of one.
+- **me2** (picked by the picker, reason `spill`): Remote Control connects. No confirmation or login prompt; `/rc active` and a session URL show; `claude-account session` maps the session to me2. The first `rd say` was unconfirmed (hc send, 30 s, nothing typed); the retry was delivered and answered. Working list: one account, so it connects on some accounts only.
 - **me**: Remote Control not tried. The picker had it on `drain` (an override set in the Console, until the 2026-12-10 06:00 UTC reset); not forced.
 - **iu**: Remote Control not tried. At 99% weekly and not in the interactive pick order.
 

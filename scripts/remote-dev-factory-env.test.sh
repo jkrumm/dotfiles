@@ -30,7 +30,7 @@ printf '#!/usr/bin/env bash\n[ ! -f "${STATE:-/nonexistent}/sock_down" ]\n' >"$T
 clean_path=""; IFS=: read -ra dirs <<<"$PATH"
 for d in "${dirs[@]}"; do [ -x "$d/factory" ] || clean_path+="${clean_path:+:}$d"; done
 export PATH="$TMP/bin:$clean_path" STATE="$TMP/state" HOME="$TMP/home" XDG_CONFIG_HOME="$TMP/xdg"
-unset RD_DRY_RUN FACTORY_SESSION HC_SESSION HC_TERMINAL_ID
+unset RD_DRY_RUN RD_REMOTE_CONTROL FACTORY_SESSION HC_SESSION HC_TERMINAL_ID
 
 # fsess: the FACTORY_SESSION value in the recorded terminal.run (env)
 fsess() { jq -r '.env.FACTORY_SESSION // empty' <<<"$create"; }
