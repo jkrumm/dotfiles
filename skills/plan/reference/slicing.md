@@ -75,6 +75,9 @@ Size is no reason for opus: sharpen or split first. **At most one row in ten on 
   plan's head comment.
 - **Dated work is a date wait** (`not_before`), never a row that starts early to wait. A row near a dated event in
   Ground carries one.
+- **No soak before a clear change** (his ruling, 9 December): a cleanup, retirement, rewrite or deletion files as soon as
+  its inputs exist, with a proof step inside the row (a test item through the new path, no traffic in the logs). Time
+  waits only for `read` rows, release-age cooldowns and deprecation windows for leads in flight.
 - **Visibility and existence.** `gh repo view <owner>/<repo> --json visibility` for the home and each repo a row names. A
   repo that does not exist yet is created in the sitting, or its rows wait forever.
 - **Held rows on the path.** `factory plan show <repo> --all` for every plan a row waits on: a row held on a cancelled
