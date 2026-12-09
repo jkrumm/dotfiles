@@ -1813,8 +1813,8 @@ basalt-reference-setup: ## Install the basalt-reference env.tpl and LaunchAgent 
 		mv "$$TMP" "$$DST"; echo "    ✓ $(BASALT_REFERENCE_LABEL) (installed, not loaded: the basalt-server deploy loads it)"; \
 	fi
 
-# The mail core (row mail-host; the app is email-gateway's mail-core process, row mail-core): the plist is installed and never
-# loaded here. The email-gateway deploy creates ~/.mail-core/current and loads the label on its first run, and reloads it when
+# The mail core (row mail-host; the app is argo's apps/mail-core, row mail-core): the plist is installed and never
+# loaded here. The argo deploy creates ~/.mail-core/current and loads the label on its first run, and reloads it when
 # this file changes; until then a load would crash-loop on the missing launch script. Mini only (the backend check
 # mini-apps-setup uses), so the MacBook's setup skips it. It also writes the env.tpl launch.sh reads through secrets-run: op://
 # references, the Bridge address (the homelab's tailnet name, tcp:1143 granted to tag:devhost) and the documents root (the
@@ -1906,7 +1906,7 @@ mail-core-setup: ## Install the mail-core env.tpl and LaunchAgent plist without 
 	if [ -f "$$DST" ] && diff -q "$$TMP" "$$DST" >/dev/null 2>&1; then \
 		rm -f "$$TMP"; echo "    · $(MAIL_CORE_LABEL) (up to date, not loaded by setup)"; \
 	else \
-		mv "$$TMP" "$$DST"; echo "    ✓ $(MAIL_CORE_LABEL) (installed, not loaded: the email-gateway deploy loads it)"; \
+		mv "$$TMP" "$$DST"; echo "    ✓ $(MAIL_CORE_LABEL) (installed, not loaded: the argo deploy loads it)"; \
 	fi
 
 .PHONY: _setup-gitignore
@@ -4504,7 +4504,7 @@ help:
 	@echo "  make smb-keepalive-test Hermetic suite for smb/smb-keepalive.sh (hung-stat remount path)"
 	@echo "  make jobrun-canary-setup     Dev-host only: load the 300s canary job (exits 1 unless config/jobrun-canary.json is healthy)"
 	@echo "  make basalt-reference-setup  Dev-host only: install basalt-reference's env.tpl and plist, not loaded (the basalt-server deploy loads it)"
-	@echo "  make mail-core-setup         Dev-host only: install mail-core's env.tpl and plist, not loaded (the email-gateway deploy loads it)"
+	@echo "  make mail-core-setup         Dev-host only: install mail-core's env.tpl and plist, not loaded (the argo deploy loads it)"
 	@echo "  make hooks-test         bun test hooks/ — run after any hook edit"
 	@echo "  make worktree-audit     List stale git worktrees across SourceRoot + IuRoot (read-only)"
 	@echo "  make worktree-prune     Remove the ones that are clean and fully merged into origin's default branch"

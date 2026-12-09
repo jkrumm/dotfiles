@@ -4,8 +4,8 @@
 <dict>
   <key>Label</key><string>com.jkrumm.mail-core</string>
   <!-- The mail core: the one process that syncs, stores and serves every mail account (concept "Mail: one home, every
-       account, an API agents can work with"; built in the email-gateway repo, row mail-core). Installed by
-       `make mail-core-setup` but NOT loaded: the email-gateway deploy creates the release directory and `current`
+       account, an API agents can work with"; built in the argo repo at apps/mail-core, row mail-core). Installed by
+       `make mail-core-setup` but NOT loaded: the argo deploy creates the release directory and `current`
        symlink below and loads this label on its first run, so a missing launch script never crash-loops.
        Release layout: ~/.mail-core/releases/<sha>, `current` -> the live one. launch.sh derives GIT_SHA from the
        release directory name, sets DATABASE_URL, checks Postgres and reads the mail credentials through secrets-run from the
@@ -14,7 +14,7 @@
   <key>ProgramArguments</key>
   <array>
     <string>/bin/zsh</string>
-    <string>__HOME__/.mail-core/current/scripts/launch.sh</string>
+    <string>__HOME__/.mail-core/current/apps/mail-core/scripts/launch.sh</string>
   </array>
   <key>EnvironmentVariables</key>
   <dict>
