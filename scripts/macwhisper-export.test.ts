@@ -193,14 +193,19 @@ describe("macwhisper-export", () => {
     expect(rung.commits()).toBe(2)
   })
 
-  test("a bell does not hurry a meeting edited after it, nor one younger than 60 s", () => {
+  test("a bell does not hurry a meeting edited after it", () => {
     const edited = world([{ n: "9", date: ago(3 * 60 * MINUTE), updated: ago(2 * MINUTE) }])
     edited.ring(Date.now() - 5 * MINUTE)
     expect(edited.run().out).toContain("nothing new: 1 meetings, 1 still settling")
-    const fresh = world([{ n: "a", date: ago(3 * 60 * MINUTE), updated: ago(20_000) }])
-    fresh.ring()
-    expect(fresh.run().out).toContain("nothing new: 1 meetings, 1 still settling")
-    expect(fresh.commits()).toBe(1)
+  })
+
+  test("a bell that comes seconds after the last edit waits out the rest of the 60 s in its own run", () => {
+    const w = world([{ n: "a", date: ago(3 * 60 * MINUTE), updated: ago(200) }])
+    w.ring()
+    const r = w.run({ MACWHISPER_BELL_SETTLE_MS: "1200" })
+    expect(r.rc).toBe(0)
+    expect(r.out).toContain("waiting 1s for a rung meeting to settle")
+    expect(w.commits()).toBe(2)
   })
 
   test("the next run after a bell is a poll", () => {

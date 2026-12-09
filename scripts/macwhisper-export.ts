@@ -28,7 +28,7 @@ const MAX_NOTES = 49
 /** A meeting is due once no edit to its session is younger than this. */
 const SETTLE_MS = 10 * 60_000
 /** A meeting last edited before the latest bell is due after this. */
-const BELL_SETTLE_MS = 60_000
+const BELL_SETTLE_MS = Number(process.env.MACWHISPER_BELL_SETTLE_MS) || 60_000
 /** A finished meeting still not exported this long after its last edit fails the run. */
 const STALE_MS = 24 * 3_600_000
 const SSH_OPTS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8"]
@@ -347,16 +347,30 @@ export function settleMs(touched: number, bell: number | null): number {
 function main(): void {
   const vault = process.env.MACWHISPER_VAULT ?? join(homedir(), "SourceRoot", "brain")
   const stateDir = process.env.MACWHISPER_STATE ?? join(homedir(), ".local", "state", "macwhisper-export")
-  const now = Date.now()
+  let now = Date.now()
   const bell = savedAt(join(stateDir, "bell"))
   const previous = savedAt(join(stateDir, "lastrun"))
-  console.log(`trigger=${bell !== null && (previous === null || bell > previous) ? "bell" : "poll"}`)
+  const rung = bell !== null && (previous === null || bell > previous)
+  console.log(`trigger=${rung ? "bell" : "poll"}`)
   mkdirSync(stateDir, { recursive: true, mode: 0o700 })
   writeFileSync(join(stateDir, "lastrun"), `${new Date(now).toISOString()}\n`)
-  const listed = listMeetings()
+  let listed = listMeetings()
   const done = exported(vault)
+  const dueNow = () => listed.filter((m) => !done.has(m.id) && now - touchedMs(m) >= settleMs(touchedMs(m), bell))
+  let due = dueNow()
+  // The bell can come seconds after a meeting's last edit: the run it started waits out the rest of the 60 s, not the poll.
+  if (rung && !due.length) {
+    const waits = listed.filter((m) => !done.has(m.id) && touchedMs(m) < (bell as number)).map((m) => touchedMs(m) + BELL_SETTLE_MS - now)
+    const wait = Math.max(0, ...waits.filter((w) => w > 0 && w <= BELL_SETTLE_MS))
+    if (wait > 0) {
+      console.log(`waiting ${Math.ceil(wait / 1000)}s for a rung meeting to settle`)
+      Bun.sleepSync(wait)
+      now = Date.now()
+      listed = listMeetings()
+      due = dueNow()
+    }
+  }
   const exportedCount = listed.filter((m) => done.has(m.id)).length
-  const due = listed.filter((m) => !done.has(m.id) && now - touchedMs(m) >= settleMs(touchedMs(m), bell))
   if (!due.length) {
     const settling = listed.length - exportedCount
     console.log(`nothing new: ${listed.length} meetings, ${settling ? `${settling} still settling` : "all exported"}`)
