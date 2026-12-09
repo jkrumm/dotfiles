@@ -128,7 +128,7 @@ research, Hermes and `oc`.
 
 ## Herdr — the cockpit
 
-The factory's agents show in the app as tabs; the owner steers his own with `rd work <repo>`, and tabs Hermes starts on his word are his sessions too. An agent still starts work only through the Issue or `@implementer` lane. A planning sitting is `/plan` in a tab of its own: `rd work <repo> --tab plan-<slug> --role strong "Run the plan skill for: <ask>"`; it writes plan files and its ledger, never the checkout.
+The factory's agents show in the app as tabs; the owner steers his own with `rd work <repo>`, and tabs Hermes starts on his word are his sessions too. A lead or `@implementer` still starts work only through the Issue or `@implementer` lane. A planning sitting is `/plan` in a tab of its own: `rd work <repo> --tab plan-<slug> --role strong "Run the plan skill for: <ask>"`; it writes plan files and its ledger, never the checkout.
 Nothing polls. Waiting is one of three, by who spawned:
 
 | Spawned through | Wait with |
