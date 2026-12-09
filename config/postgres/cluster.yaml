@@ -114,7 +114,7 @@ roles:
   basalt_ui_playground:
     password: op://vps/basalt-ui-playground/DB_PASSWORD
   factory:
-    connection_limit: 10
+    connection_limit: 25
     password: op://mini/vps-dev/SHARED_FACTORY_DB_PASSWORD
   factory_ro:
     connection_limit: 5
