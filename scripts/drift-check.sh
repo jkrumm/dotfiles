@@ -22,6 +22,9 @@ set -euo pipefail
 # exactly that class of fault at 3am with nobody watching. So this reports and a
 # human applies — the same trade the caddy pin already makes, and the same one
 # the runaway reaper in devhost-health-check.sh makes when it refuses to kill.
+# The one place a lead applies is --findings (below): the factory's hygiene probe files a brew-upgrade or collie drift
+# only, the two classes that run unattended by design (brew-upgrade.sh asserts its own invariants; collie-upgrade.sh
+# refuses without COLLIE_UPGRADE_YES=1). This script itself still applies nothing.
 #
 # WHY IT RIDES THE HEARTBEAT, ONCE A DAY. It had its own LaunchAgent (retired
 # 2026-11-06) because every check in here is a NETWORK call — GitHub for the pins,
@@ -424,8 +427,10 @@ while IFS=$'\t' read -r key desc; do
   if (( age_d >= DRIFT_GRACE_DAYS )) || /usr/bin/grep -qxF -- "$key" < <(printf '%s' "$IMMEDIATE_KEYS"); then
     STALE_KEYS="${STALE_KEYS}${key}
 "
-    STALE_AGED="${STALE_AGED}${key}	${age_d}
+    if (( age_d >= DRIFT_GRACE_DAYS )); then
+      STALE_AGED="${STALE_AGED}${key}	${age_d}
 "
+    fi
     if [[ "$key" == macos ]]; then
       # Waiting for the owner's restart window (install is off by policy): reported, never a page or a signal.
       WAITING="${WAITING}${desc} [${age_d}d]
