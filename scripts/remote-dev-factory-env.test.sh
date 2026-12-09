@@ -18,7 +18,8 @@ dev_backend=$(cat "${DOTFILES_SECRETS_BACKEND_FILE:-$HOME/.config/secrets/backen
 S="$TMP/home/SourceRoot"
 mkdir -p "$TMP/bin" "$TMP/state" "$S/dotfiles/scripts" "$S/myrepo/.git" "$TMP/xdg/secrets" "$TMP/home/.local/bin"
 echo cache >"$TMP/xdg/secrets/backend"
-printf '#!/usr/bin/env bash\necho "unset CLAUDE_CONFIG_DIR"\n' >"$TMP/home/.local/bin/claude-account"
+# the picker stub answers iu (unset) unless $STATE/pick-id names an account: then it exports a dir and the --why line
+printf '#!/usr/bin/env bash\nid=$(cat "${STATE:-/nonexistent}/pick-id" 2>/dev/null)\nif [ -z "$id" ]; then echo "unset CLAUDE_CONFIG_DIR"; else echo "export CLAUDE_CONFIG_DIR=/tmp/acct-$id"; echo "# picked=$id reason=normal stale=false"; fi\n' >"$TMP/home/.local/bin/claude-account"
 printf '#!/usr/bin/env bash\nexit 0\n' >"$S/dotfiles/scripts/claude-pretrust.sh"
 cp "$HERE/remote-dev-fake-hc.sh" "$TMP/home/.local/bin/hc"
 chmod +x "$TMP/home/.local/bin/claude-account" "$TMP/home/.local/bin/hc" "$S/dotfiles/scripts/"*.sh
@@ -30,7 +31,7 @@ printf '#!/usr/bin/env bash\n[ ! -f "${STATE:-/nonexistent}/sock_down" ]\n' >"$T
 clean_path=""; IFS=: read -ra dirs <<<"$PATH"
 for d in "${dirs[@]}"; do [ -x "$d/factory" ] || clean_path+="${clean_path:+:}$d"; done
 export PATH="$TMP/bin:$clean_path" STATE="$TMP/state" HOME="$TMP/home" XDG_CONFIG_HOME="$TMP/xdg"
-unset RD_DRY_RUN RD_REMOTE_CONTROL FACTORY_SESSION HC_SESSION HC_TERMINAL_ID
+unset RD_DRY_RUN RD_REMOTE_CONTROL RD_REMOTE_CONTROL_ACCOUNTS FACTORY_SESSION HC_SESSION HC_TERMINAL_ID
 
 # fsess: the FACTORY_SESSION value in the recorded terminal.run (env)
 fsess() { jq -r '.env.FACTORY_SESSION // empty' <<<"$create"; }
@@ -182,7 +183,8 @@ sec_unknown() {
 }
 
 sec_remote() {
-  echo "remote control: opt-in, named after the agent, after the strict-MCP flag"
+  echo "remote control: opt-in, named after the agent, after the strict-MCP flag (picked account me2, on the list)"
+  echo me2 >"$STATE/pick-id"
   spawn work myrepo
   lacks "RD_REMOTE_CONTROL unset: no remote-control flag" "$start" "--remote-control"
   is "RD_REMOTE_CONTROL unset: today's bare start" "$start" "claude --strict-mcp-config"
@@ -192,6 +194,22 @@ sec_remote() {
   is "RD_REMOTE_CONTROL=1: flag carries the agent name" "$start" "claude --strict-mcp-config --remote-control myrepo"
   RD_REMOTE_CONTROL=1 spawn work myrepo --tab rc-spike "Reply with the word ok and stop."
   is "RD_REMOTE_CONTROL=1 with a tab and a prompt: prompt stays last" "$start" "claude --strict-mcp-config --remote-control myrepo-rc-spike Reply with the word ok and stop."
+
+  echo "remote control: working-list gate (default list: me2)"
+  echo me2 >"$STATE/pick-id"
+  RD_REMOTE_CONTROL=1 spawn work myrepo
+  is "me2 is on the list: flag passes" "$start" "claude --strict-mcp-config --remote-control myrepo"
+  spawn work myrepo
+  is "me2 on the list, flag unset: argv unchanged" "$start" "claude --strict-mcp-config"
+  echo me >"$STATE/pick-id"
+  RD_REMOTE_CONTROL=1 spawn work myrepo
+  is "me is not on the list: argv unchanged" "$start" "claude --strict-mcp-config"
+  has "me is not on the list: one line says why" "$out" "Remote Control not started: account 'me' is not on its working list"
+  RD_REMOTE_CONTROL=1 RD_REMOTE_CONTROL_ACCOUNTS="me2 me" spawn work myrepo
+  is "RD_REMOTE_CONTROL_ACCOUNTS adds me: flag passes" "$start" "claude --strict-mcp-config --remote-control myrepo"
+  rm -f "$STATE/pick-id"
+  RD_REMOTE_CONTROL=1 spawn work myrepo
+  is "iu (unset account) is not on the list: argv unchanged" "$start" "claude --strict-mcp-config"
 }
 
 # Sections are independent (each sets its own stub replies), so they run concurrently, each on a private $STATE,

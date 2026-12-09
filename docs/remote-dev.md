@@ -325,13 +325,13 @@ no SSH key on a losable device. Full model: `docs/collie.md`.
 
 ## Remote Control
 
-`rd work` starts Claude Remote Control only with `RD_REMOTE_CONTROL=1`: claude then gets `--remote-control <agent name>` after the strict-MCP flag. Unset, the argv is unchanged. Spike 2026-12-09, one line per account:
+`rd work` starts Claude Remote Control only with `RD_REMOTE_CONTROL=1` **and** a picked account on the working list (default `me2`; `RD_REMOTE_CONTROL_ACCOUNTS="me2 me"` overrides it, to measure one more): claude then gets `--remote-control <agent name>` after the strict-MCP flag. Unset, or on any other account, the argv is unchanged (with `RD_REMOTE_CONTROL=1` on another account, rd says so in one line). Measured 2026-12-09, one line per account of `claude-account usage`:
 
 - **me2** (picked by the picker, reason `spill`): Remote Control connects. No confirmation or login prompt; `/rc active` and a session URL show; `claude-account session` maps the session to me2. The first `rd say` was unconfirmed (hc send, 30 s, nothing typed); the retry was delivered and answered. Working list: one account, so it connects on some accounts only.
-- **me**: Remote Control not tried. The picker had it on `drain` (an override set in the Console, until the 2026-12-10 06:00 UTC reset); not forced.
-- **iu**: Remote Control not tried. At 99% weekly and not in the interactive pick order.
+- **me**: not measured, so not on the list. The picker had it on `drain` (an override set in the Console, until the 2026-12-10 06:00 UTC reset); not forced. To add it: `RD_REMOTE_CONTROL=1 RD_REMOTE_CONTROL_ACCOUNTS=me rd work <repo> --tab rc-spike --role light "Reply with the word ok and stop."` when the picker picks it, then `rd read`, `rd say`, `hc kill`, `hc rm`; on success add `me` to `RC_ACCOUNTS_DEFAULT` in `scripts/remote-dev.sh` and here.
+- **iu**: not measured, so not on the list. At 99% weekly (resets 2026-12-09 16:00) and not in the interactive pick order; same recipe with `RD_REMOTE_CONTROL_ACCOUNTS=iu` once the picker picks it.
 
-Consequence: the flag stays opt-in and off by default. Whether the Claude app lists the session on the phone is the follow Issue's first check, and so is measuring `me` and `iu` once the picker can pick them.
+The flag stays opt-in and off by default (Hermes sessions included: not changed). An unmeasured account never gets it. Whether the Claude app lists the session on the phone is not checked (needs the owner's phone).
 
 ## Inbound and outbound access
 
