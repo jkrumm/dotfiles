@@ -18,8 +18,7 @@ dev_backend=$(cat "${DOTFILES_SECRETS_BACKEND_FILE:-$HOME/.config/secrets/backen
 S="$TMP/home/SourceRoot"
 mkdir -p "$TMP/bin" "$TMP/state" "$S/dotfiles/scripts" "$S/myrepo/.git" "$TMP/xdg/secrets" "$TMP/home/.local/bin"
 echo cache >"$TMP/xdg/secrets/backend"
-# the picker stub answers iu (unset) unless $STATE/pick-id names an account: then it exports a dir and the --why line
-printf '#!/usr/bin/env bash\nid=$(cat "${STATE:-/nonexistent}/pick-id" 2>/dev/null)\nif [ -z "$id" ]; then echo "unset CLAUDE_CONFIG_DIR"; else echo "export CLAUDE_CONFIG_DIR=/tmp/acct-$id"; echo "# picked=$id reason=normal stale=false"; fi\n' >"$TMP/home/.local/bin/claude-account"
+printf '#!/usr/bin/env bash\necho "unset CLAUDE_CONFIG_DIR"\n' >"$TMP/home/.local/bin/claude-account"
 printf '#!/usr/bin/env bash\nexit 0\n' >"$S/dotfiles/scripts/claude-pretrust.sh"
 cp "$HERE/remote-dev-fake-hc.sh" "$TMP/home/.local/bin/hc"
 chmod +x "$TMP/home/.local/bin/claude-account" "$TMP/home/.local/bin/hc" "$S/dotfiles/scripts/"*.sh
@@ -31,7 +30,7 @@ printf '#!/usr/bin/env bash\n[ ! -f "${STATE:-/nonexistent}/sock_down" ]\n' >"$T
 clean_path=""; IFS=: read -ra dirs <<<"$PATH"
 for d in "${dirs[@]}"; do [ -x "$d/factory" ] || clean_path+="${clean_path:+:}$d"; done
 export PATH="$TMP/bin:$clean_path" STATE="$TMP/state" HOME="$TMP/home" XDG_CONFIG_HOME="$TMP/xdg"
-unset RD_DRY_RUN RD_REMOTE_CONTROL RD_REMOTE_CONTROL_ACCOUNTS RD_STARTED_BY FACTORY_SESSION HC_SESSION HC_TERMINAL_ID
+unset RD_DRY_RUN RD_STARTED_BY FACTORY_SESSION HC_SESSION HC_TERMINAL_ID
 
 # fsess: the FACTORY_SESSION value in the recorded terminal.run (env)
 fsess() { jq -r '.env.FACTORY_SESSION // empty' <<<"$create"; }
@@ -193,44 +192,9 @@ sec_startedby() {
   is "RD_STARTED_BY empty: absent from the env" "$(jq -r '.env | has("RD_STARTED_BY")' <<<"$create")" "false"
 }
 
-sec_remote() {
-  echo "remote control: opt-in, named after the agent, after the strict-MCP flag (picked account me2, on the list)"
-  echo me2 >"$STATE/pick-id"
-  spawn work myrepo
-  lacks "RD_REMOTE_CONTROL unset: no remote-control flag" "$start" "--remote-control"
-  is "RD_REMOTE_CONTROL unset: today's bare start" "$start" "claude --strict-mcp-config"
-  RD_REMOTE_CONTROL=0 spawn work myrepo
-  lacks "RD_REMOTE_CONTROL=0: no remote-control flag" "$start" "--remote-control"
-  RD_REMOTE_CONTROL=1 spawn work myrepo
-  is "RD_REMOTE_CONTROL=1: flag carries the agent name" "$start" "claude --strict-mcp-config --remote-control myrepo"
-  RD_REMOTE_CONTROL=1 spawn work myrepo --tab rc-spike "Reply with the word ok and stop."
-  is "RD_REMOTE_CONTROL=1 with a tab and a prompt: prompt stays last" "$start" "claude --strict-mcp-config --remote-control myrepo-rc-spike Reply with the word ok and stop."
-
-  echo "remote control: working-list gate (default list: me2 me)"
-  echo me2 >"$STATE/pick-id"
-  RD_REMOTE_CONTROL=1 spawn work myrepo
-  is "me2 is on the list: flag passes" "$start" "claude --strict-mcp-config --remote-control myrepo"
-  spawn work myrepo
-  is "me2 on the list, flag unset: argv unchanged" "$start" "claude --strict-mcp-config"
-  echo me >"$STATE/pick-id"
-  RD_REMOTE_CONTROL=1 spawn work myrepo
-  is "me is on the list: flag passes" "$start" "claude --strict-mcp-config --remote-control myrepo"
-  echo iu >"$STATE/pick-id"
-  RD_REMOTE_CONTROL=1 spawn work myrepo
-  is "iu is not on the list: argv unchanged" "$start" "claude --strict-mcp-config"
-  has "iu is not on the list: one line says why" "$out" "Remote Control not started: account 'iu' is not on its working list"
-  RD_REMOTE_CONTROL=1 RD_REMOTE_CONTROL_ACCOUNTS="me2 iu" spawn work myrepo
-  is "RD_REMOTE_CONTROL_ACCOUNTS adds iu: flag passes" "$start" "claude --strict-mcp-config --remote-control myrepo"
-  RD_REMOTE_CONTROL=1 RD_REMOTE_CONTROL_ACCOUNTS="me2" spawn work myrepo
-  is "RD_REMOTE_CONTROL_ACCOUNTS=me2 alone: iu stays off" "$start" "claude --strict-mcp-config"
-  rm -f "$STATE/pick-id"
-  RD_REMOTE_CONTROL=1 spawn work myrepo
-  is "iu (unset account) is not on the list: argv unchanged" "$start" "claude --strict-mcp-config"
-}
-
 # Sections are independent (each sets its own stub replies), so they run concurrently, each on a private $STATE,
 # and their buffered output is printed in order. Every spawn costs ~0.5 s of process forks, which dominated the suite.
-secs=(work table nobare envwins failopen timeout unknown remote startedby)
+secs=(work table nobare envwins failopen timeout unknown startedby)
 for s in "${secs[@]}"; do
   ( STATE="$TMP/state.$s"; mkdir -p "$STATE"; export STATE; "sec_$s" ) >"$TMP/out.$s" 2>&1 &
 done

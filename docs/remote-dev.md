@@ -18,9 +18,7 @@ another.**
 | Persistence + UI | **herdr-core** (`hc`, on the mini) + the Herdr app | Terminals stay alive; per-terminal agent state | Anything about the network |
 | Service exposure | **Caddy** | Dev servers over the tailnet, real HTTPS, working WebSockets | Anything about terminals |
 
-Riding on top, independent of all three: **Claude Remote Control**
-(first-party, one session at a time; the whole-herd view is Collie). Raw
-`claude --bg` is no longer a lane (`docs/agent-platform.md`).
+Raw `claude --bg` is no longer a lane (`docs/agent-platform.md`). The phone view of the whole herd is Collie.
 
 **`mini` resolves two ways and the resolver picks silently.** The bare name is
 LAN-first and `ssh_config` pins neither, so at home the tailnet is not in the
@@ -315,23 +313,14 @@ page's own `/_up` probes, which keep their 502.
 
 ## Phone
 
-Three tiers: notification hooks (outbound push when an agent needs input), Claude
-Remote Control (first-party, one session), and **Collie** — a standalone bridge on herdr-core +
+Two tiers: notification hooks (outbound push when an agent needs input) and **Collie** — a standalone bridge on herdr-core +
 loopback bridge serving a PWA on `:8788`, the only one that sees the whole herd.
 Collie is remote shell access by design; the gate is the ACL (`tag:phone` only —
 `tag:client`, the TVs and tablet, never), not `COLLIE_TRUSTED_USER`, which cannot
 discriminate tagged devices. Chosen over raw ssh to the phone: no port-22 grant,
 no SSH key on a losable device. Full model: `docs/collie.md`.
 
-## Remote Control
-
-`rd work` starts Claude Remote Control only with `RD_REMOTE_CONTROL=1` **and** a picked account on the working list (default `me2 me`; `RD_REMOTE_CONTROL_ACCOUNTS="me2 me iu"` overrides it, to measure one more): claude then gets `--remote-control <agent name>` after the strict-MCP flag. Unset, or on any other account, the argv is unchanged (with `RD_REMOTE_CONTROL=1` on another account, rd says so in one line). Measured 2026-12-09, one line per account of `claude-account usage`:
-
-- **me2** (picked by the picker, reason `spill`): Remote Control connects. No confirmation or login prompt; `/rc active` and a session URL show; `claude-account session` maps the session to me2. The first `rd say` was unconfirmed (hc send, 30 s, nothing typed); the retry was delivered and answered. On the list.
-- **me** (picked, reason `drain`): Remote Control connects. `/rc active` and a session URL show, the statusline reads ME; the first `rd say` was unconfirmed again (hc send, 30 s), which is the `rd say` path, not Remote Control. On the list.
-- **iu**: not measured, so not on the list. At 99% weekly (resets 2026-12-09 16:00) and not in the interactive pick order. To add it: `RD_REMOTE_CONTROL=1 RD_REMOTE_CONTROL_ACCOUNTS=iu rd work <repo> --tab rc-spike --role light "Reply with the word ok and stop."` when the picker picks it, then `rd read`, `hc kill`, `hc rm`; on success add `iu` to `RC_ACCOUNTS_DEFAULT` in `scripts/remote-dev.sh` and here.
-
-The flag stays opt-in and off by default (Hermes sessions included: not changed). An unmeasured account never gets it. Whether the Claude app lists the session on the phone is not checked (needs the owner's phone).
+Claude Remote Control is not used: it was spiked on 2026-12-09 (it connected on `me2` and `me`) and removed at the owner's call; on the phone, work goes through Herdr mobile, Hermes and Iris.
 
 ## Inbound and outbound access
 
