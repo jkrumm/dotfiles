@@ -173,7 +173,7 @@ hazard, except across terminals where you cannot see it happen. `agents` dedupes
 the Claude session id (hc: the `jk.claude.session` label; the daemon:
 `sessionId`) — otherwise one Claude in a terminal reads as two agents racing a tree.
 
-Lanes start agent work (`docs/agent-platform.md`): a factory Issue (`factory issue new`, `factory issue list` lists) and `@implementer`. `agent-dispatch` and
+Lanes start agent work (`docs/agent-platform.md`): a factory Issue (`factory issue new`, `factory issue list` lists), `@implementer`, or Hermes's `rd work` on the owner's word. `agent-dispatch` and
 `rd bg` were removed 2026-10-04. <!-- cli-refs: ignore -->
 
 **Never `ssh mini 'claude …'`.** Claude Code's Max credential lives in the

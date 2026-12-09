@@ -76,7 +76,7 @@ The main session holds the plan, decisions and verdicts — not the raw material
 | Code review | `/review` |
 | Dead code, unused exports or packages, duplication, circular imports, after a refactor or removal | `/analyze` |
 
-The lanes — the factory's Issue (`factory issue new`) and `@implementer` — are the only ways
+The lanes — the factory's Issue (`factory issue new`), `@implementer` and Hermes's `rd work` — are the only ways
 to start *another agent* (`docs/agent-platform.md`); `Explore`, `@verifier`,
 `/check`, `/research` and `/review` are in-session tools, not lanes. Brief a worker completely: exact
 paths, the change, acceptance criteria, scope limits, and any research baked in

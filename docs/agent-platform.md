@@ -1,7 +1,7 @@
 ---
 type: Concept
 title: The agent platform
-description: One worker engine (agent-workflows), one conversational front door (Hermes), one human cockpit (the Herdr app on herdr-core), two lanes (factory Issue, `@implementer`), one repo contract — the design and its status table. Alerts go to the factory door and nothing auto-heals but a silent factory server (ops-signals.md); the autonomous remediation loop is archived. The page a new agent reads first.
+description: One worker engine (agent-workflows), one conversational front door (Hermes), one human cockpit (the Herdr app on herdr-core), three lanes (factory Issue, `@implementer`, Hermes's `rd work`), one repo contract — the design and its status table. Alerts go to the factory door and nothing auto-heals but a silent factory server (ops-signals.md); the autonomous remediation loop is archived. The page a new agent reads first.
 aliases:
   - agent-estate-model
 tags:
@@ -60,7 +60,7 @@ Before-the-rewrite design: [[agent-platform-history]].
 | Component | Does | Never does |
 |-|-|-|
 | **agent-workflows (`agw`)** | `check`, `review`, `research`, `narrative`, `decide`, `prose`, `diagram`, `brain`, `llm read`, `web`, `shop` and `podcast`; `agw schema --index` lists its doors | choose work for itself, merge |
-| **Hermes** | answers, narrates, opens Herdr tabs when asked | dispatch on its own, land PRs, author skills unattended |
+| **Hermes** | answers, narrates, starts visible Claude Code sessions with `rd work` when asked | dispatch on its own, land PRs, author skills unattended |
 | **Herdr app + `rd`** | the owner's cockpit: his own `rd work` tabs and the factory's agents, side by side | run unattended work |
 | **Argo** | the status surface | hold state of its own |
 
@@ -70,6 +70,7 @@ Before-the-rewrite design: [[agent-platform-history]].
 |-|-|-|
 | Issue (`factory issue new`) | work for a repo that should ship on its own | the software factory: its lead builds, reviews, deploys and verifies (`factory issue list` follows it); no factory, no Issue |
 | `@implementer` | edit must land in this session's live tree | native subagent, Haiku high; raise `model` on the call for novel hard logic, and say why |
+| Hermes `rd work` | the owner asks Hermes in chat or by voice for a session | a visible Claude Code session on his Max subscriptions in a Herdr tab: plain `rd work <repo> --role strong` to edit, `--tab` only to read or plan; never `claude -p`, `claude --bg` or a cloud session; only Hermes runs it, no lead or `@implementer` does |
 
 Deleted: `agent-dispatch`, `rd bg`, the "colleague" lane, raw `claude --bg`, <!-- cli-refs: ignore -->
 Hermes kanban/delegation, Hermes hand-merging PRs.
@@ -127,7 +128,7 @@ research, Hermes and `oc`.
 
 ## Herdr — the cockpit
 
-The factory's agents show in the app as tabs; the owner steers his own with `rd work <repo>` (a session of his, not a lane an agent starts). A planning sitting is `/plan` in a tab of its own: `rd work <repo> --tab plan-<slug> --role strong "Run the plan skill for: <ask>"`; it writes plan files and its ledger, never the checkout.
+The factory's agents show in the app as tabs; the owner steers his own with `rd work <repo>`, and tabs Hermes starts on his word are his sessions too. An agent still starts work only through the Issue or `@implementer` lane. A planning sitting is `/plan` in a tab of its own: `rd work <repo> --tab plan-<slug> --role strong "Run the plan skill for: <ask>"`; it writes plan files and its ledger, never the checkout.
 Nothing polls. Waiting is one of three, by who spawned:
 
 | Spawned through | Wait with |
