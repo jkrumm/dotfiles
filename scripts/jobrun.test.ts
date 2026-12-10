@@ -114,6 +114,8 @@ describe("state + atomic write", () => {
     const run = (rc: number, hostOverloaded?: boolean) => nextState(ok, a, { run_id: "b", started: t0 + 100, finished: t0 + 200, rc, tail: [], sha: null, hostOverloaded })
     expect([run(75).consecutive_fail, run(75).fails_24h, run(75).rc, run(75).last_ok]).toEqual([0, 0, 75, ok.last_ok])
     expect([run(124, true).consecutive_fail, run(124, true).fails_24h, run(124, true).host_overloaded]).toEqual([0, 0, true])
+    expect(run(124, true).runs[run(124, true).runs.length - 1]).toMatchObject({ rc: 124, host_overloaded: true })
+    expect(run(124, false).runs[1]?.host_overloaded).toBeUndefined()
     expect([run(124, false).consecutive_fail, run(124, false).fails_24h]).toEqual([1, 1])
     expect(run(1, true).consecutive_fail).toBe(1) // overload excuses a timeout, nothing else
   })

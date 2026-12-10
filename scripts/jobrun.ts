@@ -220,7 +220,7 @@ export function nextState(prev: JobState | null, args: Args, run: RunResult): Jo
   const failTimes = [...(prev?.fail_times ?? []), ...(failed ? [iso(run.finished)] : [])]
     .filter((t) => run.finished - Date.parse(t) < DAY_MS)
     .slice(-MAX_FAIL_TIMES)
-  const entry = { run_id: run.run_id, started: iso(run.started), rc: run.rc, duration_ms: durationMs }
+  const entry = { run_id: run.run_id, started: iso(run.started), rc: run.rc, duration_ms: durationMs, ...(hostTimeout ? { host_overloaded: true } : {}) }
   return {
     label: args.label,
     run_id: run.run_id,

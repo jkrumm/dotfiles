@@ -77,7 +77,7 @@ export interface JobState {
   fails_24h: number
   fail_times: string[]
   tail: string[]
-  runs: { run_id: string; started: string; rc: number; duration_ms: number }[]
+  runs: { run_id: string; started: string; rc: number; duration_ms: number; host_overloaded?: boolean }[]
   /** The host was over its load ceiling (or booting) when the run started or ended; absent on older state files. */
   host_overloaded?: boolean
 }
@@ -490,9 +490,10 @@ function gradeState(s: JobState, o: GradeOpts): Graded {
   return done("ok", s.consecutive_fail > 0 ? `last run failed (rc=${s.rc}), retrying` : "ok")
 }
 
-// An undelivered push (rc 75) is not a failure (jobrun does not count it), so it does not break a recovery either.
+// An undelivered push (rc 75) and an overload timeout are not failures (jobrun does not count them), so they do not break a
+// recovery either: they are left out before the last RECOVERED_RUNS are taken. A real timeout still counts.
 function recovered(s: JobState): boolean {
-  const last = (s.runs ?? []).slice(-RECOVERED_RUNS)
+  const last = (s.runs ?? []).filter((r) => !r.host_overloaded).slice(-RECOVERED_RUNS)
   return last.length === RECOVERED_RUNS && last.every((r) => r.rc === 0 || r.rc === PUSH_UNDELIVERED_RC)
 }
 
