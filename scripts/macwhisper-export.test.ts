@@ -148,7 +148,7 @@ esac`,
     writeFileSync(join(state, "bell"), `${new Date(at).toISOString()}\n`)
   }
   const folder = (id: string) => join(state, "meetings", id)
-  return { vault, root, db, run, stub, git, commits, sshCalls, put, note, folder, ring }
+  return { vault, root, state, db, run, stub, git, commits, sshCalls, put, note, folder, ring }
 }
 
 /** One meeting an hour old: due, recent. */
@@ -162,7 +162,7 @@ describe("macwhisper-export", () => {
     expect(notes).toEqual(["2026-11-30 1045 Meeting – Daily A B.md", "2026-12-02 1451 Teams meeting.md"])
     const note = readFileSync(join(w.vault, "Records/Meetings/2026", notes[0] as string), "utf8")
     expect(note).toContain(
-      'title: "Meeting – Daily: A/B"\ndate: 2026-11-30\ntime: "10:45"\nduration_min: 2\napp: "Teams"\npeople: ["Bea"]\nunknown_speakers: 0\ntags: [meeting]\nsource: macwhisper:11111111-1111-1111-1111-111111111111\n',
+      'title: "Meeting – Daily: A/B"\ndate: 2026-11-30\nstart: 2026-11-30T09:45:12Z\ndurationMin: 2\nunnamed: []\ntime: "10:45"\nduration_min: 2\napp: "Teams"\npeople: ["Bea"]\nunknown_speakers: 0\ntags: [meeting]\nsource: macwhisper:11111111-1111-1111-1111-111111111111\n',
     )
     expect(note).toContain(`speakers: named\nsession: ${"1F".repeat(16)}\n---`)
     expect(note.indexOf("**Ada** [00:00] Hallo [ [x]] zusammen.")).toBeGreaterThan(0)
@@ -510,7 +510,7 @@ describe("macwhisper-export", () => {
     expect(w.run().rc).toBe(0)
     const note = w.note(0)
     expect(note).toContain(
-      'date: 2026-11-30\ntime: "10:45"\nduration_min: 2\napp: "Teams"\npeople: ["Bea"]\nunknown_speakers: 1\ntags: [meeting]\nsource: macwhisper:11111111-1111-1111-1111-111111111111\n',
+      'date: 2026-11-30\nstart: 2026-11-30T09:45:12Z\ndurationMin: 2\nunnamed: ["Speaker 2"]\ntime: "10:45"\nduration_min: 2\napp: "Teams"\npeople: ["Bea"]\nunknown_speakers: 1\ntags: [meeting]\nsource: macwhisper:11111111-1111-1111-1111-111111111111\n',
     )
     expect(note).toContain("speakers: partial\n")
     const index = readFileSync(join(w.vault, "Records/Meetings/Meetings.md"), "utf8")
@@ -552,6 +552,129 @@ describe("macwhisper-export", () => {
     expect(readFileSync(join(w.vault, "Records/Meetings/Meetings.md"), "utf8")).toContain("— 2026-12-01 — Bea\n")
     expect(w.run().rc).toBe(0)
     expect(w.commits()).toBe(before + 1)
+  })
+
+  test("a note holds start, durationMin and unnamed", () => {
+    const w = world([{ n: "4", date: "2026-11-30 09:45:12.179" }])
+    w.put("flow.json", flowJson([ADA, UNKNOWN]))
+    expect(w.run().rc).toBe(0)
+    expect(w.note()).toContain('date: 2026-11-30\nstart: 2026-11-30T09:45:12Z\ndurationMin: 2\nunnamed: ["Speaker 2"]\n')
+  })
+
+  test("a meeting without a duration has no durationMin key", () => {
+    const w = world(RECENT)
+    const db = new Database(w.db)
+    db.run("UPDATE recordedmeeting SET duration = NULL")
+    db.close()
+    expect(w.run().rc).toBe(0)
+    expect(w.note()).toContain("\nstart: ")
+    expect(w.note()).not.toContain("durationMin:")
+  })
+
+  test("the reached file is an ISO time after a normal run", () => {
+    const w = world(RECENT)
+    expect(w.run().rc).toBe(0)
+    const reached = readFileSync(join(w.state, "reached"), "utf8")
+    expect(reached).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z\n$/)
+  })
+
+  test("an unreachable MacBook leaves the reached file as it was", () => {
+    const w = world(RECENT)
+    mkdirSync(w.state, { recursive: true })
+    writeFileSync(join(w.state, "reached"), "before\n")
+    expect(w.run({ MACWHISPER_SSH: w.stub("ssh-away", "exit 255") }).out).toContain("skipped")
+    expect(readFileSync(join(w.state, "reached"), "utf8")).toBe("before\n")
+  })
+
+  /** One exported meeting whose note then lost its timing keys, committed as the export's own. */
+  function stripped(specs: Spec[] = RECENT) {
+    const w = world(specs)
+    w.run()
+    const dir = join(w.vault, "Records/Meetings/2026")
+    const path = join(dir, readdirSync(dir)[0] as string)
+    const full = readFileSync(path, "utf8")
+    const bare = full.replace(/^(start|durationMin|unnamed): .*\n/gm, "")
+    writeFileSync(path, bare)
+    w.git("commit", "-qam", "records: meetings export")
+    return { ...w, path, full, bare }
+  }
+  const body = (text: string) => text.slice(text.indexOf("\n---\n", 4))
+
+  test("a note without start gets the three keys and keeps its body byte for byte", () => {
+    const w = stripped()
+    const before = w.commits()
+    const r = w.run()
+    expect(r.rc).toBe(0)
+    expect(r.out).toContain("timing keys: 1 added, 0 left (meeting gone from the MacBook), 0 left (edited by hand)")
+    const patched = readFileSync(w.path, "utf8")
+    expect(patched).toBe(w.full)
+    expect(patched.replace(/^(date: .*\n)(?:.*\n){3}/m, "$1")).toBe(w.bare)
+    expect(body(patched)).toBe(body(w.bare))
+    expect(w.commits()).toBe(before + 1)
+    expect(w.git("log", "-1", "--format=%s").stdout.toString().trim()).toBe("records: meetings export")
+  })
+
+  test("a note with start is not rewritten", () => {
+    const w = world(RECENT)
+    w.run()
+    const note = w.note()
+    const before = w.commits()
+    const calls = w.sshCalls()
+    expect(w.run().out).not.toContain("timing keys:")
+    expect(w.note()).toBe(note)
+    expect(w.commits()).toBe(before)
+    expect(w.sshCalls() - calls).toBe(1)
+  })
+
+  test("a note with a hand commit keeps its frontmatter and is counted", () => {
+    const w = stripped()
+    appendFileSync(w.path, "my own line\n")
+    w.git("commit", "-qam", "my edit")
+    const before = w.commits()
+    const r = w.run()
+    expect(r.out).toContain(`kept ${w.path.slice(w.vault.length + 1)}: edited by hand`)
+    expect(r.out).toContain("timing keys: 0 added, 0 left (meeting gone from the MacBook), 1 left (edited by hand)")
+    expect(readFileSync(w.path, "utf8")).toBe(`${w.bare}my own line\n`)
+    expect(w.commits()).toBe(before)
+  })
+
+  test("a note whose meeting the MacBook no longer lists is left and counted", () => {
+    const w = stripped()
+    const db = new Database(w.db)
+    db.run("DELETE FROM recordedmeeting")
+    db.close()
+    const before = w.commits()
+    expect(w.run().out).toContain("timing keys: 0 added, 1 left (meeting gone from the MacBook), 0 left (edited by hand)")
+    expect(readFileSync(w.path, "utf8")).toBe(w.bare)
+    expect(w.commits()).toBe(before)
+  })
+
+  test("the keys of old notes ride the run's one commit", () => {
+    const w = stripped()
+    const db = new Database(w.db)
+    db.run("INSERT INTO recordedmeeting SELECT unhex(?), date, title, matchedCalendarTitle, appName, duration, dateDeleted FROM recordedmeeting", ["5".repeat(32)])
+    db.run(
+      "INSERT INTO session SELECT unhex(?), unhex(?), dateCreated, dateUpdated, dateRetranscribed, userChosenTitle, aiTitle, aiSummary, fullText, dateDeleted, isTransient, isBeingRetranscribed, isIncomingLiveStream, transcriptionDidSucceed FROM session",
+      ["5F".repeat(16), "5".repeat(32)],
+    )
+    db.close()
+    const before = w.commits()
+    const r = w.run()
+    expect(r.out).toContain("exported 1 of 1 due meetings")
+    expect(r.out).toContain("timing keys: 1 added")
+    expect(w.commits()).toBe(before + 1)
+    const changed = w.git("show", "--name-only", "--format=", "HEAD").stdout.toString().trim().split("\n")
+    expect(changed.filter((f) => f.startsWith("Records/Meetings/2026/")).length).toBe(2)
+    expect(readFileSync(w.path, "utf8")).toBe(w.full)
+  })
+
+  test("a refused commit puts a patched note back and the next run adds the keys", () => {
+    const w = stripped()
+    const capped = w.run({ MACWHISPER_AGW: w.stub("agw-capped", "echo VAULT_CAP_REACHED >&2; exit 1") })
+    expect(capped.rc).toBe(0)
+    expect(capped.out).not.toContain("timing keys:")
+    expect(readFileSync(w.path, "utf8")).toBe(w.bare)
+    expect(w.run().out).toContain("timing keys: 1 added")
   })
 
   test("a title is a legal file name", () => {

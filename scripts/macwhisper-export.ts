@@ -26,6 +26,11 @@
 // A note's frontmatter names its `time`, `duration_min`, `app`, `people` (the named speakers, the owner left out),
 // `unknown_speakers` and `tags`. A note from before `people` existed gets it once, from its body's turns, in one commit.
 //
+// For a reader that joins notes to calendar events by time it also names `start` (the UTC instant), `durationMin` and
+// `unnamed` (the Speaker labels). An untouched note without `start` gets those three lines after `date:`, nothing else
+// changed, in the run's own commit; one whose meeting the MacBook no longer lists, or edited by hand, is left and counted.
+// <state>/reached holds the time the MacBook last answered: a missing note then means "not recorded", not "away".
+//
 // Test seams: MACWHISPER_SSH (it gets the SQL on stdin), MACWHISPER_AGW and MACWHISPER_FILES (macbook-file) replace the
 // programs, MACWHISPER_VAULT the vault, MACWHISPER_STATE the state directory (the bell, the last run, the audio folders),
 // MACWHISPER_BELL_SETTLE_MS the 60 s.
@@ -258,15 +263,31 @@ function peopleOf(text: string): string[] {
   }
 }
 
+const minutesOf = (durationS: number | null) => (durationS ? Math.max(1, Math.round(durationS / 60)) : null)
+
+/** The labels of a note's `**Name** [` turns, one per turn, in order. */
+const turnLabels = (text: string) => [...text.matchAll(/^\*\*(.+?)\*\* \[/gm)].flatMap((t) => (t[1] ? [t[1]] : []))
+
+/** The frontmatter lines a calendar join reads: a new note and a patched one carry the same text. */
+function timingKeys(date: string, durationS: number | null, unnamed: string[]): string[] {
+  const minutes = minutesOf(durationS)
+  return [
+    `start: ${new Date(utcMs(date)).toISOString().replace(/\.\d{3}Z$/, "Z")}`,
+    ...(minutes ? [`durationMin: ${minutes}`] : []),
+    `unnamed: ${flowList(unnamed)}`,
+  ]
+}
+
 export function renderNote(m: Meeting): string {
   const when = local(m.date)
-  const minutes = m.durationS ? Math.max(1, Math.round(m.durationS / 60)) : null
+  const minutes = minutesOf(m.durationS)
   const facts = [`${when.day} ${when.time}`, m.app, ...(minutes ? [`${minutes} min`] : [])]
   const who = attendees(m.lines.flatMap((l) => (l.speaker ? [l.speaker] : [])), m.owner)
   return [
     "---",
     `title: ${JSON.stringify(m.title)}`,
     `date: ${when.day}`,
+    ...timingKeys(m.date, m.durationS, m.unnamed),
     `time: ${JSON.stringify(when.time)}`,
     ...(minutes ? [`duration_min: ${minutes}`] : []),
     ...(m.app ? [`app: ${JSON.stringify(m.app)}`] : []),
@@ -366,10 +387,34 @@ export function writeNotes(vault: string, items: Item[]): { batch: Item[]; paths
   return { batch, paths: [...paths, FOLDER_NOTE], undo }
 }
 
+/** Adds the timing keys after the `date:` line of at most `room` notes, every other byte kept; `undo` puts them back. */
+function addTimingKeys(vault: string, patch: { path: string; meeting: Listed }[], room: number): { paths: string[]; undated: number; undo: () => void } {
+  const before = new Map<string, string>()
+  let undated = 0
+  for (const { path, meeting } of patch) {
+    if (before.size >= room) break
+    const text = readFileSync(join(vault, path), "utf8")
+    const date = /^date: .*$/m.exec(frontmatterOf(text))
+    if (!date) {
+      undated++
+      continue
+    }
+    // A list row holds no flow result, so the labels come from the note's own turns.
+    const unnamed = [...new Set(turnLabels(text.slice(frontmatterOf(text).length)).filter((l) => UNNAMED.test(l)))]
+    const at = date.index + date[0].length
+    before.set(path, text)
+    writeFileSync(join(vault, path), `${text.slice(0, at)}\n${timingKeys(meeting.date, meeting.duration, unnamed).join("\n")}${text.slice(at)}`)
+  }
+  const undo = () => {
+    for (const [path, text] of before) writeFileSync(join(vault, path), text)
+  }
+  return { paths: [...before.keys()], undated, undo }
+}
+
 /** Who the agw calls are for: agw's host reads AGW_CALLER into its usage records (agent-workflows packages/cli/src/host.ts). */
 const CALLER = "macwhisper-export"
 
-function run(cmd: string[], timeout = 120_000, stdin?: string): { rc: number; stdout: string; out: string } {
+function run(cmd: string[], timeout = 120_000, stdin?: string): { rc: number; killed: boolean; stdout: string; out: string } {
   const p = Bun.spawnSync(cmd, {
     stdin: stdin === undefined ? "ignore" : new TextEncoder().encode(stdin),
     stdout: "pipe",
@@ -379,7 +424,7 @@ function run(cmd: string[], timeout = 120_000, stdin?: string): { rc: number; st
     maxBuffer: 256 * 1024 * 1024,
   })
   const stdout = p.stdout.toString()
-  return { rc: p.exitCode ?? 1, stdout, out: `${stdout}${p.stderr.toString()}`.trim() }
+  return { rc: p.exitCode ?? 1, killed: p.exitCode === null, stdout, out: `${stdout}${p.stderr.toString()}`.trim() }
 }
 
 class Skipped extends Error {}
@@ -394,6 +439,11 @@ function ask(statements: string[]): { answers: unknown[]; rc: number; err: strin
   // ssh's own 255, and the 69 and 99 the MacBook's helpers gave before: the MacBook is not there tonight.
   if (r.rc === 255 || r.rc === 69) throw new Skipped("MacBook unreachable")
   if (r.rc === 99) throw new Skipped("the MacBook's Herdr core is down")
+  // An ssh call cut off by the timeout is no answer.
+  if (!r.killed) {
+    mkdirSync(stateBase(), { recursive: true, mode: 0o700 })
+    writeFileSync(join(stateBase(), "reached"), `${new Date().toISOString()}\n`)
+  }
   const answers = r.stdout.split("\n").filter((line) => line.startsWith("[")).map((line) => JSON.parse(line) as unknown)
   return { answers, rc: r.rc, err: r.out }
 }
@@ -490,6 +540,7 @@ interface NoteInfo {
   path: string
   speakers: string | null
   session: string | null
+  start: string | null
 }
 
 /** The notes on disk by meeting id, read from their frontmatter. */
@@ -504,6 +555,7 @@ function noteIndex(vault: string): Map<string, NoteInfo> {
       path,
       speakers: /^speakers: (\w+)$/m.exec(front)?.[1] ?? null,
       session: /^session: ([0-9A-F]{32})$/m.exec(front)?.[1] ?? null,
+      start: /^start: (\S+)$/m.exec(front)?.[1] ?? null,
     })
   }
   return index
@@ -521,8 +573,7 @@ const predates = (front: string) => /^source: macwhisper:/m.test(front) && !/^pe
 
 /** The people a note's body names, from its `**Name** [` turns: the label with the most turns is the owner, as the export picks it. */
 function withPeople(text: string): string {
-  const turns = [...text.matchAll(/^\*\*(.+?)\*\* \[/gm)]
-    .flatMap((t) => (t[1] ? [t[1]] : []))
+  const turns = turnLabels(text)
     .filter((l) => l !== "Others" && l !== "Unknown")
   const counts = new Map<string, number>()
   for (const l of turns) counts.set(l, (counts.get(l) ?? 0) + 1)
@@ -727,12 +778,29 @@ function main(only?: string): void {
     console.log(`kept ${note.path}: edited by hand`)
     return false
   })
-  if (!due.length && !again.length) {
+  const patch: { id: string; path: string; meeting: Listed }[] = []
+  let gone = 0
+  let edited = 0
+  const rows = new Map(listed.map((m) => [m.id, m] as const))
+  for (const [id, note] of only ? [] : index) {
+    if (note.start !== null) continue
+    const meeting = rows.get(id)
+    if (!meeting) gone++
+    else if (!onlyExports(vault, note.path)) {
+      console.log(`kept ${note.path}: edited by hand`)
+      edited++
+    } else patch.push({ id, path: note.path, meeting })
+  }
+  const logTiming = (added: number) => {
+    if (added || gone || edited) console.log(`timing keys: ${added} added, ${gone} left (meeting gone from the MacBook), ${edited} left (edited by hand)`)
+  }
+  const exporting = due.length > 0 || again.length > 0
+  if (!exporting) {
     const settling = listed.length - exportedCount
     console.log(`nothing new: ${listed.length} meetings, ${settling ? `${settling} still settling` : "all exported"}`)
-    return
+    if (!patch.length) return logTiming(0)
   }
-  const meetings = transcripts([...due, ...again])
+  const meetings = exporting ? transcripts([...due, ...again]) : []
   const replacing = new Set(again.map((m) => m.id))
   const items: Item[] = []
   let flows = 0
@@ -753,20 +821,33 @@ function main(only?: string): void {
     if (replace && m.speakers === "pending" && m.session === index.get(m.id)?.session) continue
     items.push({ meeting: m, path: replace ? (index.get(m.id)?.path ?? null) : null })
   }
-  const { batch, paths, undo } = writeNotes(vault, items)
+  const { batch, paths: notePaths, undo: undoNotes } = writeNotes(vault, items)
+  // A note replaced in this run already carries the keys.
+  const rewritten = new Set(batch.map((i) => i.meeting.id))
+  const timing = addTimingKeys(vault, patch.filter((p) => !rewritten.has(p.id)), MAX_NOTES - batch.length)
+  edited += timing.undated
+  // One commit for both: the vault port allows few records commits a day.
+  const paths = [...notePaths, ...timing.paths]
+  const undo = () => {
+    undoNotes()
+    timing.undo()
+  }
   let wrote: string[] = []
+  let added = 0
   if (paths.length) {
     const commit = run([agw(), "vault", "write", ...paths, "--from-disk", "--message", COMMIT_MESSAGE, "--vault", vault, "--commit"], 400_000)
     if (commit.rc === 0) {
       wrote = batch.map((i) => i.meeting.id)
+      added = timing.paths.length
       for (const p of paths) console.log(`wrote ${p}`)
       purge(noteIndex(vault), Date.now())
     } else {
       undo()
       if (!commit.out.includes("VAULT_CAP_REACHED")) throw new Error(`agw vault write failed (rc ${commit.rc}), nothing kept: ${commit.out}`)
-      console.log(`deferred: vault cap reached, ${due.length} meetings wait`)
+      console.log(`deferred: vault cap reached, ${exporting ? `${due.length} meetings wait` : `${timing.paths.length} notes wait for their timing keys`}`)
     }
   }
+  logTiming(added)
   // A due meeting with no transcript is waiting too: it reaches the stale check instead of staying silent.
   const waiting = due.filter((m) => !wrote.includes(m.id))
   const replaced = again.filter((m) => wrote.includes(m.id)).length
@@ -774,8 +855,8 @@ function main(only?: string): void {
     console.log(
       `exported ${wrote.length - replaced} of ${due.length} due meetings in one commit${replaced ? `, replaced ${replaced} notes` : ""}${waiting.length ? `, ${waiting.length} left for the next run` : ""}`,
     )
-  } else if (!meetings.length) console.log(`nothing new: ${listed.length} meetings, no due one has a transcript`)
-  else if (!items.length) console.log(`waiting: ${meetings.length} meetings for the speaker flow or their audio`)
+  } else if (exporting && !meetings.length) console.log(`nothing new: ${listed.length} meetings, no due one has a transcript`)
+  else if (exporting && !items.length) console.log(`waiting: ${meetings.length} meetings for the speaker flow or their audio`)
   const stale = waiting.filter((m) => now - touchedMs(m) >= STALE_MS)
   if (stale.length) throw new Error(`${stale.length} finished meetings older than 24 hours still not exported`)
 }
