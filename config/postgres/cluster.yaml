@@ -66,6 +66,7 @@ server:
     - local fpp fpp peer map=fpp
     - local basalt_reference basalt_reference peer map=basalt_reference
     - local mail mail,mail_read peer map=mail
+    - local finances finances peer map=finances
     - local weatherorb,weatherorb_dbos weatherorb_owner,weatherorb_spots_ro peer map=weatherorb
     # weatherorb's tests: the superuser creates weatherorb_<suite>_test_<id> scratch databases,
     # the spots tests then log in to them as the app roles
@@ -79,6 +80,7 @@ server:
     - basalt_reference ${USER} basalt_reference
     - mail ${USER} mail
     - mail ${USER} mail_read
+    - finances ${USER} finances
     - weatherorb ${USER} weatherorb_owner
     - weatherorb ${USER} weatherorb_spots_ro
 
@@ -132,6 +134,11 @@ roles:
   # the socket as the OS user. Owns database `mail`. Pool sized with the app (row mail-core); 10 leaves room for the two
   # single-connection migration sessions at boot, which never overlap it.
   mail:
+    connection_limit: 10
+    password: none
+  # The finances service's role, by peer over the socket as the OS user. Owns database `finances`. No read-only role: nothing
+  # but the service reads it.
+  finances:
     connection_limit: 10
     password: none
   # Read-only role for the views agents and Argo read (`mail` schema): CONNECT and USAGE are declared here, the SELECT
@@ -329,6 +336,17 @@ databases:
       pg_trgm: { schema: mail }
     schemas:
       mail: { owner: mail, privileges: { mail_read: [USAGE] } }
+
+  # The finances service's database. One schema, `finances`; its tables are the service's. PUBLIC gets no CONNECT, so only
+  # the role and the superuser reach it. Real personal data: the nightly dump takes it with the rest.
+  finances:
+    owner: finances
+    locale: { provider: libc, locale: en_US.UTF-8 }
+    settings: { TimeZone: Etc/UTC }
+    role_settings:
+      finances: { search_path: finances, statement_timeout: 30s, idle_in_transaction_session_timeout: 60s }
+    schemas:
+      finances: { owner: finances }
 
   weatherorb_accounts_test:
     owner: ${USER}
