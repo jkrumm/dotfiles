@@ -8,4 +8,5 @@
 ~/IuRoot/worktrees/prometheus-dashboard ro
 ~/.local/state/import-dashboard-shared rw
 ~/SourceRoot/basalt-ui-obsidian ro
+~/SourceRoot/rollhook rw
 ~/SourceRoot/vps/clickstack ro
