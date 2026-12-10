@@ -154,6 +154,7 @@ setup:
 	@$(MAKE) --no-print-directory mini-apps-setup
 	@$(MAKE) --no-print-directory basalt-reference-setup
 	@$(MAKE) --no-print-directory mail-core-setup
+	@$(MAKE) --no-print-directory argo-cli-setup
 	@$(MAKE) --no-print-directory log-rotate-setup
 	@$(MAKE) --no-print-directory brain-sync-setup
 	@$(MAKE) --no-print-directory disk-sweep-setup
@@ -1908,6 +1909,30 @@ mail-core-setup: ## Install the mail-core env.tpl and LaunchAgent plist without 
 	else \
 		mv "$$TMP" "$$DST"; echo "    ✓ $(MAIL_CORE_LABEL) (installed, not loaded: the argo deploy loads it)"; \
 	fi
+
+# The `argo` CLI reads this when neither <SERVICE>_TOKEN nor <SERVICE>_TOKEN_REF is set (agent sessions, the door
+# check). ARGO_TOKEN is the API's shared bearer; FIN_TOKEN is fin serve's named, write-scoped `cli` token, held alone
+# in its own field: rotate it together with the `cli:` entry of finances-service/tokens.
+define ARGO_CLI_ENV
+ARGO_TOKEN=op://common/api/SECRET
+FIN_TOKEN=op://mini/finances-service/cli-token
+endef
+export ARGO_CLI_ENV
+
+.PHONY: argo-cli-setup
+argo-cli-setup: ## Write the token template the argo CLI reads when no token variable is set (mini only)
+	@BACKEND=$$(tr -d '[:space:]' < "$(HOME)/.config/secrets/backend" 2>/dev/null || echo ""); \
+	if [ "$$BACKEND" != "cache" ]; then \
+		echo "    · not the dev host (backend=$${BACKEND:-unset}) — argo CLI template skipped"; exit 0; fi; \
+	CLI_TPL="$(HOME)/.config/argo/cli.env.tpl"; \
+	mkdir -p "$(HOME)/.config/argo" && chmod 700 "$(HOME)/.config/argo" || exit 1; \
+	if [ "$$(cat "$$CLI_TPL" 2>/dev/null)" != "$$ARGO_CLI_ENV" ]; then \
+		( umask 077; printf '%s\n' "$$ARGO_CLI_ENV" > "$$CLI_TPL" ) || exit 1; \
+		echo "    ✓ $$CLI_TPL written"; \
+	else \
+		echo "    · $$CLI_TPL (up to date)"; \
+	fi; \
+	chmod 600 "$$CLI_TPL"
 
 .PHONY: _setup-gitignore
 _setup-gitignore:
@@ -4505,6 +4530,7 @@ help:
 	@echo "  make jobrun-canary-setup     Dev-host only: load the 300s canary job (exits 1 unless config/jobrun-canary.json is healthy)"
 	@echo "  make basalt-reference-setup  Dev-host only: install basalt-reference's env.tpl and plist, not loaded (the basalt-server deploy loads it)"
 	@echo "  make mail-core-setup         Dev-host only: install mail-core's env.tpl and plist, not loaded (the argo deploy loads it)"
+	@echo "  make argo-cli-setup          Dev-host only: write ~/.config/argo/cli.env.tpl, the token refs the argo CLI falls back to"
 	@echo "  make hooks-test         bun test hooks/ — run after any hook edit"
 	@echo "  make worktree-audit     List stale git worktrees across SourceRoot + IuRoot (read-only)"
 	@echo "  make worktree-prune     Remove the ones that are clean and fully merged into origin's default branch"
