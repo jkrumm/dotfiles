@@ -586,6 +586,15 @@ emit_app_upstream() {
     echo "		handle @${matcher}_paths {"
     indent="			"
   fi
+  # Text answers leave compressed. An allow-list, not text/*: Argo relays text/event-stream (the finance market
+  # stream), and buffering that would stall it.
+  echo "${indent}encode zstd gzip {"
+  echo "${indent}	match {"
+  for type in text/html text/css text/plain text/javascript application/javascript application/json application/manifest+json image/svg+xml; do
+    echo "${indent}		header Content-Type ${type}*"
+  done
+  echo "${indent}	}"
+  echo "${indent}}"
   if (( APP_REWRITE[i] )); then
     # Escape hatch for a dev server that checks Host on dev-only endpoints
     # and can't be allowlisted — same shape as fpp.test in config/Caddyfile.
