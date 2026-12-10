@@ -2990,17 +2990,18 @@ human-queue-test:
 	@chmod +x $(DOTFILES_DIR)/scripts/human-queue.test.sh
 	@$(DOTFILES_DIR)/scripts/human-queue.test.sh
 
-# paper: the scan, inbox, document-index and print CLI on PATH (rules/clis.md, skill documents). The checkout under ~/SourceRoot/paper holds
-# the code; scripts/paper-link.sh clones or fast-forwards it, runs its `make install`, sets the MacBook's host to the mini and retires the old
-# print link. Setup and dotfiles-sync (config/macbook-sync.tsv) both run this target, so it needs no 1Password, sudo or SSH identity.
+# paper: the scan, inbox, document-index and print CLI on PATH (rules/clis.md, skill documents). The code is apps/paper in argo. On the MacBook
+# scripts/paper-link.sh clones or fast-forwards ~/SourceRoot/argo, runs apps/paper's `make install` and sets the host to the mini; on the mini
+# Argo's deploy links it. Both retire the old print link. Setup and dotfiles-sync (config/macbook-sync.tsv) both run this target, so it needs no
+# 1Password, sudo or SSH identity.
 .PHONY: paper-link
-paper-link: ## Put paper on PATH (checkout, link, MacBook host config; setup and the MacBook's dotfiles-sync run it)
+paper-link: ## Put paper on PATH (MacBook: argo checkout, link, host config; mini: left to Argo's deploy)
 	@mkdir -p "$(HOME)/.local/bin"
 	@chmod +x $(DOTFILES_DIR)/scripts/paper-link.sh
 	@$(DOTFILES_DIR)/scripts/paper-link.sh
 
 .PHONY: paper-link-test
-paper-link-test: ## paper-link (clone or fast-forward, install, MacBook host config, old print link retired), hermetic
+paper-link-test: ## paper-link (clone or fast-forward, install, mini no-op, MacBook host config, old print link retired), hermetic
 	@shellcheck -S warning $(DOTFILES_DIR)/scripts/paper-link.sh $(DOTFILES_DIR)/scripts/paper-link.test.sh
 	@chmod +x $(DOTFILES_DIR)/scripts/paper-link.test.sh
 	@$(DOTFILES_DIR)/scripts/paper-link.test.sh
@@ -4517,8 +4518,8 @@ help:
 	@echo "  make architecture-check Assert every loaded/on-disk launchd label is in docs/architecture.md, and every mapped label for this machine exists"
 	@echo "  make architecture-check-test Hermetic suite for the above (fake launchctl + map)"
 	@echo "  make cli-refs           quoted CLI commands/flags in agent texts the live CLI lacks, CLI index rows, injected commands (ARGS=\"--root <dir> --json\")"
-	@echo "  make paper-link-test    Hermetic suite for scripts/paper-link.sh (paper checkout, link, MacBook host config, old print link retired)"
-	@echo "  make paper-link         Put paper on PATH (setup and the MacBook's dotfiles-sync run it)"
+	@echo "  make paper-link-test    Hermetic suite for scripts/paper-link.sh (argo checkout, link, mini no-op, MacBook host config, old print link retired)"
+	@echo "  make paper-link         Put paper on PATH from the argo checkout (MacBook; on the mini Argo's deploy links it)"
 	@echo "  make jobs-test          bun test jobrun + jobs-grade + the canary"
 	@echo "  make log-rotate-test    Hermetic suite for log-rotate.sh (list derived from plists)"
 	@echo "  make disk-sweep-test    Hermetic suite for disk-sweep.sh (every step that needs no live host)"

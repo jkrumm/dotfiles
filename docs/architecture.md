@@ -50,7 +50,7 @@ which validates geometry before it delivers.
 | `dotfiles` | Claude config, hooks, skills, machine bootstrap. Source of truth. |
 | `dotfiles-private` | Secrets data half: refs lists, tailscale ACL + serve declarations. |
 | `brain` | Obsidian vault — the deliberate second checkout, reconciled by brain-sync. |
-| `paper` | Scanner, printer and the document inbox behind one CLI, `paper` (private repo; skill `documents`). Both Macs run it from a checkout, `make paper-link` puts it on PATH; the scanner state lives on the mini and the MacBook forwards `scan`, `inbox` and `docs` there |
+| `paper` | Scanner, printer and the document inbox behind one CLI, `paper` (private repo; skill `documents`). The code is `apps/paper` in `argo`: the mini runs it from Argo's live release (Argo's deploy links it), the MacBook from a checkout of `argo` (`make paper-link`); the scanner state lives on the mini and the MacBook forwards `scan`, `inbox` and `docs` there |
 
 ### Mini-only (`~/SourceRoot`)
 
@@ -239,9 +239,9 @@ the weatherorb session workflow.
 | `com.jkrumm.orb.serve` | weatherorb | KeepAlive, RunAtLoad — `orb serve` from `~/orb/current` |
 | `com.jkrumm.vps-gh-actions-telemetry` | vps | 60s — `jobrun` runs `scripts/gh-actions-telemetry.py` under `secrets-run`, log `~/Library/Logs/vps-gh-actions-telemetry.log` |
 | `com.jkrumm.finances-etf` | finances | Sunday 06:30 — `jobrun` runs `bin/fin.ts etf sync --json` from the release dir `~/.finances/releases/<sha>`, log `~/Library/Logs/finances-etf.log` |
-| `com.jkrumm.paper-inbox` | paper | 300s — `jobrun` runs `scripts/inbox-job.sh` from the paper checkout, log `~/Library/Logs/paper-inbox.log` |
+| `com.jkrumm.paper-inbox` | argo | 300s — `jobrun` runs `scripts/inbox-job.sh` of `apps/paper` from the live Argo release, log `~/Library/Logs/paper-inbox.log` |
 | `com.jkrumm.finances-freshness` | finances | 07:30 daily — `jobrun` (`--timeout 900`) runs `scripts/freshness-job.sh` from the release dir `~/.finances/releases/<sha>`, log `~/Library/Logs/finances-freshness.log` |
-| `com.jkrumm.paper-inbox-eval` | paper | Monday 06:15 weekly — `jobrun` (`--every 604800 --timeout 900`) runs `scripts/inbox-eval-job.sh` from the paper checkout, log `~/Library/Logs/paper-inbox-eval.log` |
+| `com.jkrumm.paper-inbox-eval` | argo | Monday 06:15 weekly — `jobrun` (`--every 604800 --timeout 900`) runs `scripts/inbox-eval-job.sh` of `apps/paper` from the live Argo release, log `~/Library/Logs/paper-inbox-eval.log` |
 
 Two of the four IU jobs (`epos-token`, `conduktor-token`) log to `/tmp` — a known gap, owned by `epos-tool-athena`,
 not fixed here because IuRoot repos are out of this map's write scope, and one
