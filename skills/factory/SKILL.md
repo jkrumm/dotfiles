@@ -22,7 +22,7 @@ The factory takes an Issue for one repo and its lead builds, reviews, deploys an
 
 ## Decide before you file
 
-- Settle every open point before `factory issue new`: look, decide, or ask the owner while he is in the room, and read the rows back to him first.
+- Settle every open point before `factory issue new`: look, decide, or ask the owner while he is in the room, and read the rows back to him first. File only on his answer to that read-back, and at once if he asks for it; while he is still testing, designing or adding to the ask, hold the draft in the session and file it once.
 - Write each choice as a `decided` line with its reason and whose it is (a direction he gave, quoted with his words and the date). Write each out-of-scope item as `not`, naming the Issue or row that does it.
 - Leave to the lead only what the code answers, and say so in `change`.
 - More than one related change is a plan: run the /plan skill.
