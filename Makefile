@@ -1815,9 +1815,9 @@ basalt-reference-setup: ## Install the basalt-reference env.tpl and LaunchAgent 
 	fi
 
 # The mail core (row mail-host; the app is argo's apps/mail-core, row mail-core): the plist is installed and never
-# loaded here. The argo deploy creates ~/.mail-core/current and loads the label on its first run, and reloads it when
-# this file changes; until then a load would crash-loop on the missing launch script. Mini only (the backend check
-# mini-apps-setup uses), so the MacBook's setup skips it. It also writes the env.tpl launch.sh reads through secrets-run: op://
+# loaded here. The argo deploy creates ~/.mail-core/current and loads the label on its first run, and re-reads the plist
+# each time it restarts the core; a changed plist alone reloads nothing. Before the first deploy a load would crash-loop on
+# the missing launch script. Mini only (the backend check mini-apps-setup uses), so the MacBook's setup skips it. It also writes the env.tpl launch.sh reads through secrets-run: op://
 # references, the Bridge address (the homelab's tailnet name, tcp:1143 granted to tag:devhost; Bridge runs in combined mode: one
 # login, IMAP_USER and IMAP_PASSWORD, and IMAP_ADDRESSES names the addresses the core makes an account of) and the documents root (the
 # Dokumente share's mount on this host; the attachment export writes Eingang/Mail below it through `hc exec`), never a value. The

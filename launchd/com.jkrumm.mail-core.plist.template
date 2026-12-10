@@ -30,6 +30,9 @@
     <!-- launchd hands agents a minimal PATH: bun, secrets-run (~/.local/bin) and Homebrew (pg_isready) must be on it. -->
     <key>PATH</key><string>__HOME__/.local/bin:__HOME__/.bun/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
   </dict>
+  <!-- Interactive: argo-api and the agents wait on this core. Without a ProcessType launchd throttles CPU and I/O (priority
+       20 against a terminal's 31, docs/mini-registry.md §Process type), and a restart under load kept the port closed. -->
+  <key>ProcessType</key><string>Interactive</string>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <!-- A fail-closed exit 78 (bad config, Postgres down) retries every minute, not every 10 s. -->
