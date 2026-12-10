@@ -97,7 +97,7 @@ human reading the alert, plus `human-queue` (`ask-human`) for physical, biometri
 | Machine dark or heartbeat dead | — | **Kuma** (outside-in) | The only layer that survives the mini being off |
 | Hung, still running | a deadlocked run | `jobrun --timeout` (TERM, then KILL); KeepAlive services through `/health` | launchd skips `StartInterval` firings while the job runs, so a hang otherwise looks exactly like "didn't run" |
 | Crash-looping service | KeepAlive restart storm | `check_launchd_restarts` | launchd has no `StartLimitBurst` equivalent: it retries forever at the 10 s throttle, so this check is the start limiter |
-| Flapping | ok/fail alternating, so the consecutive counter never trips | `jobs-grade`: ≥ 3 failures in 24 h counts as failing even if interleaved, until the latest 3 runs are all green | One message per change in the not-ok set |
+| Flapping | ok/fail alternating, so the consecutive counter never trips | `jobs-grade`: ≥ 3 failures in 24 h counts as failing even if interleaved, until the latest 3 runs are all green (overload timeouts, rc 124 with `host_overloaded`, left out) | One message per change in the not-ok set |
 
 launchd facts this relies on (from `man launchd.plist`):
 - `StartInterval` firings are **missed** while the machine is asleep **or the job is still running**
