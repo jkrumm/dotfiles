@@ -211,6 +211,22 @@ describe("macwhisper-export", () => {
     expect(note).not.toContain("## Decisions")
   })
 
+  test("an empty action is dropped from the Actions list", () => {
+    const w = world()
+    w.put("flow.json", flowJson([ADA, BEA, ADA_AGAIN], { summary: "Sync.", decisions: [], actions: [{ text: "  ", owner: "Ada" }, { text: "Write the tests", owner: null }] }))
+    expect(w.run().rc).toBe(0)
+    expect(w.note(0)).toContain("## Actions\n\n- [ ] Write the tests\n\n## Transcript")
+  })
+
+  test("an all-empty record keeps MacWhisper's summary and has no key", () => {
+    const w = world(SUMMARIZED)
+    w.put("flow.json", flowJson([ADA, BEA, ADA_AGAIN], { summary: " ", decisions: [], actions: [{ text: " ", owner: null }] }))
+    expect(w.run().rc).toBe(0)
+    const note = w.note(0)
+    expect(note).toContain("## Summary\n\nMacWhisper's own summary.\n\n## Transcript")
+    expect(note).not.toContain("record:")
+  })
+
   test("a note deleted from the vault does not come back", () => {
     const w = world()
     w.run()

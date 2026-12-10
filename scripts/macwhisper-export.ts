@@ -338,11 +338,13 @@ function recordOf(value: unknown): ModelRecord | null {
   if (!texts.every((d): d is string => typeof d === "string")) return null
   const owned = actions.map(actionOf)
   if (!owned.every(isAction)) return null
-  return {
+  const record = {
     summary: summary.trim(),
     decisions: texts.map((d) => String(d).trim()).filter(Boolean),
-    actions: owned,
+    actions: owned.filter((a) => a.text),
   }
+  // An empty record says nothing: MacWhisper's summary stays.
+  return record.summary || record.decisions.length || record.actions.length ? record : null
 }
 
 export function renderNote(m: Meeting): string {
@@ -777,11 +779,14 @@ function runFlow(m: Meeting, voices: string): Flow {
       if (parsed.status !== "done" || !turns.length) throw new Error(`status ${parsed.status}, ${turns.length} turns`)
       writeFileSync(join(dir, "meeting.json"), flow.stdout)
       chmodSync(join(dir, "meeting.json"), 0o600)
+      const raw = parsed.output?.record
+      const record = recordOf(raw)
+      if (raw !== undefined && raw !== null && !record) console.log("speaker flow's record is not usable: MacWhisper's summary stays")
       return {
         kind: "ok",
         turns,
         unnamed: [...new Set(turns.map((t) => t.speaker).filter((s) => UNNAMED.test(s)))],
-        record: recordOf(parsed.output?.record),
+        record,
       }
     } catch (error) {
       console.log(`speaker flow answered nothing usable: ${error instanceof Error ? error.message : String(error)}`)
