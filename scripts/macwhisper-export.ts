@@ -781,7 +781,7 @@ function runFlow(m: Meeting, voices: string): Flow {
       chmodSync(join(dir, "meeting.json"), 0o600)
       const raw = parsed.output?.record
       const record = recordOf(raw)
-      if (raw !== undefined && raw !== null && !record) console.log("speaker flow's record is not usable: MacWhisper's summary stays")
+      if (raw !== undefined && raw !== null && !record) console.log("speaker flow's record is empty or not usable: MacWhisper's summary stays")
       return {
         kind: "ok",
         turns,
