@@ -39,7 +39,7 @@ test("no marker: no post", async () => {
   expect(posts).toHaveLength(0)
 })
 
-test("Stop posts kind done with the route's shape", async () => {
+test("Stop posts kind waits with the route's shape", async () => {
   expect(await notify({ session_id: "s1", hook_event_name: "Stop" }, HERMES, deps())).toBe(true)
   expect(posts).toHaveLength(1)
   const { url, init } = posts[0]
@@ -47,10 +47,29 @@ test("Stop posts kind done with the route's shape", async () => {
   expect(init.method).toBe("POST")
   expect(init.headers).toEqual({ authorization: "Bearer tok-example", "content-type": "application/json" })
   expect(JSON.parse(init.body as string)).toEqual({
-    title: "myrepo-w1 done",
-    body: "The session stopped.",
-    key: "hermes:myrepo-w1:done",
+    title: "myrepo-w1 waits for you",
+    body: "The session waits for you.",
+    key: "hermes:myrepo-w1:waits",
   })
+})
+
+test("Stop sends the last 200 characters of the final message", () => {
+  const final = "x".repeat(300) + "END"
+  const notice = buildNotice({ hook_event_name: "Stop", last_assistant_message: final }, HERMES)!
+  expect(notice.body).toBe("x".repeat(197) + "END")
+})
+
+test("a final message ending in a question keeps the question", () => {
+  const question = "Shall I continue with the migration?"
+  const final = "Some long context. ".repeat(20) + question
+  const notice = buildNotice({ hook_event_name: "Stop", last_assistant_message: final }, HERMES)!
+  expect(notice.body.endsWith(question)).toBe(true)
+  expect(Array.from(notice.body)).toHaveLength(200)
+})
+
+test("a surrogate pair at the tail cut is never split", () => {
+  const notice = buildNotice({ hook_event_name: "Stop", last_assistant_message: "a" + "😀".repeat(201) }, HERMES)!
+  expect(notice.body).toBe("😀".repeat(200))
 })
 
 test("Notification posts needs-you with the message cut to 200 characters", async () => {

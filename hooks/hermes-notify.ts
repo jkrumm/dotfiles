@@ -1,12 +1,13 @@
 #!/usr/bin/env bun
 
 /**
- * Tells Iris when a session Hermes started stops or needs the owner: a push for "done" and "needs you".
+ * Tells Iris when a session Hermes started stops or needs the owner: a push for "waits for you" and "needs you".
  *
- * Stop -> kind `done`, Notification -> kind `needs-you`. Does nothing unless RD_STARTED_BY=hermes (set by the
- * session skill on every start, copied into the spawn's env by `rd`: docs/remote-dev.md), so the owner's own
- * sessions stay silent. Sends the tab name (FACTORY_SESSION), the event and the Notification message (cut to
- * 200 characters) to Iris's `POST /v1/notify` {title, body, key}; never the transcript.
+ * Stop -> kind `waits` (the last 200 characters of the turn's final message), Notification -> kind `needs-you`
+ * (its message, cut to 200 characters). Does nothing unless RD_STARTED_BY=hermes (set by the session skill on
+ * every start, copied into the spawn's env by `rd`: docs/remote-dev.md), so the owner's own sessions stay silent.
+ * Sends the tab name (FACTORY_SESSION), the event and that text to Iris's `POST /v1/notify` {title, body, key};
+ * the transcript file is never read.
  *
  * The base URL and the bearer token are secrets-run refs (NOTIFY_URL_REF, NOTIFY_TOKEN_REF): no host or key in
  * this file. Debounce: one post per session id and event per 120 s, a timestamp file under ~/.claude/hermes-notify/.
@@ -26,18 +27,24 @@ const NOTIFY_URL_REF = "op://mini/iris/notify-url"
 const NOTIFY_TOKEN_REF = "op://mini/iris/agent-notify-token"
 
 type Env = Record<string, string | undefined>
-type HookInput = { session_id?: string; hook_event_name?: string; message?: string }
-type Kind = "done" | "needs-you"
+type HookInput = { session_id?: string; hook_event_name?: string; message?: string; last_assistant_message?: string }
+type Kind = "waits" | "needs-you"
 export type Notice = { title: string; body: string; key: string }
 
-const KINDS: Record<string, Kind> = { Stop: "done", Notification: "needs-you" }
-const HEADLINE: Record<Kind, string> = { done: "done", "needs-you": "needs you" }
-const FALLBACK_BODY: Record<Kind, string> = { done: "The session stopped.", "needs-you": "The session waits for you." }
+const KINDS: Record<string, Kind> = { Stop: "waits", Notification: "needs-you" }
+const HEADLINE: Record<Kind, string> = { waits: "waits for you", "needs-you": "needs you" }
+const FALLBACK_BODY: Record<Kind, string> = { waits: "The session waits for you.", "needs-you": "The session waits for you." }
 
 /** Cut to `max` code points (a surrogate pair is never split). */
 function cut(text: string, max: number): string {
   const points = Array.from(text.trim())
   return points.length <= max ? points.join("") : points.slice(0, max).join("")
+}
+
+/** The last `max` code points of the text (a surrogate pair is never split). */
+function tail(text: string, max: number): string {
+  const points = Array.from(text)
+  return points.slice(Math.max(0, points.length - max)).join("")
 }
 
 /** The push for a hook event, or null when this session or event is not to be announced. */
@@ -46,10 +53,11 @@ export function buildNotice(input: HookInput, env: Env): Notice | null {
   const kind = KINDS[input.hook_event_name ?? ""]
   if (!kind) return null
   const tab = env.FACTORY_SESSION?.trim() || "session"
-  const message = kind === "needs-you" ? (input.message ?? "").replace(/\s+/g, " ").trim() : ""
+  const flat = (kind === "waits" ? input.last_assistant_message : input.message)?.replace(/\s+/g, " ").trim() ?? ""
+  const body = kind === "waits" ? tail(flat, BODY_MAX) : cut(flat, BODY_MAX)
   return {
     title: cut(`${tab} ${HEADLINE[kind]}`, TITLE_MAX),
-    body: cut(message || FALLBACK_BODY[kind], BODY_MAX),
+    body: body || FALLBACK_BODY[kind],
     // Same tab and kind replace an earlier banner (APNs collapse id: [A-Za-z0-9._:-], at most 64).
     key: cut(`hermes:${tab}:${kind}`.replace(/[^A-Za-z0-9._:-]/g, "_"), KEY_MAX),
   }
