@@ -403,6 +403,41 @@ describe("macwhisper-export", () => {
     expect(w.note()).toContain("my own line")
   })
 
+  test("a legacy note with no session key is replaced once, when untouched", () => {
+    const w = world(RECENT)
+    w.run()
+    const dir = join(w.vault, "Records/Meetings/2026")
+    const path = join(dir, readdirSync(dir)[0] as string)
+    writeFileSync(path, readFileSync(path, "utf8").replace(/^session: .*\n/m, ""))
+    w.git("commit", "-qam", "records: meetings export")
+    expect(w.note()).not.toContain("session:")
+    expect(w.run().out).toContain("replaced 1 notes")
+    expect(w.note()).toContain(`session: ${"4F".repeat(16)}`)
+    expect(w.commits()).toBe(4)
+    expect(w.run().out).toContain("nothing new")
+  })
+
+  test("a legacy note with a hand commit is kept", () => {
+    const w = world(RECENT)
+    w.run()
+    const dir = join(w.vault, "Records/Meetings/2026")
+    const path = join(dir, readdirSync(dir)[0] as string)
+    writeFileSync(path, readFileSync(path, "utf8").replace(/^session: .*\n/m, "") + "my own line\n")
+    w.git("commit", "-qam", "my edit")
+    expect(w.run().out).toContain("edited by hand")
+    expect(w.commits()).toBe(3)
+    expect(w.note()).not.toContain("session:")
+  })
+
+  test("every agw call carries the caller macwhisper-export", () => {
+    const w = world(RECENT)
+    const wrapper = w.stub("agw-caller", `echo "$AGW_CALLER" >> '${w.root}/caller.log'\nexec '${w.root}/agw' "$@"`)
+    expect(w.run({ MACWHISPER_AGW: wrapper }).rc).toBe(0)
+    const callers = readFileSync(join(w.root, "caller.log"), "utf8").trim().split("\n")
+    expect(callers.length).toBeGreaterThan(0)
+    expect(new Set(callers)).toEqual(new Set(["macwhisper-export"]))
+  })
+
   test("a newer MacWhisper session replaces an untouched note", () => {
     const w = world(RECENT)
     w.run()

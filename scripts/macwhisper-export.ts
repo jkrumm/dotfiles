@@ -20,7 +20,8 @@
 // app track and the flow's JSON stay only while the note has unnamed labels, at most 14 days. A flow that fails leaves the note
 // as MacWhisper has it (`speakers: pending`). `name <meeting-id> <label> <name>` enrolls a voice and redoes the note.
 // A note is replaced only when every commit to it is this export's, and either its voices are not all named and the voice
-// library changed since, or MacWhisper holds a newer session for the meeting than the note's `session:` key.
+// library changed since, or MacWhisper holds a newer session for the meeting than the note's `session:` key. A note from
+// before that key existed counts as older, once: its replacement carries the key, so it is not tried again.
 //
 // Test seams: MACWHISPER_SSH (it gets the SQL on stdin), MACWHISPER_AGW and MACWHISPER_FILES (macbook-file) replace the
 // programs, MACWHISPER_VAULT the vault, MACWHISPER_STATE the state directory (the bell, the last run, the audio folders),
@@ -325,13 +326,16 @@ export function writeNotes(vault: string, items: Item[]): { batch: Item[]; paths
   return { batch, paths: [...paths, FOLDER_NOTE], undo }
 }
 
+/** Who the agw calls are for: agw's host reads AGW_CALLER into its usage records (agent-workflows packages/cli/src/host.ts). */
+const CALLER = "macwhisper-export"
+
 function run(cmd: string[], timeout = 120_000, stdin?: string): { rc: number; stdout: string; out: string } {
   const p = Bun.spawnSync(cmd, {
     stdin: stdin === undefined ? "ignore" : new TextEncoder().encode(stdin),
     stdout: "pipe",
     stderr: "pipe",
     timeout,
-    env: process.env,
+    env: cmd[0] === agw() ? { ...process.env, AGW_CALLER: CALLER } : process.env,
     maxBuffer: 256 * 1024 * 1024,
   })
   const stdout = p.stdout.toString()
@@ -630,7 +634,7 @@ function main(only?: string): void {
   const due = mine.filter((m) => !done.has(m.id) && settled(m))
   const again = mine.filter((m) => {
     const note = index.get(m.id)
-    if (!done.has(m.id) || !settled(m) || !note?.session) return false
+    if (!done.has(m.id) || !settled(m) || !note) return false
     const newer = m.session !== note.session
     if (!newer) {
       const meta = readMeta(stateDir(m.id))
