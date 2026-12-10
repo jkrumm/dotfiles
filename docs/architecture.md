@@ -217,6 +217,7 @@ the weatherorb session workflow.
 | `com.jkrumm.soloist` | home | KeepAlive — the audio tool `tools/audio/soloist.sh` under `secrets-run` |
 | `com.jkrumm.soloist-oben` | home | KeepAlive — the second Soloist instance (Spotify device Oben), same script with `SOLOIST_INSTANCE=oben` |
 | `com.jkrumm.home-hub` | home | KeepAlive (:7745, loopback) — the home hub HTTP API over `bin/home` (`home/docs/hub.md`), behind `johome.test` and its tailnet twin |
+| `com.jkrumm.home-tunnel` | home | KeepAlive (metrics :7749, loopback) — cloudflared for the tunnel `mini`, the guests' public door: it routes `johome.jkrumm.com` to the hub guest listener `127.0.0.1:7747` and nothing else; `make tunnel-setup` in the home repo (`home/docs/hub.md` §Guests), token `op://mini/cloudflare-tunnel/TOKEN` |
 | `com.jkrumm.software-factory` | software-factory | KeepAlive (:7793, loopback; the Console on :7795, loopback, same process — read-only plus the owner's answer verbs, never starts a session; door `factory.test` / `https://factory.<DEV_DOMAIN>`, `config/Caddyfile`) — the factory server (`factory` CLI) from a release dir `~/.software-factory/releases/<sha>`, started through its `scripts/launch.sh` (`secrets-run`, fails closed) |
 | `com.jkrumm.homebridge` | home | KeepAlive — Homebridge for Apple Home, installed by `make homebridge` in the home repo |
 | `com.jkrumm.factory-door` | software-factory | KeepAlive (:8796, loopback, tailscale serve in front) — the alert door, same release dir as the factory server; files Issues over the socket, holds no token of the factory |
@@ -319,13 +320,13 @@ The agent-workflows host (`:7791`) has the same kind of door for the image studi
 | `tcp:22` → mini | OpenSSH, key-only | tailnet `tag:mac → tag:mac` |
 | `tcp:5900` → mini | macOS Screen Sharing (VNC) | tailnet `tag:mac → tag:mac`, MacBook → mini only |
 | `tcp:8642` → mini | Hermes's OpenAI-compatible API (iris is its consumer; Argo's chat route was removed 2026-10-30 with its `tag:vps → tag:mac` grant) | no tailnet grant — the API server is currently off, port closed |
-| `:8443` (IU dashboard) | `tailscale serve` Funnel | **public internet** — the mini's entire public surface |
+| `:8443` (IU dashboard) | `tailscale serve` Funnel | **public internet** — one of the mini's two public surfaces, with the guest tunnel (`johome` row below) |
 | `tcp:2222` → `<peer-host>` | userland sshd behind `tailscale serve --tcp` | tailnet `tag:mac → tag:mac` |
 | `ssh homelab` / `ssh vps` | Tailscale SSH (keyless) | tailnet ACL |
 | `tcp:445` (SMB `~/Shuttle`) | macOS smbd | tailnet `tag:mac → tag:mac` |
 | `https://s3.jkrumm.com` (HomeLab files, S3) | homelab Caddy → VersityGW over existing folders (`homelab/docs/s3.md`); agents via `hl` | tailnet, `tag:mac` on 443 |
 | `smb://samba.jkrumm.com` (`SSD`, `HDD`) | homelab Samba, bound to its Tailscale IP; mounted from the mini by `smb-keepalive` | tailnet, `tag:mac` + `tag:phone` on 445 |
-| `https://johome.jkrumm.com` (guests) | retired 2026-12-10: the guest Wi-Fi leg is off. Its pf gate and Caddy site are removed by home's `make guest-teardown`; the hub guest listener `127.0.0.1:7747` is unchanged. Replacement: a Cloudflare tunnel to that listener, home issue_6570 (not yet in `docs/hub.md`) | no Wi-Fi leg, so no guest access until the tunnel lands; no login; nothing public. Details: home `docs/hub.md` §Guests |
+| `https://johome.jkrumm.com` (guests) | Cloudflare tunnel `mini` (cloudflared, LaunchAgent `com.jkrumm.home-tunnel`) → the hub guest listener `127.0.0.1:7747`; the tunnel's only route | **public internet**, the guests' door: every request needs a card key behind the gate, deny by default. The Wi-Fi leg stays off: home's `make guest-teardown` removed its pf gate and Caddy site. Details: home `docs/hub.md` §Guests |
 
 Live rows: `dotfiles-private/tailscale-serve.mini.conf` (serve/funnel) and
 `tailscale-acl.jsonc` (grants) — this table is a snapshot, that repo is the

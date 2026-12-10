@@ -36,7 +36,7 @@ No DNS permission. A domain cutover's DNS delete and its rollback re-create use 
 
 ## 1Password Layout
 
-Shared values live in **`common`** (used by both servers). Per-server bits live in their respective vault. The two servers run **separate Cloudflare Tunnels** — each has its own `TUNNEL_ID` and tunnel `TOKEN`, but they share API token + account + zone IDs.
+Shared values live in **`common`** (used by both servers). Per-server bits live in their respective vault. The VPS and HomeLab run **separate Cloudflare Tunnels** — each has its own `TUNNEL_ID` and tunnel `TOKEN`, but they share API token + account + zone IDs. The mini's guest tunnel is a third one, see below the table.
 
 | Env var | 1Password ref | Notes |
 |-|-|-|
@@ -47,7 +47,9 @@ Shared values live in **`common`** (used by both servers). Per-server bits live 
 | `CLOUDFLARE_ACCOUNT_ID` | `op://common/cloudflare/ACCOUNT_ID` | Account ID — same across all zones/tunnels. |
 | `CLOUDFLARE_ZONE_ID` | `op://common/cloudflare/ZONE_ID_JKRUMM_COM` | Zone ID for `jkrumm.com`. Other zones (`basalt-ui.com`, `rollhook.com`, `shutterflow.app`) are looked up on demand. |
 | `CLOUDFLARE_TUNNEL_ID` | `op://vps/cloudflare-tunnel/TUNNEL_ID` *(VPS)*<br>`op://homelab/config/CLOUDFLARE_TUNNEL_ID` *(HomeLab)* | Per-server tunnel UUID. |
-| `CLOUDFLARE_TUNNEL_TOKEN` | `op://vps/cloudflare-tunnel/TOKEN` *(VPS)*<br>`op://homelab/cloudflare-tunnel/TOKEN` *(HomeLab)* | Per-server cloudflared auth token. |
+| `CLOUDFLARE_TUNNEL_TOKEN` | `op://vps/cloudflare-tunnel/TOKEN` *(VPS)*<br>`op://homelab/cloudflare-tunnel/TOKEN` *(HomeLab)*<br>`op://mini/cloudflare-tunnel/TOKEN` *(mini, guests)* | Per-tunnel cloudflared auth token. The mini's is read by its LaunchAgent through `secrets-run`. |
+
+**Mini tunnel (`mini`, guests).** One hostname, `johome.jkrumm.com` → `http://127.0.0.1:7747`, then `http_status:404`. Its LaunchAgent and routes belong to the home repo (`make tunnel-setup`, `tunnel-teardown`, `tunnel-status`): do not change its ingress or DNS from this skill.
 
 ---
 
