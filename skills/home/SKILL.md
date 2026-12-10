@@ -1,7 +1,7 @@
 ---
 name: home
 allowed-tools: Bash(home --help *)
-description: Control the TVs, soundbars and Spotify speakers, and diagnose Apple Home (HomeKit) via the home CLI on the mini. Use for TV, Fernseher, YouTube, Jellyfin, soundbar, volume, "mach den Fernseher an/aus", music on Mine or Oben, a scene ("Chill", "Gute Nacht"), lights on/off, a room (Wohnzimmer, Schlafzimmer, Bad, Flur), motion sensors, Hue, Eve, Meross, accessories that show "No Response". For the router use `router`; for the internet line's history use the Argo Line page.
+description: Control the TVs, soundbars and Spotify speakers, and diagnose Apple Home (HomeKit) via the home CLI on the mini. Use for TV, Fernseher, YouTube, Jellyfin, soundbar, volume, "mach den Fernseher an/aus", music on Mine or Oben, "Musik oben/unten", "Spotify Oben", "alles aus", a scene ("Chill", "Gute Nacht"), lights on/off, a room (Wohnzimmer, Schlafzimmer, Bad, Flur), motion sensors, Hue, Eve, Meross, accessories that show "No Response". For the router use `router`; for the internet line's history use the Argo Line page.
 ---
 
 # Home — Apple Home via HomeClaw, TVs and audio
@@ -31,6 +31,26 @@ The status verb is climate and presence, doctor is device health ("is something 
 - `home: HomeClaw unreachable` means the HomeClaw app on the mini is not
   running or the GUI session logged out — say so; don't retry-loop.
 
+## The house activity: `home activity`
+
+The house does one thing at a time. For TV or music, choose an activity; don't compose `home tv` and `home audio` calls to get there.
+
+| Activity | Turns on |
+|-|-|
+| `aus` | nothing: every TV off, music stopped |
+| `tv-unten` | Samsung via Apple TV; LG SJ3 on its TV input |
+| `tv-oben` | Sony TV and Google TV box; Ultimea on Optical |
+| `musik-unten` | Spotify "Mine" through the LG SJ3 |
+| `musik-oben` | Spotify "Oben" through the Ultimea (Bluetooth) |
+
+- `home activity <name>` enters one and prints one JSON object: `ok`, `activity`, `from`, `seconds`, `steps`, and `failed`/`error` when a step failed. Exit 0 ok, 1 a step failed, 2 usage.
+- Entering one switches off what the others had on that it does not need: TV takes its soundbar back from music, music stops the TVs.
+- `home activity aus` replaces "TV off plus audio pause": it stops everything.
+- `home activity` with no name prints the current activity and what each device reports (`observed`). Read it first when unsure what is on.
+- One transition runs at a time; a newer request replaces a waiting one (`superseded: true`, exit 0).
+- `home activity <name> --dry-run` lists the steps without touching a device.
+- Inside an activity, the controls are the room and audio commands below.
+
 ## TV and audio: `home tv`, `home audio`
 
 Two TV rooms: **unten** (Samsung via Apple TV, LG SJ3 soundbar) and **oben** (Sony TV, Google TV box, Ultimea soundbar).
@@ -40,7 +60,7 @@ One `home tv` call runs the whole multi-device sequence; never drive IR codes, k
 Verbs (`home tv` with no arguments prints them):
 
 - `home tv status [room]`
-- `home tv <room> on [youtube|jellyfin]`, `home tv <room> off`, `home tv off` (every room, unten then oben)
+- `home tv <room> on [youtube|jellyfin]`, `home tv <room> off`, `home tv off` (every room, unten then oben; `home activity aus` ends everything)
 - `home tv <room> app <youtube|jellyfin>`, `home tv <room> open <url>`
 - `home tv <room> volume up [n]|down [n]|mute`; an absolute `<0-15>` works on oben only
 - `home tv <room> key <name>...`, `home tv <room> ir <code>...`
@@ -51,7 +71,7 @@ Rules:
 - Each command prints one JSON object (`ok`, `steps`, `state`). Exit 0 ok, 1 a step failed, 2 usage.
 - An `on` or `off` takes 20 to 40 s. Never run two for the same room at once: the room lock answers `busy`.
 - Unsure what it will do? `--dry-run` on any actuating command lists the steps without touching a device.
-- When a step failed, report that step's `detail` and stop. Do not improvise IR codes or key presses.
+- When a step failed, report that step and its `detail` (an activity's JSON: `failed`, `error`) and stop. Never improvise IR codes or key presses by hand.
 - `learn` arms the room's IR unit for 90 s. `devices --discover` only when a host stopped answering: hosts are never rediscovered implicitly.
 
 Music, `home audio`: plays on the Spotify device **Mine** (downstairs) or **Oben** (upstairs), whichever played last.
