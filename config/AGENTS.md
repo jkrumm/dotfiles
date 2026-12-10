@@ -77,5 +77,5 @@ services and a stopped dev server's door wakes it: `docs/mini-registry.md` §App
 - **Tailnet ACL and serve** are declared in `dotfiles-private` and apply **from
   the MacBook**: `make tailscale-acl-diff` (always first) · `-acl-pull` ·
   `-acl-push` · `make tailscale-serve` / `-check`. **Updates, every machine:** `make tailscale-status` / `make tailscale-upgrade [HOST=]`. Every listening port needs a
-  grant and the failure is silent; `:8443` is the machine's entire public surface
-  (Funnel). Everything else: `docs/tailnet.md`.
+  grant and the failure is silent; `:8443` (Funnel) and the guest tunnel are the machine's two public surfaces
+  (`docs/architecture.md`). Everything else: `docs/tailnet.md`.
