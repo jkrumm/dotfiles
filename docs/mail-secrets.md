@@ -35,6 +35,9 @@ The Bridge on the homelab runs in combined mode. Its login lives in `mail-core/B
 re-login or a mode change; read it with `info 0` in the Bridge CLI and put it with `secrets-run put --replace`. The homelab's
 `docs/proton-bridge.md` describes the container.
 
+A new Proton address is one more entry in `mail-core/BRIDGE_ADDRESSES` (comma-separated, written the same way, then a core
+restart); without it the mail of that address is filed under the login's account.
+
 Switching the mode: stop the core (`launchctl bootout gui/$(id -u)/com.jkrumm.mail-core`), switch Bridge, wait for its resync to
 finish, change the env file, start the core. A running core reads a Bridge that changed under it and files mail in the wrong
 accounts.
