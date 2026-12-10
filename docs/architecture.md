@@ -325,6 +325,7 @@ The agent-workflows host (`:7791`) has the same kind of door for the image studi
 | `tcp:445` (SMB `~/Shuttle`) | macOS smbd | tailnet `tag:mac → tag:mac` |
 | `https://s3.jkrumm.com` (HomeLab files, S3) | homelab Caddy → VersityGW over existing folders (`homelab/docs/s3.md`); agents via `hl` | tailnet, `tag:mac` on 443 |
 | `smb://samba.jkrumm.com` (`SSD`, `HDD`) | homelab Samba, bound to its Tailscale IP; mounted from the mini by `smb-keepalive` | tailnet, `tag:mac` + `tag:phone` on 445 |
+| `https://johome.jkrumm.com` (guests) | pf gate on the mini (home repo `tools/guest`, `com.jkrumm.home-guest-gate`) redirects 443 on `en1` → mini Caddy `127.0.0.1:7748` (machine-local `/opt/homebrew/etc/Caddyfile.d/guest.caddy`, written by home's `make guest-publish`) → hub guest listener `127.0.0.1:7747` | guest Wi-Fi only; `en1` is a leg on the guest network, no longer a second leg on the main network; no login; nothing public. Details: home `docs/hub.md` §Guests |
 
 Live rows: `dotfiles-private/tailscale-serve.mini.conf` (serve/funnel) and
 `tailscale-acl.jsonc` (grants) — this table is a snapshot, that repo is the
