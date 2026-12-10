@@ -44,18 +44,21 @@ content, an article) goes on stdin (`agw podcast … < file.md`). Flags beyond t
    `--brief "Johannes plant genau diese Reise mit dem Camper; sprich ihn direkt
    an und gib konkrete Ratschläge."` Build long briefs from a file
    (`--brief "$(cat brief.txt)"`), not inline multi-paragraph quoting.
-3. **Length + target.** `--minutes` is a hint the editor may deviate from
-   (`--pin-minutes` forces it), clamped 3..60: 15–25 for a drive briefing, 8–10
-   for a summary. Add `--publish` unless the user only wants the file.
+3. **Length + target.** `--minutes` is the length of each episode, a hint the
+   editor may deviate from (`--pin-minutes` forces it), clamped 3..120: 15–25
+   for a drive briefing, 8–10 for a summary. `--parts N` (1..6) makes a series
+   of N episodes from one outline, each `--minutes` long. Add `--publish` unless
+   the user only wants the file.
 4. **Run it, report the runId at once** if the user is waiting, then wait on it.
 5. **Hand over** from `agw run status <runId> --format json`; everything lives
    under `output.`: `output.title`, `output.produce.durationSeconds`,
    `output.produce.chapters[].title`, `output.produce.abs.url` (playable in
    Plappa), `output.produce.mp3Path`, `output.produce.coverPath`,
    `output.produce.brainNote.path`, `output.produce.publish`, and the episode
-   price `output.cost.totalUsd` (`output.cost.researchUsd` separately). The
-   top-level `cost` is a number for the parent run's own steps only — never
-   report it as the price. The transcript is the brain note in the vault.
+   price `output.cost.totalUsd` (`output.cost.researchUsd` separately). A series
+   run lists every episode in `output.parts[]` (`part`, `title`, `chapters`);
+   `output.produce` is part 1's. The top-level `cost` is a number for the
+   parent run's own steps only — never report it as the price. The transcript is the brain note in the vault.
 6. **Iterate on the script, not the audio.** A different angle means changing
    `--brief`/`--title`/`--minutes` and running again (a new episode); read the
    transcript note first, the script is the larger share of the cost.
@@ -67,8 +70,8 @@ content, an article) goes on stdin (`agw podcast … < file.md`). Flags beyond t
   reported, not retried.
 - `status: done` with `output.produce.abs: null` and `output.produce.publish.ok === false` is
   produced but NOT published: quote `output.produce.publish.error`, then
-  `agw podcast-publish <runId> --commit`. Rerunning `agw podcast` makes a new
-  episode.
+  `agw podcast-publish <runId> --commit` (a series: `--part k --commit` for the
+  part that failed). Rerunning `agw podcast` makes a new episode.
 - `not configured` on publish: the audio process has no `ABS_*` env — a host
   fix, not a rerun.
 - Audio is kept 30 days; `podcast-publish` on an older episode fails at the read.
