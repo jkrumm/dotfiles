@@ -161,7 +161,9 @@ describe("macwhisper-export", () => {
     const notes = readdirSync(join(w.vault, "Records/Meetings/2026")).sort()
     expect(notes).toEqual(["2026-11-30 1045 Meeting – Daily A B.md", "2026-12-02 1451 Teams meeting.md"])
     const note = readFileSync(join(w.vault, "Records/Meetings/2026", notes[0] as string), "utf8")
-    expect(note).toContain('title: "Meeting – Daily: A/B"\ndate: 2026-11-30\nsource: macwhisper:11111111-1111-1111-1111-111111111111\n')
+    expect(note).toContain(
+      'title: "Meeting – Daily: A/B"\ndate: 2026-11-30\ntime: "10:45"\nduration_min: 2\napp: "Teams"\npeople: ["Bea"]\nunknown_speakers: 0\ntags: [meeting]\nsource: macwhisper:11111111-1111-1111-1111-111111111111\n',
+    )
     expect(note).toContain(`speakers: named\nsession: ${"1F".repeat(16)}\n---`)
     expect(note.indexOf("**Ada** [00:00] Hallo [ [x]] zusammen.")).toBeGreaterThan(0)
     expect(note.indexOf("**Ada** [00:00]")).toBeLessThan(note.indexOf("**Bea** [00:03] Hi."))
@@ -500,6 +502,56 @@ describe("macwhisper-export", () => {
     aged(15)
     w.run()
     expect(existsSync(w.folder(MEETING_4))).toBe(false)
+  })
+
+  test("a note carries its time, duration, app, people and tags; the owner is left out of people and the index", () => {
+    const w = world(OLD)
+    w.put("flow.json", flowJson([ADA, BEA, ADA_AGAIN, UNKNOWN]))
+    expect(w.run().rc).toBe(0)
+    const note = w.note(0)
+    expect(note).toContain(
+      'date: 2026-11-30\ntime: "10:45"\nduration_min: 2\napp: "Teams"\npeople: ["Bea"]\nunknown_speakers: 1\ntags: [meeting]\nsource: macwhisper:11111111-1111-1111-1111-111111111111\n',
+    )
+    expect(note).toContain("speakers: partial\n")
+    const index = readFileSync(join(w.vault, "Records/Meetings/Meetings.md"), "utf8")
+    expect(index).toContain("— 2026-11-30 — Bea\n")
+    expect(index).not.toContain("Ada")
+  })
+
+  test("a meeting with no named speaker has an empty people list and a zero count", () => {
+    const w = world(RECENT)
+    w.put("flow.json", flowJson([ADA, BEA]))
+    writeFileSync(join(w.root, "fail"), "")
+    expect(w.run().rc).toBe(0)
+    expect(w.note()).toContain("people: []\nunknown_speakers: 0\ntags: [meeting]\n")
+  })
+
+  test("a note from before the people keys gets them once, from its body; a hand-edited one is kept", () => {
+    const w = world([])
+    const dir = join(w.vault, "Records/Meetings/2026")
+    mkdirSync(dir, { recursive: true })
+    const legacy = (title: string, id: string) =>
+      `---\ntitle: "${title}"\ndate: 2026-12-01\nsource: macwhisper:${id}\nspeakers: partial\nsession: ${"AB".repeat(16)}\n---\n\n# ${title}\n\n` +
+      "**Ada** [00:00] Hallo.\n\n**Speaker 2** [00:03] Hi.\n\n**Ada** [00:06] Weiter.\n\n**Bea** [00:09] Hi.\n\n**Others** [00:12] Mm.\n"
+    const auto = join(dir, "2026-12-01 1000 Legacy.md")
+    const hand = join(dir, "2026-12-01 1100 Hand.md")
+    const bare = join(dir, "2026-12-01 1200 Bare.md")
+    writeFileSync(bare, ["---", 'title: "Bare"', "date: 2026-12-01", "source: macwhisper:77777777-7777-7777-7777-777777777777", "speakers: named", "---", "", "# Bare", "", "**Bea** [00:00] Hi.", "", "**Ada** [00:03] Ja.", "", "**Ada** [00:05] Gut.", ""].join("\n"))
+    writeFileSync(auto, legacy("Legacy", "55555555-5555-5555-5555-555555555555"))
+    writeFileSync(hand, legacy("Hand", "66666666-6666-6666-6666-666666666666"))
+    w.git("add", "-A")
+    w.git("commit", "-qm", "records: meetings export")
+    writeFileSync(hand, legacy("Hand", "66666666-6666-6666-6666-666666666666") + "\nEdited.\n")
+    w.git("commit", "-qam", "edit by hand")
+    const before = w.commits()
+    expect(w.run().rc).toBe(0)
+    expect(w.commits()).toBe(before + 1)
+    expect(readFileSync(auto, "utf8")).toContain(`session: ${"AB".repeat(16)}\npeople: ["Bea"]\nunknown_speakers: 1\ntags: [meeting]\n---\n\n# Legacy`)
+    expect(readFileSync(bare, "utf8")).toContain('people: ["Bea"]\nunknown_speakers: 0\ntags: [meeting]\n---')
+    expect(readFileSync(hand, "utf8")).not.toContain("people:")
+    expect(readFileSync(join(w.vault, "Records/Meetings/Meetings.md"), "utf8")).toContain("— 2026-12-01 — Bea\n")
+    expect(w.run().rc).toBe(0)
+    expect(w.commits()).toBe(before + 1)
   })
 
   test("a title is a legal file name", () => {

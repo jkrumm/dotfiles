@@ -23,6 +23,9 @@
 // library changed since, or MacWhisper holds a newer session for the meeting than the note's `session:` key. A note from
 // before that key existed counts as older, once: its replacement carries the key, so it is not tried again.
 //
+// A note's frontmatter names its `time`, `duration_min`, `app`, `people` (the named speakers, the owner left out),
+// `unknown_speakers` and `tags`. A note from before `people` existed gets it once, from its body's turns, in one commit.
+//
 // Test seams: MACWHISPER_SSH (it gets the SQL on stdin), MACWHISPER_AGW and MACWHISPER_FILES (macbook-file) replace the
 // programs, MACWHISPER_VAULT the vault, MACWHISPER_STATE the state directory (the bell, the last run, the audio folders),
 // MACWHISPER_BELL_SETTLE_MS the 60 s.
@@ -227,13 +230,49 @@ function unknownVoices(m: Meeting): string {
   return `Unknown voices: tell any agent which name a Speaker label is, e.g. ${label} in this meeting is <name>; the agent runs \`bun ~/SourceRoot/dotfiles/scripts/macwhisper-export.ts name ${m.id} "${label}" <name>\`.`
 }
 
+/** The people a meeting names: its speaker labels in order of first turn, the owner left out; `unknown` counts the Speaker N labels. */
+function attendees(labels: string[], owner: string | null): { people: string[]; unknown: number } {
+  const distinct = [...new Set(labels)]
+  return {
+    people: distinct.filter((l) => l !== owner && !UNNAMED.test(l)),
+    unknown: distinct.filter((l) => UNNAMED.test(l)).length,
+  }
+}
+
+/** A YAML flow list of quoted strings: `[]` or `["Ada", "Bea"]`. */
+const flowList = (items: string[]) => `[${items.map((i) => JSON.stringify(i)).join(", ")}]`
+
+/** A note's frontmatter: the text before its closing fence. */
+const frontmatterOf = (text: string) => text.slice(0, Math.max(0, text.indexOf("\n---", 4)))
+
+/** The people a note's frontmatter lists; none when the key is absent or not a list of strings. */
+function peopleOf(text: string): string[] {
+  const list = /^people: (\[.*\])$/m.exec(frontmatterOf(text))?.[1]
+  if (!list) return []
+  try {
+    const parsed: unknown = JSON.parse(list)
+    return Array.isArray(parsed) ? parsed.filter((p): p is string => typeof p === "string") : []
+  } catch {
+    // A hand-edited list that is not JSON names no one: the index must not stop the export.
+    return []
+  }
+}
+
 export function renderNote(m: Meeting): string {
   const when = local(m.date)
-  const facts = [`${when.day} ${when.time}`, m.app, ...(m.durationS ? [`${Math.max(1, Math.round(m.durationS / 60))} min`] : [])]
+  const minutes = m.durationS ? Math.max(1, Math.round(m.durationS / 60)) : null
+  const facts = [`${when.day} ${when.time}`, m.app, ...(minutes ? [`${minutes} min`] : [])]
+  const who = attendees(m.lines.flatMap((l) => (l.speaker ? [l.speaker] : [])), m.owner)
   return [
     "---",
     `title: ${JSON.stringify(m.title)}`,
     `date: ${when.day}`,
+    `time: ${JSON.stringify(when.time)}`,
+    ...(minutes ? [`duration_min: ${minutes}`] : []),
+    ...(m.app ? [`app: ${JSON.stringify(m.app)}`] : []),
+    `people: ${flowList(who.people)}`,
+    `unknown_speakers: ${who.unknown}`,
+    "tags: [meeting]",
     `source: macwhisper:${m.id}`,
     `speakers: ${m.speakers}`,
     `session: ${m.session}`,
@@ -271,12 +310,12 @@ function exported(vault: string): Set<string> {
 
 export function renderFolderNote(vault: string): string {
   const items = notes(vault)
-    .map((p) => p.slice(p.lastIndexOf("/") + 1, -3))
-    .sort()
+    .map((p) => ({ name: p.slice(p.lastIndexOf("/") + 1, -3), people: peopleOf(readFileSync(join(vault, p), "utf8")) }))
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
     .reverse()
-    .map((name) => {
+    .map(({ name, people }) => {
       const [, day, title] = /^(\d{4}-\d{2}-\d{2}) \d{4} (.*)$/.exec(name) ?? [, "", name]
-      return `- [[${name}|${title}]]${day ? ` — ${day}` : ""}`
+      return `- [[${name}|${title}]]${day ? ` — ${day}` : ""}${people.length ? ` — ${people.map(inert).join(", ")}` : ""}`
     })
   return ["---", "title: Meetings", "tags: [meeting]", "---", "", "# Meetings", "", "Recorded meetings, exported from MacWhisper.", "", ...items, ""].join("\n")
 }
@@ -458,7 +497,7 @@ function noteIndex(vault: string): Map<string, NoteInfo> {
   const index = new Map<string, NoteInfo>()
   for (const path of notes(vault)) {
     const text = readFileSync(join(vault, path), "utf8")
-    const front = text.slice(0, Math.max(0, text.indexOf("\n---", 4)))
+    const front = frontmatterOf(text)
     const id = /^source: macwhisper:([0-9a-f-]{36})$/m.exec(front)?.[1]
     if (!id) continue
     index.set(id, {
@@ -475,6 +514,47 @@ function onlyExports(vault: string, path: string): boolean {
   const log = run(["git", "-C", vault, "log", "--no-color", "--format=%s", "--", path], 60_000)
   if (log.rc !== 0) throw new Error(`git log failed in ${vault}: ${log.out}`)
   return log.stdout.split("\n").filter(Boolean).every((s) => s === COMMIT_MESSAGE)
+}
+
+/** A note the export wrote before the people keys: it has a `source:` line and no `people:`. */
+const predates = (front: string) => /^source: macwhisper:/m.test(front) && !/^people: /m.test(front)
+
+/** The people a note's body names, from its `**Name** [` turns: the label with the most turns is the owner, as the export picks it. */
+function withPeople(text: string): string {
+  const turns = [...text.matchAll(/^\*\*(.+?)\*\* \[/gm)]
+    .flatMap((t) => (t[1] ? [t[1]] : []))
+    .filter((l) => l !== "Others" && l !== "Unknown")
+  const counts = new Map<string, number>()
+  for (const l of turns) counts.set(l, (counts.get(l) ?? 0) + 1)
+  const owner = [...counts].filter(([l]) => !UNNAMED.test(l)).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null
+  const who = attendees(turns, owner)
+  const end = text.indexOf("\n---", 4)
+  return `${text.slice(0, end)}\npeople: ${flowList(who.people)}\nunknown_speakers: ${who.unknown}\ntags: [meeting]${text.slice(end)}`
+}
+
+/** Once per note: the notes from before the people keys get them in one commit; a hand-edited one is kept and logged. */
+function backfill(vault: string): void {
+  const rewrites = notes(vault).flatMap((path) => {
+    const text = readFileSync(join(vault, path), "utf8")
+    if (!predates(frontmatterOf(text))) return []
+    if (!onlyExports(vault, path)) {
+      console.log(`kept ${path}: edited by hand`)
+      return []
+    }
+    return [{ path, before: text, after: withPeople(text) }]
+  })
+  if (!rewrites.length) return
+  const folderNote = join(vault, FOLDER_NOTE)
+  const before = existsSync(folderNote) ? readFileSync(folderNote, "utf8") : null
+  for (const r of rewrites) writeFileSync(join(vault, r.path), r.after)
+  writeFileSync(folderNote, renderFolderNote(vault))
+  const commit = run([agw(), "vault", "write", ...rewrites.map((r) => r.path), FOLDER_NOTE, "--from-disk", "--message", COMMIT_MESSAGE, "--vault", vault, "--commit"], 400_000)
+  if (commit.rc === 0) return console.log(`backfilled people in ${rewrites.length} notes`)
+  for (const r of rewrites) writeFileSync(join(vault, r.path), r.before)
+  if (before === null) rmSync(folderNote, { force: true })
+  else writeFileSync(folderNote, before)
+  if (!commit.out.includes("VAULT_CAP_REACHED")) throw new Error(`agw vault write failed (rc ${commit.rc}), nothing kept: ${commit.out}`)
+  console.log(`deferred: vault cap reached, ${rewrites.length} notes wait for the backfill`)
 }
 
 const agw = () => process.env.MACWHISPER_AGW ?? "agw"
@@ -615,6 +695,7 @@ function main(only?: string): void {
     writeFileSync(join(base, "lastrun"), `${new Date(now).toISOString()}\n`)
   }
   purge(noteIndex(vault), now)
+  if (!only) backfill(vault)
   let listed = listMeetings()
   const done = exported(vault)
   // The bell can come seconds after a meeting's last edit: the run it started waits out the rest of the 60 s, not the poll.
