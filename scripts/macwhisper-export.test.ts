@@ -17,6 +17,7 @@ interface Spec {
   n: string
   date: string
   aiTitle?: string | null
+  summary?: string | null
   done?: number
   created?: string
   updated?: string | null
@@ -47,13 +48,14 @@ function fixtureDb(path: string, specs: Spec[], drop?: [string, string]): void {
   for (const s of specs) {
     const session = `${s.n}f`.repeat(16)
     db.run("INSERT INTO recordedmeeting VALUES (unhex(?), ?, NULL, NULL, 'Teams', 125, NULL)", [s.n.repeat(32), s.date])
-    db.run("INSERT INTO session VALUES (unhex(?), unhex(?), ?, ?, ?, NULL, ?, NULL, ?, NULL, 0, 0, 0, ?)", [
+    db.run("INSERT INTO session VALUES (unhex(?), unhex(?), ?, ?, ?, NULL, ?, ?, ?, NULL, 0, 0, 0, ?)", [
       session,
       s.n.repeat(32),
       s.created ?? s.date,
       s.updated ?? null,
       s.retranscribed ?? null,
       s.aiTitle ?? null,
+      s.summary ?? null,
       s.silent ? "" : "full",
       s.done ?? 1,
     ])
@@ -69,11 +71,20 @@ const BEA = { speaker: "Bea", start: 3.5, end: 5, text: "Hi." }
 const ADA_AGAIN = { speaker: "Ada", start: 6, end: 7, text: "Weiter." }
 const UNKNOWN = { speaker: "Speaker 2", start: 3.5, end: 5, text: "Hi." }
 /** What `agw audio meeting --format json` prints. */
-const flowJson = (turns: object[]) =>
-  JSON.stringify({ runId: "r1", workflowId: "audio.meeting", status: "done", output: { turns, speakers: [], chunks: [], appTrack: { path: "x", segments: [] }, costUsd: 0 } })
+const flowJson = (turns: object[], record?: object) =>
+  JSON.stringify({ runId: "r1", workflowId: "audio.meeting", status: "done", output: { turns, speakers: [], chunks: [], appTrack: { path: "x", segments: [] }, costUsd: 0, ...(record ? { record } : {}) } })
 const LIBRARY_1 = JSON.stringify({ status: "done", output: { people: [{ name: "Cleo", clips: 1, matches: 0, lastMatch: null }] } })
 const LIBRARY_2 = JSON.stringify({ status: "done", output: { people: [{ name: "Cleo", clips: 1, matches: 0, lastMatch: null }, { name: "Bea", clips: 1, matches: 0, lastMatch: null }] } })
 const MEETING_4 = "44444444-4444-4444-4444-444444444444"
+const RECORD = {
+  summary: "Daily sync on the export.",
+  decisions: ["Ship the record [[x]] first."],
+  actions: [
+    { text: "Write the tests", owner: "Ada" },
+    { text: "Review the diff", owner: null },
+  ],
+}
+const SUMMARIZED: Spec[] = [{ n: "1", date: "2026-11-30 09:45:12.179", aiTitle: "Meeting – Daily: A/B", done: 1, summary: "MacWhisper's own summary." }]
 
 /** A vault, a fixture database, and stubs for ssh (which runs sqlite3 on the fixture), agw and macbook-file. */
 function world(specs: Spec[] = OLD, drop?: [string, string]) {
@@ -178,6 +189,26 @@ describe("macwhisper-export", () => {
     expect(w.run().out).toContain("nothing new: 2 meetings, all exported")
     expect(w.sshCalls() - before).toBe(1)
     expect(w.commits()).toBe(2)
+  })
+
+  test("a model record renders Summary, Decisions and Actions and marks the note record: model", () => {
+    const w = world()
+    w.put("flow.json", flowJson([ADA, BEA, ADA_AGAIN], RECORD))
+    expect(w.run().rc).toBe(0)
+    const note = w.note(0)
+    expect(note).toContain("\ntags: [meeting]\nrecord: model\nsource: macwhisper:11111111-1111-1111-1111-111111111111\n")
+    expect(note).toContain(
+      "## Summary\n\nDaily sync on the export.\n\n## Decisions\n\n- Ship the record [ [x]] first.\n\n## Actions\n\n- [ ] Write the tests (Ada)\n- [ ] Review the diff\n\n## Transcript",
+    )
+  })
+
+  test("no model record: MacWhisper's summary stays and the note carries no record key", () => {
+    const w = world(SUMMARIZED)
+    expect(w.run().rc).toBe(0)
+    const note = w.note(0)
+    expect(note).toContain("## Summary\n\nMacWhisper's own summary.\n\n## Transcript")
+    expect(note).not.toContain("record:")
+    expect(note).not.toContain("## Decisions")
   })
 
   test("a note deleted from the vault does not come back", () => {

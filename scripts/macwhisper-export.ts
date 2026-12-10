@@ -25,6 +25,8 @@
 //
 // A note's frontmatter names its `time`, `duration_min`, `app`, `people` (the named speakers, the owner left out),
 // `unknown_speakers` and `tags`. A note from before `people` existed gets it once, from its body's turns, in one commit.
+// A note whose speaker flow returned a record (`record: model`) carries that record's Summary, Decisions and Actions
+// in place of MacWhisper's summary.
 //
 // For a reader that joins notes to calendar events by time it also names `start` (the UTC instant), `durationMin` and
 // `unnamed` (the Speaker labels). An untouched note without `start` gets those three lines after `date:`, nothing else
@@ -90,6 +92,18 @@ export interface Line {
   text: string
 }
 
+export interface ModelAction {
+  text: string
+  owner: string | null
+}
+
+/** The speaker flow's record of a meeting: a summary, its decisions and its actions. */
+export interface ModelRecord {
+  summary: string
+  decisions: string[]
+  actions: ModelAction[]
+}
+
 export interface Meeting {
   id: string
   /** UTC, as MacWhisper stores it: `2026-11-30 09:45:12.179`. */
@@ -112,6 +126,8 @@ export interface Meeting {
   speakers: Speakers
   /** The labels the flow left unnamed, in order of appearance. */
   unnamed: string[]
+  /** The flow's record of the meeting; null when the flow gave none. */
+  record: ModelRecord | null
 }
 
 interface MediaRow {
@@ -278,6 +294,57 @@ function timingKeys(date: string, durationS: number | null, unnamed: string[]): 
   ]
 }
 
+/** One line of record text: a bullet cannot hold a break, and a wikilink would be dead in the vault. */
+const oneLine = (text: string) => inert(text.replace(/\s+/g, " ").trim())
+
+/** One bullet per item; "- none stated" for an empty list. */
+const bullets = (items: string[]) => (items.length ? items.map((i) => `- ${i}`) : ["- none stated"])
+
+/** The record's Summary, Decisions and Actions; without a record, MacWhisper's summary as it was. */
+function summaryBlock(m: Meeting): string[] {
+  if (!m.record) return m.summary ? ["## Summary", "", inert(m.summary), ""] : []
+  const r = m.record
+  return [
+    "## Summary",
+    "",
+    inert(r.summary) || "none stated",
+    "",
+    "## Decisions",
+    "",
+    ...bullets(r.decisions.map(oneLine)),
+    "",
+    "## Actions",
+    "",
+    ...bullets(r.actions.map((a) => `[ ] ${oneLine(a.text)}${a.owner ? ` (${oneLine(a.owner)})` : ""}`)),
+    "",
+  ]
+}
+
+const isAction = (a: ModelAction | null): a is ModelAction => a !== null
+
+function actionOf(value: unknown): ModelAction | null {
+  if (typeof value !== "object" || value === null) return null
+  const { text, owner } = value as { text?: unknown; owner?: unknown }
+  if (typeof text !== "string" || (owner !== undefined && owner !== null && typeof owner !== "string")) return null
+  return { text: text.trim(), owner: typeof owner === "string" && owner.trim() ? owner.trim() : null }
+}
+
+/** The flow's record when it has a string summary and lists of strings and actions; anything else is no record. */
+function recordOf(value: unknown): ModelRecord | null {
+  if (typeof value !== "object" || value === null) return null
+  const { summary, decisions, actions } = value as { summary?: unknown; decisions?: unknown; actions?: unknown }
+  if (typeof summary !== "string" || !Array.isArray(decisions) || !Array.isArray(actions)) return null
+  const texts: unknown[] = decisions
+  if (!texts.every((d): d is string => typeof d === "string")) return null
+  const owned = actions.map(actionOf)
+  if (!owned.every(isAction)) return null
+  return {
+    summary: summary.trim(),
+    decisions: texts.map((d) => String(d).trim()).filter(Boolean),
+    actions: owned,
+  }
+}
+
 export function renderNote(m: Meeting): string {
   const when = local(m.date)
   const minutes = minutesOf(m.durationS)
@@ -294,6 +361,7 @@ export function renderNote(m: Meeting): string {
     `people: ${flowList(who.people)}`,
     `unknown_speakers: ${who.unknown}`,
     "tags: [meeting]",
+    ...(m.record ? ["record: model"] : []),
     `source: macwhisper:${m.id}`,
     `speakers: ${m.speakers}`,
     `session: ${m.session}`,
@@ -303,7 +371,7 @@ export function renderNote(m: Meeting): string {
     "",
     facts.join(" · "),
     "",
-    ...(m.summary ? ["## Summary", "", inert(m.summary), ""] : []),
+    ...summaryBlock(m),
     "## Transcript",
     "",
     transcript(m),
@@ -519,6 +587,7 @@ function transcripts(due: Listed[]): Meeting[] {
       appFile: media.get(m.id.replaceAll("-", ""))?.app ?? null,
       speakers: "pending",
       unnamed: [],
+      record: null,
     }
     return meeting.fullText || meeting.lines.length ? [meeting] : []
   })
@@ -665,7 +734,7 @@ function fetchMedia(remote: string, dir: string): "ok" | "unreachable" | "missin
   return "ok"
 }
 
-type Flow = { kind: "ok"; turns: Line[]; unnamed: string[] } | { kind: "failed" } | { kind: "waiting" }
+type Flow = { kind: "ok"; turns: Line[]; unnamed: string[]; record: ModelRecord | null } | { kind: "failed" } | { kind: "waiting" }
 
 /** The speaker flow for one meeting. A run still going is "waiting": the same idempotency key picks it up next time. */
 function runFlow(m: Meeting, voices: string): Flow {
@@ -700,7 +769,7 @@ function runFlow(m: Meeting, voices: string): Flow {
       return { kind: "failed" }
     }
     try {
-      const parsed = JSON.parse(flow.stdout) as { status?: string; output?: { turns?: { speaker: string; start: number; text: string }[] } }
+      const parsed = JSON.parse(flow.stdout) as { status?: string; output?: { turns?: { speaker: string; start: number; text: string }[]; record?: unknown } }
       const turns = (parsed.output?.turns ?? [])
         .filter((t) => t.text.trim())
         .map((t) => ({ speaker: t.speaker, startMs: Math.round(t.start * 1000), text: t.text }))
@@ -708,7 +777,12 @@ function runFlow(m: Meeting, voices: string): Flow {
       if (parsed.status !== "done" || !turns.length) throw new Error(`status ${parsed.status}, ${turns.length} turns`)
       writeFileSync(join(dir, "meeting.json"), flow.stdout)
       chmodSync(join(dir, "meeting.json"), 0o600)
-      return { kind: "ok", turns, unnamed: [...new Set(turns.map((t) => t.speaker).filter((s) => UNNAMED.test(s)))] }
+      return {
+        kind: "ok",
+        turns,
+        unnamed: [...new Set(turns.map((t) => t.speaker).filter((s) => UNNAMED.test(s)))],
+        record: recordOf(parsed.output?.record),
+      }
     } catch (error) {
       console.log(`speaker flow answered nothing usable: ${error instanceof Error ? error.message : String(error)}`)
       return { kind: "failed" }
@@ -814,6 +888,7 @@ function main(only?: string): void {
       if (flow.kind === "ok") {
         m.lines = flow.turns
         m.unnamed = flow.unnamed
+        m.record = flow.record
         m.speakers = flow.unnamed.length ? "partial" : "named"
       }
     }
