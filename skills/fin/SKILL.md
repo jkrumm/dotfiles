@@ -7,7 +7,7 @@ description: "Finance and tax data through `argo finance`: documents, transactio
 
 The finance service on the mini holds the accounts, bookings, documents, tax records and depot; `argo finance` is the way in (on the MacBook: `ssh mini 'argo finance <operation>'`, file paths then on the mini). The service does the deterministic work (PDF text, OCR, hashing, backups); you do judgment. The operations, live:
 
-!`argo finance --help 2>/dev/null | awk '/^  [a-z]/{printf "%s ", $1; n++} END{if (!n) print "argo is not on this machine"}'`
+!`argo finance --help 2>/dev/null | awk '/^  [a-z]/{printf "%s ", $1; n++} END{if (!n) print "argo is not on this machine: on the MacBook run ssh mini argo finance --help"}'`
 
 Read `argo finance <operation> --help` before a flag or a body (`--body '<json>'`). Answers are JSON. A write needs a write-scoped token and changes real data.
 

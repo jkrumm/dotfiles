@@ -351,7 +351,8 @@ describe("injected commands", () => {
     expect(installed.stdout.toString()).toContain("digest  GET /digest")
     expect(installed.stderr.toString()).toBe("")
     const missing = invoke("/usr/bin:/bin")
-    expect(missing.stdout.toString().trim()).toBe("argo is not on this machine")
+    // the line points at the mini: a MacBook session must not read it as "mail is unavailable"
+    expect(missing.stdout.toString().trim()).toBe("argo is not on this machine: on the MacBook run ssh mini argo mail --help")
     expect(missing.stderr.toString()).toBe("")
     // the fake knows two operations, so only the injection is judged here; the repo's own run checks the quotes
     const r = await scan({ "skills/mail/SKILL.md": text }, bin(["argo"]))

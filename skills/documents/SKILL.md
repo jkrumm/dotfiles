@@ -12,7 +12,7 @@ Two CLIs: `paper` drives the hardware (scan, print), `argo docs` reads and decid
 
 Filed documents and the inbox, live (`argo docs <name> --help` has the flags):
 
-!`argo docs --help 2>/dev/null || echo "argo is not on this machine"`
+!`argo docs --help 2>/dev/null || echo "argo is not on this machine: on the MacBook run ssh mini argo docs --help"`
 
 ## Who owns which step
 
