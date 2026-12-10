@@ -7,7 +7,7 @@
        that has a due meeting. A run with nothing due is one ssh call, plus a voice-library
        check while a note with unnamed voices still has its audio. A MacBook that does not answer is one "skipped" line,
        exit 0: the next run takes the backlog. MacWhisper's webhook rings it early through mini-apps (`launchctl kickstart`). A due
-       meeting also goes through the speaker flow (at most 3 per run, each up to about 22 minutes with its audio fetches), so the job's own timeout is a hang guard. -->
+       meeting also goes through the speaker flow (at most 3 per run, each about 2 minutes plus its audio fetches; a flow still going is picked up by the next run), so the job's own timeout is a hang guard. -->
   <key>ProgramArguments</key>
   <array>
     <string>__HOME__/.local/bin/jobrun</string>

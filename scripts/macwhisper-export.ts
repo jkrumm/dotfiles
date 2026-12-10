@@ -57,7 +57,8 @@ const MEDIA_FILE = /^\w[\w .()-]*(\/\w[\w .()-]*)*$/
 const UNNAMED = /^Speaker \d+$/
 /** Speaker flows per run: each is paid and takes minutes. A longer backlog goes to the next run. */
 const MAX_FLOWS = 3
-const FLOW_WAIT_S = 600
+/** agw's own wait budget: a run stays near 2 min per flow, inside the grader's window (3 x the 10 min cadence). A flow still going is picked up by the next run (same idempotency key). */
+const FLOW_WAIT_S = 120
 /** How long the app track and the flow's JSON stay after the export. */
 const KEEP_MS = 14 * 24 * 3_600_000
 const USAGE = "usage: bun scripts/macwhisper-export.ts name <meeting-id> <label> <name>"
