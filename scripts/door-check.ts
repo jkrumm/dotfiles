@@ -5,7 +5,7 @@
 //   door-check.ts --only <domain>            run one door
 //   door-check.ts --list                     print the rows without running anything
 //
-// A status command's stdout is discarded unread (fin summary prints personal figures): a line carries the exit code and
+// A status command's stdout is discarded unread (argo finance summary prints personal figures): a line carries the exit code and
 // at most 200 characters of stderr. The daily run is the jobrun job com.jkrumm.door-check, so jobs-grade turns a red
 // door into an Issue on dotfiles.
 //
@@ -35,7 +35,7 @@ function parseDoors(text: string): Door[] {
 interface Result { door: Door; code: number | string; ms: number; stderr: string }
 
 function probe(door: Door, timeoutMs: number): Promise<Result> {
-  // ~/.local/bin first: otherwise the word `mail` is Apple's /usr/bin/mail.
+  // ~/.local/bin first: argo and paper live there.
   const PATH = `${process.env.HOME}/.local/bin:${process.env.PATH ?? "/usr/bin:/bin"}`
   const started = Date.now()
   return new Promise((done) => {

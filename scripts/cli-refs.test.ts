@@ -36,7 +36,11 @@ esac`,
 esac`,
   "agent-note": `echo 'usage: agent-note <machine>:<terminal> [--check] [--dry-run] [--pages <range>]'`,
   jobrun: `echo 'jobrun: broken'; exit 3`,
-  mail: `echo '  digest   weekly digest'; echo '  search   find mail'; echo '  read     one message'; echo '  thread   one thread'; echo '  attachment   download one'; echo '  export   hand a PDF over'`,
+  argo: `case "$*" in
+  "mail --help") echo 'Usage: argo mail <operation> --help'; echo; echo "Every account's mail."; echo; echo '  digest  GET /digest'; echo '  read    GET /messages/{id}' ;;
+  "mail read --help") echo 'Usage: argo mail read [flags]'; echo 'GET /messages/{id}'; echo; echo 'Flags:'; echo '  --id <number>  required' ;;
+  *--help*) echo 'Usage: argo <tag> <operation> [--flag value]'; echo; echo 'Tags (argo <tag> --help):'; echo '  mail     38 · mail'; echo '  finance  134 · money' ;;
+esac`,
   "playwright-cli": `echo 'playwright-cli <command> [args] [options]'; echo
 echo '  attach [name]               attach to a running browser'
 echo '  goto <url>                  navigate'
@@ -175,6 +179,13 @@ describe("findings", () => {
     expect(bad.err).toContain("docs/a.md:3: no such flag: hc run --nope")
   })
 
+  test("a group whose help is a route table (argo <tag> --help) resolves its operations and their flags", async () => {
+    const r = await scan({ "docs/a.md": "`argo mail read --id 42` and `argo mail digest|read`\n`argo mail read --nope`\n`argo mail frobnicate`\n" })
+    expect(r.err).toContain("docs/a.md:2: no such flag: argo mail read --nope")
+    expect(r.err).toContain("docs/a.md:3: no such command: argo mail frobnicate")
+    expect(r.err.split("\n").filter((l) => l.startsWith("docs/"))).toHaveLength(2)
+  })
+
   test("a verb in noHelp is never asked: its flags come from the top help", async () => {
     const r = await scan({ "docs/a.md": "`factory hook SessionStart`\n" })
     expect(r.err).toBe("")
@@ -299,7 +310,7 @@ describe("rule rows", () => {
     const ok = await scan({ "rules/clis.md": ruleFile() }, bin(["agw"]))
     expect(ok.code).toBe(0)
     expect(ok.err).toContain("cli-refs: factory: not installed, its list command was not run")
-    expect(ok.err).toContain("cli-refs: mail: not installed, its list command was not run")
+    expect(ok.err).toContain("cli-refs: argo: not installed, its list command was not run")
   })
 
   test("one row may hold two CLIs and two list commands", () => {
@@ -332,18 +343,19 @@ describe("injected commands", () => {
     expect(r.out).toContain("2 injected commands")
   })
 
-  test("mail's actual injection prints core help or a clean fallback, never system mail", async () => {
+  test("the mail skill's injection prints the operations or a clean fallback", async () => {
     const text = readFileSync(join(import.meta.dir, "../skills/mail/SKILL.md"), "utf8")
     const command = injections("skills/mail/SKILL.md", text)[0]!.command
     const invoke = (PATH: string) => Bun.spawnSync(["/bin/bash", "-c", command], { env: { PATH }, stdout: "pipe", stderr: "pipe" })
-    const installed = invoke(bin(["mail"]))
-    expect(installed.stdout.toString()).toContain("digest   weekly digest")
+    const installed = invoke(bin(["argo"]))
+    expect(installed.stdout.toString()).toContain("digest  GET /digest")
     expect(installed.stderr.toString()).toBe("")
     const missing = invoke("/usr/bin:/bin")
-    expect(missing.stdout.toString().trim()).toBe("mail is not on this machine")
+    expect(missing.stdout.toString().trim()).toBe("argo is not on this machine")
     expect(missing.stderr.toString()).toBe("")
-    const r = await scan({ "skills/mail/SKILL.md": text }, bin(["mail"]))
-    expect(r.code).toBe(0)
+    // the fake knows two operations, so only the injection is judged here; the repo's own run checks the quotes
+    const r = await scan({ "skills/mail/SKILL.md": text }, bin(["argo"]))
+    expect(r.err).not.toContain("injected command")
     const absent = await scan({ "skills/mail/SKILL.md": text }, bin(["agw"]))
     expect(absent.code).toBe(0)
   })

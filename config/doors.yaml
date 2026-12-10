@@ -4,13 +4,14 @@
 # This repo is public: door names and local .test doors only, never a real hostname.
 doors:
   - { domain: vault, owner: brain, cli: agw vault, status: "cd ~/SourceRoot/brain && node .scripts/vault-lint.mjs" }
-  - { domain: documents, owner: paper, cli: paper, status: "paper doctor" }
+  # One filed record through argo proves the reads, paper doctor the scanner and printer.
+  - { domain: documents, owner: argo, cli: argo, status: "argo docs find --limit 1 && paper doctor" }
   # One listing of a named bucket: proves gateway, key and grant. storage-status exits 0 on any warning, so it cannot turn red.
   - { domain: files, owner: dotfiles, cli: hl, status: "hl lsd homelab:ssd" }
-  # fin summary answers from the finance vault.
-  - { domain: finance, owner: finances, cli: fin, status: "fin summary --json" }
-  - { domain: mail, owner: email-gateway, cli: mail, status: "mail accounts" }
-  - { domain: calendar, owner: email-gateway, cli: mail, status: "mail calendar list --limit 1" }
+  # argo finance summary answers from the finance service.
+  - { domain: finance, owner: argo, cli: argo, status: "argo finance summary" }
+  - { domain: mail, owner: argo, cli: argo, status: "argo mail accounts" }
+  - { domain: calendar, owner: argo, cli: argo, status: "argo mail calendars" }
   # /api/health is Argo's one route without a bearer. No TickTick-specific probe exists, so tasks shares it.
   - { domain: tasks, owner: argo, cli: argo, status: "curl -sSf https://argo-live.test/api/health" }
   - { domain: argo, owner: argo, cli: argo, status: "curl -sSf https://argo-live.test/api/health" }

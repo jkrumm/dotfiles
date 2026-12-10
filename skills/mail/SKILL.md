@@ -5,14 +5,14 @@ description: 'Read email through the mail core on the mini (5 accounts, about 55
 
 # Mail
 
-The mail core runs on the mini and the `mail` CLI is on PATH there. Mail is available: never conclude otherwise without running it. A question about what needs the owner starts with `mail digest`; then `mail thread`, `mail read` or `mail search` for the detail. The verbs, live:
+The mail core runs on the mini and `argo mail` reads it there; on the MacBook run `ssh mini 'argo mail <name>'`. Mail is available: never conclude otherwise without running it. A question about what needs the owner starts with `argo mail digest`; then `argo mail thread --id <id>`, `argo mail read --id <id> --text` or `argo mail search --q <words>` for the detail. The operations, live:
 
-!`test "$(command -v mail)" != /usr/bin/mail && test "$(command -v mail)" != /bin/mail && mail --help 2>/dev/null || echo "mail is not on this machine"`
+!`argo mail --help 2>/dev/null || echo "argo is not on this machine"`
 
-Call it as `~/.local/bin/mail`: in an agent shell `/usr/bin` comes first on PATH, so a bare `mail` is the system program. Read `mail <verb> --help` before a flag. The CLI resolves its own key from `~/.mail-core/cli.env.tpl` through `secrets-run`; a call needs no wrapper. `/usr/bin/mail` is the system program, not this one.
+Read `argo mail <name> --help` before a flag or a body. argo resolves its own key through `secrets-run`; a call needs no wrapper.
 
-- **Reads are the default:** search, read, thread, topic, attachments, accounts, cleanup, digest, triage status, draft and calendar lists.
-- **Writes:** the CLI's key is the `writer` write key: drafts (create, update, discard; `--reply-to <id>` threads a reply), labels (always under `gw/`), flags, calendar events, triage backfill. A key changes only the drafts it created; a 403 is a real refusal, report it.
-- **Never send mail.** A calendar change can notify attendees: use `--send-updates none` unless asked.
-- `mail export` and `mail attachment` write files, so run them only when asked.
-- "cannot reach the mail core" means the core's host or port failed to answer, not that mail is gone.
+- **Reads are the default:** search, read, thread, topics, attachments and their text, accounts, cleanup reports, digest, triage, draft and calendar lists.
+- **Writes:** the CLI's key is the `writer` write key: drafts (create, update, discard; `argo mail draft-create --replyTo <id>` threads a reply), labels (always under `gw/`), flags, calendar events, triage backfill. A key changes only the drafts it created; a 403 is a real refusal, report it.
+- **Never send mail.** A calendar change can notify attendees: put `"sendUpdates": "none"` in the body unless asked.
+- `argo mail export` and `argo mail attachment` write files, so run them only when asked.
+- A refused or timed-out connection means the core's port failed to answer, not that mail is gone.

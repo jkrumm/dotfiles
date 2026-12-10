@@ -60,8 +60,7 @@ export const CLIS: Record<string, Spec> = {
   "agent-note": { verbs: false, deep: false }, // <machine>:<terminal> is its first word, not a verb
   "macbook-file": { verbs: true, deep: true },
   paper: { verbs: true, deep: true },
-  mail: { verbs: true, deep: true },
-  fin: { verbs: true, deep: false },
+  argo: { verbs: true, deep: true }, // `<tag> <operation>`: `argo <tag> --help` lists the operations
   hl: { verbs: true, deep: false, passthrough: true },
   home: { verbs: true, deep: false, passthrough: true },
 }
@@ -300,6 +299,8 @@ export function subCommands(help: string, group = ""): Set<string> {
     const word = line.slice(group.length + 1).split(/\s+/, 1)[0]!
     if (WORD.test(word)) subs.add(word)
   }
+  // a group's help that is a route table, `<verb>  GET /path` (argo <tag> --help)
+  for (const m of help.matchAll(/^ {2}([a-z][a-z0-9_-]*) +(?:GET|POST|PUT|PATCH|DELETE) \//gm)) subs.add(m[1]!)
   let inside = false
   for (const raw of help.split("\n")) {
     if (/^\s*(sub)?commands:\s*$/i.test(raw)) {

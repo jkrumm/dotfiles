@@ -1,76 +1,62 @@
 ---
 name: fin
-description: "Finance and tax vault through the fin CLI: documents, transactions, tax sheets, investments and market data. Use for money, Steuererklärung, ELSTER, Finanzamt, accounts, Depot, receipts, Belege, donations and business costs (EÜR), or filing documents into the vault or HomeLab share."
+description: "Finance and tax data through `argo finance`: documents, transactions, tax sheets, investments and market data. Use for money, Steuererklärung, ELSTER, Finanzamt, accounts, Depot, receipts, Belege, donations and business costs (EÜR), or filing documents into the vault or HomeLab share."
 ---
 
 # fin — the finance vault
 
-One SQLCipher-encrypted file, reached through `fin`. The CLI does deterministic work (PDF text, OCR, hashing and backups); you do judgment. Run `fin --help` for the complete command and flag list.
+The finance service on the mini holds the accounts, bookings, documents, tax records and depot; `argo finance` is the way in (on the MacBook: `ssh mini 'argo finance <operation>'`, file paths then on the mini). The service does the deterministic work (PDF text, OCR, hashing, backups); you do judgment. The operations, live:
 
-## Unlock
+!`argo finance --help 2>/dev/null | awk '/^  [a-z]/{printf "%s ", $1; n++} END{if (!n) print "argo is not on this machine"}'`
 
-There is no unlock step and no idle lock: `fin serve` on the mini opens the vault at start and keeps it open. The MacBook forwards to it, and agents on the mini reach it through `fin serve`. Batch questions into one `fin sql` call. The only 1Password prompts are `fin sync ing`, `fin ing read` and credentials import, which run from the MacBook. A "vault is locked" error means the key read at start failed: read `~/Library/Logs/finances.out.log` and restart `com.jkrumm.finances`. `fin doc add` paths must exist on the mini.
-
-Only the MacBook runs `fin sync ing`, `fin ing read`, credentials import, init, restore and document retrieval. The mini service syncs ING. Remote mode on the MacBook uses the mini's vault over SSH; file paths remain local and are copied.
-
-## Commands
-
-| Command | Use |
-|-|-|
-| `fin status --json` | Health, counts and latest bookings |
-| `fin doc add <file> --kind <k> --year N --issuer <i>` | Store a document, deduplicating by hash and extracting text |
-| `fin doc list --year N --json` | Find vault documents |
-| `fin doc text <id>` | Read extracted text; for a filed scan or mail document use `paper docs text <id>` |
-| `fin doc get <id> --out <path>` | Write decrypted document bytes to an explicit path |
-| `fin doc reextract --missing` | Re-run missing text extraction or OCR |
-| `fin doc set <id> --kind <k>` | Correct document metadata |
-| `fin account list --json` | List accounts |
-| `fin sql "<select>" --json` | Run one read-only SQL statement |
-| `fin sync ing --dry-run` | Preview live bank sync; normal sync reconciles balances and depot holdings |
-| `fin ing read` | MacBook: sync, then read securities documents, orders and plans; requires an ING app approval |
-| `fin credentials list --json` | Credential names and update dates, never values |
-| `fin import ing`, `fin import wertpapier`, `fin import bison`, `fin import paypal` | Import bank statements, securities executions, crypto reports or PayPal transactions; reconcile and avoid duplicates |
-| `fin tx list --json`, `fin tx counterparties --json`, `fin tx rule list --json` | Transactions, counterparties and tagging rules |
-| `fin tax euer --year N --json` | Recompute EÜR with entries, sums, assets and unlinked bookings |
-| `fin tax item add`, `fin tax asset add`, `fin tax skip add` | Tax entries, asset register and candidates deliberately left out; each also supports listing |
-| `fin tax days list --year N`, `fin tax profile set` | Day budget and tax form fields; profiles can also be listed |
-| `fin tax sheet --year N` | Render the tax sheet and differences from the last recorded sheet; `--record` stores it in the vault |
-| `fin tax check --year N --json` | Check evidence, bookings, days, profile and recorded sheet; exits 1 on differences |
-| `fin depot trades --json`, `fin depot positions --json`, `fin depot performance --json`, `fin depot check --json` | Trades, holdings, performance and reconciliation |
-| `fin depot order add` | Orders recorded by hand or read from the bank; supports listing |
-| `fin market watch add`, `fin market sync`, `fin market status --json` | Public price watchlist, sync and coverage; no vault key needed |
-| `fin market sql "<select>" --json` | Read-only DuckDB queries over market data |
-| `fin etf facts <ISIN>`, `fin etf holdings <ISIN>`, `fin etf overlap <ISIN> <ISIN>`, `fin etf lookthrough` | ETF facts, holdings, overlap and depot lookthrough; only lookthrough needs the vault |
-| `fin backup`, `fin backup list`, `fin restore <file>` | Encrypted snapshots; end every batch of writes with an explicit backup |
-
-Document kinds include `finanzamt-schreiben`, `steuerbescheid`, `lohnsteuerbescheinigung`, `gehaltsabrechnung`, `kontoauszug`, `depot`, `rechnung`, `spende`, `gewerbeanmeldung`, `vollmacht`, `finanzierung`, `vertrag` and `other`. Reuse a fitting kind; add a new one only when none fits, and say so.
+Read `argo finance <operation> --help` before a flag or a body (`--body '<json>'`). Answers are JSON. A write needs a write-scoped token and changes real data.
 
 ## Recipes
 
 ```sh
-# Documents for a tax year
-fin doc list --year 2025 --json
+# Health, counts, latest bookings; then balances, categories and depot value
+argo finance status
+argo finance summary
 
-# Full-text search across documents
-fin sql "SELECT substr(id,1,12) id, filename, kind FROM documents WHERE text LIKE '%Zuwendungsbestätigung%'" --json
+# Documents for a tax year, one document's text, its bytes
+argo finance doc-list --year 2025
+argo finance doc-text --id <id>
+argo finance doc-get --id <id> --out "$(mktemp -d)/document.pdf"
 
-# Outgoing payments by counterparty
-fin sql "SELECT counterparty, count(*) n, sum(amount_cents)/100.0 eur FROM transactions WHERE booked_on LIKE '2025-%' AND amount_cents < 0 GROUP BY counterparty ORDER BY eur" --json
+# Bookings: filtered list, counterparties
+argo finance tx-list --since 2025-01-01 --until 2025-12-31 --search <words>
+argo finance tx-counterparties
+
+# One read-only SQL statement
+argo finance sql --body '{"query": "SELECT substr(id,1,12) id, filename, kind FROM documents WHERE text LIKE \u0027%Zuwendungsbestätigung%\u0027"}'
+
+# Tax: EÜR, what differs before filing, the sheet as Markdown
+argo finance tax-euer --year 2025
+argo finance tax-check --year 2025
+argo finance tax-sheet --year 2025 --out <file>
 ```
 
-## Filing documents
+`tax-check` answers `ok: false` with what differs; `tax-sheet-record` stores the sheet, the baseline of the next change list. Market and ETF reads (`market-*`, `etf-*`) are public data.
 
-Find a filed scan through `paper docs list` (skill documents); scans and mail attachments are filed by paper, never by fin. For a file handed over directly:
+## ING
 
-1. Add it with kind, year and issuer.
+The service syncs ING on its own (`argo finance sync` starts one now, `sync-runs` says how it ended). The read of orders, plans and Post-Box documents is MacBook-only and started by the owner, never by an agent: `bun ~/SourceRoot/finances/scripts/ing-read.ts` there, with an approval in the ING app. `argo finance depot-ing-read` says whether one is due.
+
+## Documents and filing
+
+Document kinds include `finanzamt-schreiben`, `steuerbescheid`, `lohnsteuerbescheinigung`, `gehaltsabrechnung`, `kontoauszug`, `depot`, `rechnung`, `spende`, `gewerbeanmeldung`, `vollmacht`, `finanzierung`, `vertrag` and `other`. Reuse a fitting kind; add a new one only when none fits, and say so.
+
+Find a filed scan or mail document with `argo docs find` and read it with `argo docs text` (skill documents); scans and mail attachments are filed by the paper pipeline, never by hand here. For a file handed over directly:
+
+1. Add it: `argo finance doc-add --file <path> --kind <k> --year <yyyy> --issuer <i>` (a known file is deduplicated by hash).
 2. Copy it to the HomeLab `Dokumente` share: `Steuer/<year>/` for tax, `Firma/<year>/` for business costs, or `Finanzen/<Bank>/<year>/` for statements (year of the period covered). Name it `<YYYY-MM-DD> <Issuer> <What>.<ext>` using the document date.
 3. Never delete the original before both steps succeed.
 
-If the share is not mounted and backup is skipped, tell the owner; do not work around it.
+If the share is not mounted, tell the owner; do not work around it.
 
 ## Hard rules
 
 - No personal data in this public repo, including code, tests, docs or commit messages.
-- Decrypted files only via `--out` into a `mktemp -d` directory; delete it when done.
+- Document and sheet files only into a `mktemp -d` directory; delete it when done.
 - Not tax advice: state facts with sources and identify judgment calls and their evidence as risks.
 - For browser work the owner logs in and presses every final submit.
