@@ -1,0 +1,40 @@
+# Mail secrets
+
+Every credential the mail stack holds, and who reads it. A value is never written here; `op://` references only. The core's env
+file is `~/.mail-core/env.tpl`, written by `make mail-core-setup` from `MAIL_CORE_ENV` in the Makefile; the core resolves it
+through `secrets-run` at launch, so a changed value needs `launchctl kickstart -k gui/$(id -u)/com.jkrumm.mail-core`.
+
+## The mail core (`op://mini/mail-core`, `op://mini/google-mail-oauth`)
+
+| Reference | Reader | Holds |
+|-|-|-|
+| `mail-core/BRIDGE_USER`, `BRIDGE_PASSWORD` | the core (`IMAP_USER`, `IMAP_PASSWORD`) | the one Proton Bridge login for the whole Proton account (Bridge in combined mode) |
+| `mail-core/BRIDGE_ADDRESSES` | the core (`IMAP_ADDRESSES`) | the Proton addresses the core makes an account of; a new address is one more entry, no new credential |
+| `mail-core/GOOGLE_ACCOUNT` | the core | the Gmail account it reads through the API (no Gmail password is held) |
+| `mail-core/GOOGLE_TOKEN_KEY` | the core | encrypts the stored Google refresh token |
+| `google-mail-oauth/CLIENT_ID`, `CLIENT_SECRET` | the core | the Google OAuth client |
+| `google-mail-oauth/REDIRECT_URL` | the core and Argo (`MAIL_CORE_REDIRECT_URL`) | the callback on the mail door |
+| `mail-core/ARGO_TOKEN` | Argo presents, the core verifies (caller `argo`) | read routes |
+| `mail-core/SESSION_TOKEN` | Argo's Cleanup page presents, the core verifies (caller `session`) | the only caller that may execute or dismiss a cleanup batch |
+| `mail-core/FINANCES_TOKEN` | the finances service presents, the core verifies (caller `finances`) | read routes |
+| `mail-core/WRITER_TOKEN` | the `mail` CLI presents (`~/.mail-core/cli.env.tpl`), the core verifies (caller `writer`) | read and write routes: drafts, labels, flags, calendar events; never sends |
+| `mail-core/TOKEN_VERIFY` | the core's live write check (argo's `make verify-mail-core-writes`) presents (caller `verify`) | write routes |
+| `mail-core/AGENT_TOKEN` | the core verifies (caller `agent`); nothing presents it today | a read-only caller kept for a reader that should not write |
+| `mail-core/GATEWAY_DOOR_TOKEN` | the core (`LLM_API_KEY`) and the inference gateway's door-token file (`scripts/door-token.sh`) | the classifier's door on the gateway |
+| `agent-workflows/OTEL_EXPORTER_OTLP_ENDPOINT`, `vps/argo/HYPERDX_API_KEY_PROD` | the core (`OTEL_EXPORTER_OTLP_*`; `launch.sh` builds the header); shared with Argo and the other services that export to the same collector | telemetry export; owned elsewhere, listed because the core's env file carries them |
+
+## The send door (`op://vps/email-gateway`)
+
+Only the VPS container reads this item, through `vps/apps/email-gateway/.env.tpl`: `SECRET_KEY`, `SES_*`, `RECEIVER_EMAIL`,
+`SY_SERENDIPITY_RECEIVER_EMAIL`, `ADMIN_PASSWORD`, `API_KEY`, `SY_SERENDIPITY_READ_KEY`, `SHUTTERFLOW_SECRET_KEY`. The VPS holds no
+mailbox credential and opens no IMAP connection.
+
+## Bridge
+
+The Bridge on the homelab runs in combined mode. Its login lives in `mail-core/BRIDGE_USER` and `BRIDGE_PASSWORD` and changes on a
+re-login or a mode change; read it with `info 0` in the Bridge CLI and put it with `secrets-run put --replace`. The homelab's
+`docs/proton-bridge.md` describes the container.
+
+Switching the mode: stop the core (`launchctl bootout gui/$(id -u)/com.jkrumm.mail-core`), switch Bridge, wait for its resync to
+finish, change the env file, start the core. A running core reads a Bridge that changed under it and files mail in the wrong
+accounts.
