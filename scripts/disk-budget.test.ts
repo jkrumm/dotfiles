@@ -9,6 +9,10 @@ let tmp: string
 let home: string
 let fakeFactory: string
 let calls: string
+let fakeHc: string
+let hcCalls: string
+let coreUp: string
+let coreDown: string
 
 const yaml = (rows: string) => `
 volume: /
@@ -28,7 +32,7 @@ function run(budgetText: string, env: Record<string, string> = {}) {
   const file = join(tmp, "budget.yaml")
   writeFileSync(file, budgetText)
   const r = Bun.spawnSync(["bun", SCRIPT, "check", "--file", file], {
-    env: { ...process.env, HOME: home, DISK_BUDGET_STATE_DIR: join(tmp, "state"), DISK_BUDGET_FACTORY: fakeFactory, ...env },
+    env: { ...process.env, HOME: home, DISK_BUDGET_STATE_DIR: join(tmp, "state"), DISK_BUDGET_FACTORY: fakeFactory, DISK_BUDGET_HC: fakeHc, DISK_BUDGET_CORE_UP: coreUp, ...env },
   })
   return { rc: r.exitCode, out: r.stdout.toString() + r.stderr.toString() }
 }
@@ -54,6 +58,15 @@ beforeAll(() => {
   // Logs its argv, one line per call; refuses a repo named unknown-repo the way the factory refuses a repo it does not know.
   writeFileSync(fakeFactory, '#!/bin/sh\nprintf "CALL %s\\n" "$*" >> "' + calls + '"\ncase "$*" in *"--repo unknown-repo"*) echo "no such repo" >&2; exit 1;; esac\n')
   chmodSync(fakeFactory, 0o755)
+  // `hc exec --timeout N -- argv`: logs the call and runs argv.
+  fakeHc = join(tmp, "hc")
+  hcCalls = join(tmp, "hc-calls")
+  writeFileSync(fakeHc, '#!/bin/sh\nprintf "%s\\n" "$*" >> "' + hcCalls + '"\nshift 4\nexec "$@"\n')
+  chmodSync(fakeHc, 0o755)
+  coreUp = join(tmp, "core-up.sh")
+  writeFileSync(coreUp, "exit 0\n")
+  coreDown = join(tmp, "core-down.sh")
+  writeFileSync(coreDown, "echo no core; exit 1\n")
 })
 afterAll(() => rmSync(tmp, { recursive: true, force: true }))
 
@@ -165,6 +178,28 @@ describe("the check", () => {
     expect(out).toContain("UNKNOWN ~/stray")
     expect(status().unknown.map((u: { path: string }) => u.path)).toContain(join(home, "stray"))
     expect(logged().some((l) => l.includes("--repo dotfiles") && l.includes("no row covers it"))).toBe(true)
+  })
+
+  test("du below HOME runs through the core, one call per directory; a file at the top is sized too", () => {
+    resetState()
+    writeFileSync(hcCalls, "")
+    bytes(join(home, "viacore", "blob"), 16 * 1024)
+    bytes(join(home, "loose.bin"), 2 * 1024 * 1024)
+    const { rc } = run(yaml(row("~/fine", "other", 5)))
+    expect(rc).toBe(0)
+    const sent = readFileSync(hcCalls, "utf8")
+    expect(sent).toContain(`du -xk -d 2 ${join(home, "viacore")}\n`)
+    expect(sent).not.toContain(`${home}\n`)
+    expect(status().unknown.map((u: { path: string }) => u.path)).toContain(join(home, "loose.bin"))
+  })
+
+  test("without a core nothing is measured, hc is not called and the run fails", () => {
+    resetState()
+    writeFileSync(hcCalls, "")
+    const { rc, out } = run(yaml(row("~/fine", "other", 5)), { DISK_BUDGET_CORE_UP: coreDown })
+    expect(rc).toBe(1)
+    expect(out).toContain("no core")
+    expect(readFileSync(hcCalls, "utf8")).toBe("")
   })
 
   // APFS only: elsewhere there are no clones to tell apart.

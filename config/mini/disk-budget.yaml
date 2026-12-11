@@ -8,7 +8,7 @@
 # owner        the repo that answers for the row (a factory signal goes there)
 # class        data (state to keep) | cache (regenerable) | build (build output, worktrees) | history (logs, backups, transcripts)
 # enforced_by  what holds the cap: a sweep step (scripts/disk-sweep.sh), the factory, or the app itself
-# system_gib   the share no row covers: repos under 5 GiB, ~/.local rest, swap, snapshots and what du cannot read (Trash, Mail)
+# system_gib   the share no row covers: repos under 5 GiB, ~/.local rest, swap, snapshots and what du cannot read outside ~
 volume: /System/Volumes/Data
 volume_gib: 894
 system_gib: 34
