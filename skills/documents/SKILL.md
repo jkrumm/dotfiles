@@ -63,4 +63,4 @@ After a filing, nothing shows for up to 5 minutes (the pipeline interval) and a 
 - **Rename, move or edit inbox files by hand.** A review file is decided with `argo docs file`; it and `argo docs fix` change real documents, so only when a person asked, never in a test.
 - **Copy an original onto the Dokumente share by hand.** A new paper goes into the inbox. A file that belongs in a folder of its own on the share is indexed at once with `paper-core docs adopt <share-path>` (`paper-core docs adopt --help`); a folder of copies to be sent gets a `.paper-package` file.
 
-Why a step is built the way it is: `~/SourceRoot/paper/AGENTS.md`, `docs/scanner.md`, `docs/printer.md`; the pipeline: `~/SourceRoot/paper/docs/inbox.md`.
+Why a step is built the way it is: `~/SourceRoot/argo/apps/paper/AGENTS.md`, `docs/scanner.md`, `docs/printer.md`; the pipeline: `~/SourceRoot/argo/apps/paper/docs/inbox.md`.
