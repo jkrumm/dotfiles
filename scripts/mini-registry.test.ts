@@ -126,6 +126,16 @@ describe("registry parsing", () => {
     expect(loaded.services.map((s) => [s.name, s.repo])).toEqual([["web", "dotfiles"], ["owned", "myrepo"]])
   })
 
+  test("a retired repo's own file is not read: the host file holds its rows", () => {
+    const dir = mkdtempSync(join(tmpdir(), "mini-reg-"))
+    mkdirSync(join(dir, "src", "gone"), { recursive: true })
+    writeFileSync(join(dir, "src", "gone", "mini-services.yaml"), "services:\n  - { name: owned, kind: launchd, tier: core, label: com.jkrumm.owned, memory_mib: 1 }")
+    writeFileSync(join(dir, "host.yaml"), "retired: [gone]\nservices:\n  - { name: owned, repo: new, kind: launchd, tier: core, label: com.jkrumm.owned, memory_mib: 1 }")
+    const loaded = loadAll([join(dir, "src")], join(dir, "host.yaml"), dir)
+    expect(loaded.errors).toEqual([])
+    expect(loaded.services.map((s) => [s.name, s.repo])).toEqual([["owned", "new"]])
+  })
+
   test("a plain folder inside a checkout takes no rows from the enclosing repository", () => {
     const dir = mkdtempSync(join(tmpdir(), "mini-reg-"))
     const root = join(dir, "src")

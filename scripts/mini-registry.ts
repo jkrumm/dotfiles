@@ -87,7 +87,8 @@ export type Service = {
 // A breach that belongs to no service of the registry (a make target that runs docker): recorded in the host file's top-level `debt:` list.
 export type ListedDebt = { repo: string; target: string; rule: string; plan: string }
 
-export type Loaded = { services: Service[]; errors: string[]; listed: ListedDebt[] }
+// `retired`: repo directories whose own registry file is no longer read, because the host file took their rows over
+export type Loaded = { services: Service[]; errors: string[]; listed: ListedDebt[]; retired?: string[] }
 
 const FAMILY = /^(com\.jkrumm\.|com\.iu\.|ai\.hermes\.|homebrew\.mxcl\.|sh\.brew\.|com\.colima\.)/
 // a hand-started job that is meant to be gone soon (a memory measurement): outside FAMILY so it never fails the check, still named
@@ -127,6 +128,9 @@ export function parseRegistry(text: string, source: string, repoDefault?: string
   }
   const rows = (doc as { services?: unknown })?.services
   if (!Array.isArray(rows)) return { services: [], errors: [`${source}: no services list`], listed: [] }
+  const rawRetired = (doc as { retired?: unknown }).retired
+  const retired = Array.isArray(rawRetired) ? rawRetired.map(String) : []
+  if (rawRetired != null && !Array.isArray(rawRetired)) errors.push(`${source}: retired must be a list of repo directory names`)
   const listed: ListedDebt[] = []
   const rawListed = (doc as { debt?: unknown }).debt
   if (rawListed != null && !Array.isArray(rawListed)) errors.push(`${source}: debt must be a list of { repo, target, rule, plan }`)
@@ -183,7 +187,7 @@ export function parseRegistry(text: string, source: string, repoDefault?: string
     if (kind === "vm" && !s.process && !s.vm) err("a vm service needs vm: <colima profile>")
     services.push(s)
   }
-  return { services, errors, listed }
+  return { services, errors, listed, retired }
 }
 
 export function validate(services: Service[]): string[] {
@@ -238,19 +242,20 @@ export function loadAll(roots = defaultRoots(), hostFile = HOST_FILE, home = HOM
   const add = (file: string, repo: string | undefined, text: string | undefined) => {
     if (text === undefined) {
       out.errors.push(`${file}: not found`)
-      return
+      return undefined
     }
     const r = parseRegistry(text, file.replace(`${home}/`, "~/"), repo, home)
     out.services.push(...r.services)
     out.errors.push(...r.errors)
     out.listed.push(...r.listed)
+    return r
   }
   const hostPath = candidate && !candidate.repo ? candidate.file : hostFile
-  add(hostPath, undefined, readText(hostPath))
+  const retired = new Set(add(hostPath, undefined, readText(hostPath))?.retired)
   for (const root of roots) {
     if (!existsSync(root)) continue
     for (const d of readdirSync(root, { withFileTypes: true })) {
-      if (candidate?.repo === d.name || !d.isDirectory() || d.name.startsWith(".")) continue
+      if (candidate?.repo === d.name || retired.has(d.name) || !d.isDirectory() || d.name.startsWith(".")) continue
       const repo = repoRegistry(join(root, d.name))
       if (repo) add(repo.file, d.name, repo.text)
     }
