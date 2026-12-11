@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.jkrumm.finances</string>
+  <!-- The app is apps/finances of the argo repo (doc and script paths here are below it). Installed once by
+       `make finances-setup`; every path goes through ~/.finances/current, so the argo deploy swaps the release without
+       rendering this file again. scripts/launch.sh exports FIN_GIT_SHA from the release directory name. -->
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/zsh</string>
+    <string>__HOME__/.finances/current/apps/finances/scripts/launch.sh</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>__HOME__/.finances/current/apps/finances</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>__HOME__/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+    <key>HOME</key>
+    <string>__HOME__</string>
+    <key>FIN_SERVICE_PORT</key>
+    <string>4581</string>
+    <!-- The data: database finances of the mini's Postgres over its socket, peer authenticated, as the role finances. -->
+    <key>PGHOST</key>
+    <string>/tmp</string>
+    <key>PGUSER</key>
+    <string>finances</string>
+    <key>DATABASE_URL</key>
+    <string>postgres:///finances</string>
+    <key>FIN_CLI_ROOT</key>
+    <string>__HOME__/.finances/current/apps/finances</string>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ProcessType</key>
+  <string>Interactive</string>
+  <key>ThrottleInterval</key>
+  <integer>30</integer>
+  <key>ExitTimeOut</key>
+  <integer>30</integer>
+  <key>StandardOutPath</key>
+  <string>__HOME__/Library/Logs/finances.out.log</string>
+  <key>StandardErrorPath</key>
+  <string>__HOME__/Library/Logs/finances.err.log</string>
+</dict>
+</plist>

@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.jkrumm.finances-market</string>
+  <!-- The app is apps/finances of the argo repo (doc and script paths here are below it). Installed once by
+       `make finances-setup`; every path goes through ~/.finances/current, so the argo deploy swaps the release without
+       rendering this file again. -->
+  <!-- The price store job (docs/market.md): `fin market sync` takes the exchange's trade file of the day and refreshes
+       the watchlist history. jobrun records each run. It needs no vault and no key. -->
+  <key>ProgramArguments</key>
+  <array>
+    <string>__HOME__/.local/bin/jobrun</string>
+    <string>com.jkrumm.finances-market</string>
+    <string>--owner</string>
+    <string>finances</string>
+    <string>--every</string>
+    <string>86400</string>
+    <string>--timeout</string>
+    <string>3600</string>
+    <string>--</string>
+    <string>__HOME__/.bun/bin/bun</string>
+    <string>__HOME__/.finances/current/apps/finances/bin/fin.ts</string>
+    <string>market</string>
+    <string>sync</string>
+    <string>--json</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>__HOME__/.finances/current/apps/finances</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>__HOME__/.local/bin:__HOME__/.bun/bin:/opt/homebrew/bin:/usr/bin:/bin</string>
+    <key>HOME</key>
+    <string>__HOME__</string>
+  </dict>
+  <!-- Local time of the mini (Europe/Berlin): the exchange file is there after the close at 22:00; 07:00 catches a late one. -->
+  <key>StartCalendarInterval</key>
+  <array>
+    <dict>
+      <key>Hour</key>
+      <integer>22</integer>
+      <key>Minute</key>
+      <integer>15</integer>
+    </dict>
+    <dict>
+      <key>Hour</key>
+      <integer>7</integer>
+      <key>Minute</key>
+      <integer>0</integer>
+    </dict>
+  </array>
+  <key>StandardOutPath</key>
+  <string>__HOME__/Library/Logs/finances-market.log</string>
+  <key>StandardErrorPath</key>
+  <string>__HOME__/Library/Logs/finances-market.log</string>
+</dict>
+</plist>

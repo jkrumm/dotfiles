@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.jkrumm.finances-freshness</string>
+  <!-- The app is apps/finances of the argo repo (doc and script paths here are below it). Installed once by
+       `make finances-setup`; every path goes through ~/.finances/current, so the argo deploy swaps the release without
+       rendering this file again. -->
+  <!-- The daily freshness check (docs/service.md §Status record): `fin summary check` writes status.json beside summary.json and sends one
+       ntfy notice for each new alarm. It needs no vault key. The step counts the review/ folders of the share through the herdr core
+       (scripts/freshness-job.sh). Local time of the mini: after the 07:00 market sync. -->
+  <key>ProgramArguments</key>
+  <array>
+    <string>__HOME__/.local/bin/jobrun</string>
+    <string>com.jkrumm.finances-freshness</string>
+    <string>--owner</string>
+    <string>finances</string>
+    <string>--every</string>
+    <string>86400</string>
+    <string>--timeout</string>
+    <string>900</string>
+    <string>--</string>
+    <string>/bin/bash</string>
+    <string>__HOME__/.finances/current/apps/finances/scripts/freshness-job.sh</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>__HOME__/.finances/current/apps/finances</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>__HOME__/.local/bin:__HOME__/.bun/bin:/opt/homebrew/bin:/usr/bin:/bin</string>
+    <key>HOME</key>
+    <string>__HOME__</string>
+  </dict>
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key>
+    <integer>7</integer>
+    <key>Minute</key>
+    <integer>30</integer>
+  </dict>
+  <key>StandardOutPath</key>
+  <string>__HOME__/Library/Logs/finances-freshness.log</string>
+  <key>StandardErrorPath</key>
+  <string>__HOME__/Library/Logs/finances-freshness.log</string>
+</dict>
+</plist>

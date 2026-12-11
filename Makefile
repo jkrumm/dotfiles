@@ -1910,6 +1910,36 @@ mail-core-setup: ## Install the mail-core env.tpl and LaunchAgent plist without 
 		mv "$$TMP" "$$DST"; echo "    ✓ $(MAIL_CORE_LABEL) (installed, not loaded: the argo deploy loads it)"; \
 	fi
 
+# The finances service and its three jobs (row ap-fin-dotfiles; the app is argo's apps/finances). The plists are installed
+# once and point through ~/.finances/current at apps/finances inside the release: the argo deploy swaps the release, so no
+# deploy renders or reloads a job. Not part of `make setup`: it loads the labels, and the argo deploy's first run (row
+# ap-fin-deploy) calls it at the cutover; before the release has apps/finances the jobs find no program. A second run with
+# unchanged, loaded plists does nothing. No secret is read or written (launch.sh reads them through secrets-run). Mini only.
+FINANCES_LABELS := com.jkrumm.finances com.jkrumm.finances-market com.jkrumm.finances-etf com.jkrumm.finances-freshness
+
+.PHONY: finances-setup
+finances-setup: ## Install and load the four finances LaunchAgents on the argo release layout (mini only, once)
+	@BACKEND=$$(tr -d '[:space:]' < "$(HOME)/.config/secrets/backend" 2>/dev/null || echo ""); \
+	if [ "$$BACKEND" != "cache" ]; then \
+		echo "    · not the dev host (backend=$${BACKEND:-unset}) — finances skipped"; exit 0; fi; \
+	mkdir -p "$(LAUNCHAGENTS)" "$(HOME)/Library/Logs"; \
+	GUI="gui/$$(id -u)"; \
+	for label in $(FINANCES_LABELS); do \
+		DST="$(LAUNCHAGENTS)/$$label.plist"; \
+		TMP="$$(mktemp)"; \
+		sed -e "s|__HOME__|$(HOME)|g" "$(DOTFILES_DIR)/launchd/$$label.plist.template" > "$$TMP" || { rm -f "$$TMP"; exit 1; }; \
+		plutil -lint "$$TMP" >/dev/null || { rm -f "$$TMP"; echo "    ✗ $$label: the rendered plist is invalid"; exit 1; }; \
+		if diff -q "$$TMP" "$$DST" >/dev/null 2>&1 && launchctl print "$$GUI/$$label" >/dev/null 2>&1; then \
+			rm -f "$$TMP"; echo "    · $$label (up to date)"; continue; fi; \
+		launchctl bootout "$$GUI/$$label" 2>/dev/null || true; \
+		for _ in $$(seq 40); do launchctl print "$$GUI/$$label" >/dev/null 2>&1 || break; sleep 1; done; \
+		if launchctl print "$$GUI/$$label" >/dev/null 2>&1; then \
+			rm -f "$$TMP"; echo "    ✗ $$label did not unload, its plist is unchanged"; exit 1; fi; \
+		mv "$$TMP" "$$DST" || exit 1; \
+		launchctl bootstrap "$$GUI" "$$DST" || { echo "    ✗ $$label: bootstrap failed, run make finances-setup again"; exit 1; }; \
+		echo "    ✓ $$label (installed + loaded)"; \
+	done
+
 # The `argo` CLI reads this when neither <SERVICE>_TOKEN nor <SERVICE>_TOKEN_REF is set (agent sessions, the door
 # check). ARGO_TOKEN is the API's shared bearer; FIN_TOKEN is fin serve's named, write-scoped `cli` token, held alone
 # in its own field: rotate it together with the `cli:` entry of finances-service/tokens.
@@ -4531,6 +4561,7 @@ help:
 	@echo "  make jobrun-canary-setup     Dev-host only: load the 300s canary job (exits 1 unless config/jobrun-canary.json is healthy)"
 	@echo "  make basalt-reference-setup  Dev-host only: install basalt-reference's env.tpl and plist, not loaded (the basalt-server deploy loads it)"
 	@echo "  make mail-core-setup         Dev-host only: install mail-core's env.tpl and plist, not loaded (the argo deploy loads it)"
+	@echo "  make finances-setup          Dev-host only, once at the argo cutover: install and LOAD the four finances LaunchAgents"
 	@echo "  make argo-cli-setup          Dev-host only: write ~/.config/argo/cli.env.tpl, the token refs the argo CLI falls back to"
 	@echo "  make hooks-test         bun test hooks/ — run after any hook edit"
 	@echo "  make worktree-audit     List stale git worktrees across SourceRoot + IuRoot (read-only)"

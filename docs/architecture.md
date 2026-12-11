@@ -210,8 +210,8 @@ the weatherorb session workflow.
 | `com.jkrumm.iris-backup` | iris | 03:10 daily, under `jobrun`: `scripts/db-backup.ts` from the deploy clone writes a `VACUUM INTO` dump of `iris.db` to `~/.iris/backups` (14 kept) and rsyncs it to `HDD/backups/iris` |
 | `com.jkrumm.iris-deploy` | iris | 120s — deploy-on-push poller (CI-green and idle gated) |
 | `com.jkrumm.iris-testflight-crashes` | iris | 3600s — `scripts/testflight-crashes.ts` from the deploy clone under `jobrun`: reads new TestFlight crash reports from App Store Connect and files one factory Issue per crash signature (`factory issue new --repo iris`) |
-| `com.jkrumm.finances` | finances | KeepAlive — the app from a release dir `~/.finances/releases/<sha>`, started through its `scripts/launch.sh` |
-| `com.jkrumm.finances-market` | finances | 86400s — `jobrun` runs `bin/fin.ts market sync --json` from the release dir, log `~/Library/Logs/finances-market.log` |
+| `com.jkrumm.finances` | argo | KeepAlive — `apps/finances` of the release `~/.finances/current`, started through its `scripts/launch.sh`; the four finances plists are `launchd/` here, installed once by `make finances-setup` (the argo deploy swaps the release) |
+| `com.jkrumm.finances-market` | argo | 86400s — `jobrun` runs `bin/fin.ts market sync --json` from `~/.finances/current/apps/finances`, log `~/Library/Logs/finances-market.log` |
 | `com.jkrumm.epos-import-dashboard-athena-publish` | epos-import-dashboard-athena | 04:00 and 06:00 daily — `jobrun` runs the import-dashboard nightly runner from `~/.local/libexec/import-dashboard-nightly`, log `~/Library/Logs/epos-import-dashboard-athena-publish.log`; tier on-demand, registered in the repo's `mini-services.yaml` (row `import-dashboard-publish`) |
 | `com.jkrumm.soloist` | home | KeepAlive — the audio tool `tools/audio/soloist.sh` under `secrets-run` |
 | `com.jkrumm.soloist-oben` | home | KeepAlive — the second Soloist instance (Spotify device Oben), same script with `SOLOIST_INSTANCE=oben` |
@@ -237,9 +237,9 @@ the weatherorb session workflow.
 | `com.jkrumm.orb.build` | weatherorb | RunAtLoad, restarted on failure — `orb daemon run build` from `~/orb/current`, data on `/Volumes/orb-data` |
 | `com.jkrumm.orb.serve` | weatherorb | KeepAlive, RunAtLoad — `orb serve` from `~/orb/current` |
 | `com.jkrumm.vps-gh-actions-telemetry` | vps | 60s — `jobrun` runs `scripts/gh-actions-telemetry.py` under `secrets-run`, log `~/Library/Logs/vps-gh-actions-telemetry.log` |
-| `com.jkrumm.finances-etf` | finances | Sunday 06:30 — `jobrun` runs `bin/fin.ts etf sync --json` from the release dir `~/.finances/releases/<sha>`, log `~/Library/Logs/finances-etf.log` |
+| `com.jkrumm.finances-etf` | argo | Sunday 06:30 — `jobrun` runs `bin/fin.ts etf sync --json` from the release dir `~/.finances/current/apps/finances`, log `~/Library/Logs/finances-etf.log` |
 | `com.jkrumm.paper-inbox` | argo | 300s — `jobrun` runs `scripts/inbox-job.sh` of `apps/paper` from the live Argo release, log `~/Library/Logs/paper-inbox.log` |
-| `com.jkrumm.finances-freshness` | finances | 07:30 daily — `jobrun` (`--timeout 900`) runs `scripts/freshness-job.sh` from the release dir `~/.finances/releases/<sha>`, log `~/Library/Logs/finances-freshness.log` |
+| `com.jkrumm.finances-freshness` | argo | 07:30 daily — `jobrun` (`--timeout 900`) runs `scripts/freshness-job.sh` from the release dir `~/.finances/current/apps/finances`, log `~/Library/Logs/finances-freshness.log` |
 | `com.jkrumm.paper-inbox-eval` | argo | Monday 06:15 weekly — `jobrun` (`--every 604800 --timeout 900`) runs `scripts/inbox-eval-job.sh` of `apps/paper` from the live Argo release, log `~/Library/Logs/paper-inbox-eval.log` |
 
 Two of the four IU jobs (`epos-token`, `conduktor-token`) log to `/tmp` — a known gap, owned by `epos-tool-athena`,

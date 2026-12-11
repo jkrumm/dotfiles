@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.jkrumm.finances-etf</string>
+  <!-- The app is apps/finances of the argo repo (doc and script paths here are below it). Installed once by
+       `make finances-setup`; every path goes through ~/.finances/current, so the argo deploy swaps the release without
+       rendering this file again. -->
+  <!-- The ETF store job (docs/etf.md): `fin etf sync` asks the issuers for the facts and holdings of every fund the store
+       knows and of the watchlist, one request per second per issuer. jobrun records each run. It needs no vault and no key. -->
+  <key>ProgramArguments</key>
+  <array>
+    <string>__HOME__/.local/bin/jobrun</string>
+    <string>com.jkrumm.finances-etf</string>
+    <string>--owner</string>
+    <string>finances</string>
+    <string>--every</string>
+    <string>604800</string>
+    <string>--timeout</string>
+    <string>1800</string>
+    <string>--</string>
+    <string>__HOME__/.bun/bin/bun</string>
+    <string>__HOME__/.finances/current/apps/finances/bin/fin.ts</string>
+    <string>etf</string>
+    <string>sync</string>
+    <string>--json</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>__HOME__/.finances/current/apps/finances</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>__HOME__/.local/bin:__HOME__/.bun/bin:/opt/homebrew/bin:/usr/bin:/bin</string>
+    <key>HOME</key>
+    <string>__HOME__</string>
+  </dict>
+  <!-- Sundays 06:30 local time of the mini (Europe/Berlin): the issuers' Friday files are out, the price job (07:00) comes after. -->
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Weekday</key>
+    <integer>0</integer>
+    <key>Hour</key>
+    <integer>6</integer>
+    <key>Minute</key>
+    <integer>30</integer>
+  </dict>
+  <key>StandardOutPath</key>
+  <string>__HOME__/Library/Logs/finances-etf.log</string>
+  <key>StandardErrorPath</key>
+  <string>__HOME__/Library/Logs/finances-etf.log</string>
+</dict>
+</plist>
