@@ -17,7 +17,7 @@ through `secrets-run` at launch, so a changed value needs `launchctl kickstart -
 | `mail-core/ARGO_TOKEN` | Argo presents, the core verifies (caller `argo`) | read routes |
 | `mail-core/SESSION_TOKEN` | Argo's Cleanup page presents, the core verifies (caller `session`) | the only caller that may execute or dismiss a cleanup batch |
 | `mail-core/FINANCES_TOKEN` | the finances service presents, the core verifies (caller `finances`) | read routes |
-| `mail-core/WRITER_TOKEN` | the `mail` CLI presents (`~/.mail-core/cli.env.tpl`), the core verifies (caller `writer`) | read and write routes: drafts, labels, flags, calendar events; never sends |
+| `mail-core/WRITER_TOKEN` | `argo mail` presents (argo's CLI reads the ref from `~/.mail-core/cli.env.tpl`), the core verifies (caller `writer`) | read and write routes: drafts, labels, flags, calendar events; never sends |
 | `mail-core/TOKEN_VERIFY` | the core's live write check (argo's `make verify-mail-core-writes`) presents (caller `verify`) | write routes |
 | `mail-core/AGENT_TOKEN` | the core verifies (caller `agent`); nothing presents it today | a read-only caller kept for a reader that should not write |
 | `mail-core/GATEWAY_DOOR_TOKEN` | the core (`LLM_API_KEY`) and the inference gateway's door-token file (`scripts/door-token.sh`) | the classifier's door on the gateway |

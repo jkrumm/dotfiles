@@ -191,8 +191,7 @@ class Asker {
   constructor(readonly env: Env) {}
 
   which(cli: string): string | null {
-    const path = Bun.which(cli, { PATH: this.env.PATH ?? "" })
-    return cli === "mail" && (path === "/usr/bin/mail" || path === "/bin/mail") ? null : path
+    return Bun.which(cli, { PATH: this.env.PATH ?? "" })
   }
 
   helpFlags(cli: string): string[] {

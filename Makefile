@@ -1867,7 +1867,8 @@ OTEL_EXPORTER_OTLP_ENDPOINT=op://mini/agent-workflows/OTEL_EXPORTER_OTLP_ENDPOIN
 OTEL_EXPORTER_OTLP_AUTHORIZATION=op://vps/argo/HYPERDX_API_KEY_PROD
 endef
 export MAIL_CORE_ENV
-# The `mail` CLI's token: the writer key (the CLI runs `secrets-run export` on this file when MAIL_TOKEN is unset).
+# argo's CLI token for `argo mail`: the writer key (argo reads this template through `secrets-run export` when neither MAIL_TOKEN
+# nor MAIL_TOKEN_REF is set).
 define MAIL_CORE_CLI_ENV
 MAIL_TOKEN=op://mini/mail-core/WRITER_TOKEN
 endef
