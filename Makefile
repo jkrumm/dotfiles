@@ -3202,7 +3202,7 @@ disk-sweep-test:
 	@shellcheck -S warning $(DOTFILES_DIR)/scripts/disk-sweep.sh $(DOTFILES_DIR)/scripts/disk-sweep.test.sh
 	@/bin/bash $(DOTFILES_DIR)/scripts/disk-sweep.test.sh
 
-# The daily disk budget check (docs/disk.md, scripts/disk-budget.ts): config/mini/disk-budget.yaml measured with du, one factory signal
+# The daily disk budget check (docs/disk.md, scripts/disk-budget.ts): config/mini/disk-budget.yaml measured on disk (docs/disk.md §The measure), one factory signal
 # per row over its cap. Dev host only: the table describes the mini. `disk-budget-test` lints the committed table (caps under the
 # commit limit, docs/disk.md in sync) and runs the suite; `disk-budget-run` measures once now and files signals.
 .PHONY: disk-budget-setup disk-budget-teardown disk-budget-run disk-budget-test disk-budget-docs
@@ -3213,7 +3213,7 @@ disk-budget-setup:
 	chmod +x "$(DOTFILES_DIR)/scripts/disk-budget.ts"; \
 	mkdir -p "$(LAUNCHAGENTS)" "$(HOME)/Library/Logs"; \
 	$(MAKE) --no-print-directory _render-plists PLISTS="com.jkrumm.disk-budget" PLIST_DIR="$(DOTFILES_DIR)/scripts" || exit 1; \
-	echo "    ↳ daily at 06:15 → du against config/mini/disk-budget.yaml, status file ~/.local/state/disk-budget/status.json, one signal per row over cap; log: ~/Library/Logs/disk-budget.log"
+	echo "    ↳ daily at 06:15 → measures config/mini/disk-budget.yaml, status file ~/.local/state/disk-budget/status.json, one signal per row over cap; log: ~/Library/Logs/disk-budget.log"
 disk-budget-teardown:
 	@PLIST="$(LAUNCHAGENTS)/com.jkrumm.disk-budget.plist"; \
 	launchctl unload "$$PLIST" 2>/dev/null || true; \
@@ -4676,7 +4676,7 @@ help:
 	@echo "  make macwhisper-export-setup    Load the 10-minute export of MacWhisper meetings into the vault (mini; -run, -teardown)"
 	@echo "  make disk-sweep-run             Run the sweep once now (deletes; every step, docker included)"
 	@echo "  make disk-sweep-teardown        Unload + remove the disk-sweep agent"
-	@echo "  make disk-budget-setup          Load the daily 06:15 disk budget check (du against config/mini/disk-budget.yaml, one signal per row over cap)"
+	@echo "  make disk-budget-setup          Load the daily 06:15 disk budget check (measures config/mini/disk-budget.yaml, one signal per row over cap)"
 	@echo "  make disk-budget-run            Measure the budget once now (files signals for rows over cap)"
 	@echo "  make disk-budget-docs           Re-render the budget table into docs/disk.md"
 	@echo "  make disk-budget-teardown       Unload + remove the disk-budget agent"

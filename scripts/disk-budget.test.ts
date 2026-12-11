@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { commit, findUnknown, lint, parseBudget, renderTable } from "./disk-budget.ts"
@@ -165,6 +165,24 @@ describe("the check", () => {
     expect(out).toContain("UNKNOWN ~/stray")
     expect(status().unknown.map((u: { path: string }) => u.path)).toContain(join(home, "stray"))
     expect(logged().some((l) => l.includes("--repo dotfiles") && l.includes("no row covers it"))).toBe(true)
+  })
+
+  // APFS only: elsewhere there are no clones to tell apart.
+  test.skipIf(process.platform !== "darwin")("a build row counts a clone family once, a written clone and any other class in full", () => {
+    resetState()
+    const dir = join(home, "clones")
+    const blob = (name: string) => join(dir, name)
+    bytes(blob("a"), 4 * 1024 * 1024)
+    for (const name of ["b", "c"]) expect(Bun.spawnSync(["cp", "-c", blob("a"), blob(name)]).exitCode).toBe(0)
+    linkSync(blob("a"), blob("hard"))
+    const measure = (cls: string) => {
+      run(yaml(`  - { path: ~/clones, owner: x, cap_gib: 1, class: ${cls}, enforced_by: x }`))
+      return status().rows[0].measured_gib * 1024 // MiB
+    }
+    expect(measure("data")).toBeCloseTo(12, 0)
+    expect(measure("build")).toBeCloseTo(4, 0)
+    writeFileSync(blob("c"), Buffer.alloc(4 * 1024 * 1024, 2))
+    expect(measure("build")).toBeCloseTo(8, 0)
   })
 
   test("a table that over-commits the volume fails the run", () => {

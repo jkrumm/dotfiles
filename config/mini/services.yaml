@@ -38,7 +38,7 @@ services:
   - { name: claude-accounts-poll, repo: dotfiles, kind: launchd, tier: core, label: com.jkrumm.claude-accounts-poll, memory_mib: 80, exception: { keepalive-poll: "owner 2026-12-08: a poller per machine replaces the hourly keepalive" }, note: "the KeepAlive quota poller and login keepalive (claude-account poll --daemon); budget is a placeholder, the first deployed hour re-measures it" }
   - { name: collie, repo: dotfiles, kind: launchd, tier: core, label: com.jkrumm.collie, process_type: interactive, memory_mib: 300 }
   - { name: devhost-health, repo: dotfiles, kind: launchd, tier: core, label: com.jkrumm.devhost-health, memory_mib: 50 }
-  - { name: disk-budget, repo: dotfiles, kind: launchd, tier: core, label: com.jkrumm.disk-budget, memory_mib: 100, note: "06:15 daily; du against config/mini/disk-budget.yaml, one factory signal per row over its cap" }
+  - { name: disk-budget, repo: dotfiles, kind: launchd, tier: core, label: com.jkrumm.disk-budget, memory_mib: 220, note: "06:15 daily; measures config/mini/disk-budget.yaml, one factory signal per row over its cap" }
   - { name: disk-sweep, repo: dotfiles, kind: launchd, tier: core, label: com.jkrumm.disk-sweep, memory_mib: 50 }
   - { name: disk-sweep-fstrim, repo: dotfiles, kind: launchd, tier: core, label: com.jkrumm.disk-sweep-fstrim, memory_mib: 50 }
   - { name: door-check, repo: dotfiles, kind: launchd, tier: core, label: com.jkrumm.door-check, memory_mib: 50, note: "06:30 daily; the status command of every door in config/doors.yaml" }

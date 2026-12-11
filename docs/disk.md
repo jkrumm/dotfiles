@@ -1,6 +1,6 @@
 # Disk: the mini's Data volume, budgeted
 
-The mini's Data volume is 894 GiB. The budget is data: `config/mini/disk-budget.yaml` has one row per path with an owner repo, a cap in GiB, a class and what enforces the cap. A daily job measures every row with `du -xk` and names the row that is over, so growth is found by its owner and not by the 93 % page.
+The mini's Data volume is 894 GiB. The budget is data: `config/mini/disk-budget.yaml` has one row per path with an owner repo, a cap in GiB, a class and what enforces the cap. A daily job measures every row (see §The measure) and names the row that is over, so growth is found by its owner and not by the 93 % page.
 
 ## Budget
 
@@ -16,7 +16,7 @@ Caps are ceilings set above what each path measures today. `system_gib` (34) is 
 | `~/cache/shutterflow` | shutterflow | 15 | build | cargo-target-seed; sweep: seeds |
 | `~/ShutterflowLab` | shutterflow | 25 | data | shutterflow: make lab-clean |
 | `~/SourceRoot/basalt-ui` | basalt-ui | 22 | build | sweep: worktrees (build dirs of a closed Issue; its source stays); each live lead holds ~1.3 GiB beside the main checkout's ~4 GiB; the main checkout's .evidence and .design-parity are the owner repo's to prune |
-| `~/SourceRoot/argo` | argo | 14 | build | sweep: worktrees; the cap is the main checkout (~9.2 GiB: node_modules ~3.9, screenshot evidence ~4.6 kept) plus four concurrent leads at ~1.2 GiB each (the largest seen) |
+| `~/SourceRoot/argo` | argo | 14 | build | sweep: worktrees; the cap is the main checkout (~6 GiB: screenshots ~3.5, node_modules ~1.6) plus the worktrees, whose cloned node_modules cost ~1.7 GiB once per bun-cache generation, not per lead |
 | `~/SourceRoot/iris` | iris | 6 | build | sweep: worktrees |
 | `~/SourceRoot/free-planning-poker` | free-planning-poker | 24 | build | sweep: worktrees (node_modules, target and .venv of a closed Issue; its source copy stays); each live lead holds ~1.9 GiB of node_modules beside the main checkout's ~4.6 GiB |
 | `~/SourceRoot/software-factory` | software-factory | 10 | build | sweep: worktrees (target, node_modules and .venv of a closed Issue's worktree); each live lead holds ~0.6 GiB of node_modules beside the main checkout's ~0.6 GiB |
@@ -45,6 +45,15 @@ Caps 680.0 + system 34.0 = 714.0 GiB; the limit is 80 % of 894 GiB = 715.2 GiB.
 
 Classes: `data` is state to keep, `cache` regenerates, `build` is build output and worktrees, `history` is logs, backups and transcripts. The external SSD is not on this volume and has no row: `docs/external-ssd.md`, `docs/storage.md`.
 
+## The measure
+
+Every size is allocated blocks in GiB, on one volume. The rows differ by class:
+
+- **`data`, `cache`, `history`** and the uncovered-path scan: `du -xk`. Hardlinks count once, every APFS clone counts in full.
+- **`build`**: each APFS clone family counts once (`scripts/lib/clone-size.ts`: a file's private bytes in full, its shared bytes once per clone id). bun installs with clonefile and the cargo seeds are `cp -c` clones, so `du` reads space the volume never spends (a fresh argo `node_modules`: 1.7 GiB in `du`, 0 private).
+
+So `du -sh` on a build row reads higher than the budget does. A clone that was written to gets a new id, and the blocks it still shares count twice: the figure errs high. Clones made from different copies of one package are different families: the daily sweep removes bun's cache over 5 GB, so worktrees installed on different days each keep one real copy.
+
 ## The check
 
 `com.jkrumm.disk-budget` runs under jobrun at 06:15 daily, after the sweep. `make disk-budget-run` runs it once.
@@ -52,7 +61,7 @@ Classes: `data` is state to keep, `cache` regenerates, `build` is build output a
 - **Status file** `~/.local/state/disk-budget/status.json`: every row with `measured_gib`, `cap_gib`, `over` and its signal, the volume's use, the commit sum, uncovered paths. The log is `~/Library/Logs/disk-budget.log`.
 - **A row over its cap** files one factory signal on its owner, with the number and the cap. It files once, then stays quiet until the row has been under its cap again or 14 days pass. A repo the factory does not know gets the signal on dotfiles with the owner in the title.
 - **Unknown growth:** any path over 5 GiB (`unknown_gib`) that no row covers files one signal on dotfiles. Add a row for it or remove what grows there.
-- **The job fails** only on what a human edit repairs: a table that over-commits the volume, a signal the factory refused for the owner and for dotfiles alike. A row whose `du` stalls twice (300 s each) is `measured_gib: null` for that run and does not fail the job. The scan shares one 25 min deadline across its roots; the whole run stops measuring at 50 min (under the 3600 s jobrun timeout), and a row reached after that is unmeasured.
+- **The job fails** only on what a human edit repairs: a table that over-commits the volume, a signal the factory refused for the owner and for dotfiles alike. A row whose `du` stalls twice (300 s each), or a build row whose clone walk passes 300 s, is `measured_gib: null` for that run and does not fail the job. The scan shares one 25 min deadline across its roots; the whole run stops measuring at 50 min (under the 3600 s jobrun timeout), and a row reached after that is unmeasured.
 - **Changing a cap** is an edit of its row, then `make disk-budget-docs` (re-renders the table above) and `make disk-budget-test`. A cap that does not fit under the limit means another row has to give.
 
 ## Sweeps

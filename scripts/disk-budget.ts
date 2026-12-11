@@ -1,8 +1,9 @@
 #!/usr/bin/env bun
 // disk-budget — the mini's disk budget as data, measured daily (docs/disk.md).
 //
-//   disk-budget.ts check [--file F]            measure every row with du -xk, write the status file, file one factory
-//                                              signal per row over its cap (and per uncovered path over unknown_gib)
+//   disk-budget.ts check [--file F]            measure every row (du -xk; class build: each APFS clone family once,
+//                                              lib/clone-size.ts), write the status file, file one factory signal per
+//                                              row over its cap (and per uncovered path over unknown_gib)
 //   disk-budget.ts lint  [--file F] [--doc D]  static: the table is valid, its caps plus the system share stay under
 //                                              max_commit_pct of the volume, docs/disk.md carries the rendered table
 //   disk-budget.ts table [--write] [--file F] [--doc D]   the table as markdown; --write replaces the block in the doc
@@ -11,13 +12,16 @@
 // check runs as a jobrun job (com.jkrumm.disk-budget). A row over its cap does not fail the job: it files ONE signal on the
 // owner and stamps it, so the next run stays quiet until the row has been under cap again or REFILE_DAYS have passed. The job
 // fails on what only a human edit repairs: a table that over-commits the volume, a signal the factory refused for the owner
-// and for dotfiles alike. A row whose du stalls twice is reported unmeasured (measured_gib null) for that run: a stall is transient.
+// and for dotfiles alike. A row whose du stalls twice, or whose clone walk passes its deadline, is reported unmeasured
+// (measured_gib null) for that run: a stall is transient.
 //
 // Environment (tests and tools): DISK_BUDGET_FILE, DISK_BUDGET_STATE_DIR (default ~/.local/state/disk-budget),
 // DISK_BUDGET_FACTORY (default factory), DISK_BUDGET_DOC. HOME is read as is.
 import { spawnSync } from "node:child_process"
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
+import { setPriority } from "node:os"
 import { dirname, join, resolve } from "node:path"
+import { cloneAwareKib } from "./lib/clone-size.ts"
 
 const DOTFILES = resolve(import.meta.dir, "..")
 const DEFAULT_FILE = join(DOTFILES, "config", "mini", "disk-budget.yaml")
@@ -158,8 +162,10 @@ export function findUnknown(sizes: Map<string, number>, rows: Row[], minKib: num
   return uncovered.filter(([p]) => !uncovered.some(([q]) => p.startsWith(q + "/"))).sort((a, b) => b[1] - a[1])
 }
 
-// A stalled du is transient (a healthy ~/Library takes under a minute), so a row gets a second attempt before it counts as unmeasured.
-function measureRow(path: string, runDeadline: number): number | undefined {
+// Build rows hold clones (bun installs, cargo seeds), so they are walked instead of read from du. A stalled du is transient
+// (a healthy ~/Library takes under a minute), so a row gets a second attempt before it counts as unmeasured.
+function measureRow({ path, clones, runDeadline }: { path: string; clones: boolean; runDeadline: number }): number | undefined {
+  if (clones) return cloneAwareKib(path, Math.min(Date.now() + ROW_TIMEOUT_MS, runDeadline))
   for (let attempt = 0; attempt < 2; attempt++) {
     const left = runDeadline - Date.now()
     if (left <= 0) return undefined
@@ -208,6 +214,7 @@ function check(file: string): number {
   const factory = process.env.DISK_BUDGET_FACTORY ?? "factory"
   const now = new Date()
   let failures = 0
+  setPriority(19) // the clone walk runs in this process; du is niced on its own
 
   const vol = liveVolume(budget.volume)
   const volumeGib = vol ? Math.min(budget.volume_gib, vol.sizeGib) : budget.volume_gib
@@ -250,12 +257,13 @@ function check(file: string): number {
 
   const rows = budget.rows.map((row) => {
     const path = expand(row.path)
-    let kib = sizes.get(path)
+    const clones = row.class === "build"
+    let kib = clones ? undefined : sizes.get(path)
     let present = existsSync(path)
     if (kib === undefined && present) {
-      kib = measureRow(path, runDeadline)
+      kib = measureRow({ path, clones, runDeadline })
       if (kib === undefined) {
-        console.error(`disk-budget: could not measure ${row.path} (du stalled, or the run budget is spent); no value this run, not a failure`)
+        console.error(`disk-budget: could not measure ${row.path} (du or the clone walk stalled, or the run budget is spent); no value this run, not a failure`)
         keep(row.path)
         return { path: row.path, owner: row.owner, class: row.class, enforced_by: row.enforced_by, cap_gib: row.cap_gib, measured_gib: null, over: false, present, signal: null }
       }
@@ -269,7 +277,7 @@ function check(file: string): number {
       if (due(row.path)) {
         const title = `disk budget: ${row.path} is ${fmt(measured)} GiB, cap ${row.cap_gib} GiB (${row.owner})`
         const text = [
-          `${row.path} measures ${fmt(measured)} GiB (du -xk) against a cap of ${row.cap_gib} GiB in the mini's disk budget (config/mini/disk-budget.yaml in dotfiles, docs/disk.md). Class ${row.class}; held by: ${row.enforced_by}.`,
+          `${row.path} measures ${fmt(measured)} GiB (${clones ? "each APFS clone family counted once, so du reads more" : "du -xk"}) against a cap of ${row.cap_gib} GiB in the mini's disk budget (config/mini/disk-budget.yaml in dotfiles, docs/disk.md). Class ${row.class}; held by: ${row.enforced_by}.`,
           vol ? `The Data volume is ${vol.pct} % used.` : "",
           "Bring the path under its cap, or, if it needs more, say so in a signal on dotfiles: a cap changes by editing its row, and the caps plus the system share must stay under the volume limit.",
         ].filter(Boolean).join("\n\n")
