@@ -9,7 +9,9 @@
 // at most 200 characters of stderr. The daily run is the jobrun job com.jkrumm.door-check, so jobs-grade turns a red
 // door into an Issue on dotfiles.
 //
-// Environment (tests): DOOR_CHECK_TIMEOUT_MS (default 60000). HOME is read as is.
+// A red door is probed once more after DOOR_CHECK_RETRY_DELAY_MS (default 30000): a probe that fails once on a loaded host is not a
+// broken door. Both attempts are printed; a door red twice fails the run.
+// Environment (tests): DOOR_CHECK_TIMEOUT_MS (default 120000), DOOR_CHECK_RETRY_DELAY_MS. HOME is read as is.
 import { spawn } from "node:child_process"
 import { readFileSync } from "node:fs"
 import { join, resolve } from "node:path"
@@ -88,10 +90,16 @@ async function main(argv: string[]): Promise<number> {
     for (const d of doors) console.log(`${d.domain} ${d.owner} ${d.cli}: ${d.status}`)
     return 0
   }
-  const timeoutMs = Number(process.env.DOOR_CHECK_TIMEOUT_MS) || 60_000
-  const results = await Promise.all(doors.map((d) => probe(d, timeoutMs)))
-  for (const r of results) console.log(line(r))
-  return results.every((r) => r.code === 0) ? 0 : 1
+  const timeoutMs = Number(process.env.DOOR_CHECK_TIMEOUT_MS) || 120_000
+  const retryDelayMs = Number(process.env.DOOR_CHECK_RETRY_DELAY_MS ?? 30_000)
+  const first = await Promise.all(doors.map((d) => probe(d, timeoutMs)))
+  for (const r of first) console.log(line(r))
+  const red = first.filter((r) => r.code !== 0)
+  if (red.length === 0) return 0
+  await new Promise((done) => setTimeout(done, retryDelayMs))
+  const second = await Promise.all(red.map((r) => probe(r.door, timeoutMs)))
+  for (const r of second) console.log(r.code === 0 ? `${line(r)} retried` : line(r))
+  return second.every((r) => r.code === 0) ? 0 : 1
 }
 
 if (import.meta.main) {

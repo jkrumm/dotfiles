@@ -59,7 +59,7 @@ services and a stopped dev server's door wakes it: `docs/mini-registry.md` §App
 ## Agent doors
 
 `config/doors.yaml` holds one status command per agent door; `scripts/door-check.ts` (job `com.jkrumm.door-check`, daily;
-`make door-check-run`) fails on a red one and jobs-grade files it. A new door is one row. Public repo: `.test` doors only.
+`make door-check-run`) retries a red door once after 30 s; a door red twice fails the run and jobs-grade files it. A new door is one row. Public repo: `.test` doors only.
 
 
 ## Codex, OpenCode, tailnet

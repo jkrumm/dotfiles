@@ -16,7 +16,7 @@ function table(name: string, doors: Record<string, string>): string {
 }
 
 function run(args: string[], env: Record<string, string> = {}) {
-  const r = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8", env: { ...process.env, ...env } })
+  const r = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8", env: { DOOR_CHECK_RETRY_DELAY_MS: "10", ...process.env, ...env } })
   return { code: r.status, out: r.stdout + r.stderr }
 }
 
@@ -31,8 +31,19 @@ describe("door-check", () => {
     expect(r.code).toBe(1)
     expect(r.out).toMatch(/^ok good \d+$/m)
     expect(r.out).toMatch(/^FAIL bad \(bad-repo\) 3 broken pipe to the door$/m)
+    // Red twice: the first attempt and the retry both print.
+    expect(r.out.match(/^FAIL bad /gm)).toHaveLength(2)
     // The stubs' stdout; the command text itself is only printed by --list.
     expect(r.out).not.toContain("secret-figure")
+  })
+
+  test("a door that fails once and passes on the retry exits 0, and the first failure stays in the output", () => {
+    const marker = join(dir, "once")
+    const file = table("once", { flaky: `if [ -e ${marker} ]; then exit 0; fi; touch ${marker}; echo scanner busy >&2; exit 1` })
+    const r = run(["--file", file])
+    expect(r.code).toBe(0)
+    expect(r.out).toContain("FAIL flaky (flaky-repo) 1 scanner busy")
+    expect(r.out).toMatch(/^ok flaky \d+ retried$/m)
   })
 
   test("--only runs one door and exits 0 when it works", () => {
@@ -44,7 +55,7 @@ describe("door-check", () => {
 
   test("a failure carries at most 200 characters of stderr", () => {
     const file = table("long", { loud: "printf 'x%.0s' $(seq 1 500) >&2; exit 1" })
-    expect(run(["--file", file]).out.trim()).toBe(`FAIL loud (loud-repo) 1 ${"x".repeat(200)}`)
+    expect(run(["--file", file]).out.split("\n")[0]).toBe(`FAIL loud (loud-repo) 1 ${"x".repeat(200)}`)
   })
 
   test("a hanging door fails as a timeout, children included", () => {
