@@ -40,7 +40,7 @@ argo finance tax-sheet --year 2025 --out <file>
 
 ## ING
 
-The service syncs ING on its own (`argo finance sync` starts one now, `sync-runs` says how it ended). The read of orders, plans and Post-Box documents is MacBook-only and started by the owner, never by an agent: `bun ~/SourceRoot/finances/scripts/ing-read.ts` there, with an approval in the ING app. `argo finance depot-ing-read` says whether one is due.
+The service syncs ING on its own (`argo finance sync` starts one now, `sync-runs` says how it ended). The read of orders, plans and Post-Box documents is MacBook-only and started by the owner, never by an agent: `bun ~/SourceRoot/argo/apps/finances/scripts/ing-read.ts` there, or the "Start the read" button on Argo's /finance page, which starts the same read; either needs an approval in the ING app. `argo finance depot-ing-read` says whether one is due.
 
 ## Documents and filing
 
