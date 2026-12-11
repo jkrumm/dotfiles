@@ -588,7 +588,7 @@ export function signalFor(r: Graded): { repo: string; title: string; text: strin
 
 // Grades that are one shared cause, not one job's fault: every row in such a grade joins ONE group, reported once per episode.
 export const EPISODE_GAP_MS = 30 * 60_000
-/** A push outage files only once its undelivered runs span one heartbeat cadence: two grades over runs of one minute are one blip. */
+/** A push outage files only once its undelivered runs span 300 s (the heartbeat cadence): two grades over runs of one minute are one blip. */
 export const PUSH_CONFIRM_MS = 300_000
 export const PUSH_GROUP_KEY = `push:${PUSH_TARGET}`
 export const OVERLOAD_GROUP_KEY = "host:overloaded"
@@ -644,7 +644,8 @@ export function reportPlan(prev: ReportState, rows: Graded[], now: number): { ne
     const firstRun = (sameEpisode ? old.firstAt : undefined) ?? (runs.length > 0 ? Math.min(...runs) : now)
     const cur = { bad: old.bad + 1, filedAt: sameEpisode ? old.filedAt : null, ntfyAt: sameEpisode ? old.ntfyAt : null, seenAt: now, firstAt: firstRun }
     next[key] = cur
-    const confirmed = key !== PUSH_GROUP_KEY || latestRun - firstRun >= PUSH_CONFIRM_MS
+    const slowJob = members.some((r) => (r.every ?? 0) * 1000 > PUSH_CONFIRM_MS) // a job that runs less often than the window has no second run to confirm it
+    const confirmed = key !== PUSH_GROUP_KEY || slowJob || latestRun - firstRun >= PUSH_CONFIRM_MS
     if (cur.bad >= REPORT_AFTER_GRADES && confirmed && cur.filedAt === null && cur.ntfyAt === null) dueGroups.push({ key, rows: members })
   }
   for (const r of rows) {

@@ -561,6 +561,16 @@ describe("undelivered pushes and host overload", () => {
     expect(filed[0].title).toContain("Uptime Kuma")
   })
 
+  test("a weekly job's one undelivered run files on its second grade: no newer run can confirm it", async () => {
+    filed.length = 0
+    const state = tmpState()
+    const weekly = { ...pushRun("com.jkrumm.opbackup", T0), every: 604800 }
+    await reportJobs([gradeOne(weekly, { now: T0 + MIN, loaded })], state, deps(T0 + MIN))
+    expect(filed).toHaveLength(0)
+    await reportJobs([gradeOne(weekly, { now: T0 + 6 * MIN, loaded })], state, deps(T0 + 6 * MIN))
+    expect(filed).toHaveLength(1)
+  })
+
   test("a timeout is `overloaded` only while the host is over its ceiling or booting", () => {
     expect(isHostOverloaded({ load1: HOST_LOAD_PER_CPU * 12 + 1, ncpu: 12, uptimeS: 86400 })).toBe(true)
     expect(isHostOverloaded({ load1: 7, ncpu: 12, uptimeS: 86400 })).toBe(false)
