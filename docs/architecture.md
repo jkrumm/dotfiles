@@ -211,7 +211,6 @@ the weatherorb session workflow.
 | `com.jkrumm.iris-deploy` | iris | 120s — deploy-on-push poller (CI-green and idle gated) |
 | `com.jkrumm.iris-testflight-crashes` | iris | 3600s — `scripts/testflight-crashes.ts` from the deploy clone under `jobrun`: reads new TestFlight crash reports from App Store Connect and files one factory Issue per crash signature (`factory issue new --repo iris`) |
 | `com.jkrumm.finances` | finances | KeepAlive — the app from a release dir `~/.finances/releases/<sha>`, started through its `scripts/launch.sh` |
-| `com.jkrumm.finances-backup-push` | finances | 3600s — `scripts/backup-push.sh` from the release dir, pushes the vault backups |
 | `com.jkrumm.finances-market` | finances | 86400s — `jobrun` runs `bin/fin.ts market sync --json` from the release dir, log `~/Library/Logs/finances-market.log` |
 | `com.jkrumm.epos-import-dashboard-athena-publish` | epos-import-dashboard-athena | 04:00 and 06:00 daily — `jobrun` runs the import-dashboard nightly runner from `~/.local/libexec/import-dashboard-nightly`, log `~/Library/Logs/epos-import-dashboard-athena-publish.log`; tier on-demand, registered in the repo's `mini-services.yaml` (row `import-dashboard-publish`) |
 | `com.jkrumm.soloist` | home | KeepAlive — the audio tool `tools/audio/soloist.sh` under `secrets-run` |
