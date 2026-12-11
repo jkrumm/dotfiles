@@ -36,7 +36,7 @@
 //
 // Undelivered: a heartbeat job exits PUSH_UNDELIVERED_RC (75, EX_TEMPFAIL) when its check ran but the push to the monitor could
 // not be delivered. That is the push target being slow or down, never the job failing: jobrun does not count it as a failure,
-// the grade is `undelivered`, and `--report` files ONE signal naming the target for every job in that state, once the undelivered runs span PUSH_CONFIRM_MS (one minute's blip files nothing).
+// the grade is `undelivered`, and `--report` files ONE signal naming the target for every job in that state, once the undelivered runs span PUSH_CONFIRM_MS, or a job whose cadence is longer has its one run (one minute's blip files nothing).
 //
 // Overloaded: a timeout (rc=124) while the host is over its load ceiling (HOST_LOAD_PER_CPU x cpus) or inside the boot grace is the
 // host's problem, not the job's. jobrun records `host_overloaded` on the run and does not count it as a failure; the grade is
@@ -568,7 +568,7 @@ export interface JobReport {
   ntfyAt: number | null
   /** Groups only: when a member was last graded. A gap of EPISODE_GAP_MS ends the episode, so the next one files again. */
   seenAt?: number
-  /** Groups only: when the episode's earliest undelivered run started. A push group files only once its latest run is PUSH_CONFIRM_MS past it. */
+  /** Groups only: when the episode's earliest undelivered run started. A push group files only once its latest run is PUSH_CONFIRM_MS past it, unless a member's cadence is longer (its one run confirms). */
   firstAt?: number
 }
 export type ReportState = Record<string, JobReport>
@@ -588,7 +588,7 @@ export function signalFor(r: Graded): { repo: string; title: string; text: strin
 
 // Grades that are one shared cause, not one job's fault: every row in such a grade joins ONE group, reported once per episode.
 export const EPISODE_GAP_MS = 30 * 60_000
-/** A push outage files only once its undelivered runs span 300 s (the heartbeat cadence): two grades over runs of one minute are one blip. */
+/** A push outage files only once its undelivered runs span 300 s (the heartbeat cadence): two grades over runs of one minute are one blip; a job with a longer cadence confirms on its single run (reportPlan). */
 export const PUSH_CONFIRM_MS = 300_000
 export const PUSH_GROUP_KEY = `push:${PUSH_TARGET}`
 export const OVERLOAD_GROUP_KEY = "host:overloaded"
