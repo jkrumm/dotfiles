@@ -170,9 +170,10 @@ function du(depth: number, path: string, timeoutMs: number): Du {
   const seconds = Math.max(1, Math.min(HC_MAX_S, Math.ceil(timeoutMs / 1000)))
   const [bin, ...args] = viaCore ? [process.env.DISK_BUDGET_HC ?? "hc", "exec", "--timeout", String(seconds), "--", ...cmd] : cmd
   const r = spawnSync(bin!, args, { encoding: "utf8", maxBuffer: 512 * 1024 * 1024, timeout: viaCore ? seconds * 1000 + 10_000 : timeoutMs })
-  // du exits non-zero on every unreadable directory and still prints the rest; a timeout (124 from hc exec), a spawn error
-  // or hc's own refusal is a failure.
-  if (r.error || typeof r.stdout !== "string" || r.status === null || r.status === 124 || (!r.stdout && /^\[hc\]/m.test(r.stderr))) return { ok: false, sizes }
+  // du exits non-zero on every unreadable directory and still prints the rest; a timeout (124 from hc exec) or a spawn
+  // error is a failure, and so is a non-zero exit with no size and no word from du: hc refused the call.
+  const refused = viaCore && r.status !== 0 && !r.stdout && !/^du:/m.test(r.stderr)
+  if (r.error || typeof r.stdout !== "string" || r.status === null || r.status === 124 || refused) return { ok: false, sizes }
   for (const line of r.stdout.split("\n")) {
     const tab = line.indexOf("\t")
     if (tab > 0) sizes.set(line.slice(tab + 1), Number(line.slice(0, tab)))
