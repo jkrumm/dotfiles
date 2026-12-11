@@ -15,7 +15,7 @@
     <string>__HOME__/.local/bin/jobrun</string>
     <string>com.jkrumm.finances-freshness</string>
     <string>--owner</string>
-    <string>finances</string>
+    <string>argo</string>
     <string>--every</string>
     <string>86400</string>
     <string>--timeout</string>
