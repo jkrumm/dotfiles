@@ -227,6 +227,13 @@ check "pkg-caches bun: entries no tree clones are removed, exit 0" sh -c '[ "$1"
 check "pkg-caches bun: cloned entries are kept" sh -c '[ -f "$1/used@1.0.0@@@1/lib/f" ] && [ -f "$1/@x/used@1.0.0@@@1/f" ]' _ "$BC"
 check "pkg-caches bun: the removed entry's index link and the aside dir are gone" sh -c '[ ! -L "$1/@x/unused/1.0.0@@@1" ] && [ ! -e "$1.sweep-aside" ]' _ "$BC"
 rm -rf "$HOME/.bun"
+# (f) one entry cannot be removed (a read-only directory inside it): the others still go, and the step fails.
+mkdir -p "$BC/a-locked@1.0.0@@@1/ro" "$BC/b@1.0.0@@@1" "$BC/c@1.0.0@@@1"
+for f in "$BC/a-locked@1.0.0@@@1/ro/f" "$BC/b@1.0.0@@@1/f" "$BC/c@1.0.0@@@1/f"; do head -c 8192 /dev/urandom > "$f"; done
+chmod 555 "$BC/a-locked@1.0.0@@@1/ro"
+out_lock=$(PATH="$BB:/usr/bin:/bin" DISK_SWEEP_BUN_GRACE_MIN=0 /bin/bash "$HERE/disk-sweep.sh" pkg-caches 2>&1); rc_lock=$?
+check "pkg-caches bun: a failed removal fails the step and blocks no other entry" sh -c '[ "$1" -ne 0 ] && [ ! -e "$2/b@1.0.0@@@1" ] && [ ! -e "$2/c@1.0.0@@@1" ] && printf "%s" "$3" | grep -q "bun cache prune FAILED"' _ "$rc_lock" "$BC" "$out_lock"
+chmod -R u+w "$HOME/.bun"; rm -rf "$HOME/.bun"
 
 # (e) uv prune: a busy cache lock is a skip naming the holder (step ok, rc 0); any other uv error fails the step.
 cat > "$FAKE/uv" <<'UV'

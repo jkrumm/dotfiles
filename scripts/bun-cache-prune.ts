@@ -62,16 +62,23 @@ function dropDanglingLinks(dir: string) {
   }
 }
 
-// An entry is renamed aside before it is removed, so an install never finds half of one under its cache name. The aside name
-// is fixed: what a failed run left there is cleared by the next.
+// An entry is renamed aside before it is removed, so an install never finds half of one under its cache name. What a failed
+// run left there is cleared by the next. Each entry gets its own name inside, so a leftover never blocks a later rename.
 const aside = `${cache}.sweep-aside`
-if (!dryRun) rmSync(aside, { recursive: true, force: true })
+const failed: string[] = []
+const clearAside = () => {
+  try {
+    rmSync(aside, { recursive: true, force: true })
+  } catch (e) {
+    failed.push(`${aside}: ${(e as Error).message}`)
+  }
+}
+if (!dryRun) clearAside()
 
 const all = entries(cache)
 let removed = 0
 let freed = 0
-const failed: string[] = []
-for (const entry of all) {
+for (const [index, entry] of all.entries()) {
   try {
     const stat = lstatSync(entry)
     if (Date.now() - Math.max(stat.mtimeMs, stat.ctimeMs) < graceMs) continue
@@ -79,7 +86,7 @@ for (const entry of all) {
     if (bytes === null) continue
     if (!dryRun) {
       mkdirSync(aside, { recursive: true })
-      const gone = join(aside, String(removed))
+      const gone = join(aside, `${process.pid}-${index}`)
       renameSync(entry, gone)
       rmSync(gone, { recursive: true, force: true })
     }
@@ -90,7 +97,7 @@ for (const entry of all) {
   }
 }
 if (!dryRun) {
-  rmSync(aside, { recursive: true, force: true })
+  clearAside()
   dropDanglingLinks(cache)
 }
 
