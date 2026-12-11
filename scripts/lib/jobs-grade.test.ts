@@ -507,6 +507,7 @@ describe("undelivered pushes and host overload", () => {
   const deps = (now: number) => ({ now, file: async (s: { repo: string; title: string; text: string }) => (filed.push(s), true), ntfy: async () => {} })
   const tmpState = () => join(mkdtempSync(join(tmpdir(), "report-")), "report.json")
   const gradeRows = (jobs: JobState[], at: number) => jobs.map((j) => gradeOne(j, { now: at, loaded }))
+  const pushRun = (label: string, startedAt: number) => job({ label, rc: PUSH_UNDELIVERED_RC, started: new Date(startedAt).toISOString(), finished: new Date(startedAt + 1000).toISOString() })
 
   test("a push that could not be delivered is `undelivered`, never failing; a real streak still wins", () => {
     expect(grade({ rc: PUSH_UNDELIVERED_RC, consecutive_fail: 0 })).toBe("undelivered")
@@ -519,22 +520,45 @@ describe("undelivered pushes and host overload", () => {
   test("three jobs with push timeouts in one window are one message naming the push target", async () => {
     filed.length = 0
     const state = tmpState()
-    const jobs = ["com.jkrumm.devhost-health", "com.jkrumm.linewatch-heartbeat", "com.jkrumm.hermes-serve-liveness"].map((label) => job({ label, rc: PUSH_UNDELIVERED_RC }))
-    for (let i = 0; i < 6; i++) await reportJobs(gradeRows(jobs, T0 + i * 5 * MIN), state, deps(T0 + i * 5 * MIN))
+    const labels = ["com.jkrumm.devhost-health", "com.jkrumm.linewatch-heartbeat", "com.jkrumm.hermes-serve-liveness"]
+    for (let i = 0; i < 6; i++) {
+      const at = T0 + i * 5 * MIN
+      await reportJobs(labels.map((label) => gradeOne(pushRun(label, at - MIN), { now: at, loaded })), state, deps(at))
+    }
     expect(filed).toHaveLength(1)
     expect(filed[0].title).toContain("Uptime Kuma")
-    for (const j of jobs) expect(filed[0].text).toContain(j.label)
+    for (const label of labels) expect(filed[0].text).toContain(label)
     expect(filed[0].title).not.toContain("needs a fix")
   })
 
   test("the same push target down again after the episode ended is a new message", async () => {
     filed.length = 0
     const state = tmpState()
-    const j = [job({ rc: PUSH_UNDELIVERED_RC })]
-    for (let i = 0; i < 3; i++) await reportJobs(gradeRows(j, T0 + i * 5 * MIN), state, deps(T0 + i * 5 * MIN))
+    const grade = (at: number) => [gradeOne(pushRun("com.jkrumm.t", at - MIN), { now: at, loaded })]
+    for (let i = 0; i < 3; i++) await reportJobs(grade(T0 + i * 5 * MIN), state, deps(T0 + i * 5 * MIN))
     const later = T0 + 10 * 5 * MIN + EPISODE_GAP_MS
-    for (let i = 0; i < 3; i++) await reportJobs(gradeRows(j, later + i * 5 * MIN), state, deps(later + i * 5 * MIN))
+    for (let i = 0; i < 3; i++) await reportJobs(grade(later + i * 5 * MIN), state, deps(later + i * 5 * MIN))
     expect(filed).toHaveLength(2)
+  })
+
+  test("undelivered runs from one minute are a blip: two grades over them file nothing", async () => {
+    filed.length = 0
+    const state = tmpState()
+    const runs = [pushRun("com.jkrumm.devhost-health", T0), pushRun("com.jkrumm.hermes-serve-liveness", T0 + 20_000)]
+    await reportJobs(runs.map((r) => gradeOne(r, { now: T0 + MIN, loaded })), state, deps(T0 + MIN))
+    await reportJobs(runs.map((r) => gradeOne(r, { now: T0 + 7 * MIN, loaded })), state, deps(T0 + 7 * MIN))
+    expect(filed).toHaveLength(0)
+  })
+
+  test("undelivered runs five minutes apart file one signal", async () => {
+    filed.length = 0
+    const state = tmpState()
+    const a = pushRun("com.jkrumm.devhost-health", T0)
+    const b = pushRun("com.jkrumm.hermes-serve-liveness", T0 + 5 * MIN)
+    await reportJobs([gradeOne(a, { now: T0 + MIN, loaded })], state, deps(T0 + MIN))
+    await reportJobs([gradeOne(a, { now: T0 + 6 * MIN, loaded }), gradeOne(b, { now: T0 + 6 * MIN, loaded })], state, deps(T0 + 6 * MIN))
+    expect(filed).toHaveLength(1)
+    expect(filed[0].title).toContain("Uptime Kuma")
   })
 
   test("a timeout is `overloaded` only while the host is over its ceiling or booting", () => {

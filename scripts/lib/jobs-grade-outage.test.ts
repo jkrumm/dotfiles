@@ -203,12 +203,12 @@ describe("--report: an undeliverable alert is spooled and replayed once", () => 
   })
   test("a group alert (undelivered push) is spooled and replayed the same way", async () => {
     const path = stateFile()
-    const pushRow = (label: string): Graded => ({ ...row(label), grade: "undelivered", reason: "push target slow or down" })
+    const pushRow = (label: string, startedAt: number): Graded => ({ ...row(label), grade: "undelivered", reason: "push target slow or down", last_started: new Date(startedAt).toISOString() })
     const filed: string[] = []
     let up = false
     const deps = (now: number) => ({ now, file: async (s: { title: string }) => { if (up) filed.push(s.title); return up }, ntfy: async () => {} })
-    await reportJobs([pushRow("com.jkrumm.x")], path, deps(T0))
-    await reportJobs([pushRow("com.jkrumm.x")], path, deps(T0 + 5 * MIN))
+    await reportJobs([pushRow("com.jkrumm.x", T0 - MIN)], path, deps(T0))
+    await reportJobs([pushRow("com.jkrumm.x", T0 + 4 * MIN)], path, deps(T0 + 5 * MIN))
     expect(spoolOf(path).map((s) => s.entry.key)).toEqual(["push:Uptime Kuma"])
     up = true
     await reportJobs([], path, deps(T0 + 10 * MIN))

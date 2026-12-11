@@ -36,7 +36,7 @@
 //
 // Undelivered: a heartbeat job exits PUSH_UNDELIVERED_RC (75, EX_TEMPFAIL) when its check ran but the push to the monitor could
 // not be delivered. That is the push target being slow or down, never the job failing: jobrun does not count it as a failure,
-// the grade is `undelivered`, and `--report` files ONE signal naming the target for every job in that state.
+// the grade is `undelivered`, and `--report` files ONE signal naming the target for every job in that state, once the undelivered runs span PUSH_CONFIRM_MS (one minute's blip files nothing).
 //
 // Overloaded: a timeout (rc=124) while the host is over its load ceiling (HOST_LOAD_PER_CPU x cpus) or inside the boot grace is the
 // host's problem, not the job's. jobrun records `host_overloaded` on the run and does not count it as a failure; the grade is
@@ -568,6 +568,8 @@ export interface JobReport {
   ntfyAt: number | null
   /** Groups only: when a member was last graded. A gap of EPISODE_GAP_MS ends the episode, so the next one files again. */
   seenAt?: number
+  /** Groups only: when the episode's earliest undelivered run started. A push group files only once its latest run is PUSH_CONFIRM_MS past it. */
+  firstAt?: number
 }
 export type ReportState = Record<string, JobReport>
 
@@ -586,6 +588,8 @@ export function signalFor(r: Graded): { repo: string; title: string; text: strin
 
 // Grades that are one shared cause, not one job's fault: every row in such a grade joins ONE group, reported once per episode.
 export const EPISODE_GAP_MS = 30 * 60_000
+/** A push outage files only once its undelivered runs span one heartbeat cadence: two grades over runs of one minute are one blip. */
+export const PUSH_CONFIRM_MS = 300_000
 export const PUSH_GROUP_KEY = `push:${PUSH_TARGET}`
 export const OVERLOAD_GROUP_KEY = "host:overloaded"
 const GROUP_OF: Partial<Record<Grade, string>> = { undelivered: PUSH_GROUP_KEY, overloaded: OVERLOAD_GROUP_KEY }
@@ -635,9 +639,13 @@ export function reportPlan(prev: ReportState, rows: Graded[], now: number): { ne
   for (const [key, members] of groups) {
     const old = prev[key] ?? { bad: 0, filedAt: null, ntfyAt: null }
     const sameEpisode = old.seenAt !== undefined && now - old.seenAt <= EPISODE_GAP_MS
-    const cur = { bad: old.bad + 1, filedAt: sameEpisode ? old.filedAt : null, ntfyAt: sameEpisode ? old.ntfyAt : null, seenAt: now }
+    const runs = members.map((r) => Date.parse(r.last_started)).filter(Number.isFinite)
+    const latestRun = runs.length > 0 ? Math.max(...runs) : now
+    const firstRun = (sameEpisode ? old.firstAt : undefined) ?? (runs.length > 0 ? Math.min(...runs) : now)
+    const cur = { bad: old.bad + 1, filedAt: sameEpisode ? old.filedAt : null, ntfyAt: sameEpisode ? old.ntfyAt : null, seenAt: now, firstAt: firstRun }
     next[key] = cur
-    if (cur.bad >= REPORT_AFTER_GRADES && cur.filedAt === null && cur.ntfyAt === null) dueGroups.push({ key, rows: members })
+    const confirmed = key !== PUSH_GROUP_KEY || latestRun - firstRun >= PUSH_CONFIRM_MS
+    if (cur.bad >= REPORT_AFTER_GRADES && confirmed && cur.filedAt === null && cur.ntfyAt === null) dueGroups.push({ key, rows: members })
   }
   for (const r of rows) {
     if (GROUP_OF[r.grade]) continue // counted in its group, never as the job's own failure
@@ -680,7 +688,8 @@ function readReportState(path: string): ReportState {
       if (typeof v !== "object" || v === null) return []
       const o = v as Record<string, unknown>
       const seenAt = num(o.seenAt)
-      return [[label, { bad: num(o.bad) ?? 0, filedAt: num(o.filedAt), ntfyAt: num(o.ntfyAt), ...(seenAt === null ? {} : { seenAt }) }]]
+      const firstAt = num(o.firstAt)
+      return [[label, { bad: num(o.bad) ?? 0, filedAt: num(o.filedAt), ntfyAt: num(o.ntfyAt), ...(seenAt === null ? {} : { seenAt }), ...(firstAt === null ? {} : { firstAt }) }]]
     }))
   } catch {
     return {} // missing or corrupt = nothing reported yet
