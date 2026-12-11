@@ -61,6 +61,6 @@ After a filing, nothing shows for up to 5 minutes (the pipeline interval) and a 
 - **Print as a proof.** Prove with `paper print <file> --dry-run`, `paper print check`, or `--hold` then `paper print cancel <jobId>`. No `lp` or `cancel` by hand.
 - **Paste document contents anywhere.** No text, issuer or name of a filed document in another repo, an Issue, a commit, a log or a web request.
 - **Rename, move or edit inbox files by hand.** A review file is decided with `argo docs file`; it and `argo docs fix` change real documents, so only when a person asked, never in a test.
-- **Copy an original onto the Dokumente share by hand.** A new paper goes into the inbox. A file that belongs in a folder of its own on the share is indexed at once with `paper docs adopt <share-path>` (`paper docs adopt --help`); a folder of copies to be sent gets a `.paper-package` file.
+- **Copy an original onto the Dokumente share by hand.** A new paper goes into the inbox. A file that belongs in a folder of its own on the share is indexed at once with `paper-core docs adopt <share-path>` (`paper-core docs adopt --help`); a folder of copies to be sent gets a `.paper-package` file.
 
 Why a step is built the way it is: `~/SourceRoot/paper/AGENTS.md`, `docs/scanner.md`, `docs/printer.md`; the pipeline: `~/SourceRoot/paper/docs/inbox.md`.
