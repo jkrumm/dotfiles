@@ -4,6 +4,7 @@
 // Per file: the private bytes (ATTR_CMNEXT_PRIVATESIZE, what deleting it would free) in full, plus its shared bytes once per
 // clone id (ATTR_CMNEXT_CLONEID). A clone that was written to gets its own clone id, so blocks it still shares with the
 // original are counted twice: the figure errs high, never low. Hardlinks count once, other volumes are skipped (du -x).
+// With privateOnly the shared bytes are left out: what removing the tree would free.
 // Without getattrlist (not macOS) every file counts in full, as du does.
 import { dlopen, FFIType } from "bun:ffi"
 import { lstatSync, readdirSync, type Dirent, type Stats } from "node:fs"
@@ -17,7 +18,7 @@ const FSOPT_ATTR_CMN_EXTENDED = 0x20
 
 type CloneInfo = (path: string) => { private: number; cloneId: bigint } | null
 
-function openCloneInfo(): CloneInfo {
+export function openCloneInfo(): CloneInfo {
   if (process.platform !== "darwin") return () => null
   const { symbols } = dlopen("/usr/lib/libSystem.B.dylib", {
     getattrlist: { args: [FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.u64, FFIType.u32], returns: FFIType.i32 },
@@ -45,7 +46,7 @@ function openCloneInfo(): CloneInfo {
 let cloneInfo: CloneInfo | undefined
 
 // KiB the tree at root keeps, or undefined when the deadline passes or root cannot be read.
-export function cloneAwareKib(root: string, deadline: number): number | undefined {
+export function cloneAwareKib({ root, deadline, privateOnly = false }: { root: string; deadline: number; privateOnly?: boolean }): number | undefined {
   cloneInfo ??= openCloneInfo()
   const shared = new Map<bigint, number>() // clone id -> shared bytes already counted
   const links = new Set<number>()
@@ -63,6 +64,10 @@ export function cloneAwareKib(root: string, deadline: number): number | undefine
       return
     }
     const own = Math.min(info.private, allocated)
+    if (privateOnly) {
+      bytes += own
+      return
+    }
     const seen = shared.get(info.cloneId) ?? 0
     const kept = Math.max(seen, allocated - own)
     if (kept > 0) shared.set(info.cloneId, kept)

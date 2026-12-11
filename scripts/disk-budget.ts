@@ -1,15 +1,16 @@
 #!/usr/bin/env bun
 // disk-budget — the mini's disk budget as data, measured daily (docs/disk.md).
 //
-//   disk-budget.ts check [--file F]            measure every row (du -xk; class build: each APFS clone family once,
-//                                              lib/clone-size.ts), write the status file, file one factory signal per
-//                                              row over its cap (and per uncovered path over unknown_gib)
+//   disk-budget.ts check [--file F]            measure every row (du -xk; class build: each APFS clone family once;
+//                                              measure: private: unshared bytes only; lib/clone-size.ts), write the
+//                                              status file, file one factory signal per row over its cap (and per
+//                                              uncovered path over unknown_gib)
 //   disk-budget.ts lint  [--file F] [--doc D]  static: the table is valid, its caps plus the system share stay under
 //                                              max_commit_pct of the volume, docs/disk.md carries the rendered table
 //   disk-budget.ts table [--write] [--file F] [--doc D]   the table as markdown; --write replaces the block in the doc
 //
-// The budget is config/mini/disk-budget.yaml: one row per path with owner (a repo), cap_gib, class and enforced_by. The
-// check runs as a jobrun job (com.jkrumm.disk-budget). A row over its cap does not fail the job: it files ONE signal on the
+// The budget is config/mini/disk-budget.yaml: one row per path with owner (a repo), cap_gib, class, enforced_by and
+// optionally measure: private. The check runs as a jobrun job (com.jkrumm.disk-budget). A row over its cap does not fail the job: it files ONE signal on the
 // owner and stamps it, so the next run stays quiet until the row has been under cap again or REFILE_DAYS have passed. The job
 // fails on what only a human edit repairs: a table that over-commits the volume, a signal the factory refused for the owner
 // and for dotfiles alike. A row whose du stalls twice, or whose clone walk passes its deadline, is reported unmeasured
@@ -42,6 +43,8 @@ export interface Row {
   cap_gib: number
   class: Class
   enforced_by: string
+  // Count only the bytes no other file shares: what removing the path would free.
+  measure?: "private"
 }
 export interface Budget {
   volume: string
@@ -95,7 +98,8 @@ export function parseBudget(text: string): { budget: Budget | null; errors: stri
     if (typeof r.cap_gib !== "number" || !(r.cap_gib > 0)) errors.push(`${at}: cap_gib must be a number > 0`)
     if (!CLASSES.includes(r.class)) errors.push(`${at}: class must be one of ${CLASSES.join(", ")}`)
     if (typeof r.enforced_by !== "string" || r.enforced_by.trim() === "") errors.push(`${at}: enforced_by must say what holds the cap`)
-    budget.rows.push({ path: r.path, owner: String(r.owner), cap_gib: Number(r.cap_gib), class: r.class, enforced_by: String(r.enforced_by) })
+    if (r.measure !== undefined && r.measure !== "private") errors.push(`${at}: measure, when set, must be private`)
+    budget.rows.push({ path: r.path, owner: String(r.owner), cap_gib: Number(r.cap_gib), class: r.class, enforced_by: String(r.enforced_by), measure: r.measure })
   }
   // A row inside another row would be counted twice, in the sum and in the measurement.
   for (const a of budget.rows) for (const b of budget.rows) if (a !== b && b.path.startsWith(a.path + "/")) errors.push(`${b.path} is inside ${a.path}: a path belongs to one row`)
@@ -162,10 +166,10 @@ export function findUnknown(sizes: Map<string, number>, rows: Row[], minKib: num
   return uncovered.filter(([p]) => !uncovered.some(([q]) => p.startsWith(q + "/"))).sort((a, b) => b[1] - a[1])
 }
 
-// Build rows hold clones (bun installs, cargo seeds), so they are walked instead of read from du. A stalled du is transient
-// (a healthy ~/Library takes under a minute), so a row gets a second attempt before it counts as unmeasured.
-function measureRow({ path, clones, runDeadline }: { path: string; clones: boolean; runDeadline: number }): number | undefined {
-  if (clones) return cloneAwareKib(path, Math.min(Date.now() + ROW_TIMEOUT_MS, runDeadline))
+// Build rows and private rows hold clones (bun installs and cache, cargo seeds), so they are walked instead of read from du.
+// A stalled du is transient (a healthy ~/Library takes under a minute), so a row gets a second attempt before it counts as unmeasured.
+function measureRow({ path, clones, privateOnly, runDeadline }: { path: string; clones: boolean; privateOnly: boolean; runDeadline: number }): number | undefined {
+  if (clones) return cloneAwareKib({ root: path, deadline: Math.min(Date.now() + ROW_TIMEOUT_MS, runDeadline), privateOnly })
   for (let attempt = 0; attempt < 2; attempt++) {
     const left = runDeadline - Date.now()
     if (left <= 0) return undefined
@@ -257,11 +261,12 @@ function check(file: string): number {
 
   const rows = budget.rows.map((row) => {
     const path = expand(row.path)
-    const clones = row.class === "build"
+    const privateOnly = row.measure === "private"
+    const clones = row.class === "build" || privateOnly
     let kib = clones ? undefined : sizes.get(path)
     let present = existsSync(path)
     if (kib === undefined && present) {
-      kib = measureRow({ path, clones, runDeadline })
+      kib = measureRow({ path, clones, privateOnly, runDeadline })
       if (kib === undefined) {
         console.error(`disk-budget: could not measure ${row.path} (du or the clone walk stalled, or the run budget is spent); no value this run, not a failure`)
         keep(row.path)
@@ -277,7 +282,7 @@ function check(file: string): number {
       if (due(row.path)) {
         const title = `disk budget: ${row.path} is ${fmt(measured)} GiB, cap ${row.cap_gib} GiB (${row.owner})`
         const text = [
-          `${row.path} measures ${fmt(measured)} GiB (${clones ? "each APFS clone family counted once, so du reads more" : "du -xk"}) against a cap of ${row.cap_gib} GiB in the mini's disk budget (config/mini/disk-budget.yaml in dotfiles, docs/disk.md). Class ${row.class}; held by: ${row.enforced_by}.`,
+          `${row.path} measures ${fmt(measured)} GiB (${privateOnly ? "unshared bytes only, so du reads more" : clones ? "each APFS clone family counted once, so du reads more" : "du -xk"}) against a cap of ${row.cap_gib} GiB in the mini's disk budget (config/mini/disk-budget.yaml in dotfiles, docs/disk.md). Class ${row.class}; held by: ${row.enforced_by}.`,
           vol ? `The Data volume is ${vol.pct} % used.` : "",
           "Bring the path under its cap, or, if it needs more, say so in a signal on dotfiles: a cap changes by editing its row, and the caps plus the system share must stay under the volume limit.",
         ].filter(Boolean).join("\n\n")

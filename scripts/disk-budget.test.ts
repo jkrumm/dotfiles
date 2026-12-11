@@ -183,6 +183,8 @@ describe("the check", () => {
     expect(measure("build")).toBeCloseTo(4, 0)
     writeFileSync(blob("c"), Buffer.alloc(4 * 1024 * 1024, 2))
     expect(measure("build")).toBeCloseTo(8, 0)
+    // a, b and hard are one family nothing else holds a copy of; only the rewritten c is unshared.
+    expect(measure("cache, measure: private")).toBeCloseTo(4, 0)
   })
 
   test("a table that over-commits the volume fails the run", () => {

@@ -16,7 +16,7 @@ Caps are ceilings set above what each path measures today. `system_gib` (34) is 
 | `~/cache/shutterflow` | shutterflow | 15 | build | cargo-target-seed; sweep: seeds |
 | `~/ShutterflowLab` | shutterflow | 25 | data | shutterflow: make lab-clean |
 | `~/SourceRoot/basalt-ui` | basalt-ui | 22 | build | sweep: worktrees (build dirs of a closed Issue; its source stays); each live lead holds ~1.3 GiB beside the main checkout's ~4 GiB; the main checkout's .evidence and .design-parity are the owner repo's to prune |
-| `~/SourceRoot/argo` | argo | 14 | build | sweep: worktrees; the cap is the main checkout (~6 GiB: screenshots ~3.5, node_modules ~1.6) plus the worktrees, whose cloned node_modules cost ~1.7 GiB once per bun-cache generation, not per lead |
+| `~/SourceRoot/argo` | argo | 14 | build | sweep: worktrees; the cap is the main checkout (~6 GiB: screenshots ~3.5, node_modules ~1.6) plus the worktrees, whose cloned node_modules cost ~1.7 GiB once, not per lead |
 | `~/SourceRoot/iris` | iris | 6 | build | sweep: worktrees |
 | `~/SourceRoot/free-planning-poker` | free-planning-poker | 24 | build | sweep: worktrees (node_modules, target and .venv of a closed Issue; its source copy stays); each live lead holds ~1.9 GiB of node_modules beside the main checkout's ~4.6 GiB |
 | `~/SourceRoot/software-factory` | software-factory | 10 | build | sweep: worktrees (target, node_modules and .venv of a closed Issue's worktree); each live lead holds ~0.6 GiB of node_modules beside the main checkout's ~0.6 GiB |
@@ -31,7 +31,7 @@ Caps are ceilings set above what each path measures today. `system_gib` (34) is 
 | `~/.local/state/agent-workflows` | agent-workflows | 7 | history | the owner: no sweep step yet (opencode, review-jobs, artifacts) |
 | `~/.local/state/basalt-upgrade-rehearsal` | basalt-ui | 8 | build | the owner: rehearsal trees and tarballs from the upgrade; no sweep step |
 | `~/.npm` | dotfiles | 5 | cache | sweep: pkg-caches (_cacache over 3 GB; _npx installs over 7 days old) |
-| `~/.bun` | dotfiles | 6 | cache | sweep: pkg-caches (bun install cache over 5 GB, removed with rm -rf) |
+| `~/.bun` | dotfiles | 6 | cache | sweep: pkg-caches (bun cache entries no tree clones); counts unshared bytes only, the rest belongs to the rows of the trees that clone it |
 | `~/tmp` | dotfiles | 6 | cache | the owner's scratch |
 | `~/IuRoot` | dotfiles | 46 | data | the owner (.archive, clones) |
 | `/opt/homebrew` | dotfiles | 30 | data | sweep: pkg-caches; Postgres data ~15 |
@@ -47,12 +47,13 @@ Classes: `data` is state to keep, `cache` regenerates, `build` is build output a
 
 ## The measure
 
-Every size is allocated blocks in GiB, on one volume. The rows differ by class:
+Every size is allocated blocks in GiB, on one volume. The rows differ by class and by `measure`:
 
 - **`data`, `cache`, `history`** and the uncovered-path scan: `du -xk`. Hardlinks count once, every APFS clone counts in full.
 - **`build`**: each APFS clone family counts once (`scripts/lib/clone-size.ts`: a file's private bytes in full, its shared bytes once per clone id). bun installs with clonefile and the cargo seeds are `cp -c` clones, so `du` reads space the volume never spends (a fresh argo `node_modules`: 1.7 GiB in `du`, 0 private).
+- **`measure: private`** (`~/.bun`): only the bytes no other file shares, what removing the path would free. The shared ones are counted by the rows of the trees that clone them.
 
-So `du -sh` on a build row reads higher than the budget does. A clone that was written to gets a new id, and the blocks it still shares count twice: the figure errs high. Clones made from different copies of one package are different families: the daily sweep removes bun's cache over 5 GB, so worktrees installed on different days each keep one real copy.
+So `du -sh` on a build or private row reads higher than the budget does. A clone that was written to gets a new id, and the blocks it still shares count twice: the figure errs high. Clones made from different copies of one package are different families, so a package keeps one copy only while bun's cache keeps it (§The bun cache).
 
 ## The check
 
@@ -72,7 +73,7 @@ So `du -sh` on a build row reads higher than the budget does. A clone that was w
 |-|-|
 | `tmpdir`, `node-cache` | top-level entries over 3 days in `$TMPDIR` and this user's `/private/tmp` that nothing holds open; stale node compile cache |
 | `bun-tmp` | bun's abandoned extraction dirs in `$TMPDIR` (`.<hex>-<n>.<name>`) over an hour old that nothing holds open. bun 1.4.2 leaves one per warm install of a local tarball (Issue 3993: ~67 GiB in 29 h) |
-| `pkg-caches` | uv prune (forced when a `uv run` holds the lock), `brew cleanup -s`, npm over 3 GB, npx installs (`~/.npm/_npx`) over 7 days old, bun over 5 GB |
+| `pkg-caches` | uv prune (forced when a `uv run` holds the lock), `brew cleanup -s`, npm over 3 GB, npx installs (`~/.npm/_npx`) over 7 days old, bun cache entries no tree clones (§The bun cache) |
 | `lima-cache`, `sim-runtimes`, `simulators` | Lima IPSWs a day old; all but the newest simulator runtime per platform, and the devices they orphaned |
 | `worktrees` | `target/`, `node_modules/` and `.venv/` of a closed Issue's factory worktree (source stays) |
 | `incremental` | cargo's `incremental` caches under a main checkout's `target/` under `~/SourceRoot` (any `incremental` dir up to three levels deep: `debug/`, `release/`, `<triple>/debug/`), when nothing in one changed in 2 h; deps and check output stay |
@@ -81,6 +82,14 @@ So `du -sh` on a build row reads higher than the budget does. A clone that was w
 | `colima-trim` | `fstrim` returns pruned blocks to the host (20+ GiB regrow within hours) |
 
 Claude Code prunes its own transcripts (`cleanupPeriodDays` 7, `config/settings.template.json`).
+
+## The bun cache
+
+bun installs with clonefile, so a cache entry and every `node_modules` cloned from it are one copy on disk. The sweep (`scripts/bun-cache-prune.ts`) removes only the entries nothing clones, an hour or more after they arrived: those are the only bytes removing the cache would free.
+
+It replaced the removal of the whole cache over 5 GB, which ran almost daily. Measured 2026-12-11, seven hours after such a removal: the cache read 5.7 GiB in `du`, 2.4 GiB of it unshared and 3.3 GiB shared with installed trees. Removing all of it freed no more than pruning does, and the next day's installs downloaded a second copy of every shared package: argo's worktrees held 4.6 GiB where one generation is about 2.2.
+
+`du` on `~/.bun` therefore grows with what is installed on the machine; its budget row counts the unshared bytes only. `bun scripts/bun-cache-prune.ts ~/.bun/install/cache --dry-run` says what the next sweep would remove. `make clean` still removes the whole cache.
 
 ## When the alert fires
 

@@ -27,14 +27,15 @@
 # what is safe to remove (tmpdir with no lsof answer removes nothing). Every external tool runs
 # under with_timeout. Overrides (also what the test suite uses): DISK_SWEEP_TMPDIR,
 # DISK_SWEEP_LSOF, DISK_SWEEP_PGREP, DISK_SWEEP_BUILDCACHE_MAX, DISK_SWEEP_NPM_MAX_GB,
-# DISK_SWEEP_BUN_MAX_GB, DISK_SWEEP_UV_LOCK_TIMEOUT, DISK_SWEEP_FACTORY, DISK_SWEEP_SCCACHE_MAX_GB, DISK_SWEEP_SCCACHE_DIR, DISK_SWEEP_SHARED_TMP, DISK_SWEEP_IMAGE_MAX_AGE, DISK_SWEEP_SEED_BIN. `make disk-sweep-run` runs every step once, docker included.
+# DISK_SWEEP_BUN_GRACE_MIN, DISK_SWEEP_UV_LOCK_TIMEOUT, DISK_SWEEP_FACTORY, DISK_SWEEP_SCCACHE_MAX_GB, DISK_SWEEP_SCCACHE_DIR, DISK_SWEEP_SHARED_TMP, DISK_SWEEP_IMAGE_MAX_AGE, DISK_SWEEP_SEED_BIN. `make disk-sweep-run` runs every step once, docker included.
 
 set -euo pipefail
+
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 BUILDCACHE_MAX="${DISK_SWEEP_BUILDCACHE_MAX:-5GB}"
 IMAGE_MAX_AGE="${DISK_SWEEP_IMAGE_MAX_AGE:-48h}"
 NPM_MAX_GB="${DISK_SWEEP_NPM_MAX_GB:-3}"
-BUN_MAX_GB="${DISK_SWEEP_BUN_MAX_GB:-5}"
 SCCACHE_MAX_GB="${DISK_SWEEP_SCCACHE_MAX_GB:-5}"
 LSOF="${DISK_SWEEP_LSOF:-/usr/sbin/lsof}"
 PGREP="${DISK_SWEEP_PGREP:-pgrep}"
@@ -381,35 +382,13 @@ step_pkg-caches() {
     fi
   fi
 
+  # Never removed whole: a tree installed afterwards would clone from a second copy of every package (docs/disk.md §The bun cache).
   local bun_dir="$HOME/.bun/install/cache"
   if [ -d "$bun_dir" ] && command -v bun >/dev/null 2>&1; then
-    if ! kb=$(dir_kb "$bun_dir"); then
-      parts+="bun cache FAILED: cannot measure $bun_dir, "; rc=1
-    elif [ "$kb" -le $((BUN_MAX_GB * 1024 * 1024)) ]; then
-      parts+="bun cache $((kb / 1024)) MB under cap, "
-    else
-      # `bun pm cache rm` empties the cache and then fails deleting the directory itself (ENOENT on
-      # getdirentries64, reproduced 2026-12-03), so the step read a finished sweep as FAILED. The cache is
-      # plain regenerable files, and rm -rf tolerates an entry that vanishes mid-delete, as the npm branch does.
-      # rm -rf in place still lost a race (2026-12-03, 2026-12-05: "Directory not empty"): bun writes this cache
-      # while any install runs, and an entry added during the walk leaves the directory non-empty. So the cache
-      # is renamed aside first (one atomic step: a live install then writes a fresh cache at the old path), and
-      # the aside copy is removed, retried while an install finishes its last writes into it. The aside name is
-      # fixed: a copy a failed run could not remove is cleared by the next run before its rename.
-      local bun_aside="$bun_dir.sweep-aside" bun_gone=0
-      rm -rf -- "$bun_aside" 2>/dev/null || true
-      if mv -- "$bun_dir" "$bun_aside" 2>/dev/null; then
-        for _ in 1 2 3; do
-          rm -rf -- "$bun_aside" 2>/dev/null || true
-          if [ ! -e "$bun_aside" ]; then bun_gone=1; break; fi
-        done
-      fi
-      if [ "$bun_gone" -eq 1 ]; then
-        parts+="bun cache removed ($((kb / 1024)) MB), "
-      else
-        parts+="bun cache removal FAILED, "; rc=1
-      fi
-    fi
+    local bunout bunrc=0
+    bunout=$(with_timeout "$TOOL_TIMEOUT" bun "$SCRIPT_DIR/bun-cache-prune.ts" "$bun_dir" 2>&1) || bunrc=$?
+    # The pruner's last line is its summary, also when single entries failed.
+    if [ "$bunrc" -eq 0 ]; then parts+="$(tail -n 1 <<<"$bunout"), "; else parts+="bun cache prune FAILED: $(head -n 1 <<<"$bunout"), "; rc=1; fi
   fi
 
   after=$(free_kb "$HOME")

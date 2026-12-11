@@ -212,36 +212,21 @@ mkdir -p "$HOME/.npm/_cacache"; echo x > "$HOME/.npm/_cacache/blob"
 out7=$(PATH=/usr/bin:/bin DISK_SWEEP_NPM_MAX_GB=0 /bin/bash "$HERE/disk-sweep.sh" pkg-caches 2>&1); rc7=$?
 check "pkg-caches: npm cache removed, exit 0" sh -c '[ "$1" -eq 0 ] && [ ! -e "$2/.npm/_cacache" ] && printf "%s" "$3" | grep -q "npm cache removed"' _ "$rc7" "$HOME" "$out7"
 check "pkg-caches: absent tools stay silent" sh -c '! printf "%s" "$1" | grep -qE "uv|brew|bun"' _ "$out7"
-# (e) bun cache: renamed aside and removed, nothing left beside it. A writer that adds an entry during the
-# removal is retried, not failed (the race that failed 2026-12-03 and 2026-12-05).
-BB="$TMP/bunbin"; mkdir -p "$BB" "$HOME/.bun/install/cache/@x/y"; echo x > "$HOME/.bun/install/cache/@x/y/f"
-printf '#!/bin/sh\nexit 0\n' > "$BB/bun"; chmod +x "$BB/bun"
-out_bun=$(PATH="$BB:/usr/bin:/bin" DISK_SWEEP_BUN_MAX_GB=0 /bin/bash "$HERE/disk-sweep.sh" pkg-caches 2>&1); rc_bun=$?
-check "pkg-caches: bun cache removed, exit 0, no aside copy left" sh -c '[ "$1" -eq 0 ] && [ -z "$(ls -A "$2/.bun/install")" ] && printf "%s" "$3" | grep -q "bun cache removed"' _ "$rc_bun" "$HOME" "$out_bun"
-# (f) the first removal of the bun cache loses a race: rm fails "Directory not empty" once, as when a writer adds an
-# entry during the walk. The aside copy is retried, so the step still succeeds. A single rm -rf in place fails here.
-RMS="$TMP/rmshim"; mkdir -p "$RMS"
-cat > "$RMS/rm" <<'RMSHIM'
-#!/bin/bash
-case "$*" in
-  *bun/install/cache*)
-    for d in "$@"; do
-      if [ -d "$d" ] && [ ! -e "$RM_RACE_MARK" ]; then
-        : > "$RM_RACE_MARK"; : > "$d/raced-entry"
-        echo "rm: $d: Directory not empty" >&2; exit 1
-      fi
-    done ;;
-esac
-exec /bin/rm "$@"
-RMSHIM
-chmod +x "$RMS/rm"
-mkdir -p "$HOME/.bun/install/cache/@x/z"; echo x > "$HOME/.bun/install/cache/@x/z/f"
-out_race=$(PATH="$RMS:$BB:/usr/bin:/bin" RM_RACE_MARK="$TMP/rm-raced" DISK_SWEEP_BUN_MAX_GB=0 /bin/bash "$HERE/disk-sweep.sh" pkg-caches 2>&1); rc_race=$?
-check "pkg-caches: a bun removal that loses a race once is retried, exit 0" sh -c '[ "$1" -eq 0 ] && [ -f "$2" ] && [ -z "$(ls -A "$3/.bun/install")" ] && printf "%s" "$4" | grep -q "bun cache removed"' _ "$rc_race" "$TMP/rm-raced" "$HOME" "$out_race"
-# (g) an aside copy left by a failed run is cleared by the next run before its rename.
-mkdir -p "$HOME/.bun/install/cache.sweep-aside/old" "$HOME/.bun/install/cache/@x/q"; echo x > "$HOME/.bun/install/cache.sweep-aside/old/f"; echo x > "$HOME/.bun/install/cache/@x/q/f"
-PATH="$BB:/usr/bin:/bin" DISK_SWEEP_BUN_MAX_GB=0 /bin/bash "$HERE/disk-sweep.sh" pkg-caches >/dev/null 2>&1; rc_left=$?
-check "pkg-caches: an aside copy left by a failed run is cleared first" sh -c '[ "$1" -eq 0 ] && [ -z "$(ls -A "$2/.bun/install")" ]' _ "$rc_left" "$HOME"
+# (e) bun cache: only entries no tree clones are removed. A fresh one (its install may not have cloned it yet) stays.
+BB="$TMP/bunbin"; mkdir -p "$BB"; ln -s "$(command -v bun)" "$BB/bun"
+BC="$HOME/.bun/install/cache"
+mkdir -p "$BC/used@1.0.0@@@1/lib" "$BC/unused@1.0.0@@@1" "$BC/@x/used@1.0.0@@@1" "$BC/@x/unused@1.0.0@@@1" "$BC/@x/unused" "$TMP/node_modules"
+for f in "$BC/used@1.0.0@@@1/lib/f" "$BC/unused@1.0.0@@@1/f" "$BC/@x/used@1.0.0@@@1/f" "$BC/@x/unused@1.0.0@@@1/f"; do head -c 8192 /dev/urandom > "$f"; done
+cp -c "$BC/used@1.0.0@@@1/lib/f" "$TMP/node_modules/a"; cp -c "$BC/@x/used@1.0.0@@@1/f" "$TMP/node_modules/b"
+ln -s "$BC/@x/unused@1.0.0@@@1" "$BC/@x/unused/1.0.0@@@1"
+mkdir -p "$BC.sweep-aside/old"
+out_fresh=$(PATH="$BB:/usr/bin:/bin" /bin/bash "$HERE/disk-sweep.sh" pkg-caches 2>&1); rc_fresh=$?
+check "pkg-caches bun: an entry under an hour old is kept" sh -c '[ "$1" -eq 0 ] && [ -f "$2/unused@1.0.0@@@1/f" ] && printf "%s" "$3" | grep -q "pruned 0 of 4"' _ "$rc_fresh" "$BC" "$out_fresh"
+out_bun=$(PATH="$BB:/usr/bin:/bin" DISK_SWEEP_BUN_GRACE_MIN=0 /bin/bash "$HERE/disk-sweep.sh" pkg-caches 2>&1); rc_bun=$?
+check "pkg-caches bun: entries no tree clones are removed, exit 0" sh -c '[ "$1" -eq 0 ] && [ ! -e "$2/unused@1.0.0@@@1" ] && [ ! -e "$2/@x/unused@1.0.0@@@1" ] && printf "%s" "$3" | grep -q "pruned 2 of 4"' _ "$rc_bun" "$BC" "$out_bun"
+check "pkg-caches bun: cloned entries are kept" sh -c '[ -f "$1/used@1.0.0@@@1/lib/f" ] && [ -f "$1/@x/used@1.0.0@@@1/f" ]' _ "$BC"
+check "pkg-caches bun: the removed entry's index link and the aside dir are gone" sh -c '[ ! -L "$1/@x/unused/1.0.0@@@1" ] && [ ! -e "$1.sweep-aside" ]' _ "$BC"
+rm -rf "$HOME/.bun"
 
 # (e) uv prune: a busy cache lock is a skip naming the holder (step ok, rc 0); any other uv error fails the step.
 cat > "$FAKE/uv" <<'UV'
@@ -545,13 +530,5 @@ echo x > "$HOME/.npm/_npx/old-install/f"; echo x > "$HOME/.npm/_npx/fresh-instal
 old 10 "$HOME/.npm/_npx/old-install/f" "$HOME/.npm/_npx/old-install"
 out8=$(PATH=/usr/bin:/bin /bin/bash "$HERE/disk-sweep.sh" pkg-caches 2>&1); rc8=$?
 check "pkg-caches: npx install over 7 days old removed, fresh one kept, exit 0" sh -c '[ "$1" -eq 0 ] && [ ! -e "$2/.npm/_npx/old-install" ] && [ -e "$2/.npm/_npx/fresh-install/f" ] && printf "%s" "$3" | grep -q "npx installs trimmed"' _ "$rc8" "$HOME" "$out8"
-
-# (g) pkg-caches bun: over the cap the cache directory goes, even when `bun pm cache rm` would fail
-# (2026-12-03: it emptied the cache, then died deleting the directory, and the step read as FAILED).
-FAKE_BUN="$TMP/fakebun"; mkdir -p "$FAKE_BUN" "$HOME/.bun/install/cache/@scope/pkg"
-echo x > "$HOME/.bun/install/cache/@scope/pkg/f"
-printf '#!/bin/sh\necho "ENOENT: No such file or directory: Could not delete cache (getdirentries64)" >&2\nexit 1\n' > "$FAKE_BUN/bun"; chmod +x "$FAKE_BUN/bun"
-out_bun=$(PATH="$FAKE_BUN:/usr/bin:/bin" DISK_SWEEP_BUN_MAX_GB=0 /bin/bash "$HERE/disk-sweep.sh" pkg-caches 2>&1); rc_bun=$?
-check "pkg-caches bun: over cap, cache dir removed, exit 0" sh -c '[ "$1" -eq 0 ] && [ ! -e "$2/.bun/install/cache" ] && printf "%s" "$3" | grep -q "bun cache removed"' _ "$rc_bun" "$HOME" "$out_bun"
 
 exit "$fail"
