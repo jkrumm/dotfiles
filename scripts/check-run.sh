@@ -6,8 +6,11 @@
 #
 # Order only, never the set: the serial suites that were red on the last run here go first (a lead re-runs check after a
 # fix and used to wait through the whole lane for the same suite), then the ones named like a file changed since the
-# merge base, then the rest in list order. The last red run is kept in the checkout's git dir (CHECK_RED_FILE and
-# CHECK_CHANGED_FILES, a newline list, override both for the suite).
+# merge base, then the rest, the quickest first (a red run costs the time to its first red suite, so a red that is
+# found in seconds is cheaper than one found after the long suites; list order breaks a tie, a suite with no
+# recorded time counts as 0). The last red run is kept in the checkout's git dir, the seconds each serial suite took
+# on its last green finish in the repo's common git dir, shared by every worktree (CHECK_RED_FILE, CHECK_TIMES_FILE
+# and CHECK_CHANGED_FILES, a newline list, override them for the suite).
 #
 # usage: check-run.sh <make> "<serial targets>" "<slow targets>"
 set -u
@@ -21,9 +24,11 @@ unset CHECK_KEEP_GOING
 
 here=$(cd "$(dirname "$0")" && pwd)
 red_file="${CHECK_RED_FILE:-}"
+times_file="${CHECK_TIMES_FILE:-}"
 changed="${CHECK_CHANGED_FILES:-}"
 if gd=$(git -C "$here" rev-parse --absolute-git-dir 2>/dev/null); then
   [ -n "$red_file" ] || red_file="$gd/check-last-red"
+  [ -n "$times_file" ] || times_file="$(git -C "$here" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/check-suite-seconds"
 fi
 if [ -z "${CHECK_CHANGED_FILES+x}" ] && [ -n "${gd:-}" ]; then
   base=$(git -C "$here" merge-base HEAD origin/master 2>/dev/null || git -C "$here" merge-base HEAD origin/main 2>/dev/null || echo HEAD)
@@ -54,6 +59,11 @@ if [ "${#serial[@]}" -gt 0 ]; then
   for t in "${serial[@]}"; do
     case "$(rank_of "$t")" in 0) r0="$r0 $t" ;; 1) r1="$r1 $t" ;; *) r2="$r2 $t" ;; esac
   done
+  if [ -n "$r2" ]; then
+    r2=$(printf '%s\n' $r2 | awk -v f="$times_file" '
+      BEGIN { while ((getline line < f) > 0) { split(line, a, " "); secs[a[1]] = a[2] } }
+      { printf "%d %d %s\n", secs[$1] + 0, NR, $1 }' | sort -n -k1,1 -k2,2 | awk '{ print $3 }' | tr '\n' ' ')
+  fi
   read -r -a serial <<<"$r0 $r1 $r2"
   [ -z "$r0$r1" ] || echo "  · first:$r0$r1 (red on the last run or named like a changed file)"
 fi
@@ -61,6 +71,7 @@ fi
 dir=$(mktemp -d "${TMPDIR:-/tmp}/check-run.XXXXXX") || exit 1
 slow_pids=()
 serial_pid=""
+serial_started=0
 failed=""
 
 # A pid and everything below it, by parent pid: a suite's fake servers may sit in process groups of their own.
@@ -118,12 +129,17 @@ while :; do
     fi
   done
   if [ -n "$serial_pid" ] && ! kill -0 "$serial_pid" 2>/dev/null; then
-    wait "$serial_pid" || failed="$failed $serial_name"
+    if wait "$serial_pid"; then
+      printf '%s %s\n' "$serial_name" "$(($(date +%s) - serial_started))" >>"$dir/times"
+    else
+      failed="$failed $serial_name"
+    fi
     serial_pid=""
   fi
   [ -n "$failed" ] && [ -z "$keep" ] && break
   if [ -z "$serial_pid" ] && [ "$next" -lt "${#serial[@]}" ]; then
     serial_name="${serial[$next]}"
+    serial_started=$(date +%s)
     next=$((next + 1))
     "$MAKE_BIN" --no-print-directory "$serial_name" &
     serial_pid=$!
@@ -152,6 +168,17 @@ for want in green red; do
     cat "$dir/$t.log"
   done
 done
+
+# The seconds of the serial suites that finished green replace their old entries; a red or stopped suite keeps its old one.
+if [ -n "$times_file" ] && [ -s "$dir/times" ]; then
+  [ -f "$times_file" ] || : >"$times_file" 2>/dev/null || true
+  if [ -f "$times_file" ] && awk 'NR == FNR { n[$1] = $2; next } !($1 in n) { print } END { for (k in n) print k, n[k] }' \
+    "$dir/times" "$times_file" >"$times_file.$$" 2>/dev/null; then
+    mv "$times_file.$$" "$times_file" 2>/dev/null || rm -f "$times_file.$$"
+  else
+    rm -f "$times_file.$$"
+  fi
+fi
 
 # Only a run of the serial lane speaks for it: make check-slow leaves the record alone.
 if [ -n "$red_file" ] && [ "${#serial[@]}" -gt 0 ]; then

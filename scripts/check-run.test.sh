@@ -6,7 +6,7 @@ RUNNER="$(cd "$(dirname "$0")" && pwd)/check-run.sh"
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/check-run-test.XXXXXX")
 trap 'rm -rf "$TMP"' EXIT
 unset MAKEFLAGS MFLAGS MAKELEVEL CHECK_KEEP_GOING
-export CHECK_RED_FILE="$TMP/last-red" CHECK_CHANGED_FILES=""
+export CHECK_RED_FILE="$TMP/last-red" CHECK_TIMES_FILE="$TMP/suite-seconds" CHECK_CHANGED_FILES=""
 
 pass=0
 fail=0
@@ -28,6 +28,7 @@ EOF
 
 run() {
   rm -f "$TMP"/hang.pid "$TMP"/green-b.ran
+  [ -n "${KEEP_TIMES:-}" ] || rm -f "$TMP/suite-seconds"
   OUT=$(cd "$TMP" && CHECK_KEEP_GOING="${KEEP:-}" /bin/bash "$RUNNER" make "$1" "$2" 2>&1)
   RC=$?
 }
@@ -94,6 +95,27 @@ lacks "a longer name is no match" "first:"
 echo x >"$TMP/last-red"
 run "" "green-a"
 [ -f "$TMP/last-red" ] && ok "a slow-only run leaves the record" || bad "slow-only run cleared the record"
+
+echo "the rest run quickest first, from the seconds the last green runs took"
+run "green-a green-b" ""
+[ "$(awk '$1 == "green-a" { print "ok" }' "$TMP/suite-seconds" 2>/dev/null)" = ok ] && ok "a green serial suite is recorded" || bad "times: $(cat "$TMP/suite-seconds" 2>/dev/null)"
+run "red" ""
+[ ! -f "$TMP/suite-seconds" ] || ! grep -q '^red ' "$TMP/suite-seconds" && ok "a red suite is not recorded" || bad "red recorded"
+printf 'green-a 90\ngreen-b 2\n' >"$TMP/suite-seconds"
+KEEP_TIMES=1 run "green-a green-b" ""
+rc_is "a green run exits 0" 0
+case "$OUT" in *ran-green-b*ran-green-a*) ok "the quicker suite ran first" ;; *) bad "order: $OUT" ;; esac
+lacks "no suite is dropped or announced as moved" "first:"
+case "$(grep -c . "$TMP/suite-seconds")" in 2) ok "a re-run keeps one entry per suite" ;; *) bad "entries: $(cat "$TMP/suite-seconds")" ;; esac
+printf 'green-a 90\n' >"$TMP/suite-seconds"
+KEEP_TIMES=1 run "green-a green-b" ""
+case "$OUT" in *ran-green-b*ran-green-a*) ok "a suite with no time counts as 0" ;; *) bad "order: $OUT" ;; esac
+printf 'green-a 90\ngreen-b 2\n' >"$TMP/suite-seconds"
+CHECK_CHANGED_FILES=$'scripts/green-a.sh' KEEP_TIMES=1 run "green-a green-b" ""
+case "$OUT" in *ran-green-a*ran-green-b*) ok "a changed-file match still beats the quick order" ;; *) bad "order: $OUT" ;; esac
+printf 'green-a 90\ngreen-b 2\n' >"$TMP/suite-seconds"
+CHECK_TIMES_FILE="$TMP/no-such-dir/seconds" run "green-a" ""
+rc_is "an unwritable times file never fails the run" 0
 
 echo "TERM stops the suites"
 rm -f "$TMP/hang.pid"
