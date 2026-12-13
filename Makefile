@@ -4361,7 +4361,7 @@ drift-check-setup:
 	else \
 		echo "    · no push URL at $(DRIFT_PUSH_URL_FILE) — installing report-only"; \
 		echo "      to wire the monitor: declare it in homelab/uptime-kuma/monitors.yaml"; \
-		echo "      (group 'Local', interval 172800, maxretries 1 — 2d must exceed the"; \
+		echo "      (group 'Local', interval 172800, maxretries 0 — 2d must exceed the"; \
 		echo "      agent's daily cadence), make uk-sync, then write <base>/api/push/<token>"; \
 		echo "      to that path, chmod 600."; \
 	fi

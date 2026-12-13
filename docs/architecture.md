@@ -411,7 +411,7 @@ The mini and the MacBook report host metrics to the estate's ClickStack through 
 | `Hermes Serve - Push` | hermes-serve-liveness | 4 h backstop, 1 retry |
 | `1Password Backup - Push` | opbackup (MacBook) | weekly |
 
-Every push monitor has `maxretries: 1` with `retry_interval = min(interval, 1 h)`, so a flake does not page and time-to-DOWN stays ≈ interval. Backstops (Brain Sync, Collie, Hermes Serve) run at a 4 h interval.
+Every push monitor has `maxretries: 1` with `retry_interval = min(interval, 1 h)`, so a flake does not page and time-to-DOWN stays ≈ interval. The exception is `MacMini Drift - Push` (`maxretries: 0`): it pushes its verdict about once a day, so a `down` must page at once with its own message. Backstops (Brain Sync, Collie, Hermes Serve) run at a 4 h interval.
 
 Declarative source: `homelab/uptime-kuma/monitors.yaml` (`make uk-sync`).
 
