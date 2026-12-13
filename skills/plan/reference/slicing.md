@@ -12,7 +12,7 @@ when no owner question is left. The kinds table is in [kinds.md](kinds.md), the 
    "How we will know" and lists what is left; cutovers follow it.
 2. **Vertical slices** that each change something a check can see.
 3. **Each row against the light checklist.** `factory plan check <file>` prints one line per row that misses the checklist, naming the seat it starts on and the items it misses (`row pg-away-drill: starts on the lead row, misses check`):
-   `paths` (one to five files named in `what` or `change`), `check` (a command in backticks in `acceptance`),
+   `paths` (one to ten files named in `what` or `change`), `check` (a command in backticks in `acceptance`),
    `choice` (no open choice in `change` or `decided`), `not` (a `not` that names the row doing the rest) and
    `scope` (no migration, security or public-surface word anywhere in the facts, a file name like `MIGRATING.md`
    included). Read the lines before you land. The verb reads words, not truth, so per row: one repo; open each named file

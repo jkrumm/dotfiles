@@ -57,7 +57,7 @@ A mechanical sweep the light rule would not name (one pattern over many files, p
 
 One change per row. A row that names more than about ten files is split: such Issues drew a fix 22.5 % of the time, against 1.6 % at one or two files. Dated work is filed with `--not-before <time>`, or `not_before` on a plan row, never as an Issue that starts early to wait.
 
-Cut a row to the light checklist (one repo, 1 to 5 paths, a check command, no open choice, not out of scope); bundle only where the repo's merge binds. `factory plan check` counts the seats and names each row that misses the checklist, with the seat it starts on.
+Cut a row to the light checklist (one repo, 1 to 10 paths, a check command, no open choice, not out of scope); bundle only where the repo's merge binds. `factory plan check` counts the seats and names each row that misses the checklist, with the seat it starts on.
 
 Give every filing a `--key` when a retry could run it twice. State every edge you know when filing.
 
