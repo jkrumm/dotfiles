@@ -399,7 +399,7 @@ The mini and the MacBook report host metrics to the estate's ClickStack through 
 | `MacMini Dev Host - Push` | `devhost-health-check.sh` liveness (tailnet, sshd, core socket; first push of the run, ~15 s). The 20 slow components (herdr-core `hc`, Max quota, kernel panics, ...) follow in a second push (WARN text) and on the opt-in `MacMini Dev Host Detail - Push`; bounded, 270 s `jobrun` deadline | 10 min, 1 retry |
 | `MacMini Collie - Push` | collie behavioural check | 4 h backstop, 1 retry |
 | `MacMini Secret Seed - Push` | cache-freshness check | 8 days, 1 retry |
-| `MacMini Drift - Push` | `drift-check.sh`, a daily side job of the heartbeat (no agent of its own) | 2 days, 1 retry |
+| `MacMini Drift - Push` | `drift-check.sh`, a daily side job of the heartbeat (no agent of its own) | 2 days, no retry |
 | `Brain Sync - Push` | brain-sync agent | 4 h backstop, 1 retry |
 | `Brain Backup - Push` | brain-backup agent | 25 h |
 | `Hermes Agent - Push` | hermes-liveness | 6 min |
