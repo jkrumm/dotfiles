@@ -120,7 +120,7 @@ list` shows status 0 and the UI works perfectly. That is why the check is
    Host, so a pathless probe reports a healthy guard as broken.
 4. The bridge reaches the core: `/api/snapshot` with the host-local credential (the
    bridge's own `local-secret`, it cannot type) lists the core's terminals, and the core is
-   up (`lib/core-up.sh`). Upstream's reduced view for that credential (1.30.1,
+   up (`lib/core-up.sh`). Upstream's reduced view for that credential (1.32.2,
    `bridge/local-key.ts`) carries no `bridge` field and no screen, so a bridge that lost a
    running core and still holds its last list passes; a restarted one lists nothing and
    fails. A core with no terminal at all also fails. `collie-hc-proof` passes a paired
@@ -134,10 +134,14 @@ The check never calls `hc`: an `hc` call with no core running starts one.
 `make collie-pair`, then enter it in the phone's Settings. A phone refused after an
 upgrade re-pairs the same way.
 
-**Reviewed for 1.30.1** (what to leave alone): `/api/pair/request` is a new unauthenticated
-route; a paired device must tap the right one of three codes, so never approve a request you
-did not start. Tricks and the Hill ship off and run code when switched on: leave them off, and
-do not run `collie harness link` or `collie skill sync`.
+**Reviewed for 1.32.2** (from upstream's release notes and docs, no code audit; what to leave
+alone): `/api/health`, `/api/pair` and `/api/pair/request` stay open without a token; a paired
+device must tap the right one of three codes, so never approve a request you did not start.
+The experimental Collie API answers no program until a token exists: do not run
+`collie token mint`. Tricks and Asks ship off (tricks run code when switched on): leave them
+off, and do not run `collie harness link` or `collie skill sync`, which write into the
+agents' own config. Upstream does that only on `collie update`, which this loose-binary
+install declines, or an Asks switch, never on a bridge start.
 
 **What the core adapter does and does not do** (upstream, 1.25.x): the mirror is plain
 text without colour; a send takes about six seconds (the core holds keys for ~3 s);
