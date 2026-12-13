@@ -10,6 +10,10 @@ Args: `[scope (default uncommitted; head, <ref>, <a>..<b>) | --pr N | --branch B
 ## Flow
 
 1. **Prepare:** `session=(); [ -n "$FACTORY_SESSION" ] && session=(--session "$FACTORY_SESSION"); agw review prepare --cwd "$(git rev-parse --show-toplevel)" [--scope <scope> | --pr N | --branch B] [--min …] [--context '…'] [--thread …] --account "$(claude-account account)" "${session[@]}" --commit --format json`. Always pass `--context` with the intent (the brief, plan step, PR body) and, when the session has them, the Issue's scope limits: what it owns, what it must not touch, and any duplication it states as intended. The reviewer reads them as bounds on scope and duplication findings. Without `--account` the ceiling is `unjudged`. `--session` is this session's own id (`$FACTORY_SESSION` in a factory session, Claude or OpenCode; the array drops the flag when unset): prepare records it as the change's author.
+   From the REPL (`$` template), `${` is read as JS interpolation, so write `\${session[@]}`. Put every free-text value (`--context`, `--scope`, `--thread`) in `.env({...})` and reference it as `"$NAME"`, never inside the template. The REPL refuses a value that holds `$`: run that line in Bash. Keep the array: `${FACTORY_SESSION:+--session "$FACTORY_SESSION"}` stays one word in zsh.
+   ```
+   await $`session=(); [ -n "$FACTORY_SESSION" ] && session=(--session "$FACTORY_SESSION"); agw review prepare --cwd "$(git rev-parse --show-toplevel)" --account "$(claude-account account)" --context "$INTENT" "\${session[@]}" --commit --format json`.env({INTENT: intent})
+   ```
 2. **By `status`:**
    - `skipped`: tier none. Report the `rule`; nothing to review.
    - `held`: the ceiling or the deep cap. Report `reason`, never lower the tier, stop. The review waits; re-run later.
@@ -21,6 +25,10 @@ Args: `[scope (default uncommitted; head, <ref>, <a>..<b>) | --pr N | --branch B
    session=(); [ -n "$FACTORY_SESSION" ] && session=(--session "$FACTORY_SESSION"); agw review submit <jobId> --attempt 1 --reviewer <model-id> "${session[@]}" --commit --format json <<'REVIEW_REPLY_EOF'
    <the agent's reply>
    REVIEW_REPLY_EOF
+   ```
+   From the REPL, the same rule: the reply goes in `.env({REPLY: reply})`, piped with `printf` (a reply holding `$` goes through Bash):
+   ```
+   await $`session=(); [ -n "$FACTORY_SESSION" ] && session=(--session "$FACTORY_SESSION"); printf '%s\n' "$REPLY" | agw review submit <jobId> --attempt 1 --reviewer <model-id> "\${session[@]}" --commit --format json`.env({REPLY: reply})
    ```
    Refused (bad JSON, schema, `files` differs from stat.txt): run the agent once more with the error appended to the prompt, submit with `--attempt 2`. Refused again: stop, needs-human.
 4. **Present REVIEW_OUTPUT v4** (`agw schema review`): `outcome` (`clean` / `actionable` / `needs-human`), `summary`, `tier` and `rule`, then `findings` by tag (`important`, `nit`, `pre-existing`) with `id`, `file:line`, `class`, `message`, `failureScenario`, `fix`, `votes`; `criteria` as a met / not-met / unclear table when present; `checked` when it explains a clean result; `stepBack` if set. Synthesize; don't echo raw JSON.
