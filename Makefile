@@ -59,8 +59,8 @@ COLIMA_NETWORK_IF ?= en0
 # the pin resolves to on a host that runs every agent, so an upgrade has to be a
 # reviewed diff of this pin (`make collie-upgrade`).
 COLLIE_SOURCE  := AltanS/collie
-COLLIE_REF     := d98f51ce7ccc64ceaa76924bb5ca399610265f71
-COLLIE_VERSION := 1.30.1
+COLLIE_REF     := d7d7ca29d3a740ad36e8ad6d0214d920f913b88d
+COLLIE_VERSION := 1.32.2
 
 # kiri — the container-runtime trial beside Colima (docs/kiri-trial.md). Pinned release, its
 # tarball's sha256 (from the release's SHA256SUMS) and the Developer ID team that signs it.
