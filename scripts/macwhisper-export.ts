@@ -1072,6 +1072,7 @@ function main(only?: string, correct = false): void {
     console.log(`kept ${note.path}: edited by hand`)
     return false
   })
+  if (correct && only && !again.length) throw new Error("the note was not redone: MacWhisper no longer lists this meeting with a finished transcript")
   const patch: { id: string; path: string; meeting: Listed }[] = []
   let gone = 0
   let edited = 0
@@ -1249,6 +1250,7 @@ function fixMeeting(args: string[]): void {
   const note = noteIndex(vault).get(fix.id)
   if (!note || !exported(vault).has(fix.id)) fail("no exported note for this meeting; nothing to correct")
   if (!onlyExports(vault, note.path)) fail("kept " + note.path + ": edited by hand; not corrected")
+  if (!listMeetings().some((m) => m.id === fix.id)) fail("MacWhisper no longer lists this meeting with a finished transcript; nothing corrected")
   const dir = stateDir(fix.id)
   correctMeta(dir, note.session ?? "", { ...(fix.absent && { exclude: fix.absent }), ...(fix.present && { people: fix.present }) })
   const meeting = join(dir, "meeting.json")

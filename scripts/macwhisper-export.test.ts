@@ -670,6 +670,19 @@ describe("macwhisper-export", () => {
     expect(w.note()).toContain("speakers: named\n")
   })
 
+  test("fix refuses a meeting MacWhisper no longer lists, and writes nothing", () => {
+    const w = world(RECENT)
+    w.put("flow.json", flowJson([ADA, BEA]))
+    w.run()
+    const db = new Database(w.db)
+    db.run("DELETE FROM recordedmeeting")
+    db.close()
+    const r = w.run({}, ["fix", MEETING_4, "--absent", "Bea"])
+    expect(r.rc).toBe(1)
+    expect(r.out).toContain("no longer lists this meeting")
+    expect(JSON.parse(readFileSync(join(w.folder(MEETING_4), "meta.json"), "utf8")).exclude).toBeUndefined()
+  })
+
   test("a note carries its time, duration, app, people and tags; the owner is left out of people and the index", () => {
     const w = world(OLD)
     w.put("flow.json", flowJson([ADA, BEA, ADA_AGAIN, UNKNOWN]))
