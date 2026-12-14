@@ -360,7 +360,7 @@ rewrite those links).
 `hc update` (run again when hc asks). Preflight, read-only: latest vs installed (equal = exit 0, nothing to do); the
 changelog headlines between the two (`scripts/herdr-changelog.sh` prints them in full, core and app); the tarball's SHA-256
 and its `Herdr Core.app` designated requirement against the installed bundle's; the live agents. Afterwards it checks
-`hc --version`, `core_up`, the terminal count, responsibility, that the requirement did not change, and runs `make tcc-probe`. The daily drift check names a behind core (`check_herdr` in `scripts/drift-check.sh`); applying it stays the owner's, by hand.
+`hc --version`, `core_up`, the terminal count, responsibility, that the requirement did not change, and runs `make tcc-probe`. The daily drift check names a behind core (`check_herdr` in `scripts/drift-check.sh`); applying it is `make herdr-core-update` in a quiet window: an agent runs the mini's, never with `FORCE=1` and never on the core its own session runs in; the MacBook's core stays the owner's.
 
 **Measured on 0.1.18 to 0.1.21 (2026-11-13, mini, 39 terminals, 18 Claude sessions idle):**
 - The update itself kept every program (its own `make` kept running under the old holder). Upstream: "Updates restart the
@@ -374,8 +374,8 @@ and its `Herdr Core.app` designated requirement against the installed bundle's; 
   binary name and called a healthy core a stray). The target therefore repairs a stray with `hc server restart`. Untested:
   whether that also cures a core that was born as a stray (the test ran from a launchd-born core).
 - Resumed sessions come back idle at their prompt, they do not carry on the turn.
-- The owner runs the update (`hooks/herdr-core-guard.ts` denies it to every Claude session). Run the mini's update from a core terminal on the mini (`hc run --on mini --no-parent --bg --name core-update --cwd <mini checkout, absolute>
-  "make herdr-core-update"`, then `hc read`), never over ssh. The update's own terminal outlives the restart.
+- An agent may run `make herdr-core-update` in a quiet window, never with `FORCE=1`; `hooks/herdr-core-guard.ts` denies the other core verbs to every Claude session. The mini's update runs from the MacBook session (`hc run --on mini --no-parent --bg --name core-update --cwd <mini checkout, absolute>
+  "make herdr-core-update"`, then `hc read`), never over ssh. The MacBook's own core is the owner's, from a plain terminal outside Herdr and Claude. The update's own terminal outlives the restart.
 
 **Can a running core be updated with agents live?** Yes. Terminals and programs survive (above); the open risk is upstream
 #133 (a reporter lost 15 sessions on a remote machine; upstream could not reproduce). The preflight refuses while any

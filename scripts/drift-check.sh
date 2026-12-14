@@ -319,7 +319,7 @@ check_tailscale() {
 }
 
 # The Herdr core, read-only: the installed `hc` against the release feed's latest. Attended, never applied: the update
-# is the owner's, by hand, in a quiet window (docs/herdr-core.md §Updates; hooks/herdr-core-guard.ts denies it to agents),
+# is `make herdr-core-update` in a quiet window (docs/herdr-core.md §Updates; an agent may run the mini's, never with FORCE=1),
 # and a wrong restart ends every program in the core's terminals. The desktop app is info only: it updates itself.
 # Same grace as every other key, so a fresh release is named in the msg and pages only once it has waited.
 # Its own parse, not scripts/herdr-core-preflight.sh's jq: drift-check runs under launchd (no jq on its PATH) and must
@@ -341,7 +341,7 @@ check_herdr() {
     latest=$(herdr_feed_version https://releases.herdr.dev/core/latest.json) || latest=""
     if [[ -z "$latest" ]]; then skip_add "herdr-core (releases.herdr.dev unreachable or no version)"
     elif [[ "$installed" == "$latest" ]]; then info_add "herdr-core current ($installed)"
-    elif herdr_older "$installed" "$latest"; then drift_add "herdr-core" "herdr-core $installed → $latest (attended: make herdr-core-update in a quiet window from a core terminal, the herdr-core guard denies agents)"
+    elif herdr_older "$installed" "$latest"; then drift_add "herdr-core" "herdr-core $installed → $latest (make herdr-core-update in a quiet window: an agent runs the mini's, the owner the MacBook's)"
     else info_add "herdr-core $installed ahead of the feed $latest"
     fi
   fi

@@ -136,7 +136,7 @@ section_herdr() {
   installed=$(printf '%s\n' "$out" | sed -n 's/^ *installed \([^,]*\), latest .*$/\1/p' | head -n 1)
   latest=$(printf '%s\n' "$out" | sed -n 's/^ *installed [^,]*, latest \(.*\)$/\1/p' | head -n 1)
   case "$rc" in
-    0) echo "  core: update available $installed -> $latest; preflight passed (run by hand, docs/herdr-core.md)" ;;
+    0) echo "  core: update available $installed -> $latest; preflight passed (make herdr-core-update: mini by an agent, MacBook by the owner)" ;;
     3) echo "  core: current $installed" ;;
     4) echo "  core: update available $installed -> $latest; signing requirement changed, Full Disk Access re-grant needed after it" ;;
     5)

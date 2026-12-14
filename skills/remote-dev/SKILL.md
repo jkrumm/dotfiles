@@ -167,7 +167,7 @@ When something is red, in order:
 
 ## Rules
 
-- Core updates only through `make herdr-core-update` (official `hc update`) in a quiet window; no unattended job, no wrapper at `~/.local/bin/hc`. `hooks/herdr-core-guard.ts` denies the update, `hc server restart|stop|start`, `launchctl` on the core, reboot and kills of herdr-core to every Claude session: they are the owner's, by hand (`docs/incident-2026-11-13-mini-panic.md`).
+- Core updates only through `make herdr-core-update` (official `hc update`) in a quiet window: an agent may run it, never with `FORCE=1` and never on the core its own session runs in (the MacBook's core is the owner's). No unattended job, no wrapper at `~/.local/bin/hc`. `hooks/herdr-core-guard.ts` denies `hc server restart|stop|start`, `launchctl` on the core, reboot and kills of herdr-core to every Claude session: those are the owner's, by hand (`docs/incident-2026-11-13-mini-panic.md`).
 - Never run a validation loop or an edit over files a running `@implementer`
   subagent owns — applies across terminals too.
 - Do not add `tailscale serve` bindings for dev servers; use Caddy.

@@ -410,7 +410,7 @@ assert_contains "current app is info" "$OUT" "· herdr app current (0.1.21)"
 reset; printf 'hc 0.1.21\n' > "$ST/hc_version"; printf '0.1.15\n' > "$ST/app_version"; run
 assert_eq "core behind is fresh drift: exit 0" "$RC" 0
 assert_eq "core behind pushes up while fresh" "$(push_status)" up
-assert_contains "core behind names the attended update" "$(push_msg)" "drifting: herdr-core 0.1.21 → 0.1.23 (attended: make herdr-core-update in a quiet window from a core terminal, the herdr-core guard denies agents) [0d]"
+assert_contains "core behind names the attended update" "$(push_msg)" "drifting: herdr-core 0.1.21 → 0.1.23 (make herdr-core-update in a quiet window: an agent runs the mini's, the owner the MacBook's) [0d]"
 assert_contains "core behind is a ~ line" "$OUT" "    ~ herdr-core 0.1.21 → 0.1.23"
 assert_contains "app behind is info" "$OUT" "· herdr app 0.1.15 → 0.1.21"
 assert_not_contains "app behind is never drift" "$(push_msg)" "herdr app"

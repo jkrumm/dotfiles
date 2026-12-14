@@ -26,6 +26,8 @@ The owner has been burned by changes around the core and its auto-update. Every 
 3. **No live proof by breaking it:** no reboot, kill, panic or core restart to verify a change. Proof is a test plus reading the code path; a live check happens only in an owner-chosen quiet window.
 4. **Scope:** `hc-resume` changes alter pacing and order only, never which terminals are resumed or which account is chosen. Anything touching the core's plist, launcher or `make herdr-core-*` gets `/review` and a one-line rollback in its Issue.
 
+Owner decision, 2026-12-14: an agent may run plain `make herdr-core-update` in a quiet window (never with `FORCE=1`, never on the core its own session runs in). Item 2's "by hand" is superseded by this line; the rest of the constraint stands.
+
 Detail of how the core runs: `docs/herdr-core.md` §How the core runs now. How to read recovery after a reboot, and the owner's quiet-window drill that proves it: `docs/recovery-drill.md`.
 
 ## Open work (factory, repo dotfiles)

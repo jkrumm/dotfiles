@@ -4327,7 +4327,7 @@ planned-restart:
 	@bash $(DOTFILES_DIR)/scripts/planned-restart.sh
 
 planned-restart-test:
-	@shellcheck -S warning $(DOTFILES_DIR)/scripts/planned-restart.sh $(DOTFILES_DIR)/scripts/mini-reboot.sh $(DOTFILES_DIR)/scripts/lib/resume-snapshot.sh $(DOTFILES_DIR)/scripts/lib/restart-marker.sh $(DOTFILES_DIR)/scripts/lib/local-sh.sh $(DOTFILES_DIR)/scripts/restart-resume.sh $(DOTFILES_DIR)/scripts/planned-restart.test.sh
+	@shellcheck -S warning $(DOTFILES_DIR)/scripts/planned-restart.sh $(DOTFILES_DIR)/scripts/mini-reboot.sh $(DOTFILES_DIR)/scripts/lib/resume-snapshot.sh $(DOTFILES_DIR)/scripts/lib/restart-marker.sh $(DOTFILES_DIR)/scripts/lib/local-sh.sh $(DOTFILES_DIR)/scripts/lib/update-prepare.sh $(DOTFILES_DIR)/scripts/restart-resume.sh $(DOTFILES_DIR)/scripts/planned-restart.test.sh
 	@/bin/bash $(DOTFILES_DIR)/scripts/planned-restart.test.sh
 
 # The after-boot half of a planned restart started on the mini: at login and every 15 min, a no-op without the
@@ -4646,7 +4646,7 @@ help:
 	@echo "  make theme                      Apply the look (terminal + prompt) and reload live — run on BOTH machines"
 	@echo "  make herdr-core-setup           Install the official Herdr Core.app; mini: bootstrap the starter LaunchAgent (both machines)"
 	@echo "  make tcc-check                  flag LaunchAgent programs without a durable file-access grant (docs/tcc.md; in make doctor)"
-	@echo "  make herdr-core-update          Official core updater (hc update) in a quiet window, then verify (both machines, by hand)"
+	@echo "  make herdr-core-update          Official core updater (hc update) in a quiet window, then verify (mini: an agent may run it; MacBook: the owner)"
 	@echo "  make herdr-app-setup            Herdr desktop app (core eval): jk layout, space folders, CPU/MEM bar, spaces"
 	@echo "  make devhost-health-setup       Load the 5-min herdr-core/sshd/tailscale heartbeat → Uptime Kuma"
 	@echo "  make devhost-health-check       Run the readiness check once on demand (for testing)"

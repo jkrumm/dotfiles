@@ -73,7 +73,7 @@ holds state with no viewer attached. How it runs, updates, grants: `docs/herdr-c
   `scripts/lib/core-up.sh` first (the socket answers AND a launchd-born core exists).
 - **A core's environment is every terminal's**, and `hc run` forwards nothing: an account is chosen on the command
   (`env CLAUDE_CONFIG_DIR=… claude`, none = `iu`), never inherited. launchd's clean env also keeps `CLAUDECODE` out of every terminal.
-- **Updates are `make herdr-core-update`** (the official `hc update`), by hand in a quiet window on each machine; terminals keep
+- **Updates are `make herdr-core-update`** (the official `hc update`), in a quiet window on each machine, never with `FORCE=1`; terminals keep
   running, an update can end programs inside them (upstream #133) and `hc-resume` repairs those. No unattended job. Never
   `hc server restart|stop` or `hc machine update mini` outside that; keep both machines on one `hc` version (`hc machine ls`).
 - **Full Disk Access sits on `Herdr Core.app`** (one human grant per machine), so no program in a terminal freezes on a TCC
@@ -1092,7 +1092,7 @@ Facts to hold:
 
 - **A core restart or update keeps every terminal; a reboot or `kill -9` does not.** Kept terminals (`keep`) come back as
   shells, and `com.jkrumm.hc-resume` (mini only) types `claude --resume <id>` under the right account from the
-  `jk.claude.*` labels, only where the foreground is positively a login shell (the turn in flight is lost; model and effort come back from the argv). Core updates are `make herdr-core-update` (the official `hc update`, by hand in a quiet window; it can end programs
+  `jk.claude.*` labels, only where the foreground is positively a login shell (the turn in flight is lost; model and effort come back from the argv). Core updates are `make herdr-core-update` (the official `hc update`, in a quiet window, never with `FORCE=1`; it can end programs
   inside terminals, upstream #133, and hc-resume repairs them). Never `hc server restart|stop` or `hc machine update` outside it.
 - **"The core is up" has one definition**, `scripts/lib/core-up.sh`: the socket answers AND a launchd-born core exists
   (`herdr-core --hc-launchd`, parent pid 1). `rd`, `claude-relogin`, doctor and the heartbeat use it; a core that answers

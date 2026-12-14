@@ -45,10 +45,34 @@ describe("deny: the core's own CLI", () => {
     denied("herdr-core update");
   });
 
-  test("make herdr-core-* that restarts or installs the core", () => {
-    denied("make herdr-core-update");
-    denied("make -C ~/SourceRoot/dotfiles herdr-core-update");
+  test("make herdr-core-update with FORCE=", () => {
+    denied("FORCE=1 make herdr-core-update");
+    denied("make FORCE=1 herdr-core-update");
     denied("make herdr-core-update FORCE=1");
+    denied("make -C ~/SourceRoot/dotfiles herdr-core-update FORCE=1");
+    denied("export FORCE=1; make herdr-core-update");
+    denied("env FORCE=1 make herdr-core-update");
+    denied("ssh mini 'FORCE=1 make -C ~/SourceRoot/dotfiles herdr-core-update'");
+    denied("hc run --on mini 'FORCE=1 make herdr-core-update'");
+    denied("bash -c 'FORCE=1 make herdr-core-update'");
+  });
+
+  test("make herdr-core-update with FORCE spelled past the FORCE= text match", () => {
+    denied("make \\FORCE=1 herdr-core-update");
+    denied('make F""ORCE=1 herdr-core-update');
+    denied('F=FORCE; make "$F=1" herdr-core-update');
+    denied("MAKEFLAGS=FORCE=1 make herdr-core-update");
+    denied("MFLAGS=FORCE=1 make -C ~/SourceRoot/dotfiles herdr-core-update");
+    denied("make 'MAKEFLAGS=FORCE=1' herdr-core-update");
+    denied("make -C ~/SourceRoot/dotfiles 'FORCE=1' herdr-core-update");
+    denied("ssh mini 'MAKEFLAGS=FORCE=1 make herdr-core-update'");
+    denied("FORCE=1 ssh mini 'make herdr-core-update'");
+    denied("MAKEFLAGS=FORCE=1 hc run --on mini 'make herdr-core-update'");
+  });
+
+  test("make herdr-core-* that restarts or installs the core", () => {
+    denied("make herdr-core-setup");
+    denied("make herdr-core-teardown");
     denied("make herdr-core-clean-restart");
     denied("make herdr-core-setup");
     denied("make herdr-core-teardown");
@@ -117,9 +141,8 @@ describe("deny: wrappers around the same words", () => {
     denied('ssh mini "hc update"');
     denied("ssh mini hc server restart");
     denied("ssh -t mini hc update");
-    denied("ssh -o BatchMode=yes -p 22 mini 'make -C ~/SourceRoot/dotfiles herdr-core-update'");
     denied("ssh mini 'sudo reboot'");
-    denied("ssh mini 'cd ~/SourceRoot/dotfiles && make herdr-core-update'");
+    denied("ssh mini 'make herdr-core-setup'");
     denied("ssh mini 'launchctl kickstart -k gui/501/com.jkrumm.herdr-core'");
   });
 
@@ -130,9 +153,7 @@ describe("deny: wrappers around the same words", () => {
     denied("bash <<'EOF'\nhc server restart\nEOF");
     denied("hc run -- hc server restart");
     denied("hc run --timeout 60 'hc update'");
-    denied("hc run --machine mini 'make herdr-core-update'");
     denied("hc run --on mini -- sh -c 'hc server restart'");
-    denied("hc run --on mini --no-parent --bg --name x -- bash -lc 'make herdr-core-update'");
     denied("hc run --on mini sh -c 'hc update'");
     denied("hc run -- sudo reboot");
   });
@@ -192,6 +213,20 @@ describe("allow", () => {
     allowed("hc server status --json");
     allowed("hc --machine mini server status");
     allowed("herdr-core --version");
+  });
+
+  test("make herdr-core-update without FORCE=, in every wrapper", () => {
+    allowed("make herdr-core-update");
+    allowed("make -C ~/SourceRoot/dotfiles herdr-core-update");
+    allowed("make -C /Users/johannes.krumm/SourceRoot/dotfiles herdr-core-update");
+    allowed("ssh -o BatchMode=yes -p 22 mini 'make -C ~/SourceRoot/dotfiles herdr-core-update'");
+    allowed("ssh mini 'cd ~/SourceRoot/dotfiles && make herdr-core-update'");
+    allowed("hc run --machine mini 'make herdr-core-update'");
+    allowed("hc run --on mini --no-parent --bg --name core-update --cwd /Users/johannes.krumm/SourceRoot/dotfiles 'make herdr-core-update'");
+    allowed("hc run --on mini --no-parent --bg --name x -- bash -lc 'make herdr-core-update'");
+    allowed("bash -c 'make herdr-core-update'");
+    allowed("ssh mini 'cd ~/SourceRoot/dotfiles && make -C . herdr-core-update'");
+    allowed("hc run --on mini --no-parent --bg --name core-update --cwd /Users/johannes.krumm/SourceRoot/dotfiles 'make -C . herdr-core-update'");
   });
 
   test("make targets that do not touch the core", () => {

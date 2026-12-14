@@ -5,19 +5,22 @@
  * reboots the mini.
  *
  * Incident 2026-11-13 (docs/incident-2026-11-13-mini-panic.md, "Standing
- * constraint: HerdrCore must stay recoverable and unbroken"): the owner's rule is
- * one update path, `make herdr-core-update`, run by hand in a quiet window; no
- * agent restarts, stops, updates or starts the core, writes a wrapper at
- * `~/.local/bin/{hc,herdr-core}`, or reboots / kills to prove a change. Until now
- * only prose held it. Active in every Claude Code session (factory or not): the
- * owner runs these by hand, in a terminal of his own.
+ * constraint: HerdrCore must stay recoverable and unbroken"): the one update path
+ * is `make herdr-core-update`, which an agent may run in a quiet window (never with
+ * FORCE=1: that overrides the mid-turn check and stays the owner's). No agent
+ * restarts, stops, updates or starts the core any other way, writes a wrapper at
+ * `~/.local/bin/{hc,herdr-core}`, or reboots / kills to prove a change. Active in
+ * every Claude Code session (factory or not).
  *
  * Denied (command position only — quoted text is data, see docker-makefile.ts;
  * `ssh <host> '<cmd>'`, `bash -c`, `eval`, `xargs`, `hc run <cmd>` and a heredoc
  * fed to a shell are looked through):
  *   - `hc` / `herdr-core`: `server <anything but status>`, `update`,
  *     `machine update`, `serve`, `connect`, and a bare `herdr-core`;
- *   - `make herdr-core-{update,setup,teardown,clean-restart}`;
+ *   - `make herdr-core-update` with a `FORCE=` assignment in the command (an env
+ *     prefix, `export`, or `make FORCE=1 …`), with `MAKEFLAGS`/`MFLAGS` anywhere in the command, or with a make
+ *     argument that could still carry FORCE once dequoted (`\FORCE=1`, `F""ORCE=1`, `"$F=1"`); the
+ *     flags are carried into `ssh` and `hc run` commands. And `make herdr-core-{setup,teardown,clean-restart}`;
  *   - `launchctl kickstart|bootout|bootstrap|unload|load|stop|kill|remove|disable`
  *     naming herdr-core, and `launchctl reboot`;
  *   - `shutdown`, `reboot`, `halt` (with or without `sudo`);
@@ -27,8 +30,9 @@
  *     `~/.local/bin/hc` or `~/.local/bin/herdr-core`.
  *
  * Allowed: the read verbs (`hc read|send|wait|list|ls|run|attach|events|kill`,
- * `hc server status`), `make herdr-core-status|test|launcher`, `launchctl print`,
- * and every word above inside quotes (a grep pattern, a commit message).
+ * `hc server status`), `make herdr-core-update` without FORCE=, `make
+ * herdr-core-status|test|launcher`, `launchctl print`, and every word above inside
+ * quotes (a grep pattern, a commit message).
  *
  * Not covered (same hazard class): `hc send <terminal> '<cmd>'` typing a denied
  * command into a terminal, `make setup` reaching `herdr-core-setup`, `osascript`
@@ -47,9 +51,9 @@ interface HookInput {
 
 const REASON =
   "HerdrCore must stay recoverable and unbroken (docs/incident-2026-11-13-mini-panic.md, " +
-  "\"Standing constraint\"). The one update path is `make herdr-core-update`, run by the owner by hand " +
-  "in a quiet window. No agent restarts, stops, updates or starts the core, writes a wrapper at " +
-  "`~/.local/bin/{hc,herdr-core}`, or reboots or kills to prove a change: proof is a test plus reading the code path.";
+  "\"Standing constraint\"). The one update path is `make herdr-core-update`, which an agent may run in a " +
+  "quiet window, never with FORCE=1. No agent restarts, stops, updates or starts the core any other way, " +
+  "writes a wrapper at `~/.local/bin/{hc,herdr-core}`, or reboots or kills to prove a change: proof is a test plus reading the code path.";
 
 const deny = (what: string): string => `${what}. ${REASON}`;
 
@@ -90,12 +94,15 @@ function coreCliViolation(inv: Invocation): string | null {
 
 // ── make ─────────────────────────────────────────────────────────────────────
 
-const MAKE_TARGETS = new Set([
-  "herdr-core-update",
-  "herdr-core-setup",
-  "herdr-core-teardown",
-  "herdr-core-clean-restart",
-]);
+const MAKE_TARGETS = new Set(["herdr-core-setup", "herdr-core-teardown", "herdr-core-clean-restart"]);
+/** The one update path: an agent may run it, never with `FORCE=` (the owner's override of the mid-turn check). */
+const MAKE_UPDATE = "herdr-core-update";
+/** `FORCE=` as an assignment: an env prefix, `export`, or a make argument. Read from the text: env prefixes are gone after `collect`. */
+const FORCE_ASSIGNMENT = /(?:^|[\s;&|(`'"])FORCE=/;
+/** make reads command-line variables from MAKEFLAGS/MFLAGS, so `MAKEFLAGS=FORCE=1 make …` sets FORCE without a `FORCE=` after a delimiter. */
+const MAKE_FLAGS_ENV = /MAKEFLAGS|MFLAGS/;
+/** A make argument after dequoting that could still carry FORCE: `\FORCE=1`, `F""ORCE=1`, `"$F=1"` (a `$` or a backslash left in it). */
+const MAKE_ARG_OVERRIDE = /FORCE|MAKEFLAGS|MFLAGS|[$\\]/;
 
 // ── launchctl ────────────────────────────────────────────────────────────────
 
@@ -176,7 +183,7 @@ function hcRunCommands(args: string[]): string[] {
 
 // ── Policy ───────────────────────────────────────────────────────────────────
 
-function invocationViolation(inv: Invocation, finders: Invocation[], depth: number): string | null {
+function invocationViolation(inv: Invocation, finders: Invocation[], depth: number, overrides: boolean): string | null {
   const { name, args } = inv;
 
   if (name === "hc" || name === "herdr-core") {
@@ -184,7 +191,7 @@ function invocationViolation(inv: Invocation, finders: Invocation[], depth: numb
     if (violation) return violation;
     if (verbOf(args).verb === "run") {
       for (const cmd of hcRunCommands(args)) {
-        const nested = findViolation(cmd, depth + 1);
+        const nested = findViolation(cmd, depth + 1, overrides);
         if (nested) return nested;
       }
     }
@@ -193,7 +200,7 @@ function invocationViolation(inv: Invocation, finders: Invocation[], depth: numb
   if (name === "ssh") {
     const remote = sshRemote(args);
     if (remote) {
-      const nested = findViolation(remote, depth + 1);
+      const nested = findViolation(remote, depth + 1, overrides);
       if (nested) return nested;
     }
   }
@@ -201,6 +208,11 @@ function invocationViolation(inv: Invocation, finders: Invocation[], depth: numb
   if (name === "make") {
     const target = args.find((a) => MAKE_TARGETS.has(a));
     if (target) return deny(`\`make ${target}\` restarts, installs or removes the core`);
+    if (args.includes(MAKE_UPDATE) && (overrides || args.some((a) => MAKE_ARG_OVERRIDE.test(a)))) {
+      return deny(
+        "`make herdr-core-update` with FORCE=1 (or FORCE, MAKEFLAGS or MFLAGS handed to make) overrides the mid-turn check, which is the owner's call: an agent waits for the terminals to go idle, then runs it without FORCE",
+      );
+    }
   }
 
   if (name === "launchctl") {
@@ -227,13 +239,14 @@ function invocationViolation(inv: Invocation, finders: Invocation[], depth: numb
   return null;
 }
 
-/** Why this command must not run, or null when it may. */
-export function findViolation(command: string, depth = 0): string | null {
+/** Why this command must not run, or null when it may. `overrides` carries a FORCE/MAKEFLAGS seen in an enclosing command's text. */
+export function findViolation(command: string, depth = 0, overrides = false): string | null {
   if (depth > 4) return null;
   const invocations = collect(command);
   const finders = invocations.filter((inv) => FINDERS.has(inv.name));
+  const flagged = overrides || FORCE_ASSIGNMENT.test(command) || MAKE_FLAGS_ENV.test(command);
   for (const inv of invocations) {
-    const violation = invocationViolation(inv, finders, depth);
+    const violation = invocationViolation(inv, finders, depth, flagged);
     if (violation) return violation;
   }
   // A leading redirection (`> ~/.local/bin/hc echo …`) is stripped before collect sees the command, and the

@@ -140,14 +140,14 @@ triage rules: `docs/herdr-core.md` §Updates. Done when both machines report the
 2. **Preflight.** `bash scripts/herdr-core-preflight.sh`: installed vs latest (exit 3 = current), headlines, the new bundle's
    signing requirement vs the installed one (exit 4 = Full Disk Access must be re-granted at the screen after the update; it
    is unchanged for 0.1.18 to 0.1.21), agents mid-turn (exit 5). Compare the app too: `~/Applications/Herdr.app`
-   `CFBundleShortVersionString` vs `releases.herdr.dev/app/latest.json`. The daily drift check names a behind core too (`scripts/drift-check.sh`); applying it stays step 4, by the owner's hand.
+   `CFBundleShortVersionString` vs `releases.herdr.dev/app/latest.json`. The daily drift check names a behind core too (`scripts/drift-check.sh`); applying it is step 4.
 3. **Quiet window.** An update is possible with agents live: terminals and programs survive (measured 2026-11-13), the open
    risk is upstream herdr-core #133. `make herdr-core-update` refuses while a terminal is `working`; wait for idle or done,
-   `FORCE=1` only on the owner's word. The invoking session counts: never run it from the session being updated.
-4. **Update (the owner's, by hand).** `hooks/herdr-core-guard.ts` denies `make herdr-core-update`, `hc update`, `hc server restart|stop|start` and `launchctl` on the core's label in every Claude session: an agent does steps 1-3 and 5 and hands this step to the owner. Mini: from a core terminal on the mini, never over ssh: `hc run --on mini --no-parent --bg --name core-update
+   the owner types `FORCE=1` himself; an agent never does. The invoking session counts: never run it from the session being updated.
+4. **Update.** Plain `make herdr-core-update` only, never with `FORCE=1` (the owner's override of step 3), never over ssh. Mini: from the MacBook session, `hc run --on mini --no-parent --bg --name core-update
    --cwd <mini checkout, absolute> "make herdr-core-update"` (a repo name as `--cwd` fails: `cannot start "sh"`), then `hc read mini/<t>`. MacBook: the owner runs it in a plain terminal outside
    Herdr and Claude (the update to 0.1.19 or later takes the updater's environment once); every program in the MacBook's
-   terminals ends then, there is no `hc-resume` there (`claude --resume`). The mini's restarted core can come up a stray
+   terminals ends then, and a Claude session there would end with them; there is no `hc-resume` there (`claude --resume`). The mini's restarted core can come up a stray
    (the MacBook link races launchd): the target repairs it with `hc server restart` (programs keep running). **Never
    `hc server stop` as a repair: it ends every program.** Update the cores yourself rather than waiting for the app.
 5. **Verify, both machines:** `hc --version` equal; `bash scripts/lib/core-up.sh` silent; `python3 scripts/hc-responsible.py`

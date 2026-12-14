@@ -40,7 +40,7 @@ name or `machine/tN`.
   the `com.jkrumm.herdr-core` starter detaches into upstream's launchd job; the MacBook's Herdr app starts its own. Never
   `hc server restart|stop`, `hc machine update` or start a core from ssh (a stray: no keychain, Claude runs logged
   out). Any hc call auto-starts a core when none runs, so scripts check `scripts/lib/core-up.sh` first. Updates are
-  `make herdr-core-update` by hand in a quiet window (`docs/herdr-core.md` §How the core runs now).
+  `make herdr-core-update` in a quiet window, never with `FORCE=1` and never on the core its own session runs in; the MacBook's core is the owner's (`docs/herdr-core.md` §How the core runs now).
 - **Never stop or restart the owner's app or core**, and never experiment in them: use a scratch core (own
   `HC_SESSION`, scratch `XDG_*` and `HERDR_APP_HOME`), torn down afterwards.
 - **Read, never attach** (attach is for a person; Ctrl+\ detaches). Read shows the screen; `--lines N` adds history above it. Never sleep or poll: `hc wait`.
