@@ -97,8 +97,8 @@ age past the monitor for a week (a tailnet ACL copied into the checkout,
 local change, the guard seals upstream's copies from a scratch directory and leaves
 the checkout alone.
 
-**A checkout that cannot fast-forward and changed one of those three itself refuses
-to seal.** Neither list is then whole. The first version warned and sealed the stale list anyway and called
+**A checkout that cannot fast-forward and changed one of those three itself, or
+holds one untracked, refuses to seal.** Neither list is then whole. The first version warned and sealed the stale list anyway and called
 that failing open. It isn't: sealing rewrites the mini's cache mtime, so the next
 tick sees a 0-day-old cache, and with the refs stamp untouched the run after that
 skips too. Refusing keeps the cache honest: the refs stamp stays stale so the run

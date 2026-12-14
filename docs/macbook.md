@@ -38,7 +38,7 @@ every vault. The goal is a prompt at a sane moment.
   `ask-human`. Age alone meant a 5-day wait, and sealing an unpulled checkout
   delivered a cache missing the ref that triggered it. A checkout that can't
   fast-forward is sealed from upstream's copies and left alone, unless it changed
-  `headless*.refs` or `.sops.yaml` itself: then it **refuses to seal**.
+  or left untracked `headless*.refs` or `.sops.yaml`: then it **refuses to seal**.
 - **Hourly via `StartCalendarInterval`**, never `RunAtLoad`/`StartInterval` — only
   those coalesce a sleep-missed fire into one wake-up run.
 - **A skip line in `~/Library/Logs/opbackup.log` is a claim, not a diagnosis** —

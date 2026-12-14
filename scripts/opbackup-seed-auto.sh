@@ -246,8 +246,8 @@ if [ "$backoff_active" -eq 0 ] && [ -d "$PRIVATE_DIR/.git" ]; then
       else
         mkdir -p "$STATE_DIR"
         : >"$ATTEMPT_STAMP"
-        notify "1Password secrets cache" "dotfiles-private has its own refs changes and cannot fast-forward — reseed refused; fix the checkout."
-        skip "$PRIVATE_DIR cannot fast-forward and its refs carry local changes — REFUSING to seal a knowingly-incomplete list; fix the checkout, retry in ${RETRY_HOURS}h"
+        notify "1Password secrets cache" "dotfiles-private cannot fast-forward and its refs cannot be taken from upstream — reseed refused; fix the checkout."
+        skip "$PRIVATE_DIR cannot fast-forward and upstream's refs would not be the whole list (a refs input changed or untracked here, or unreadable upstream) — REFUSING to seal; fix the checkout, retry in ${RETRY_HOURS}h"
       fi
     fi
   fi

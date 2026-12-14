@@ -437,6 +437,15 @@ for case_name in refs-moved aged-only; do
   test "$(cat "$priv/acl")" = "local edit"
 done
 
+# An untracked input is a local change `git diff` cannot see: refuse.
+printf 'age1example\n' >"$priv/.sops.yaml"
+mkdir -p "$TMP/state-untracked"
+out=$(SEED_PRIVATE_DIR="$priv" SEED_STATE_DIR="$TMP/state-untracked" \
+  run_seed 700000 181000 "$TMP/untracked.marker" 2>&1)
+test ! -e "$TMP/untracked.marker"
+case "$out" in *"REFUSING"*) ;; *) echo "expected a refusal, got: $out" >&2; exit 1 ;; esac
+rm "$priv/.sops.yaml"
+
 # An unpushed refs commit on a diverged checkout: neither list is whole, refuse.
 git -C "$priv" checkout -q -- acl
 printf 'op://vault/unpushed/ref\n' >>"$priv/headless.refs"
