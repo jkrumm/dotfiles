@@ -80,6 +80,8 @@ if [ "$ON_MINI" = 1 ]; then
   . "$HERE/lib/resume-snapshot.sh"
 fi
 mini() { "$SSH_BIN" -o ConnectTimeout=6 -o BatchMode=yes "$HOST" "$MINI_PATH; $*"; }
+# shellcheck source=lib/update-prepare.sh
+. "$HERE/lib/update-prepare.sh"
 
 NOTE_TEXT="Planned restart of the mini ($WHAT) in about $((GRACE / 60)) min. The queue is draining: start no merge window and no deploy. Commit and push your branch and report or ship what is done; whatever is not done waits. Your terminal is resumed by hc-resume afterwards: re-read git, the pull request and production before you repeat anything."
 
@@ -94,7 +96,7 @@ STEP_RUN='factory queue set run'
 if [ "$DRY_RUN" = 1 ]; then
   echo "planned-restart (DRY_RUN=1: nothing below is run)"
   if [ "$ON_MINI" = 1 ]; then
-    say "0 preflight   on this mini: sudo runs /sbin/shutdown -r +0 without a password; $RESUME_LABEL loaded; no unfinished marker; queue state readable; no macOS update prepare running"
+    say "0 preflight   on this mini: sudo runs /sbin/shutdown -r +0 without a password; $RESUME_LABEL loaded; no unfinished marker; queue state readable; no macOS update prepare busy"
   elif [ "$REASON" = maintenance ]; then
     say "0 preflight   backend must be op (MacBook); $HOST reachable; no macOS update needed (REASON=maintenance)"
   else
@@ -178,13 +180,12 @@ else
   mini true >/dev/null 2>&1 || die "$HOST is not reachable over ssh"
 fi
 if [ "$REASON" = maintenance ]; then
-  # A pending update is fine (it stays pending); a RUNNING prepare is not: a forced reboot aborts it and boots the old OS.
-  # The brackets keep pgrep from matching its own ssh command line.
-  # Only pgrep's own "no match" (1) passes: an ssh failure (255) is not evidence that nothing runs. Same pattern: mini-reboot.sh, mini-macos-update.sh.
+  # A pending update is fine (it stays pending); a BUSY prepare is not: a forced reboot aborts it and boots the old OS.
+  # Busy means CPU use or a young process (lib/update-prepare.sh). Only "idle" passes: an ssh failure is not evidence of idle.
   rc=0
-  mini 'pgrep -f "[U]pdateBrainService|[S]oftwareUpdateLauncher" >/dev/null' || rc=$?
-  [ "$rc" -eq 1 ] || die "cannot say that no macOS update prepare is running on $HOST (rc=$rc): a forced reboot during one aborts it and boots the old OS"
-  say "maintenance reboot: no macOS update required (no prepare running)"
+  verdict="$(update_prepare_check mini)" || rc=$?
+  [ "$rc" -eq 0 ] || die "$HOST: $verdict. A forced reboot during a macOS update prepare aborts it and boots the old OS"
+  say "maintenance reboot: no macOS update required (no prepare busy)"
 else
   pending="$(mini "defaults read $SU_DOMAIN RecommendedUpdates 2>/dev/null || true" | sed -n 's/.*"Display Name" = "\(.*\)";/\1/p' | tr '\n' ',' | sed 's/,$//')"
   [ -n "$pending" ] || { say "no macOS update pending: nothing to restart for (REASON=maintenance reboots anyway)"; exit 0; }

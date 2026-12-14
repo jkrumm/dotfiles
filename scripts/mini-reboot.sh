@@ -14,7 +14,7 @@
 # reboot there boots the old OS.
 #
 # Deliberately separate from mini-macos-update.sh: its guards and waits are shaped by the update (label pin, prepare, version check);
-# only the resume snapshot is shared (lib/resume-snapshot.sh). Refuses while a macOS update prepare is running.
+# only the resume snapshot and the busy check (lib/update-prepare.sh) are shared. Refuses while a macOS update prepare is busy.
 #
 # Overrides (tests): SSH_BIN, OP_BIN, MINI_HOST, BACKEND_FILE, REBOOT_{DOWN_WAIT,UP_WAIT,POLL}.
 # bash 3.2 (the MacBook's /bin/bash).
@@ -34,6 +34,8 @@ SSH_OPTS=(-o ConnectTimeout=6 -o BatchMode=yes)
 
 # shellcheck source=lib/resume-snapshot.sh
 . "$HERE/lib/resume-snapshot.sh"
+# shellcheck source=lib/update-prepare.sh
+. "$HERE/lib/update-prepare.sh"
 
 die() { echo "✗ $*" >&2; exit 1; }
 say() { echo "  $*"; }
@@ -45,10 +47,10 @@ backend="$( [ -f "$BACKEND_FILE" ] && cat "$BACKEND_FILE" || echo op )"
 OP_BIN="$OP_BIN" bash "$HERE/lib/op-signed-in.sh" "$ACCOUNT" || die "1Password is locked for $ACCOUNT: unlock it and re-run"
 remote true 2>/dev/null || die "$HOST is not reachable over ssh"
 
-# Only pgrep's own "no match" (1) passes: an ssh failure (255) is not evidence that nothing runs. Same pattern: planned-restart.sh, mini-macos-update.sh.
+# Busy = CPU use or a young process; only "idle" passes, an ssh failure does not (lib/update-prepare.sh). Same check: planned-restart.sh.
 rc=0
-remote 'pgrep -f "[U]pdateBrainService|[S]oftwareUpdateLauncher" >/dev/null' 2>/dev/null || rc=$?
-[ "$rc" -eq 1 ] || die "cannot say that no macOS update prepare is running on $HOST (rc=$rc): a forced reboot during one aborts it and boots the old OS"
+verdict="$(update_prepare_check remote)" || rc=$?
+[ "$rc" -eq 0 ] || die "$HOST: $verdict. A forced reboot during a macOS update prepare aborts it and boots the old OS"
 
 before="$(remote 'sysctl -n kern.boottime' 2>/dev/null)" || die "could not read the boot time of $HOST"
 say "$HOST is up ($before)"

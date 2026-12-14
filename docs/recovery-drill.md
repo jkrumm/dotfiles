@@ -236,7 +236,7 @@ REASON=maintenance make planned-restart   # a plain reboot with no macOS update 
 
 | Step | What it does | If it fails |
 |-|-|-|
-| 0 | MacBook only (backend `op`), mini reachable, an update actually pending (else exit 0, nothing drained). `REASON=maintenance`: no update needed, but a running macOS update prepare refuses (a forced reboot aborts it) | stops, nothing changed |
+| 0 | MacBook only (backend `op`), mini reachable, an update actually pending (else exit 0, nothing drained). `REASON=maintenance`: no update needed, but a busy macOS update prepare refuses (a forced reboot aborts it). Busy means a matching process (UpdateBrainService, SoftwareUpdateLauncher) used CPU across a 10 s sample or started under 10 min ago; an idle resident one passes, and an ssh or ps failure refuses (`scripts/lib/update-prepare.sh`) | stops, nothing changed |
 | 1 | `factory queue set drain`: no Issue is admitted | refused = stop; an unannounced restart is the incident |
 | 2 | `factory session note` to every non-idle lead: the time, "commit and push, start no merge or deploy, you are resumed afterwards"; then 5 min (`PLANNED_RESTART_GRACE`) | a failed note is named, the run goes on |
 | 3 | for every project of the queue, `factory merge-lock` then `factory deploy-lock` with `-- true`: returns when the running window has ended (up to 90 min each) | a lock that does not free stops the run and puts the queue back to run |
@@ -262,7 +262,7 @@ hc-resume. A macOS update stays the MacBook's path (the mini refuses `REASON=upd
 
 | Step | On the mini |
 |-|-|
-| 0 | refuses and changes nothing when: sudo does not run `/sbin/shutdown -r +0` without a password (`make sudoers-install`), `com.jkrumm.restart-resume` is not loaded (`make restart-resume-setup`), another run holds the lock, an earlier restart's marker is still there, the queue state cannot be read, or a macOS update prepare is running |
+| 0 | refuses and changes nothing when: sudo does not run `/sbin/shutdown -r +0` without a password (`make sudoers-install`), `com.jkrumm.restart-resume` is not loaded (`make restart-resume-setup`), another run holds the lock, an earlier restart's marker is still there, the queue state cannot be read, or a macOS update prepare is busy |
 | 1-3 | as above, run locally |
 | 4 | resume-label snapshot, then the marker `~/.local/state/planned-restart/marker` (time, reason, boot id, queue state found), then `sudo -n /sbin/shutdown -r +0` (the passwordless list, `docs/global-reference.md`) |
 | 5-6 | `scripts/restart-resume.sh` under jobrun (`com.jkrumm.restart-resume`: at login and every 15 min, a no-op without the marker): waits up to 20 min for `recovery-check` to read 0 waiting twice in a row, with the host up at least 10 min, then sets the queue back to the state found and removes the marker |

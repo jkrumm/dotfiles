@@ -37,7 +37,9 @@ printf '%s\n' "$last" >> "$ST/ssh.log"
 case "$last" in
   true)
     if [ -f "$ST/shutdown_sent" ] && [ ! -f "$ST/nodown" ] && [ ! -f "$ST/down_seen" ]; then touch "$ST/down_seen"; exit 255; fi ;;
-  *"pdateBrainService"*) [ -f "$ST/pgrep_ssh_fail" ] && exit 255; [ -f "$ST/prepare_running" ] || exit 1 ;;
+  *"ps -axww"*) [ -f "$ST/prepare_ssh_fail" ] && exit 255
+    if [ -f "$ST/prepare_busy" ]; then echo "busy: UpdateBrainService used CPU in the last 10 s"; exit 0; fi
+    echo idle; exit 1 ;;
   *"kern.boottime"*)
     if [ -f "$ST/shutdown_sent" ] && [ ! -f "$ST/same_boot" ]; then echo "{ sec = 200 }"; else echo "{ sec = 100 }"; fi ;;
   *"nohup sudo -S shutdown -r +0"*) cat > "$ST/stdin"; touch "$ST/shutdown_sent" ;;
@@ -194,14 +196,15 @@ assert_contains "the leads are told it is a maintenance reboot" "$(log)" 'mainte
 d=$(line_of "queue set drain"); n=$(line_of "session note"); l=$(line_of "merge-lock --project alpha"); u=$(line_of "rebooter"); r=$(line_of "recovery-check"); q=$(line_of "queue set run")
 if [ -n "$d" ] && [ "$d" -lt "$n" ] && [ "$n" -lt "$l" ] && [ "$l" -lt "$u" ] && [ "$u" -lt "$r" ] && [ "$r" -lt "$q" ]; then
   ok "order: drain, notes, locks, reboot, recover, run"; else bad "order wrong: $d $n $l $u $r $q"; fi
-reset; touch "$ST/prepare_running"; REASON=maintenance run
-assert_eq "a macOS prepare is running: exit 1" "$RC" 1
-assert_contains "says why" "$OUT" "prepare is running"
+reset; touch "$ST/prepare_busy"; REASON=maintenance run
+assert_eq "a macOS prepare is busy: exit 1" "$RC" 1
+assert_contains "says why" "$OUT" "busy: UpdateBrainService used CPU"
 assert_not_contains "refused before draining" "$(log)" "queue set drain"
 assert_not_contains "no reboot" "$(log)" "rebooter"
-reset; touch "$ST/pgrep_ssh_fail"; REASON=maintenance run
+reset; touch "$ST/prepare_ssh_fail"; REASON=maintenance run
 assert_eq "ssh fails on the prepare check: exit 1" "$RC" 1
-assert_contains "says it cannot tell" "$OUT" "cannot say"
+assert_contains "says it cannot tell" "$OUT" "cannot tell whether a prepare is busy (rc=255)"
+assert_not_contains "fails closed: no drain" "$(log)" "queue set drain"
 assert_not_contains "fails closed: no drain" "$(log)" "queue set drain"
 reset; touch "$ST/updater_fail"; REASON=maintenance run
 assert_eq "reboot applier failed: exit 1" "$RC" 1
@@ -234,11 +237,13 @@ assert_contains "says so" "$OUT" "never went down"
 reset; touch "$ST/same_boot"; run_reboot
 assert_eq "boot time unchanged: exit 1" "$RC" 1
 assert_contains "says it never rebooted" "$OUT" "it never rebooted"
-reset; touch "$ST/prepare_running"; run_reboot
-assert_eq "a macOS prepare is running: exit 1" "$RC" 1
-assert_not_contains "prepare running: no shutdown" "$(log)" "shutdown -r +0"
-reset; touch "$ST/pgrep_ssh_fail"; run_reboot
+reset; touch "$ST/prepare_busy"; run_reboot
+assert_eq "a macOS prepare is busy: exit 1" "$RC" 1
+assert_contains "busy is named" "$OUT" "busy: UpdateBrainService used CPU"
+assert_not_contains "prepare busy: no shutdown" "$(log)" "shutdown -r +0"
+reset; touch "$ST/prepare_ssh_fail"; run_reboot
 assert_eq "ssh fails on the prepare check: exit 1" "$RC" 1
+assert_not_contains "fails closed: no shutdown" "$(log)" "shutdown -r +0"
 assert_not_contains "fails closed: no shutdown" "$(log)" "shutdown -r +0"
 reset; touch "$ST/op_locked"; run_reboot
 assert_eq "1Password locked: exit 1" "$RC" 1
@@ -424,6 +429,61 @@ absent "marker removed" "$ST/marker"
 reset; printf 'garbage\n' > "$ST/marker"; job
 assert_eq "unreadable marker: exit 1" "$RC" 1
 assert_not_contains "unreadable marker: no queue change" "$(log)" "queue set"
+
+# The busy check itself (lib/update-prepare.sh): the real snippet runs under /bin/sh against a stub ps that answers
+# the first and second sample from files, and a stub sleep. ssh is not involved.
+PSB="$TMP/psbin"; mkdir -p "$PSB"
+cat > "$PSB/ps" <<'EOF'
+#!/bin/sh
+n=$(cat "$ST/ps_n" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$ST/ps_n"
+[ -f "$ST/ps_fail" ] && exit 1
+if [ "$n" -eq 1 ]; then cat "$ST/ps1"; else cat "$ST/ps2"; fi
+EOF
+printf '#!/bin/sh\nexit 0\n' > "$PSB/sleep"
+chmod +x "$PSB/ps" "$PSB/sleep"
+# A working ps lists the whole host: 12 unrelated processes make the base, so every sample clears the 10-line guard.
+for i in 1 2 3 4 5 6 7 8 9 10 11 12; do printf '%6d 01-02:00:00 0:00.10 /usr/libexec/host-daemon-%s\n' "$((100 + i))" "$i"; done > "$TMP/base"
+UBS='  4242 14-06:12:33 0:00.10 /usr/libexec/UpdateBrainService'
+{ cat "$TMP/base"; printf '%s\n' "$UBS"; } > "$TMP/idle1"
+{ cat "$TMP/base"; printf '%s\n' '  4242 14-06:12:33 0:03.20 /usr/libexec/UpdateBrainService'; } > "$TMP/busy2"
+{ cat "$TMP/base"; printf '%s\n' "$UBS" '    77 00:01 0:09.00 /usr/sbin/cfprefsd'; } > "$TMP/decoy2"
+{ cat "$TMP/base"; printf '%s\n' '  4243 04:30 0:00.02 /usr/libexec/UpdateBrainService'; } > "$TMP/young"
+printf '%s\n' "$UBS" > "$TMP/few"
+: > "$TMP/empty"
+# prepare_check <ps sample 1> <ps sample 2>: sets PREP_RC and PREP_OUT from update_prepare_check.
+prepare_check() {
+  cp "$1" "$ST/ps1"; cp "$2" "$ST/ps2"; rm -f "$ST/ps_n"
+  PREP_RC=0
+  PREP_OUT="$( (. "$HERE/lib/update-prepare.sh"; run_sh() { PATH="$PSB:$PATH" /bin/sh -c "$1"; }; update_prepare_check run_sh) )" || PREP_RC=$?
+}
+prepare_check "$TMP/idle1" "$TMP/idle1"
+assert_eq "idle resident UpdateBrainService: rc 0 (idle)" "$PREP_RC" 0
+assert_eq "idle resident UpdateBrainService: verdict idle" "$PREP_OUT" idle
+prepare_check "$TMP/idle1" "$TMP/decoy2"
+assert_eq "other processes' CPU does not count: rc 0" "$PREP_RC" 0
+prepare_check "$TMP/idle1" "$TMP/busy2"
+assert_eq "CPU time rose across the sample: rc 1 (busy)" "$PREP_RC" 1
+assert_contains "CPU rise names the process" "$PREP_OUT" "busy: UpdateBrainService used CPU in the last 10 s"
+prepare_check "$TMP/young" "$TMP/young"
+assert_eq "young process (4 min): rc 1 (busy)" "$PREP_RC" 1
+assert_contains "young process names its age" "$PREP_OUT" "busy: UpdateBrainService started 4 min ago"
+prepare_check "$TMP/base" "$TMP/base"
+assert_eq "full listing without UpdateBrainService: rc 0 (idle, positive control)" "$PREP_RC" 0
+assert_eq "full listing without UpdateBrainService: verdict idle" "$PREP_OUT" idle
+prepare_check "$TMP/empty" "$TMP/empty"
+assert_eq "ps prints nothing: rc 2 (cannot tell)" "$PREP_RC" 2
+assert_contains "empty ps says cannot tell" "$PREP_OUT" "cannot tell whether a prepare is busy (rc=2)"
+prepare_check "$TMP/idle1" "$TMP/few"
+assert_eq "ps prints few lines on the second sample: rc 2 (cannot tell)" "$PREP_RC" 2
+prepare_check "$TMP/few" "$TMP/idle1"
+assert_eq "ps prints few lines on the first sample: rc 2 (cannot tell)" "$PREP_RC" 2
+PREP_RC=0
+PREP_OUT="$( (. "$HERE/lib/update-prepare.sh"; stray() { echo 'something else went wrong'; return 1; }; update_prepare_check stray) )" || PREP_RC=$?
+assert_eq "runner exits 1 without the idle line: rc 2 (cannot tell)" "$PREP_RC" 2
+assert_contains "stray exit 1 says cannot tell" "$PREP_OUT" "cannot tell whether a prepare is busy (rc=1)"
+touch "$ST/ps_fail"; prepare_check "$TMP/idle1" "$TMP/idle1"; rm -f "$ST/ps_fail"
+assert_eq "ps fails on the host: rc 2 (cannot tell)" "$PREP_RC" 2
+assert_contains "ps failure says cannot tell" "$PREP_OUT" "cannot tell whether a prepare is busy (rc=2)"
 
 echo
 if [ "$fails" -eq 0 ]; then echo "planned-restart: all passed"; else echo "planned-restart: $fails failed"; exit 1; fi
