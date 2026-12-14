@@ -36,9 +36,9 @@ every vault. The goal is a prompt at a sane moment.
   dotfiles-private and reseeds when the `headless*.refs` **blob hashes** differ
   from the last seal — the mini pushes a ref, it is live within the hour, no
   `ask-human`. Age alone meant a 5-day wait, and sealing an unpulled checkout
-  delivered a cache missing the ref that triggered it. A checkout that
-  can't fast-forward **refuses to seal**: sealing resets the mtime and buys one
-  warning, then silence.
+  delivered a cache missing the ref that triggered it. A checkout that can't
+  fast-forward is sealed from upstream's copies and left alone; one that changed
+  `headless*.refs` or `.sops.yaml` itself **refuses to seal**.
 - **Hourly via `StartCalendarInterval`**, never `RunAtLoad`/`StartInterval` — only
   those coalesce a sleep-missed fire into one wake-up run.
 - **A skip line in `~/Library/Logs/opbackup.log` is a claim, not a diagnosis** —

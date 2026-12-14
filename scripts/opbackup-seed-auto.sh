@@ -50,7 +50,27 @@ skip() { log "skip — $*"; exit 0; }
 # classified rather than discarded. The trap is EXIT, so every skip() path cleans
 # up too.
 TMP_SSH_ERR="$(mktemp "${TMPDIR:-/tmp}/opbackup-seed-ssh.XXXXXX")"
-trap 'rm -f "$TMP_SSH_ERR"' EXIT
+SNAPSHOT_DIR=""
+trap 'rm -f "$TMP_SSH_ERR"; [ -z "$SNAPSHOT_DIR" ] || rm -rf "$SNAPSHOT_DIR"' EXIT
+
+# Copies upstream's versions of the files secrets-seed.sh reads from the checkout into
+# SNAPSHOT_DIR. Fails when the checkout holds a change of its own to one of them
+# (uncommitted or unpushed): sealing upstream's copy would silently leave that change out.
+snapshot_upstream() {
+  local upstream="$1" base f
+  local inputs=(headless.refs headless.iu.refs .sops.yaml)
+  base=$("$GIT_CMD" -C "$PRIVATE_DIR" merge-base HEAD "$upstream" 2>/dev/null) || return 1
+  for f in "${inputs[@]}"; do
+    "$GIT_CMD" -C "$PRIVATE_DIR" diff --quiet "$base" -- "$f" \
+      || "$GIT_CMD" -C "$PRIVATE_DIR" diff --quiet "$upstream" -- "$f" \
+      || return 1
+  done
+  SNAPSHOT_DIR="$(mktemp -d "${TMPDIR:-/tmp}/opbackup-seed-refs.XXXXXX")"
+  for f in "${inputs[@]}"; do
+    "$GIT_CMD" -C "$PRIVATE_DIR" cat-file -e "$upstream:$f" 2>/dev/null || continue
+    "$GIT_CMD" -C "$PRIVATE_DIR" show "$upstream:$f" >"$SNAPSHOT_DIR/$f" || return 1
+  done
+}
 
 age_seconds() {
   local mtime now
@@ -184,43 +204,48 @@ fi
 
 refs_due=0
 refs_id=""
+seed_repo="$PRIVATE_DIR"
 if [ "$backoff_active" -eq 0 ] && [ -d "$PRIVATE_DIR/.git" ]; then
   # Bounded like every other external call here. `origin` is git@github.com and
   # SSH_AUTH_SOCK was just pointed at the 1Password agent, which is per-use
   # biometric — an unanswered approval on an unbounded fetch wedges the job and
   # holds the launchd slot across every later tick. GIT_TERMINAL_PROMPT=0 kills
   # the other way this blocks forever.
-  if GIT_TERMINAL_PROMPT=0 "$TIMEOUT_CMD" 30 "$GIT_CMD" -C "$PRIVATE_DIR" fetch -q --no-tags origin 2>/dev/null; then
-    upstream=$("$GIT_CMD" -C "$PRIVATE_DIR" rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null || echo "")
-    if [ -n "$upstream" ]; then
-      refs_id=$("$GIT_CMD" -C "$PRIVATE_DIR" rev-parse "$upstream:headless.refs" "$upstream:headless.iu.refs" 2>/dev/null | tr '\n' ' ')
-      sealed_id=$(cat "$REFS_STAMP" 2>/dev/null || echo "")
-      if [ -n "$refs_id" ] && [ -n "$sealed_id" ] && [ "$refs_id" != "$sealed_id" ]; then
-        refs_due=1
-        # FAILING TO FAST-FORWARD MUST NOT SEAL. The first version warned and
-        # sealed anyway, calling that "fail open" — it isn't, it is the original
-        # silent-wrong-cache bug moved one tick later. Sealing rewrites the
-        # mini's cache mtime, so the next tick sees a 0d-old cache, and with the
-        # refs stamp left untouched the run after that skips too: one warning,
-        # then permanent silence, with a cache missing the very ref that
-        # triggered it.
-        #
-        # Refusing to seal keeps the cache honest instead: the refs stamp stays
-        # stale so this stays due, the attempt stamp throttles the retry to
-        # RETRY_HOURS, and if a human never fixes the checkout the cache ages
-        # past the secrets-freshness monitor and goes RED. Visibly wrong beats
-        # invisibly wrong.
-        if ! "$GIT_CMD" -C "$PRIVATE_DIR" merge --ff-only "$upstream" >/dev/null 2>&1; then
-          mkdir -p "$STATE_DIR"
-          : >"$ATTEMPT_STAMP"
-          notify "1Password secrets cache" "dotfiles-private cannot fast-forward — reseed refused; fix the checkout."
-          skip "refs changed upstream but $PRIVATE_DIR cannot fast-forward (dirty or diverged) — REFUSING to seal a knowingly-incomplete list; fix the checkout, retry in ${RETRY_HOURS}h"
-        fi
-        log "refs changed upstream since the last seal — fast-forwarded $PRIVATE_DIR"
+  if ! GIT_TERMINAL_PROMPT=0 "$TIMEOUT_CMD" 30 "$GIT_CMD" -C "$PRIVATE_DIR" fetch -q --no-tags origin 2>/dev/null; then
+    log "could not fetch $PRIVATE_DIR (offline? timed out?) — using the last fetched upstream"
+  fi
+  upstream=$("$GIT_CMD" -C "$PRIVATE_DIR" rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null || echo "")
+  if [ -n "$upstream" ]; then
+    refs_id=$("$GIT_CMD" -C "$PRIVATE_DIR" rev-parse "$upstream:headless.refs" "$upstream:headless.iu.refs" 2>/dev/null | tr '\n' ' ')
+    sealed_id=$(cat "$REFS_STAMP" 2>/dev/null || echo "")
+    if [ -n "$refs_id" ] && [ -n "$sealed_id" ] && [ "$refs_id" != "$sealed_id" ]; then
+      refs_due=1
+    fi
+    # EVERY SEAL THAT IS DUE SEALS UPSTREAM'S LIST, whichever gate made it due: a full
+    # reseal of a checkout that is behind drops every ref added since. Fast-forward is
+    # the normal way. It fails on a dirty or diverged checkout, often over a file the
+    # seal never reads (the tailnet ACL, copied here to be applied), and refusing on
+    # that alone left the cache to age past the monitor. So then: seal upstream's
+    # copies from a scratch directory and leave the checkout alone.
+    #
+    # WHEN THE CHECKOUT ITSELF CHANGED AN INPUT, REFUSE. Neither list is then the
+    # whole one, and sealing resets the mini's cache mtime, so a wrong cache would
+    # look fresh and nothing would retry. The refs stamp stays stale so this stays
+    # due, the attempt stamp throttles the retry, and the freshness monitor goes red
+    # if nobody fixes the checkout.
+    if [ "$refs_due" -eq 1 ] || [ "$cache_age" -ge $(( MAX_AGE_DAYS * 86400 )) ]; then
+      if "$GIT_CMD" -C "$PRIVATE_DIR" merge --ff-only "$upstream" >/dev/null 2>&1; then
+        log "$PRIVATE_DIR is level with $upstream"
+      elif snapshot_upstream "$upstream"; then
+        seed_repo="$SNAPSHOT_DIR"
+        log "$PRIVATE_DIR cannot fast-forward, its refs carry no local change — sealing $upstream's copies"
+      else
+        mkdir -p "$STATE_DIR"
+        : >"$ATTEMPT_STAMP"
+        notify "1Password secrets cache" "dotfiles-private has its own refs changes and cannot fast-forward — reseed refused; fix the checkout."
+        skip "$PRIVATE_DIR cannot fast-forward and its refs carry local changes — REFUSING to seal a knowingly-incomplete list; fix the checkout, retry in ${RETRY_HOURS}h"
       fi
     fi
-  else
-    log "could not fetch $PRIVATE_DIR (offline? timed out?) — falling back to the age gate alone"
   fi
 fi
 
@@ -296,7 +321,7 @@ if [ "$refs_due" -eq 1 ] && [ "$cache_age" -lt $(( MAX_AGE_DAYS * 86400 )) ]; th
 fi
 
 seed_rc=0
-"$SEED_SCRIPT" ${seed_args[@]+"${seed_args[@]}"} || seed_rc=$?
+SECRETS_PRIVATE_REPO="$seed_repo" "$SEED_SCRIPT" ${seed_args[@]+"${seed_args[@]}"} || seed_rc=$?
 
 # Exit 3 = delivered, but an account was unreachable or a new ref was dead (old values kept,
 # some refs have no value). NOT a success: the refs stamp stays untouched so the refs stay due, and

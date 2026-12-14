@@ -74,8 +74,8 @@ The fix treats **the refs list changing as the cache going stale**, which it is:
 2. Compare the **blob hashes** of `headless.refs` and `headless.iu.refs` at
    upstream against the pair recorded at the last successful seal
    (`$STATE_DIR/seed-last-refs`).
-3. Different ⇒ due, bypassing the age gate. Fast-forward first, then seal, then
-   record the sealed pair.
+3. Different ⇒ due, bypassing the age gate. Seal upstream's list, then record the
+   sealed pair.
 
 The first version compared the newest refs **commit date** to the cache mtime.
 That looked stateless and elegant, and has a real hole: commit time is not push
@@ -89,17 +89,21 @@ fetch and a working-tree mutation, and running it above the backoff meant an
 hourly fetch — plus, on a broken checkout, an hourly macOS notification — for a
 run that was about to skip anyway.
 
-**A checkout that cannot fast-forward refuses to seal.** The first version warned
-and sealed the stale list anyway and called that failing open. It isn't: sealing
-rewrites the mini's cache mtime, so the next tick sees a 0-day-old cache, and
-with the refs stamp untouched the run after that skips too. One warning, then
-permanent silence, with a cache missing exactly the ref that triggered it — the
-original bug moved one tick later.
+**Every due seal seals upstream's list**, whichever gate made it due. The guard
+fast-forwards the checkout first. A dirty or diverged checkout blocks that, often
+over a file the seal never reads, and refusing on that alone once left the cache to
+age past the monitor for a week (a tailnet ACL copied into the checkout,
+2026-12). So when `headless.refs`, `headless.iu.refs` and `.sops.yaml` carry no
+local change, the guard seals upstream's copies from a scratch directory and leaves
+the checkout alone.
 
-Refusing keeps the cache honest instead. The refs stamp stays stale so the run
+**A checkout that changed one of those three itself refuses to seal.** Neither list
+is then whole. The first version warned and sealed the stale list anyway and called
+that failing open. It isn't: sealing rewrites the mini's cache mtime, so the next
+tick sees a 0-day-old cache, and with the refs stamp untouched the run after that
+skips too. Refusing keeps the cache honest: the refs stamp stays stale so the run
 stays due, the attempt stamp throttles the retry to `RETRY_HOURS`, and if nobody
-fixes the checkout the cache ages past the secrets-freshness monitor and goes
-red. Visibly wrong beats invisibly wrong.
+fixes the checkout the cache ages past the secrets-freshness monitor and goes red.
 
 `make opbackup-seed-test` is the hermetic regression suite — stubbed ssh/op/
 pgrep/ioreg and a local bare repo as `origin`, so it runs on either machine and

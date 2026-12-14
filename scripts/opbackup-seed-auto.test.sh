@@ -84,6 +84,10 @@ set -euo pipefail
 # The marker records the seed's argv (empty = a full reseal). `<marker>.rc`, when present,
 # is the exit status the seed reports (3 = delivered but an account was unreachable).
 printf '%s' "$*" >"${SEED_MARKER:?}"
+# The list the real seed would read, so a case can assert WHICH copy was sealed.
+if [ -f "${SECRETS_PRIVATE_REPO:?}/headless.refs" ]; then
+  cp "$SECRETS_PRIVATE_REPO/headless.refs" "${SEED_MARKER}.refs"
+fi
 if [ -f "${SEED_MARKER}.rc" ]; then exit "$(cat "${SEED_MARKER}.rc")"; fi
 EOS
 chmod +x "$fake_seed"
@@ -400,5 +404,47 @@ test "$partial_rc" -ne 0 || { echo "a partial seal must not exit 0: $out" >&2; e
 case "$out" in *"PARTIAL"*) ;; *) echo "expected a PARTIAL log line, got: $out" >&2; exit 1 ;; esac
 test "$(cat "$TMP/state-refs-d/seed-last-refs")" = "$old_refs_id" \
   || { echo "a partial seal must leave the refs stamp untouched" >&2; exit 1; }
+
+# --- a checkout that cannot fast-forward over a file the seal never reads ---------------
+# 2026-12: a tailnet ACL copied into the MacBook checkout refused every reseal for a week.
+printf 'acl v1\n' >"$priv/acl"
+git -C "$priv" reset -q --hard origin/main
+git -C "$priv" add acl
+git -C "$priv" commit -q -m 'acl: v1'
+printf 'op://vault/later/ref\n' >>"$priv/headless.refs"
+printf 'acl v2\n' >"$priv/acl"
+git -C "$priv" commit -qam 'acl and refs move'
+git -C "$priv" push -q origin main
+git -C "$priv" reset -q --hard HEAD~1
+printf 'local edit\n' >"$priv/acl"        # unrelated, and it blocks the fast-forward
+behind_head="$(git -C "$priv" rev-parse HEAD)"
+
+for case_name in refs-moved aged-only; do
+  mkdir -p "$TMP/state-$case_name"
+  # aged-only: the stamp already matches upstream, so only the age gate fires.
+  if [ "$case_name" = aged-only ]; then
+    refs_id_at origin/main >"$TMP/state-$case_name/seed-last-refs"
+    mtime=181000
+  else
+    printf '%s\n' "$old_refs_id" >"$TMP/state-$case_name/seed-last-refs"
+    mtime=690000
+  fi
+  SEED_PRIVATE_DIR="$priv" SEED_STATE_DIR="$TMP/state-$case_name" \
+    run_seed 700000 "$mtime" "$TMP/$case_name.marker" >/dev/null
+  grep -q 'later/ref' "$TMP/$case_name.marker.refs" \
+    || { echo "$case_name: the seed did not get upstream's refs" >&2; exit 1; }
+  test "$(git -C "$priv" rev-parse HEAD)" = "$behind_head"
+  test "$(cat "$priv/acl")" = "local edit"
+done
+
+# An unpushed refs commit on a diverged checkout: neither list is whole, refuse.
+git -C "$priv" checkout -q -- acl
+printf 'op://vault/unpushed/ref\n' >>"$priv/headless.refs"
+git -C "$priv" commit -qam 'refs: not pushed'
+mkdir -p "$TMP/state-diverged"
+out=$(SEED_PRIVATE_DIR="$priv" SEED_STATE_DIR="$TMP/state-diverged" \
+  run_seed 700000 181000 "$TMP/diverged.marker" 2>&1)
+test ! -e "$TMP/diverged.marker"
+case "$out" in *"REFUSING"*) ;; *) echo "expected a refusal, got: $out" >&2; exit 1 ;; esac
 
 printf '%s\n' 'opbackup-seed-auto: all tests passed'
