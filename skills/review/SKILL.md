@@ -26,10 +26,12 @@ Args: `[scope (default uncommitted; head, <ref>, <a>..<b>) | --pr N | --branch B
    <the agent's reply>
    REVIEW_REPLY_EOF
    ```
-   From the REPL, the same rule: the reply goes in `.env({REPLY: reply})`, piped with `printf` (a reply holding `$` goes through Bash):
+   From the REPL, write the reply to `replyFile` (`jobDir/reply.json`, prepare's `jobDir`) with `write()` and redirect it into submit. The reply never enters the command line, so backticks and `${…}` in it are safe; no `.env()` value is needed for it:
    ```
-   await $`session=(); [ -n "$FACTORY_SESSION" ] && session=(--session "$FACTORY_SESSION"); printf '%s\n' "$REPLY" | agw review submit <jobId> --attempt 1 --reviewer <model-id> "\${session[@]}" --commit --format json`.env({REPLY: reply})
+   const replyFile = `${jobDir}/reply.json`; await write(replyFile, reply);
+   await $`session=(); [ -n "$FACTORY_SESSION" ] && session=(--session "$FACTORY_SESSION"); agw review submit ${jobId} --attempt 1 --reviewer <model-id> "\${session[@]}" --commit --format json < ${replyFile}`;
    ```
+
    Refused (bad JSON, schema, `files` differs from stat.txt): run the agent once more with the error appended to the prompt, submit with `--attempt 2`. Refused again: stop, needs-human.
 4. **Present REVIEW_OUTPUT v4** (`agw schema review`): `outcome` (`clean` / `actionable` / `needs-human`), `summary`, `tier` and `rule`, then `findings` by tag (`important`, `nit`, `pre-existing`) with `id`, `file:line`, `class`, `message`, `failureScenario`, `fix`, `votes`; `criteria` as a met / not-met / unclear table when present; `checked` when it explains a clean result; `stepBack` if set. Synthesize; don't echo raw JSON.
 
