@@ -80,7 +80,7 @@ The MacBook as a test runner for the software factory: while eligible it stays a
 
 | Command | Effect |
 |-|-|
-| `runner-mode on` / `off` / `auto` | The mode (default `auto`: at home and on mains power) |
+| `runner-mode on` / `off` / `auto` | The mode (default `auto`: at home, on mains power, and used within the last 12 h) |
 | `runner-mode home set` / `clear` | Remember the current network as home: the default gateway's MAC address, since macOS redacts the SSID. A full-tunnel VPN hides the gateway, so `auto` then reads as away |
 | `runner-mode status [--json]` | What it offers and why not |
 
@@ -88,7 +88,8 @@ The MacBook as a test runner for the software factory: while eligible it stays a
 |-|-|
 | eligible | `caffeinate -ims` (no idle sleep); starts the Colima profile `steps` (8 CPU, 16 GiB, Rosetta, only `~/.factory-steps` mounted), never the `default` profile |
 | lid closed and undocked | nothing holds the Mac: it sleeps; `blocked`, 0 slots, the VM stays for the reopen |
-| not eligible | releases `caffeinate`; the VM stops once it runs no container, after 30 min at the latest |
+| not eligible, not absent | releases `caffeinate`; the VM stops once it runs no container, after 30 min at the latest |
+| absent (`auto`, no input for 12 h) | holds `caffeinate` while the steps drain (a container runs, 30 min at the latest), then releases it: the Mac sleeps on its own. The next keypress serves again |
 
 **Slots:** 5 after 10 min without input, 3 while the Mac is in use (raised 2026-12-03 from 4 and 2: the steps VM has 8 CPUs and 16 GiB, the heaviest step peaks at about 5 GiB) (also docked with the lid closed), 0 unless the state is `serving`.
 

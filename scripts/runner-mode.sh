@@ -1,6 +1,6 @@
 #!/bin/bash
 # runner-mode — the MacBook as a software-factory test runner: stays awake and offers step slots when switched on, or at
-# home on mains power. No root: the MDM empties /etc/sudoers.d, so a lid closed without a dock puts it to sleep.
+# home on mains power (auto: unless no input for 12 h, reason `absent`). No root: the MDM empties /etc/sudoers.d, so a lid closed without a dock puts it to sleep.
 # MacBook only; installed by `make runner-mode-setup`, run as the KeepAlive agent
 # com.jkrumm.runner-mode (`watch`, one tick every 10 s). The model and the status contract: docs/macbook.md §Runner mode.
 #
@@ -28,6 +28,7 @@ VM_DISK_GIB=100
 SOCKET="unix://$HOME/.colima/$PROFILE/docker.sock"
 
 IDLE_SECONDS_FULL=600   # input idle this long = nobody is using it
+ABSENT_AFTER=43200      # auto: input idle this long = the owner is away, so the Mac may sleep
 SLOTS_IDLE=5
 SLOTS_IN_USE=3
 HOME_GRACE=60           # an unreadable gateway keeps the last home answer this long
@@ -175,16 +176,16 @@ evaluate() {
   MODE=$(mode)
   POWER=$(power)
   HOME_STATE=$(at_home)
+  IDLE=$(idle_seconds)
   ELIGIBLE=false
   case "$MODE" in
     on) ELIGIBLE=true ;;
-    auto) [ "$HOME_STATE" = true ] && [ "$POWER" = ac ] && ELIGIBLE=true ;;
+    auto) [ "$HOME_STATE" = true ] && [ "$POWER" = ac ] && [ "$IDLE" -lt "$ABSENT_AFTER" ] && ELIGIBLE=true ;;
   esac
 }
 
 observe() { # what status and the blocked check read, after evaluate
   read_lid
-  IDLE=$(idle_seconds)
   vm_read
   JOB=$(vm_job)
   [ "$ELIGIBLE" = true ] && [ "$JOB" = stop ] && VM_RUNNING=false # going down: nothing to offer until it is back
@@ -195,6 +196,7 @@ observe() { # what status and the blocked check read, after evaluate
     auto)
       [ "$HOME_STATE" = null ] && reasons+=(home-unset)
       [ "$HOME_STATE" = false ] && reasons+=(away)
+      [ "$HOME_STATE" = true ] && [ "$POWER" = ac ] && [ "$IDLE" -ge "$ABSENT_AFTER" ] && reasons+=(absent)
       ;;
   esac
   [ "$MODE" != off ] && [ "$POWER" = battery ] && reasons+=(battery)
@@ -304,14 +306,20 @@ caffeinate_off() {
   CAFF_PID=""
 }
 
+# Absent keeps the Mac awake while the steps drain: the VM runs with containers left (or unknown), DRAIN_MAX at most.
+# Every other ineligible reason releases at once. <containers> <ineligible-since>
+hold_for_drain() {
+  case " $REASONS " in *" absent "*) ;; *) return 1 ;; esac
+  [ "$VM_RUNNING" = true ] && [ "$1" != 0 ] && [ $(($(now) - $2)) -lt "$DRAIN_MAX" ]
+}
+
 tick() {
   local count since age kind pid at
   evaluate
-  # Idle sleep only: no root, so nothing here holds a closed, undocked lid.
-  if [ "$ELIGIBLE" = true ]; then caffeinate_on; else caffeinate_off; fi
-
   observe
+  # Idle sleep only: no root, so nothing here holds a closed, undocked lid.
   if [ "$ELIGIBLE" = true ]; then
+    caffeinate_on
     rm -f "$STATE/ineligible-since"
     if [ "$VM_RUNNING" = true ]; then
       rm -f "$STATE/vm-start-failed"
@@ -335,9 +343,10 @@ tick() {
     rm -f "$STATE/vm-start-failed"
     since=$(read_file "$STATE/ineligible-since") || since=""
     [ -n "$since" ] || { since=$(now); write_file "$STATE/ineligible-since" "$since"; }
+    count=0
+    [ "$VM_RUNNING" = true ] && { count=$(vm_containers) || count=unknown; }
     if [ "$VM_RUNNING" = true ] && [ -z "$JOB" ]; then
       read -r kind pid at <<<"$(read_file "$STATE/vm-job")"
-      count=$(vm_containers) || count=unknown
       # A stop that just failed is not repeated every tick.
       if [ "${kind:-}" = stop ] && [ $(($(now) - ${at:-0})) -lt "$VM_RETRY" ]; then
         :
@@ -345,6 +354,7 @@ tick() {
         vm_run stop stop --profile "$PROFILE"
       fi
     fi
+    if hold_for_drain "$count" "$since"; then caffeinate_on; else caffeinate_off; fi
   fi
 
   if [ "$STATE_NOW" = blocked ]; then
@@ -388,7 +398,7 @@ watch() {
     SLEEPER=$!
     wait "$SLEEPER"
   done
-  caffeinate_off
+  # No kill here: caffeinate -w $$ ends with this process, and a kill raced a caffeinate still starting (the test seam).
 }
 
 case "${1:-}" in

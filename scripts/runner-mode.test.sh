@@ -48,6 +48,8 @@ settle() { local pid; pid=$(awk '{print $2}' "$HOME/.local/state/runner-mode/vm-
 st() { rm_ status --json; }
 field() { st | jq -c "$1"; }
 calls() { grep -c -- "$1" "$CALLS" 2>/dev/null | tr -d ' '; }
+# caffeinate is a background child that records itself a moment after the tick exits: wait up to 1 s for a record
+caff() { for _ in $(seq 20); do grep -q '^caffeinate ' "$CALLS" 2>/dev/null && break; sleep 0.05; done; calls "$1"; }
 
 world() { # ac, lid open (closing it would sleep), active, at home, VM down
   rm -rf "$W" "$HOME"; mkdir -p "$W" "$HOME"; : >"$CALLS"
@@ -69,7 +71,7 @@ rm_ nonsense >/dev/null 2>&1; eq "an unknown verb fails" 1 "$?"
 
 echo "auto, home, ac"
 world; rm_ home set >/dev/null; tick
-eq "caffeinate held" 1 "$(calls '^caffeinate -ims -w ')"
+eq "caffeinate held" 1 "$(caff '^caffeinate -ims -w ')"
 eq "the steps VM is started with its own profile" 1 "$(calls "colima start --profile steps --vm-type vz --vz-rosetta --cpus 8 --memory 16 --disk 100 --mount $HOME/.factory-steps:w --activate=false --ssh-config=false")"
 eq "eligible" true "$(field .eligible)"
 eq "serving" '"serving"' "$(field .state)"
@@ -97,7 +99,7 @@ echo "battery in mode on"
 world; echo "Battery Power" >"$W/power"; rm_ on >/dev/null; tick
 eq "serving on battery with the lid open" '["serving",true]' "$(field '[.state,.eligible]')"
 eq "reason battery" true "$(field '.reasons|index("battery") != null')"
-eq "caffeinate held" 1 "$(calls '^caffeinate ')"
+eq "caffeinate held" 1 "$(caff '^caffeinate ')"
 
 echo "a lid closed without a dock"
 world; rm_ on >/dev/null; tick
@@ -166,6 +168,47 @@ got=$(RUNNER_MODE_BOUND=1 rm_ status --json | jq -c .slots.inUse)
 eq "status answers anyway" 0 "$got"
 [ $(($(date +%s) - began)) -lt 15 ] && ok "within the time limit" || bad "within the time limit"
 cp "$TMP/docker.ok" "$STUB/docker"
+
+echo "auto, absent: no input for 12 h"
+world; rm_ home set >/dev/null; echo 46800 >"$W/idle"; : >"$CALLS"; tick
+eq "absent: off" '["off",false]' "$(field '[.state,.eligible]')"
+eq "reason absent" '["absent"]' "$(field .reasons)"
+eq "0 slots" 0 "$(field .slots.offered)"
+eq "no VM started" 0 "$(calls '^colima start')"
+eq "no caffeinate" 0 "$(caff '^caffeinate ')"
+
+echo "auto, 11 h without input"
+world; rm_ home set >/dev/null; echo 39600 >"$W/idle"; tick
+eq "serving as before" '["serving",true]' "$(field '[.state,.eligible]')"
+eq "no absent reason" false "$(field '.reasons|index("absent") != null')"
+
+echo "on, 13 h without input"
+world; rm_ on >/dev/null; echo 46800 >"$W/idle"; tick
+eq "on ignores absence" '["serving",true]' "$(field '[.state,.eligible]')"
+
+echo "absent while the steps drain"
+world; rm_ home set >/dev/null; tick
+printf 'a1\n' >"$W/containers"; echo 46800 >"$W/idle"; : >"$CALLS"; tick
+eq "absent: off, a container still runs" '["off",1]' "$(field '[.state,.slots.inUse]')"
+eq "caffeinate held while the steps drain" 1 "$(caff '^caffeinate -ims -w ')"
+eq "the VM stays while a container runs" 0 "$(calls '^colima stop')"
+eq "draining" '{"offered":0,"inUse":1,"why":"draining"}' "$(field .slots)"
+NOW=$((NOW + 1801)); : >"$CALLS"; tick
+eq "DRAIN_MAX passed: caffeinate released" 0 "$(caff '^caffeinate ')"
+eq "and the VM stopped" 1 "$(calls '^colima stop --profile steps$')"
+
+echo "absent with no container"
+world; rm_ home set >/dev/null; tick
+echo 46800 >"$W/idle"; : >"$CALLS"; tick
+eq "0 containers: caffeinate released" 0 "$(caff '^caffeinate ')"
+eq "and the VM stopped" 1 "$(calls '^colima stop --profile steps$')"
+
+echo "absent, then input again"
+world; rm_ home set >/dev/null; tick
+printf 'a1\n' >"$W/containers"; echo 46800 >"$W/idle"; tick
+echo 5 >"$W/idle"; NOW=$((NOW + 10)); tick
+eq "the next input serves again" '["serving",true]' "$(field '[.state,.eligible]')"
+eq "no absent reason" false "$(field '.reasons|index("absent") != null')"
 
 echo "stopping the agent"
 world; rm_ on >/dev/null
