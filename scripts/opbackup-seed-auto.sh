@@ -61,6 +61,10 @@ snapshot_upstream() {
   local inputs=(headless.refs headless.iu.refs .sops.yaml)
   base=$("$GIT_CMD" -C "$PRIVATE_DIR" merge-base HEAD "$upstream" 2>/dev/null) || return 1
   for f in "${inputs[@]}"; do
+    # `git diff` cannot see an untracked file.
+    [ ! -e "$PRIVATE_DIR/$f" ] \
+      || "$GIT_CMD" -C "$PRIVATE_DIR" ls-files --error-unmatch -- "$f" >/dev/null 2>&1 \
+      || return 1
     "$GIT_CMD" -C "$PRIVATE_DIR" diff --quiet "$base" -- "$f" \
       || "$GIT_CMD" -C "$PRIVATE_DIR" diff --quiet "$upstream" -- "$f" \
       || return 1
@@ -228,7 +232,7 @@ if [ "$backoff_active" -eq 0 ] && [ -d "$PRIVATE_DIR/.git" ]; then
     # that alone left the cache to age past the monitor. So then: seal upstream's
     # copies from a scratch directory and leave the checkout alone.
     #
-    # WHEN THE CHECKOUT ITSELF CHANGED AN INPUT, REFUSE. Neither list is then the
+    # WHEN THAT FAILS AND THE CHECKOUT ITSELF CHANGED AN INPUT, REFUSE. Neither list is then the
     # whole one, and sealing resets the mini's cache mtime, so a wrong cache would
     # look fresh and nothing would retry. The refs stamp stays stale so this stays
     # due, the attempt stamp throttles the retry, and the freshness monitor goes red
