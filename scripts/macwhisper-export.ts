@@ -69,8 +69,12 @@ const UNNAMED = /^Speaker \d+$/
 const DEFAULT_LABEL = /^(Attendees|Microphone|Speaker \d+)$/
 /** Speaker flows per run: each is paid and takes minutes. A longer backlog goes to the next run. */
 const MAX_FLOWS = 3
-/** agw's own wait budget: a run stays near 2 min per flow, inside the grader's window (3 x the 10 min cadence). A flow still going is picked up by the next run (same idempotency key). */
-const FLOW_WAIT_S = 120
+/** agw's wait per flow: about 3 s per audio minute, from 2 min to 8 min. Three flows at the top stay inside the grader's window (3 x the 10 min cadence) with room for the fetches. A flow still going is picked up by the next run (same idempotency key). */
+const FLOW_WAIT_MIN_S = 120
+const FLOW_WAIT_MAX_S = 480
+export function flowWaitS(durationS: number | null): number {
+  return Math.min(FLOW_WAIT_MAX_S, Math.max(FLOW_WAIT_MIN_S, Math.ceil(((durationS ?? 0) / 60) * 3)))
+}
 /** How long the app track and the flow's JSON stay after the export. */
 const KEEP_MS = 14 * 24 * 3_600_000
 const USAGE = "usage: bun scripts/macwhisper-export.ts name <meeting-id> <label> <name>"
@@ -744,6 +748,14 @@ function readMeta(dir: string): Meta | null {
   }
 }
 
+/** Makes a kept meeting.json the flow's output. Folders exported before it was saved bare hold agw's whole `--format json` answer, the output under `output`. */
+function unwrapFlow(file: string): void {
+  const json = JSON.parse(readFileSync(file, "utf8")) as { output?: unknown }
+  if (json.output === undefined) return
+  writeFileSync(file, JSON.stringify(json.output))
+  chmodSync(file, 0o600)
+}
+
 let voicesMemo: string | null | undefined
 /** A fingerprint of the voice library (who is enrolled, with how many clips); null when it cannot be read. */
 function voicesNow(): string | null {
@@ -795,12 +807,13 @@ function runFlow(m: Meeting, voices: string): Flow {
       if (got === "unreachable") return { kind: "waiting" }
       if (got === "missing") return { kind: "failed" }
     }
+    const wait = flowWaitS(m.durationS)
     const flow = run(
       [
         agw(), "audio", "meeting", "--mic", mic, "--app", app, ...(m.owner ? ["--owner", m.owner] : []),
-        "--format", "json", "--wait", String(FLOW_WAIT_S), "--idempotency-key", `mw-${m.id}-${m.session}-${voices || "none"}`,
+        "--format", "json", "--wait", String(wait), "--idempotency-key", `mw-${m.id}-${m.session}-${voices || "none"}`,
       ],
-      (FLOW_WAIT_S + 120) * 1000,
+      (wait + 120) * 1000,
     )
     if (flow.rc === 10) return { kind: "waiting" }
     const prev = readMeta(dir)
@@ -816,7 +829,7 @@ function runFlow(m: Meeting, voices: string): Flow {
         .map((t) => ({ speaker: t.speaker, startMs: Math.round(t.start * 1000), text: t.text }))
         .sort((a, b) => a.startMs - b.startMs)
       if (parsed.status !== "done" || !turns.length) throw new Error(`status ${parsed.status}, ${turns.length} turns`)
-      writeFileSync(join(dir, "meeting.json"), flow.stdout)
+      writeFileSync(join(dir, "meeting.json"), JSON.stringify(parsed.output))
       chmodSync(join(dir, "meeting.json"), 0o600)
       const raw = parsed.output?.record
       const record = recordOf(raw)
@@ -994,6 +1007,7 @@ function nameVoice(args: string[]): void {
     console.error("audio no longer kept; name the voice from a newer meeting")
     process.exit(1)
   }
+  unwrapFlow(meeting)
   const named = run([agw(), "audio", "voices", "name", meeting, label, name, "--commit", "--format", "json", "--wait", "300"], 420_000)
   if (named.rc !== 0) throw new Error(`agw audio voices name failed (rc ${named.rc}): ${named.out}`)
   console.log(`named ${label} as ${name}`)

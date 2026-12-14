@@ -4,7 +4,7 @@ import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirS
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { acquireLock } from "./jobrun.ts"
-import { safeTitle } from "./macwhisper-export.ts"
+import { flowWaitS, safeTitle } from "./macwhisper-export.ts"
 
 const MINUTE = 60_000
 const roots: string[] = []
@@ -147,7 +147,7 @@ function world(specs: Spec[] = OLD, drop?: [string, string]) {
   [ -e '${root}/fail' ] && { echo boom >&2; exit 1; }
   cat '${root}/flow.json' ;;
 "audio voices")
-  if [ "$3" = list ]; then cat '${root}/library.json'; else echo "$@" >> '${root}/name.log'; cp '${root}/library-next.json' '${root}/library.json'; fi ;;
+  if [ "$3" = list ]; then cat '${root}/library.json'; else echo "$@" >> '${root}/name.log'; cp "$4" '${root}/named.json'; cp '${root}/library-next.json' '${root}/library.json'; fi ;;
 esac`,
     ),
   }
@@ -373,6 +373,37 @@ describe("macwhisper-export", () => {
     expect(statSync(join(dir, "app-4.m4a")).mode & 0o777).toBe(0o600)
     expect(statSync(join(dir, "meeting.json")).mode & 0o777).toBe(0o600)
     expect(readFileSync(join(w.root, "flow.log"), "utf8")).toContain(`--owner Ada --format json`)
+  })
+
+  test("meeting.json holds the flow's output, not agw's envelope", () => {
+    const w = world(RECENT)
+    w.put("flow.json", flowJson([ADA, UNKNOWN]))
+    w.run()
+    const kept = JSON.parse(readFileSync(join(w.folder(MEETING_4), "meeting.json"), "utf8")) as Record<string, unknown>
+    expect(kept).toHaveProperty("turns")
+    expect(kept).not.toHaveProperty("runId")
+    expect(kept).not.toHaveProperty("output")
+  })
+
+  test("name passes the bare output, unwrapping a meeting.json an older export saved as agw's envelope", () => {
+    const w = world(RECENT)
+    w.put("flow.json", flowJson([ADA, UNKNOWN]))
+    w.run()
+    const envelope = JSON.parse(flowJson([ADA, UNKNOWN])) as object
+    writeFileSync(join(w.folder(MEETING_4), "meeting.json"), JSON.stringify(envelope))
+    w.put("flow.json", flowJson([ADA, BEA]))
+    const r = w.run({}, ["name", MEETING_4, "Speaker 2", "Bea"])
+    expect(r.rc).toBe(0)
+    const passed = JSON.parse(readFileSync(join(w.root, "named.json"), "utf8")) as Record<string, unknown>
+    expect(passed).toHaveProperty("turns")
+    expect(passed).not.toHaveProperty("runId")
+  })
+
+  test("the flow's wait scales with the meeting: 3 s a minute, from 2 min to 8 min", () => {
+    expect(flowWaitS(64 * 60)).toBe(192)
+    expect(flowWaitS(20 * 60)).toBe(120)
+    expect(flowWaitS(null)).toBe(120)
+    expect(flowWaitS(10 * 3600)).toBe(480)
   })
 
   test("a failed flow leaves MacWhisper's lines and speakers: pending", () => {
