@@ -13,6 +13,8 @@
 # Usage: scripts/iumac-gate.test.sh   (exit 0 = all pass)
 
 set -u
+# git's messages are asserted in English; the gate and its git inherit this, so a German-locale Mac still runs them.
+export LC_ALL=C LANG=C
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 GATE="$HERE/iumac-gate.sh"

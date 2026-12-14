@@ -722,8 +722,10 @@ elif [ "$BACKEND" = "op" ]; then
 
     mini_rc=0
     mini_make="make $([ "$VERIFY" -eq 1 ] && echo verify || echo doctor)"
+    # 300 s: the mini's doctor alone ran past the old 120 s cap while the factory was busy.
+    MINI_DOCTOR_CAP=300
     if [ -n "$TIMEOUT_BIN" ]; then
-      mini_out=$("$TIMEOUT_BIN" 120 ssh "$HOST" "cd ~/SourceRoot/dotfiles && $mini_make" 2>&1) || mini_rc=$?
+      mini_out=$("$TIMEOUT_BIN" "$MINI_DOCTOR_CAP" ssh "$HOST" "cd ~/SourceRoot/dotfiles && $mini_make" 2>&1) || mini_rc=$?
     else
       info "mini doctor" "no 'timeout'/'gtimeout' on PATH — running unbounded"
       mini_out=$(ssh "$HOST" "cd ~/SourceRoot/dotfiles && $mini_make" 2>&1) || mini_rc=$?
@@ -731,7 +733,7 @@ elif [ "$BACKEND" = "op" ]; then
     printf '%s\n' "$mini_out"
 
     if [ "$mini_rc" -eq 124 ]; then
-      bad "mini doctor" "timed out after 120s"
+      bad "mini doctor" "timed out after ${MINI_DOCTOR_CAP}s"
     elif [ "$mini_rc" -ne 0 ]; then
       bad "mini doctor" "exit $mini_rc — see output above"
     elif grep -q ' clean\.$' < <(printf '%s\n' "$mini_out" | tail -n 1); then

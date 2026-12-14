@@ -168,7 +168,7 @@ section_factory() {
   [ "$BACKEND" = cache ] || return 0
   section factory
   command -v factory >/dev/null 2>&1 || { echo "  ! factory CLI not on PATH"; return; }
-  local q global ends working
+  local q global ends working hc_json terminals
   q=$(factory queue get --format json 2>/dev/null </dev/null) || q=""
   global=$(printf '%s' "$q" | jq -r '.global // empty' 2>/dev/null)
   ends=$(printf '%s' "$q" | jq -r '.switches.queue.until // empty' 2>/dev/null)
@@ -179,7 +179,15 @@ section_factory() {
     echo "  queue: ${global:-unknown}"
   fi
   echo "  working Issues: $working"
-  echo "  note: formula upgrades replace node/python/llvm under running checks; drain and let working Issues finish first"
+  # This Mac's own terminals only: hc ls also lists linked machines' terminals as <machine>/<id> (herdr-core-preflight filters the same way).
+  hc_json=$(hc ls --json 2>/dev/null </dev/null) || hc_json=""
+  if [ -z "$hc_json" ]; then
+    echo "  working terminals: ? (hc ls did not answer)"
+  else
+    terminals=$(printf '%s' "$hc_json" | jq -r '.terminals[]? | select(.status == "working" and (.address | contains("/") | not)) | (.name // .address)' 2>/dev/null | paste -sd' ' -)
+    echo "  working terminals: ${terminals:-none}"
+  fi
+  echo "  note: formula upgrades replace node/python/llvm under running checks; they wait for \`working terminals: none\`, and the drain lets working Issues finish first"
 }
 
 local_block() {

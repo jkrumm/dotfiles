@@ -43,11 +43,11 @@ here ("use /upgrade-deps"). When the ask is a machine upgrade rather than a
 project, skip Phases 1–6 and run this instead, on **both** Macs (the mini over
 `ssh mini '… </dev/null'` — a cask upgrade that reads stdin hangs headless).
 
-0. **Inventory and drain.** `make update-inventory` on the MacBook prints both Macs (read-only; it refreshes
+0. **Converge, inventory and drain.** First bring the MacBook's checkout level: `git -C ~/SourceRoot/dotfiles pull --rebase`, then `make setup` when new LaunchAgents or links came in (a stale checkout fails `make doctor` on architecture-map drift). Then `make update-inventory` on the MacBook prints both Macs (read-only; it refreshes
    the brew index; `--local` for one Mac). On the owner's update ask, drain the mini's factory first:
    `ssh mini 'PATH=$HOME/.local/bin:/opt/homebrew/bin:$PATH factory queue set drain --until <iso, a few hours ahead> --reason "<why>"' </dev/null`.
-   Casks and the MacBook go now; the mini's formula upgrade and the herdr-core update wait until the inventory's
-   `working` count is 0, or only for the leads the owner accepts. After step 8, `factory queue set run`
+   Casks and the MacBook go now; the mini's formula upgrade and the herdr-core update wait until no terminal on the mini is `working`
+   (`hc ls --json` there, `.terminals[] | select(.status=="working")`; the inventory's `working terminals:` line), not the factory's `working` count, which also counts Issues waiting on a timer; or only for the leads the owner accepts. After step 8, `factory queue set run`
    (same ssh form).
 1. **Formulae first:** `make brew-upgrade-dry`, then `make brew-upgrade`. A
    `brew link` failure aborts the assertions: `brew link --overwrite --dry-run X`
@@ -105,6 +105,7 @@ project, skip Phases 1–6 and run this instead, on **both** Macs (the mini over
    waiting and puts the queue back. On the mini itself (`YES=1`, in the background; not from a factory lead, whose token may not set
    the queue) the after-boot half is `com.jkrumm.restart-resume`; from the MacBook the one run does it all. Never hand-roll those steps
    (`docs/recovery-drill.md` §4); a pending macOS update uses the same target without `REASON`, from the MacBook.
+   An agent session has no tty, so the run refuses unattended without `YES=1`, even from the MacBook: after the dry run, pass `YES=1` and detach it (`nohup make -C ~/SourceRoot/dotfiles planned-restart REASON=maintenance YES=1 > ~/Library/Logs/planned-restart-<stamp>.log 2>&1 &`; it runs 10+ minutes, past a tool timeout), then follow that log.
 8. **Verify:** `make doctor` from the MacBook (recurses into the mini). Compare
    failures against their `persisted N runs` count before blaming the upgrade.
 
