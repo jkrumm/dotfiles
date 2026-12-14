@@ -629,8 +629,23 @@ describe("macwhisper-export", () => {
     expect(w.commits()).toBe(before + 1)
     expect(readFileSync(repaired, "utf8")).toContain('people: ["Bea"]\nunknown_speakers: 0')
     expect(readFileSync(hand, "utf8")).toContain('people: ["Johannes", "Bea"]')
+    expect(existsSync(join(w.state, "owner-checked", "66666666-6666-6666-6666-666666666666"))).toBe(true)
+    const calls = w.sshCalls()
     expect(w.run().rc).toBe(0)
     expect(w.commits()).toBe(before + 1)
+    expect(w.sshCalls() - calls).toBe(1)
+  })
+
+  test("a note from before the people keys takes its owner from the MacWhisper labels, not the body's top speaker", () => {
+    const w = world([{ n: "8", date: ago(60 * MINUTE), labels: ["Attendees", "Johannes"] }])
+    const dir = join(w.vault, "Records/Meetings/2026")
+    mkdirSync(dir, { recursive: true })
+    const legacy = join(dir, "2026-12-05 1200 Legacy.md")
+    writeFileSync(legacy, ["---", 'title: "Legacy"', "date: 2026-12-05", "start: 2026-12-05T10:00:00Z", "source: macwhisper:88888888-8888-8888-8888-888888888888", "speakers: named", `session: ${"8F".repeat(16)}`, "---", "", "# Legacy", "", "**Bea** [00:00] Hi.", "", "**Johannes** [00:03] Ja.", "", "**Bea** [00:05] Gut.", "", "**Bea** [00:08] Klar.", ""].join("\n"))
+    w.git("add", "-A")
+    w.git("commit", "-qm", "records: meetings export")
+    expect(w.run().rc).toBe(0)
+    expect(readFileSync(legacy, "utf8")).toContain('people: ["Bea"]\nunknown_speakers: 0\ntags: [meeting]')
   })
 
   test("a note from before the people keys gets them once, from its body; a hand-edited one is kept", () => {

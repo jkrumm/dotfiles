@@ -648,10 +648,9 @@ const predates = (front: string) => /^source: macwhisper:/m.test(front) && !/^pe
 /** The labels a note's body names: its `**Name** [` turns, without the Others and Unknown turns that stand for no one. */
 const bodyLabels = (text: string) => turnLabels(text).filter((l) => l !== "Others" && l !== "Unknown")
 
-/** The people a note's body names; the owner, when clear, is left out. */
-function withPeople(text: string): string {
-  const turns = bodyLabels(text)
-  const who = attendees(turns, ownerOf(turns))
+/** The people a note's body names; the owner, when known, is left out. */
+function withPeople(text: string, owner: string | null): string {
+  const who = attendees(bodyLabels(text), owner)
   const end = text.indexOf("\n---", 4)
   return `${text.slice(0, end)}\npeople: ${flowList(who.people)}\nunknown_speakers: ${who.unknown}\ntags: [meeting]${text.slice(end)}`
 }
@@ -681,20 +680,6 @@ function commitNotes(vault: string, rewrites: Rewrite[]): boolean {
   return false
 }
 
-/** Once per note: a note from before the people keys gets them in one commit; a hand-edited one is kept and logged. */
-function backfill(vault: string): void {
-  const rewrites = notes(vault).flatMap((path) => {
-    const text = readFileSync(join(vault, path), "utf8")
-    if (!predates(frontmatterOf(text))) return []
-    if (!onlyExports(vault, path)) {
-      console.log(`kept ${path}: edited by hand`)
-      return []
-    }
-    return [{ path, before: text, after: withPeople(text) }]
-  })
-  if (rewrites.length && commitNotes(vault, rewrites)) console.log(`backfilled people in ${rewrites.length} notes`)
-}
-
 const ownerMark = (id: string) => join(stateBase(), "owner-checked", id)
 
 /** The note for this meeting already carries the owner rule: the export wrote it, or the repair checked it. */
@@ -703,25 +688,33 @@ function markOwner(id: string): void {
   writeFileSync(ownerMark(id), "")
 }
 
-/** Once per meeting: its note's people lose the owner the MacWhisper labels give, in one commit. A meeting that has been checked, or whose note was edited by hand, is not looked at again. */
-function repairOwners(vault: string, listed: Listed[]): void {
+/** Once per meeting, the people rule: a note from before the people keys gets them, and a note listing its meeting's owner loses him. The owner is the one the export names from the MacWhisper labels; a meeting MacWhisper no longer holds gives a legacy note the body's labels and leaves any other note alone. A hand-edited note is kept. */
+function repairPeople(vault: string, listed: Listed[]): void {
   const meetings = new Map(listed.map((m) => [m.id, m] as const))
   const todo = notes(vault).flatMap((path) => {
     const text = readFileSync(join(vault, path), "utf8")
     const id = /^source: macwhisper:([0-9a-f-]{36})$/m.exec(frontmatterOf(text))?.[1]
-    if (!id || !meetings.has(id) || existsSync(ownerMark(id)) || !peopleOf(text).length) return []
+    if (!id || existsSync(ownerMark(id))) return []
+    if (!predates(frontmatterOf(text)) && !peopleOf(text).length) return []
     return [{ path, id, text }]
   })
   if (!todo.length) return
   const owners = new Map(transcripts(todo.flatMap(({ id }) => meetings.get(id) ?? [])).map((m) => [m.id, m.owner] as const))
-  const rewrites = todo.flatMap(({ path, id, text }) => {
-    const owner = owners.get(id) ?? null
-    if (owner === null || !peopleOf(text).includes(owner) || !onlyExports(vault, path)) return []
+  const rewrites = todo.flatMap(({ path, id, text }): Rewrite[] => {
+    const legacy = predates(frontmatterOf(text))
+    if (!onlyExports(vault, path)) {
+      if (legacy) console.log(`kept ${path}: edited by hand`)
+      return []
+    }
+    const known = meetings.has(id)
+    if (legacy) return [{ path, before: text, after: withPeople(text, known ? (owners.get(id) ?? null) : ownerOf(bodyLabels(text))) }]
+    const owner = known ? (owners.get(id) ?? null) : null
+    if (owner === null || !peopleOf(text).includes(owner)) return []
     return [{ path, before: text, after: withoutOwner(text, owner) }]
   })
   if (!commitNotes(vault, rewrites)) return
   for (const { id } of todo) markOwner(id)
-  if (rewrites.length) console.log(`owner left out of people in ${rewrites.length} notes`)
+  if (rewrites.length) console.log(`people fixed in ${rewrites.length} notes`)
 }
 
 const agw = () => process.env.MACWHISPER_AGW ?? "agw"
@@ -870,9 +863,8 @@ function main(only?: string): void {
     writeFileSync(join(base, "lastrun"), `${new Date(now).toISOString()}\n`)
   }
   purge(noteIndex(vault), now)
-  if (!only) backfill(vault)
   let listed = listMeetings()
-  if (!only) repairOwners(vault, listed)
+  if (!only) repairPeople(vault, listed)
   const done = exported(vault)
   // The bell can come seconds after a meeting's last edit: the run it started waits out the rest of the 60 s, not the poll.
   if (rung) {
