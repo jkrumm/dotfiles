@@ -195,6 +195,19 @@ fixture "$(term t1 aaaaaaaa-1 "$CLAUDE")"; recovery_heartbeat 1200 "$STAMP" 1 >/
 rm -f "$RECOVERY_RESUME_LOG" "$FACTORY_CALLED" "$SIGSTAMP"
 fixture "$(term t1 aaaaaaaa-1 "$CLAUDE")"
 
+# 8d. a factory terminal (factory.key, hc-resume skips it): at a login shell it is skipped, never waiting, and files no signal
+factoryterm() { printf '{"address":"%s","name":"n-%s","state":"live","keep":true,"labels":{"jk.claude.session":"%s","factory.key":"%s"},"status":null,"foreground":{"argv":%s}}' "$1" "$1" "$2" "$3" "$4"; }
+fixture "$(term t1 aaaaaaaa-1 "$CLAUDE")" "$(factoryterm t7 aaaaaaaa-7 plan-dotfiles "$LOGIN")"
+measure; eq "factory at a shell: counts" "2 1 0 1" "$(field '"\(.resumable) \(.running) \(.waiting) \(.skipped)"')"
+eq "factory at a shell: skipped with the hc-resume reason" "factory terminal: the factory resumes it" "$(field '.terminals[] | select(.address == "t7") | .reason')"
+fixture "$(term t1 aaaaaaaa-1 "$CLAUDE")" "$(factoryterm t8 aaaaaaaa-8 plan-dotfiles "$CLAUDE")"
+measure; eq "factory running claude: still running" "2 2 0 0" "$(field '"\(.resumable) \(.running) \(.waiting) \(.skipped)"')"
+fixture "$(term t1 aaaaaaaa-1 "$CLAUDE")" "$(factoryterm t7 aaaaaaaa-7 plan-dotfiles "$LOGIN")"
+rm -f "$FACTORY_CALLED" "$SIGSTAMP"; echo $((NOW - 660)) > "$STAMP"
+rc=0; recovery_heartbeat 1200 "$STAMP" 1 >/dev/null || rc=$?; [ ! -e "$FACTORY_CALLED" ] || fail "signal filed for a factory terminal at a shell"
+eq "factory-only gap: no WARN (the factory resumes it on demand)" 0 "$rc"
+fixture "$(term t1 aaaaaaaa-1 "$CLAUDE")"
+
 # 8c. not restorable (issue 3160): hc-resume's `not restorable` lines since boot, for tabs still at a login shell without a label
 rawterm() { printf '{"address":"%s","name":"n-%s","state":"live","keep":true,"labels":%s,"status":null,"foreground":{"argv":%s}}' "$1" "$1" "$2" "$3"; }
 fixture "$(term t1 aaaaaaaa-1 "$CLAUDE")" \

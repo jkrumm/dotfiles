@@ -49,7 +49,7 @@ That is the live line from 2026-11-14, a full recovery. After the 2026-11-13 pan
 | resumable | kept terminals labelled `jk.claude.session`: what hc-resume may bring back | the denominator, never a problem on its own |
 | running claude | resumable whose foreground is `claude` | the goal: `running = resumable` |
 | waiting | resumable, at a login shell: not typed into yet, or typed and Claude still loading | hc-resume is slow or stuck: step 3 |
-| skipped | resumable, foreground unknown or another program: hc-resume never types into those | read the `skipped` reason in `--json` |
+| skipped | resumable, foreground unknown or another program: hc-resume never types into those. A factory terminal (`factory.key`) at a login shell is skipped too: the factory resumes it on demand | read the `skipped` reason in `--json` |
 
 running + waiting + skipped = resumable. `make recovery-check ARGS=--json` adds per terminal hc-resume's verdict since boot
 (`sent` with a time, `skipped` or `failed` with a reason). A terminal closed on purpose keeps its label and counts as

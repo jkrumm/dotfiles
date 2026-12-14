@@ -11,8 +11,10 @@
 #   running    resumable AND the foreground is `claude` (or the agent reported itself: status.app, the same live-agent
 #              rule hc-resume uses, because a foreground fact can be stale)
 #   waiting    resumable, not running, the foreground is positively a login shell: hc-resume has not typed yet, or
-#              typed and Claude is still loading
-#   skipped    the rest of resumable: foreground unknown or some other program; hc-resume never types into those
+#              typed and Claude is still loading. Never a factory terminal (below)
+#   skipped    the rest of resumable: foreground unknown or some other program, or a factory terminal at a login shell
+#              (labelled factory.key, the label and reason of scripts/hc-resume.ts FACTORY_KEY / FACTORY_SKIP: the factory
+#              resumes it on demand); hc-resume never types into those
 # running + waiting + skipped = resumable. Each terminal also carries hc-resume's last verdict since boot, read from
 # ~/Library/Logs/hc-resume.log: sent (at), skipped / failed (with the reason).
 #
@@ -113,13 +115,14 @@ recovery_measure() {
                                           and ((.labels["jk.claude.session"] // "") == "") and ((.labels["jk.resume.cmd"] // "") == "")
                                           and login_shell)))) as $lost
     | [.[] | select(.state == "live" and .keep == true and ((.labels["jk.claude.session"] // "") != ""))
+       | (((.labels["factory.key"] // "") != "")) as $factory
        | (if ((argv0 | base) == "claude") or ((.status.app // "") != "") then "running"
-          elif login_shell then "waiting" else "skipped" end) as $s
+          elif login_shell and ($factory | not) then "waiting" else "skipped" end) as $s
        | ($v[.address] // null) as $d
-       | {address, name: (.name // null), state: $s,
+       | {address, name: (.name // null), state: $s, factory: $factory,
           verdict: ($d.kind // null), at: ($d.at // null),
           reason: (if $d != null and $d.reason != "" then $d.reason
-                   elif $s == "skipped" then (if .foreground == null then "foreground unknown" else "foreground is \(argv0 | base)" end)
+                   elif $s == "skipped" then (if $factory then "factory terminal: the factory resumes it" elif .foreground == null then "foreground unknown" else "foreground is \(argv0 | base)" end)
                    else null end)}] as $r
     | {resumable: ($r | length),
        running: ($r | map(select(.state == "running")) | length),
@@ -210,7 +213,8 @@ recovery_heartbeat() {
       >> "$DEVHOST_SNAPSHOT_LOG" 2>/dev/null || true
   fi
   # shellcheck disable=SC2046  # three integers, split on purpose
-  if recovery_warn_due $("$jq" -r '"\(.running) \(.resumable)"' <<<"$RECOVERY_JSON") "$age"; then
+  # A factory terminal the factory has not resumed yet is expected after a boot, not a recovery gap: it does not count.
+  if recovery_warn_due $("$jq" -r '"\(.running) \(.resumable - ([.terminals[] | select(.state == "skipped" and .factory)] | length))"' <<<"$RECOVERY_JSON") "$age"; then
     waiting=$("$jq" -r '.waiting' <<<"$RECOVERY_JSON")
     if (( waiting > 0 )); then _recovery_signal_once "$uptime_s" "${RECOVERY_SIGNAL_STAMP:-$(dirname "$stamp")/recovery-signal-at}" "$age"; fi
     echo "$line (WARN: fewer running than resumable, $waiting still waiting at a shell $(( age / 60 )) min after tailnet-up; see make recovery-check)"
