@@ -83,6 +83,9 @@ Map the decision tree, compute the frontier, route every node:
 | his hands (an export, a login, a physical step) | an Errand done during the sitting |
 | what only running code can answer | a spike row whose facts carry a result-to-consequence table |
 
+A default that puts a look live without him (a jury's pick) first needs his own verdicts as fixtures the scorer must rank
+the same way: 2026-12-14, Claude scorers calibrated on Linear rated two pages he rejected at 91.
+
 The round, in his chat:
 
 > **Round N.** Reply "yes" to take every ➡, or name the number and your answer.
