@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# A German locale prints decimal commas and German git/tool messages; the assertions expect C.
+export LC_ALL=C LANG=C
 # devhost-heartbeat.test.sh — the bounded run, the composite budget, the side-monitors-first order and the
 # exit semantics of devhost-health-check.sh, end to end with a stub `curl` first on PATH (records every
 # push) and stub tool binaries. DEVHOST_COMPONENTS narrows the composite to the components under test.

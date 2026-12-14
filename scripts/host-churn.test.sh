@@ -1,4 +1,6 @@
 #!/bin/bash
+# A German locale prints decimal commas and German git/tool messages; the assertions expect C.
+export LC_ALL=C LANG=C
 # Hermetic suite for host-churn.sh: top and ps are stubs, the log and state live in a scratch directory.
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
