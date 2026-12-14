@@ -4,7 +4,8 @@ import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirS
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { acquireLock } from "./jobrun.ts"
-import { eventFor, flowWaitS, mapInvitees, safeTitle } from "./macwhisper-export.ts"
+import { callFor, flowWaitS, mapPeople, safeTitle } from "./macwhisper-export.ts"
+import type { TeamsCall } from "./teams-participants.ts"
 
 const MINUTE = 60_000
 const DAY = 24 * 60 * MINUTE
@@ -115,7 +116,7 @@ function world(specs: Spec[] = OLD, drop?: [string, string]) {
   put("flow.json", flowJson([ADA, BEA, ADA_AGAIN]))
   put("library.json", LIBRARY_1)
   put("library-next.json", LIBRARY_2)
-  put("calendar.json", "[]")
+  put("teams.json", "[]")
   const stub = (name: string, body: string) => {
     const path = join(root, name)
     writeFileSync(path, `#!/bin/bash\n${body}\n`)
@@ -136,8 +137,8 @@ function world(specs: Spec[] = OLD, drop?: [string, string]) {
     // The SQL arrives on stdin; the remote command is ignored and sqlite3 reads the fixture.
     MACWHISPER_SSH: stub("ssh", `echo ssh >> '${sshLog}'\nsqlite3 -readonly -list -noheader '${db}'`),
     // `macbook-file get <path> <dir>`: refuses an existing name, as the real one does.
-    // The MacBook's Calendar app: a test writes the events it lists to calendar.json, none by default.
-    MACWHISPER_CALENDAR: stub("calendar", `cat '${root}/calendar.json'`),
+    // The Teams reader on the MacBook: a test writes the calls it prints to teams.json, none by default.
+    MACWHISPER_TEAMS: stub("teams", `cat '${root}/teams.json'`),
     MACWHISPER_FILES: stub("macbook-file", `echo "$2" >> '${root}/files.log'\n[ -e "$3/$(basename "$2")" ] && exit 1\necho audio > "$3/$(basename "$2")"`),
     // The vault port commits the named paths in one commit; the flow and the library answer from files; `fail` and `pending` make the flow fail or run on.
     MACWHISPER_AGW: stub(
@@ -659,7 +660,7 @@ describe("macwhisper-export", () => {
     const w = world(RECENT)
     w.put("flow.json", flowJson([ADA, BEA]))
     w.run()
-    writeFileSync(join(w.folder(MEETING_4), "meta.json"), JSON.stringify({ exportedAt: new Date(Date.now() - 15 * 86_400_000).toISOString(), session: "4F".repeat(16), voices: "x", invited: [] }))
+    writeFileSync(join(w.folder(MEETING_4), "meta.json"), JSON.stringify({ exportedAt: new Date(Date.now() - 15 * 86_400_000).toISOString(), session: "4F".repeat(16), voices: "x", joined: [] }))
     const r = w.run({}, ["fix", MEETING_4, "--absent", "Bea"])
     expect(r.rc).toBe(1)
     expect(r.out).toContain("audio no longer kept")
@@ -950,85 +951,84 @@ describe("macwhisper-export", () => {
   })
 
   const LIBRARY_FABI = JSON.stringify({ status: "done", output: { people: ["Cleo", "Fabi", "Mirjam"].map((name) => ({ name, clips: 1, matches: 0, lastMatch: null })) } })
-  const ATTENDEE = (name: string, email: string) => ({ name, email })
-  /** A calendar event that overlaps the fixture meeting, which is an hour old and two minutes long. */
-  const eventAround = (attendees: { name: string; email: string }[], title = "Weekly") => ({
-    calendar: "Arbeit",
-    title,
-    start: new Date(Date.now() - 61 * MINUTE).toISOString(),
-    end: new Date(Date.now() - 59 * MINUTE).toISOString(),
-    attendees,
-  })
+  const ENDED = ["Example, Ada", "Müller, Fabian", "Koch, Mirjam", "Note Bot"]
+  /** A Teams call around the fixture meeting, which is an hour old and two minutes long. */
+  const callAround = (people: string[]): TeamsCall => ({ start: new Date(Date.now() - 61 * MINUTE).toISOString(), end: new Date(Date.now() - 57 * MINUTE).toISOString(), people })
+  const flowLog = (w: ReturnType<typeof world>) => readFileSync(join(w.root, "flow.log"), "utf8")
+  const alias = (w: ReturnType<typeof world>) => {
+    mkdirSync(w.state, { recursive: true })
+    writeFileSync(join(w.state, "people.json"), JSON.stringify({ "Müller, Fabian": "Fabi" }))
+  }
 
-  test("the invitees the calendar lists go to the flow as --people; an address the library does not know is left out", () => {
+  test("the people who joined the Teams call go to the flow as --people; a name the library does not know is left out", () => {
     const w = world(RECENT)
     w.put("flow.json", flowJson([ADA, UNKNOWN]))
     w.put("library.json", LIBRARY_FABI)
-    w.put("calendar.json", JSON.stringify([eventAround([ATTENDEE("Fabi Müller", "fabi@example.com"), ATTENDEE("Mirjam Koch", "mk@example.com"), ATTENDEE("", "someone@unknown.example")])]))
+    w.put("teams.json", JSON.stringify([callAround(ENDED)]))
+    alias(w)
     const r = w.run()
     expect(r.rc).toBe(0)
-    expect(r.out).toContain("invitees: 2 of 3 in the voice library")
-    expect(readFileSync(join(w.root, "flow.log"), "utf8")).toContain("--people Fabi,Mirjam --format json")
-    expect(JSON.parse(readFileSync(join(w.folder(MEETING_4), "meta.json"), "utf8")).invited).toEqual(["Fabi", "Mirjam"])
-    expect(w.note()).toContain('tags: [meeting]\ninvited: ["Fabi", "Mirjam"]\nsource:')
+    expect(r.out).toContain("joined: 2 of 4 in the Teams call are in the voice library (Fabi, Mirjam)")
+    expect(flowLog(w)).toContain("--people Fabi,Mirjam --format json")
+    expect(JSON.parse(readFileSync(join(w.folder(MEETING_4), "meta.json"), "utf8")).joined).toEqual(["Fabi", "Mirjam"])
+    expect(w.note()).toContain('tags: [meeting]\njoined: ["Fabi", "Mirjam"]\nsource:')
   })
 
-  test("no calendar event: no --people, the reason is logged, invited is empty", () => {
+  test("no call: no --people, the reason is logged, joined is left out of the note", () => {
     const w = world(RECENT)
     w.put("library.json", LIBRARY_FABI)
     const r = w.run()
     expect(r.rc).toBe(0)
-    expect(r.out).toContain("invitees: none found (no calendar event with invitees overlaps)")
-    expect(readFileSync(join(w.root, "flow.log"), "utf8")).not.toContain("--people")
-    expect(w.note()).not.toContain("invited:")
+    expect(r.out).toContain("joined: none found (no ended Teams call covers the recording)")
+    expect(flowLog(w)).not.toContain("--people")
+    expect(w.note()).not.toContain("joined:")
   })
 
-  test("an unreadable calendar is a reason too, and the flow runs as it did before", () => {
+  test("an unreadable Teams cache is a reason too, and the flow runs as it did before", () => {
     const w = world(RECENT)
-    const r = w.run({ MACWHISPER_CALENDAR: w.stub("calendar-down", "echo 'not running' >&2; exit 1") })
+    const r = w.run({ MACWHISPER_TEAMS: w.stub("teams-down", "echo 'operation not permitted' >&2; exit 1") })
     expect(r.rc).toBe(0)
-    expect(r.out).toContain("invitees: none found (calendar unreadable (rc 1))")
-    expect(readFileSync(join(w.root, "flow.log"), "utf8")).not.toContain("--people")
+    expect(r.out).toContain("joined: none found (Teams cache unreadable (rc 1): operation not permitted)")
+    expect(flowLog(w)).not.toContain("--people")
   })
 
-  test("an unreadable calendar keeps the invitees the folder already holds", () => {
+  test("a miss keeps the names the folder already holds", () => {
     const w = world(RECENT)
     w.put("flow.json", flowJson([ADA, UNKNOWN]))
     w.put("library.json", LIBRARY_FABI)
     mkdirSync(w.folder(MEETING_4), { recursive: true })
-    writeFileSync(join(w.folder(MEETING_4), "meta.json"), JSON.stringify({ exportedAt: new Date().toISOString(), session: "1f", voices: "x", invited: ["Fabi"] }))
-    const r = w.run({ MACWHISPER_CALENDAR: w.stub("calendar-down-kept", "exit 1") })
+    writeFileSync(join(w.folder(MEETING_4), "meta.json"), JSON.stringify({ exportedAt: new Date().toISOString(), session: "1f", voices: "x", joined: ["Fabi"] }))
+    const r = w.run()
     expect(r.rc).toBe(0)
-    expect(r.out).toContain("calendar unreadable (rc 1), kept the earlier invitees (Fabi)")
-    expect(readFileSync(join(w.root, "flow.log"), "utf8")).toContain("--people Fabi --format json")
+    expect(r.out).toContain("joined: no ended Teams call covers the recording, kept the earlier names (Fabi)")
+    expect(flowLog(w)).toContain("--people Fabi --format json")
   })
 
-  test("a people.json alias maps an invitee the first name does not", () => {
-    const w = world(RECENT)
-    w.put("library.json", LIBRARY_FABI)
-    w.put("calendar.json", JSON.stringify([eventAround([ATTENDEE("M. K.", "MK@example.com")])]))
-    mkdirSync(w.state, { recursive: true })
-    writeFileSync(join(w.state, "people.json"), JSON.stringify({ "MK@example.com": "Mirjam" }))
-    expect(w.run().rc).toBe(0)
-    expect(readFileSync(join(w.root, "flow.log"), "utf8")).toContain("--people Mirjam --format json")
+  test("the call is the one the owner is in that covers half the recording; several, or none, is no answer", () => {
+    const meeting = { date: "2026-12-14 12:00:52.172", durationS: 3833, owner: "Johannes" }
+    const call = (start: string, end: string, people = ["Krumm, Johannes", "Koch, Mirjam"]): TeamsCall => ({ start, end, people })
+    const inside = call("2026-12-14T12:00:46Z", "2026-12-14T13:05:42Z")
+    const before = call("2026-12-14T11:00:00Z", "2026-12-14T12:10:00Z")
+    const others = call("2026-12-14T12:00:00Z", "2026-12-14T13:00:00Z", ["Koch, Mirjam"])
+    const none = { reason: "no ended Teams call covers the recording" }
+    expect(callFor(meeting, [before, others, inside])).toEqual({ call: inside })
+    expect(callFor(meeting, [before, others])).toEqual(none)
+    expect(callFor({ ...meeting, owner: null }, [others])).toEqual({ call: others })
+    expect(callFor(meeting, [inside, call("2026-12-14T12:00:00Z", "2026-12-14T12:50:00Z")])).toEqual({ reason: "2 Teams calls cover the recording" })
   })
 
-  test("the event is the one that overlaps the meeting and carries its matched title; several, or none, is no answer", () => {
-    const at = (start: string, end: string, title: string, attendees = [ATTENDEE("Fabi Müller", "")]) => ({ calendar: "Arbeit", title, start, end, attendees })
-    const meeting = { date: "2026-12-14 12:00:52.172", durationS: 3833 }
-    const inside = at("2026-12-14T12:00:00Z", "2026-12-14T13:00:00Z", "Weekly")
-    const later = at("2026-12-14T14:00:00Z", "2026-12-14T15:00:00Z", "Later")
-    expect(eventFor(meeting, null, [inside, later])).toEqual({ event: inside })
-    expect(eventFor(meeting, "Weekly", [inside, later])).toEqual({ event: inside })
-    expect(eventFor(meeting, "Later", [inside, later])).toEqual({ reason: "no calendar event with invitees overlaps" })
-    expect(eventFor(meeting, null, [inside, at("2026-12-14T12:30:00Z", "2026-12-14T13:30:00Z", "Other")])).toEqual({ reason: "2 events overlap" })
-    expect(eventFor(meeting, null, [at("2026-12-14T12:00:00Z", "2026-12-14T13:00:00Z", "Holidays", [])])).toEqual({ reason: "no calendar event with invitees overlaps" })
-  })
-
-  test("an alias wins by address, a display name's first word maps otherwise, and each name is once", () => {
-    const library = ["Fabi", "Mirjam"]
-    expect(mapInvitees([ATTENDEE("M. K.", "mk@example.com"), ATTENDEE("Fabi Müller", ""), ATTENDEE("Fabi Test", "")], library, { "mk@example.com": "Mirjam" })).toEqual(["Mirjam", "Fabi"])
-    expect(mapInvitees([ATTENDEE("Dr. Who", "who@example.com")], library, { "who@example.com": "Nobody" })).toEqual([])
+  test("an alias wins, the given name maps otherwise, the owner is left out and each name is once", () => {
+    const library = ["Johannes", "Fabi", "Mirjam"]
+    const people = ["Krumm, Johannes", "Koch, Mirjam", "Müller, Fabian", "Fabi Test", "Mirjam Other"]
+    expect(mapPeople(people, library, { "müller, fabian": "Fabi" }, "Johannes")).toEqual(["Mirjam", "Fabi"])
+    expect(mapPeople(["Who, Doctor"], library, { "who, doctor": "Nobody" }, null)).toEqual([])
+    expect(mapPeople(["jk"], ["Johannes"], { jk: "Johannes" }, "Johannes")).toEqual([])
+    expect(mapPeople(["Adi Koch"], ["Ada"], { "adi koch": "Ada" }, "Ada Koch")).toEqual([])
+    expect(mapPeople(["Meyer, Johannes"], ["Hannes"], { "meyer, johannes": "Hannes" }, "Johannes")).toEqual(["Hannes"])
+    // A two-word owner label is found in either order, in the call and among the names.
+    expect(mapPeople(["Koch, Ada", "Koch, Mirjam"], ["Ada", "Mirjam"], {}, "Ada Koch")).toEqual(["Mirjam"])
+    const call: TeamsCall = { start: "2026-12-14T12:00:00Z", end: "2026-12-14T13:00:00Z", people: ["Koch, Ada"] }
+    expect(callFor({ date: "2026-12-14 12:00:00.000", durationS: 3600, owner: "Ada Koch" }, [call])).toEqual({ call })
   })
 
   test("a title is a legal file name", () => {

@@ -25,7 +25,7 @@
 // before that key existed counts as older, once: its replacement carries the key, so it is not tried again.
 //
 // A note's frontmatter names its `time`, `duration_min`, `app`, `people` (the named speakers, the owner left out),
-// `unknown_speakers`, `tags` and `invited` (the invitees sent as `--people`, from the calendar event the meeting overlaps). A note from before `people` existed gets it once, from its body's turns, in one commit; a note that lists its meeting's owner in `people` loses him once, in one commit.
+// `unknown_speakers`, `tags` and `joined` (the people sent as `--people`: who was in the meeting's Teams call, read from Teams' cache on the MacBook). A note from before `people` existed gets it once, from its body's turns, in one commit; a note that lists its meeting's owner in `people` loses him once, in one commit.
 // A note whose speaker flow returned a record (`record: model`) carries that record's Summary, Decisions and Actions
 // in place of MacWhisper's summary.
 //
@@ -36,11 +36,13 @@
 //
 // Test seams: MACWHISPER_SSH (it gets the SQL on stdin), MACWHISPER_AGW and MACWHISPER_FILES (macbook-file) replace the
 // programs, MACWHISPER_VAULT the vault, MACWHISPER_STATE the state directory (the bell, the last run, the audio folders),
-// MACWHISPER_BELL_SETTLE_MS the 60 s.
+// MACWHISPER_BELL_SETTLE_MS the 60 s,
+// MACWHISPER_TEAMS (given from and to, prints the calls) the Teams reader.
 import { createHash } from "node:crypto"
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { basename, dirname, join } from "node:path"
+import type { TeamsCall } from "./teams-participants.ts"
 
 const HOST = "iumac"
 const DIR = "Records/Meetings"
@@ -53,7 +55,7 @@ const PERSON = /^(?!speaker_\d+$)\p{L}[\p{L}\p{N}_-]{0,39}$/iu
 const FIX_USAGE = [
   "usage: bun scripts/macwhisper-export.ts fix <meeting-id> [--absent A,B] [--present C,D] [--label X=Name]...",
   "  --absent   names whose voices the speaker flow never gets; replaces the stored list",
-  "  --present  names the flow gets as --people instead of the calendar's invitees; replaces the stored list",
+  "  --present  names the flow gets as --people instead of the Teams call's people; replaces the stored list",
   "  --label    enrolls the speaker label X as Name first (agw audio voices name); repeatable",
   "redoes the note from the kept audio, fully named or not; the audio is kept 14 days after the export; a note edited by hand is refused",
 ].join("\n")
@@ -138,8 +140,8 @@ export interface Meeting {
   owner: string | null
   /** The calendar title MacWhisper matched to the meeting, when it did. */
   calendarTitle?: string | null
-  /** The voice-library names of the calendar's invitees sent to the flow; set once the flow ran. */
-  invited?: string[]
+  /** The voice-library names of the Teams call's people sent to the flow; set once the flow ran. */
+  joined?: string[]
   /** The two audio files, relative to MacWhisper's media folder; null when it holds none. */
   micFile: string | null
   appFile: string | null
@@ -383,7 +385,7 @@ export function renderNote(m: Meeting): string {
     `people: ${flowList(who.people)}`,
     `unknown_speakers: ${who.unknown}`,
     "tags: [meeting]",
-    ...(m.invited?.length ? [`invited: ${flowList(m.invited)}`] : []),
+    ...(m.joined?.length ? [`joined: ${flowList(m.joined)}`] : []),
     ...(m.record ? ["record: model"] : []),
     `source: macwhisper:${m.id}`,
     `speakers: ${m.speakers}`,
@@ -756,10 +758,10 @@ interface Meta {
   /** The voice library as the last flow saw it. */
   voices: string
   /** The voice-library names the flow was sent as --people. */
-  invited: string[]
+  joined: string[]
   /** `fix --absent`: the names whose voices the flow never gets (--exclude). */
   exclude?: string[]
-  /** `fix --present`: the names the flow gets as --people instead of the calendar's invitees. */
+  /** `fix --present`: the names the flow gets as --people instead of the Teams call's. */
   people?: string[]
 }
 
@@ -785,7 +787,7 @@ function keptAudio(id: string): boolean {
 
 /** Stores a meeting's corrections in its meta.json; the folder keeps its export day. */
 function correctMeta(dir: string, session: string, correction: Pick<Meta, "exclude" | "people">): void {
-  const meta: Meta = readMeta(dir) ?? { exportedAt: new Date(statSync(dir).mtimeMs).toISOString(), session, voices: "", invited: [] }
+  const meta: Meta = readMeta(dir) ?? { exportedAt: new Date(statSync(dir).mtimeMs).toISOString(), session, voices: "", joined: [] }
   writeFileSync(join(dir, "meta.json"), JSON.stringify({ ...meta, ...correction }))
 }
 
@@ -823,68 +825,54 @@ function voiceLibrary(): Library {
 
 const voicesNow = (): string | null => voiceLibrary().fingerprint
 
-/** A calendar event the MacBook's Calendar app holds, with its invitees (display name and address). */
-interface CalendarEvent {
-  calendar: string
-  title: string
-  start: string
-  end: string
-  attendees: { name: string; email: string }[]
+/** The reader of the Teams cache: MACWHISPER_TEAMS (a program, given from and to) in tests, else teams-participants.ts on the MacBook. */
+function readTeams(from: string, to: string): ReturnType<typeof run> {
+  if (process.env.MACWHISPER_TEAMS) return run([process.env.MACWHISPER_TEAMS, from, to])
+  // Teams' container needs Full Disk Access, which sshd lacks: `hc exec` runs the reader as a child of the MacBook's Herdr
+  // core, which holds it (docs/tcc.md). The script goes over stdin, so the MacBook needs no checkout.
+  const remote = `"$HOME/.local/bin/hc" exec -i --cwd /var/empty --timeout 240 /opt/homebrew/bin/bun run - '${from}' '${to}'`
+  return run(["ssh", ...SSH_OPTS, HOST, remote], 300_000, readFileSync(join(import.meta.dir, "teams-participants.ts"), "utf8"))
 }
 
-/** Every event that overlaps a window, read-only, in the MacBook's Calendar app (JavaScript for Automation; argv: from, to in ISO 8601). */
-const CALENDAR_JXA = `function run(argv) {
-  const from = new Date(argv[0])
-  const to = new Date(argv[1])
-  const text = (read) => { try { return String(read() ?? "") } catch (error) { return "" } }
-  const out = []
-  for (const cal of Application("Calendar").calendars()) {
-    for (const e of cal.events.whose({ startDate: { _lessThan: to }, endDate: { _greaterThan: from } })()) {
-      const attendees = (() => { try { return e.attendees() } catch (error) { return [] } })()
-      out.push({
-        calendar: text(() => cal.name()),
-        title: text(() => e.summary()),
-        start: e.startDate().toISOString(),
-        end: e.endDate().toISOString(),
-        attendees: attendees.map((a) => ({ name: text(() => a.displayName()), email: text(() => a.email()) })),
-      })
-    }
-  }
-  return JSON.stringify(out)
-}`
-
-/** The calendar read: MACWHISPER_CALENDAR (a program, given from and to) in tests, else the MacBook's Calendar app over `ssh iumac`. */
-function calendarCmd(from: string, to: string): string[] {
-  if (process.env.MACWHISPER_CALENDAR) return [process.env.MACWHISPER_CALENDAR, from, to]
-  const script = Buffer.from(CALENDAR_JXA).toString("base64")
-  const remote = `base=$(mktemp) && f="$base.js" && echo '${script}' | base64 -d >"$f" && osascript -l JavaScript "$f" '${from}' '${to}'; rc=$?; rm -f "$base" "$f"; exit $rc`
-  return ["ssh", ...SSH_OPTS, HOST, remote]
+/** Whether a Teams display name is the owner's: it carries every word of the owner label, in either order. */
+function isOwner(person: string, owner: string): boolean {
+  const words = person.toLowerCase().split(/[\s,]+/)
+  return owner.toLowerCase().trim().split(/\s+/).every((word) => words.includes(word))
 }
 
-/** The one event the meeting is: it overlaps the meeting and, when MacWhisper matched a calendar title, carries that title. Several events, or one without invitees, is no answer. */
-export function eventFor(meeting: Pick<Meeting, "date" | "durationS">, calendarTitle: string | null, events: CalendarEvent[]): { event: CalendarEvent } | { reason: string } {
+/** The one call the meeting is: the owner, when known, is in it and it covers at least half the recording. */
+export function callFor(meeting: Pick<Meeting, "date" | "durationS" | "owner">, calls: TeamsCall[]): { call: TeamsCall } | { reason: string } {
   const from = utcMs(meeting.date)
-  const to = from + Math.max(60, meeting.durationS ?? 0) * 1000
-  const overlapping = events.filter((e) => e.attendees.length > 0 && Date.parse(e.start) < to && Date.parse(e.end) > from)
-  const named = calendarTitle ? overlapping.filter((e) => e.title === calendarTitle) : overlapping
-  if (named.length === 0) return { reason: "no calendar event with invitees overlaps" }
-  if (named.length > 1) return { reason: `${named.length} events overlap` }
-  return { event: named[0] }
+  const length = Math.max(60, meeting.durationS ?? 0) * 1000
+  const { owner } = meeting
+  const covering = calls.filter(
+    (c) => Math.min(from + length, Date.parse(c.end)) - Math.max(from, Date.parse(c.start)) >= length / 2 && (!owner || c.people.some((p) => isOwner(p, owner))),
+  )
+  const [call, second] = covering
+  if (!call) return { reason: "no ended Teams call covers the recording" }
+  if (second) return { reason: `${covering.length} Teams calls cover the recording` }
+  return { call }
 }
 
-/** The voice-library names of the invitees: an alias (by display name or address) wins, else the first word of the display name when it is a library name. Each name once, in invitation order. */
-export function mapInvitees(attendees: CalendarEvent["attendees"], library: string[], aliases: Record<string, string>): string[] {
+/**
+ * The voice-library names of the people in a call, the owner left out: an alias (by display name) wins, else the given name
+ * ("Last, First" or "First Last") when it is a library name. Each name once, in the call's order.
+ */
+export function mapPeople(people: string[], library: string[], aliases: Record<string, string>, owner: string | null): string[] {
   const known = new Map(library.map((name) => [name.toLowerCase(), name] as const))
-  const names = attendees.flatMap((a) => {
-    const aliased = [a.name, a.email].map((key) => aliases[key.trim().toLowerCase()]).find(Boolean)
-    const first = (a.name.trim().split(/\s+/)[0] ?? "").toLowerCase()
-    const name = aliased ? known.get(aliased.toLowerCase()) : known.get(first)
-    return name ? [name] : []
+  // One rule, on the name that would be sent: a library name that is a word of the owner label is the owner's. A colleague
+  // who shares the owner's given name has another library name, through an alias.
+  const own = new Set(owner?.toLowerCase().split(/\s+/))
+  const names = people.flatMap((person) => {
+    const aliased = aliases[person.trim().toLowerCase()]
+    const given = (person.slice(person.indexOf(",") + 1).trim().split(/\s+/)[0] ?? "").toLowerCase()
+    const name = aliased ? known.get(aliased.toLowerCase()) : known.get(given)
+    return name && !own.has(name.toLowerCase()) ? [name] : []
   })
   return [...new Set(names)]
 }
 
-/** The alias file, `people.json` in the state folder: {"display name or address": "LibraryName"}. Missing or unreadable is no aliases. */
+/** The alias file, `people.json` in the state folder: {"Teams display name": "LibraryName"}. Missing or unreadable is no aliases. */
 function aliasesOf(): Record<string, string> {
   const file = join(stateBase(), "people.json")
   if (!existsSync(file)) return {}
@@ -898,33 +886,34 @@ function aliasesOf(): Record<string, string> {
   }
 }
 
-interface Invited {
+interface Joined {
   /** The voice-library names sent to the flow as --people; empty sends none. */
   people: string[]
   /** The line the run logs. */
   note: string
 }
 
-/** The invitees of the calendar event the meeting overlaps, as voice-library names. Nothing found is an empty list and its reason, never a guess; an unreadable calendar keeps the `kept` invitees the folder already holds. */
-function invitedFor(m: Meeting, library: string[], kept: string[]): Invited {
-  const none = (reason: string): Invited => ({ people: [], note: `invitees: none found (${reason})` })
-  const unreadable = (reason: string): Invited =>
-    kept.length ? { people: kept, note: `invitees: ${reason}, kept the earlier invitees (${kept.join(", ")})` } : none(reason)
-  const from = new Date(utcMs(m.date))
-  const to = new Date(from.getTime() + Math.max(60, m.durationS ?? 0) * 1000)
-  const r = run(calendarCmd(from.toISOString(), to.toISOString()), 120_000)
-  if (r.rc !== 0) return unreadable(`calendar unreadable (rc ${r.rc})`)
-  let events: CalendarEvent[]
+/**
+ * Who joined the meeting's Teams call, as voice-library names. Nothing found is an empty list and its reason, never a guess;
+ * a past call's people do not change, so a miss keeps the `kept` names the folder already holds.
+ */
+function joinedFor(m: Meeting, library: string[], kept: string[]): Joined {
+  const miss = (reason: string): Joined =>
+    kept.length ? { people: kept, note: `joined: ${reason}, kept the earlier names (${kept.join(", ")})` } : { people: [], note: `joined: none found (${reason})` }
+  const from = utcMs(m.date)
+  const r = readTeams(new Date(from).toISOString(), new Date(from + Math.max(60, m.durationS ?? 0) * 1000).toISOString())
+  if (r.rc !== 0) return miss(`Teams cache unreadable (rc ${r.rc}): ${r.out.slice(0, 160)}`)
+  let calls: TeamsCall[]
   try {
-    events = JSON.parse(r.stdout) as CalendarEvent[]
+    calls = JSON.parse(r.stdout) as TeamsCall[]
   } catch {
-    return unreadable("calendar answered nothing usable")
+    return miss("the Teams reader answered nothing usable")
   }
-  const found = eventFor(m, m.calendarTitle ?? null, events)
-  if ("reason" in found) return none(found.reason)
-  const people = mapInvitees(found.event.attendees, library, aliasesOf())
-  if (people.length === 0) return none(`${found.event.attendees.length} invitees, none in the voice library`)
-  return { people, note: `invitees: ${people.length} of ${found.event.attendees.length} in the voice library` }
+  const found = callFor(m, calls)
+  if ("reason" in found) return miss(found.reason)
+  const people = mapPeople(found.call.people, library, aliasesOf(), m.owner ?? null)
+  if (!people.length) return miss(`${found.call.people.length} in the call, none in the voice library`)
+  return { people, note: `joined: ${people.length} of ${found.call.people.length} in the Teams call are in the voice library (${people.join(", ")})` }
 }
 
 /** Fetches one of MacWhisper's media files into `dir`. */
@@ -943,7 +932,7 @@ function fetchMedia(remote: string, dir: string): "ok" | "unreachable" | "missin
   return "ok"
 }
 
-type Flow = { kind: "ok"; turns: Line[]; unnamed: string[]; record: ModelRecord | null; invited: string[] } | { kind: "failed" } | { kind: "waiting" }
+type Flow = { kind: "ok"; turns: Line[]; unnamed: string[]; record: ModelRecord | null; joined: string[] } | { kind: "failed" } | { kind: "waiting" }
 
 /** The speaker flow for one meeting. A run still going is "waiting": the same idempotency key picks it up next time. */
 function runFlow(m: Meeting, voices: string): Flow {
@@ -964,23 +953,23 @@ function runFlow(m: Meeting, voices: string): Flow {
       if (got === "missing") return { kind: "failed" }
     }
     const prev = readMeta(dir)
-    const invited = prev?.people ? { people: prev.people, note: "invitees: set by fix (" + prev.people.join(", ") + ")" } : invitedFor(m, voiceLibrary().names, prev?.invited ?? [])
-    console.log(invited.note)
+    const joined = prev?.people ? { people: prev.people, note: "joined: set by fix (" + prev.people.join(", ") + ")" } : joinedFor(m, voiceLibrary().names, prev?.joined ?? [])
+    console.log(joined.note)
     const exclude = prev?.exclude ?? []
-    const peopleFlag = invited.people.length ? ["--people", invited.people.join(",")] : []
+    const peopleFlag = joined.people.length ? ["--people", joined.people.join(",")] : []
     const excludeFlag = exclude.length ? ["--exclude", exclude.join(",")] : []
     const wait = flowWaitS(m.durationS)
     const flow = run(
       [
         agw(), "audio", "meeting", "--mic", mic, "--app", app, ...(m.owner ? ["--owner", m.owner] : []), ...peopleFlag, ...excludeFlag,
-        "--format", "json", "--wait", String(wait), "--idempotency-key", `mw-${m.id}-${m.session}-${voices || "none"}${peopleFlag.length ? `-${invited.people.join("-")}` : ""}${exclude.length ? `-x-${exclude.join("-")}` : ""}`,
+        "--format", "json", "--wait", String(wait), "--idempotency-key", `mw-${m.id}-${m.session}-${voices || "none"}${peopleFlag.length ? `-${joined.people.join("-")}` : ""}${exclude.length ? `-x-${exclude.join("-")}` : ""}`,
       ],
       (wait + 120) * 1000,
     )
     if (flow.rc === 10) return { kind: "waiting" }
     // fix may have stored a correction while this flow ran: keep the stored one, not the copy read before the flow.
     const latest = readMeta(dir)
-    writeFileSync(join(dir, "meta.json"), JSON.stringify({ exportedAt: prev && prev.session === m.session ? prev.exportedAt : new Date().toISOString(), session: m.session, voices, invited: invited.people, ...(latest?.exclude && { exclude: latest.exclude }), ...(latest?.people && { people: latest.people }) } satisfies Meta))
+    writeFileSync(join(dir, "meta.json"), JSON.stringify({ exportedAt: prev && prev.session === m.session ? prev.exportedAt : new Date().toISOString(), session: m.session, voices, joined: joined.people, ...(latest?.exclude && { exclude: latest.exclude }), ...(latest?.people && { people: latest.people }) } satisfies Meta))
     if (flow.rc !== 0) {
       console.log(`speaker flow failed (rc ${flow.rc}): ${flow.out.slice(0, 300)}`)
       return { kind: "failed" }
@@ -1002,7 +991,7 @@ function runFlow(m: Meeting, voices: string): Flow {
         turns,
         unnamed: [...new Set(turns.map((t) => t.speaker).filter((s) => UNNAMED.test(s)))],
         record,
-        invited: invited.people,
+        joined: joined.people,
       }
     } catch (error) {
       console.log(`speaker flow answered nothing usable: ${error instanceof Error ? error.message : String(error)}`)
@@ -1113,7 +1102,7 @@ function main(only?: string, correct = false): void {
         m.lines = flow.turns
         m.unnamed = flow.unnamed
         m.record = flow.record
-        m.invited = flow.invited
+        m.joined = flow.joined
         m.speakers = flow.unnamed.length ? "partial" : "named"
       }
     }
