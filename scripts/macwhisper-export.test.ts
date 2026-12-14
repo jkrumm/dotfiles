@@ -7,6 +7,7 @@ import { acquireLock } from "./jobrun.ts"
 import { eventFor, flowWaitS, mapInvitees, safeTitle } from "./macwhisper-export.ts"
 
 const MINUTE = 60_000
+const DAY = 24 * 60 * MINUTE
 const roots: string[] = []
 afterAll(() => roots.forEach((r) => rmSync(r, { recursive: true, force: true })))
 
@@ -85,6 +86,7 @@ const flowJson = (turns: object[], record?: object) =>
 const LIBRARY_1 = JSON.stringify({ status: "done", output: { people: [{ name: "Cleo", clips: 1, matches: 0, lastMatch: null }] } })
 const LIBRARY_2 = JSON.stringify({ status: "done", output: { people: [{ name: "Cleo", clips: 1, matches: 0, lastMatch: null }, { name: "Bea", clips: 1, matches: 0, lastMatch: null }] } })
 const MEETING_4 = "44444444-4444-4444-4444-444444444444"
+const MEETING_5 = "55555555-5555-5555-5555-555555555555"
 const RECORD = {
   summary: "Daily sync on the export.",
   decisions: ["Ship the record [[x]] first."],
@@ -435,20 +437,26 @@ describe("macwhisper-export", () => {
     }
   })
 
-  test("name does not run beside the scheduled export; the schedule then redoes the note itself", () => {
-    const w = world(RECENT)
+  test("name runs beside the scheduled export: it writes its meeting's note in that call, ahead of older partial notes", () => {
+    const w = world([
+      { n: "4", date: ago(3 * DAY) },
+      { n: "5", date: ago(60 * MINUTE) },
+    ])
     w.put("flow.json", flowJson([ADA, UNKNOWN]))
     w.run()
+    const flows = () => readFileSync(join(w.root, "flow.log"), "utf8").trim().split("\n")
+    const before = flows().length
     const release = acquireLock(join(w.root, "jobs"), "macwhisper-export")
-    const r = w.run({}, ["name", MEETING_4, "Speaker 2", "Bea"])
+    w.put("flow.json", flowJson([ADA, BEA]))
+    const r = w.run({}, ["name", MEETING_5, "Speaker 2", "Bea"])
     release?.()
     expect(r.rc).toBe(0)
-    expect(r.out).toContain("the scheduled export is running")
-    expect(w.note()).toContain("speakers: partial\n")
+    expect(r.out).not.toContain("scheduled export is running")
     expect(readFileSync(join(w.root, "name.log"), "utf8")).toContain("Speaker 2 Bea")
-    w.put("flow.json", flowJson([ADA, BEA]))
-    expect(w.run().out).toContain("replaced 1 notes")
-    expect(w.note()).toContain("speakers: named\n")
+    const rerun = flows().slice(before)
+    expect(rerun.length).toBe(1)
+    expect(rerun[0]).toContain(MEETING_5)
+    expect(w.commits()).toBe(3)
   })
 
   test("a flow still running writes nothing and is picked up by the next run", () => {
@@ -477,6 +485,25 @@ describe("macwhisper-export", () => {
     expect(w.note()).toContain("**Bea** [00:03] Hi.")
     expect(existsSync(w.folder(MEETING_4))).toBe(true)
     expect(w.git("log", "--format=%s").stdout.toString().trim().split("\n")).toEqual(["records: meetings export", "records: meetings export", "init"])
+  })
+
+  test("a library change reruns a partial note of a meeting at most 14 days old, not an older one", () => {
+    const w = world([
+      { n: "4", date: ago(20 * DAY) },
+      { n: "5", date: ago(5 * DAY) },
+    ])
+    w.put("flow.json", flowJson([ADA, UNKNOWN]))
+    w.run()
+    const flows = () => readFileSync(join(w.root, "flow.log"), "utf8").trim().split("\n")
+    const before = flows().length
+    w.put("library.json", LIBRARY_2)
+    w.put("flow.json", flowJson([ADA, BEA]))
+    expect(w.run().out).toContain("replaced 1 notes")
+    const rerun = flows().slice(before)
+    expect(rerun.length).toBe(1)
+    expect(rerun[0]).toContain(MEETING_5)
+    expect(rerun[0]).not.toContain(MEETING_4)
+    expect(w.commits()).toBe(3)
   })
 
   test("a note the owner edited is not replaced", () => {

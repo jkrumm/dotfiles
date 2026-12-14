@@ -21,7 +21,7 @@
 // as MacWhisper has it (`speakers: pending`). `name <meeting-id> <label> <name>` enrolls a voice and redoes the note;
 // `fix <meeting-id> --absent A,B --present C,D --label X=Name` stores who is in the meeting (sent as --exclude and --people) and redoes it.
 // A note is replaced only when every commit to it is this export's or fix's, and either its voices are not all named and the voice
-// library changed since, or MacWhisper holds a newer session for the meeting than the note's `session:` key, or `fix` asks. A note from
+// library changed since (a meeting at most 14 days old), or MacWhisper holds a newer session for the meeting than the note's `session:` key, or `fix` asks. A note from
 // before that key existed counts as older, once: its replacement carries the key, so it is not tried again.
 //
 // A note's frontmatter names its `time`, `duration_min`, `app`, `people` (the named speakers, the owner left out),
@@ -41,8 +41,6 @@ import { createHash } from "node:crypto"
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { basename, dirname, join } from "node:path"
-import { acquireLock } from "./jobrun.ts"
-import { defaultStateDir } from "./lib/jobs-grade.ts"
 
 const HOST = "iumac"
 const DIR = "Records/Meetings"
@@ -980,7 +978,9 @@ function runFlow(m: Meeting, voices: string): Flow {
       (wait + 120) * 1000,
     )
     if (flow.rc === 10) return { kind: "waiting" }
-    writeFileSync(join(dir, "meta.json"), JSON.stringify({ exportedAt: prev && prev.session === m.session ? prev.exportedAt : new Date().toISOString(), session: m.session, voices, invited: invited.people, ...(prev?.exclude && { exclude: prev.exclude }), ...(prev?.people && { people: prev.people }) } satisfies Meta))
+    // fix may have stored a correction while this flow ran: keep the stored one, not the copy read before the flow.
+    const latest = readMeta(dir)
+    writeFileSync(join(dir, "meta.json"), JSON.stringify({ exportedAt: prev && prev.session === m.session ? prev.exportedAt : new Date().toISOString(), session: m.session, voices, invited: invited.people, ...(latest?.exclude && { exclude: latest.exclude }), ...(latest?.people && { people: latest.people }) } satisfies Meta))
     if (flow.rc !== 0) {
       console.log(`speaker flow failed (rc ${flow.rc}): ${flow.out.slice(0, 300)}`)
       return { kind: "failed" }
@@ -1065,7 +1065,8 @@ function main(only?: string, correct = false): void {
     const newer = m.session !== note.session
     if (!newer) {
       const meta = readMeta(stateDir(m.id))
-      const library = note.speakers === "named" || !meta ? null : voicesNow()
+      // A library change reruns a meeting dated at most 14 days ago, the length of the audio keep window; `name` names that meeting itself.
+      const library = note.speakers === "named" || !meta || !(only || now - utcMs(m.date) <= KEEP_MS) ? null : voicesNow()
       if (library === null || library === meta?.voices) return false
     }
     if (onlyExports(vault, note.path)) return true
@@ -1185,14 +1186,7 @@ function nameVoice(args: string[]): void {
   const named = run([agw(), "audio", "voices", "name", meeting, label, name, "--commit", "--format", "json", "--wait", "300"], 420_000)
   if (named.rc !== 0) throw new Error(`agw audio voices name failed (rc ${named.rc}): ${named.out}`)
   console.log(`named ${label} as ${name}`)
-  // The schedule holds jobrun's `macwhisper-export` lock; `name` takes the same one, so the two never run together.
-  const release = acquireLock(defaultStateDir(), "macwhisper-export")
-  if (!release) return console.log("the scheduled export is running; it redoes the note with the new voice")
-  try {
-    main(id)
-  } finally {
-    release()
-  }
+  main(id)
 }
 
 /** The names of a comma list; null when one of them is not a name a person can have. */
@@ -1260,14 +1254,7 @@ function fixMeeting(args: string[]): void {
     if (named.rc !== 0) throw new Error("agw audio voices name failed for " + label + " (rc " + named.rc + "): " + named.out)
     console.log("named " + label + " as " + name)
   }
-  // The schedule holds jobrun's macwhisper-export lock, as name does: the two never run together.
-  const release = acquireLock(defaultStateDir(), "macwhisper-export")
-  if (!release) fail("the scheduled export is running; the corrections are stored, rerun fix when it finishes")
-  try {
-    main(fix.id, true)
-  } finally {
-    release()
-  }
+  main(fix.id, true)
 }
 
 if (import.meta.main) {
