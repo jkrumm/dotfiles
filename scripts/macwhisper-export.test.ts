@@ -4,7 +4,7 @@ import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirS
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { acquireLock } from "./jobrun.ts"
-import { flowWaitS, safeTitle } from "./macwhisper-export.ts"
+import { eventFor, flowWaitS, mapInvitees, safeTitle } from "./macwhisper-export.ts"
 
 const MINUTE = 60_000
 const roots: string[] = []
@@ -113,6 +113,7 @@ function world(specs: Spec[] = OLD, drop?: [string, string]) {
   put("flow.json", flowJson([ADA, BEA, ADA_AGAIN]))
   put("library.json", LIBRARY_1)
   put("library-next.json", LIBRARY_2)
+  put("calendar.json", "[]")
   const stub = (name: string, body: string) => {
     const path = join(root, name)
     writeFileSync(path, `#!/bin/bash\n${body}\n`)
@@ -133,6 +134,8 @@ function world(specs: Spec[] = OLD, drop?: [string, string]) {
     // The SQL arrives on stdin; the remote command is ignored and sqlite3 reads the fixture.
     MACWHISPER_SSH: stub("ssh", `echo ssh >> '${sshLog}'\nsqlite3 -readonly -list -noheader '${db}'`),
     // `macbook-file get <path> <dir>`: refuses an existing name, as the real one does.
+    // The MacBook's Calendar app: a test writes the events it lists to calendar.json, none by default.
+    MACWHISPER_CALENDAR: stub("calendar", `cat '${root}/calendar.json'`),
     MACWHISPER_FILES: stub("macbook-file", `echo "$2" >> '${root}/files.log'\n[ -e "$3/$(basename "$2")" ] && exit 1\necho audio > "$3/$(basename "$2")"`),
     // The vault port commits the named paths in one commit; the flow and the library answer from files; `fail` and `pending` make the flow fail or run on.
     MACWHISPER_AGW: stub(
@@ -828,6 +831,76 @@ describe("macwhisper-export", () => {
     expect(capped.out).not.toContain("timing keys:")
     expect(readFileSync(w.path, "utf8")).toBe(w.bare)
     expect(w.run().out).toContain("timing keys: 1 added")
+  })
+
+  const LIBRARY_FABI = JSON.stringify({ status: "done", output: { people: ["Cleo", "Fabi", "Mirjam"].map((name) => ({ name, clips: 1, matches: 0, lastMatch: null })) } })
+  const ATTENDEE = (name: string, email: string) => ({ name, email })
+  /** A calendar event that overlaps the fixture meeting, which is an hour old and two minutes long. */
+  const eventAround = (attendees: { name: string; email: string }[], title = "Weekly") => ({
+    calendar: "Arbeit",
+    title,
+    start: new Date(Date.now() - 61 * MINUTE).toISOString(),
+    end: new Date(Date.now() - 59 * MINUTE).toISOString(),
+    attendees,
+  })
+
+  test("the invitees the calendar lists go to the flow as --people; an address the library does not know is left out", () => {
+    const w = world(RECENT)
+    w.put("flow.json", flowJson([ADA, UNKNOWN]))
+    w.put("library.json", LIBRARY_FABI)
+    w.put("calendar.json", JSON.stringify([eventAround([ATTENDEE("Fabi Müller", "fabi@example.com"), ATTENDEE("Mirjam Koch", "mk@example.com"), ATTENDEE("", "someone@unknown.example")])]))
+    const r = w.run()
+    expect(r.rc).toBe(0)
+    expect(r.out).toContain("invitees: 2 of 3 in the voice library")
+    expect(readFileSync(join(w.root, "flow.log"), "utf8")).toContain("--people Fabi,Mirjam --format json")
+    expect(JSON.parse(readFileSync(join(w.folder(MEETING_4), "meta.json"), "utf8")).invited).toEqual(["Fabi", "Mirjam"])
+    expect(w.note()).toContain('tags: [meeting]\ninvited: ["Fabi", "Mirjam"]\nsource:')
+  })
+
+  test("no calendar event: no --people, the reason is logged, invited is empty", () => {
+    const w = world(RECENT)
+    w.put("library.json", LIBRARY_FABI)
+    const r = w.run()
+    expect(r.rc).toBe(0)
+    expect(r.out).toContain("invitees: none found (no calendar event overlaps)")
+    expect(readFileSync(join(w.root, "flow.log"), "utf8")).not.toContain("--people")
+    expect(w.note()).not.toContain("invited:")
+  })
+
+  test("an unreadable calendar is a reason too, and the flow runs as it did before", () => {
+    const w = world(RECENT)
+    const r = w.run({ MACWHISPER_CALENDAR: w.stub("calendar-down", "echo 'not running' >&2; exit 1") })
+    expect(r.rc).toBe(0)
+    expect(r.out).toContain("invitees: none found (calendar unreadable (rc 1))")
+    expect(readFileSync(join(w.root, "flow.log"), "utf8")).not.toContain("--people")
+  })
+
+  test("a people.json alias maps an invitee the first name does not", () => {
+    const w = world(RECENT)
+    w.put("library.json", LIBRARY_FABI)
+    w.put("calendar.json", JSON.stringify([eventAround([ATTENDEE("M. K.", "MK@example.com")])]))
+    mkdirSync(w.state, { recursive: true })
+    writeFileSync(join(w.state, "people.json"), JSON.stringify({ "MK@example.com": "Mirjam" }))
+    expect(w.run().rc).toBe(0)
+    expect(readFileSync(join(w.root, "flow.log"), "utf8")).toContain("--people Mirjam --format json")
+  })
+
+  test("the event is the one that overlaps the meeting and carries its matched title; several, or none, is no answer", () => {
+    const at = (start: string, end: string, title: string, attendees = [ATTENDEE("Fabi Müller", "")]) => ({ calendar: "Arbeit", title, start, end, attendees })
+    const meeting = { date: "2026-12-14 12:00:52.172", durationS: 3833 }
+    const inside = at("2026-12-14T12:00:00Z", "2026-12-14T13:00:00Z", "Weekly")
+    const later = at("2026-12-14T14:00:00Z", "2026-12-14T15:00:00Z", "Later")
+    expect(eventFor(meeting, null, [inside, later])).toEqual({ event: inside })
+    expect(eventFor(meeting, "Weekly", [inside, later])).toEqual({ event: inside })
+    expect(eventFor(meeting, "Later", [inside, later])).toEqual({ reason: "no calendar event overlaps" })
+    expect(eventFor(meeting, null, [inside, at("2026-12-14T12:30:00Z", "2026-12-14T13:30:00Z", "Other")])).toEqual({ reason: "2 events overlap" })
+    expect(eventFor(meeting, null, [at("2026-12-14T12:00:00Z", "2026-12-14T13:00:00Z", "Solo", [])])).toEqual({ reason: "its event lists no invitees" })
+  })
+
+  test("an alias wins by address, a display name's first word maps otherwise, and each name is once", () => {
+    const library = ["Fabi", "Mirjam"]
+    expect(mapInvitees([ATTENDEE("M. K.", "mk@example.com"), ATTENDEE("Fabi Müller", ""), ATTENDEE("Fabi Test", "")], library, { "mk@example.com": "Mirjam" })).toEqual(["Mirjam", "Fabi"])
+    expect(mapInvitees([ATTENDEE("Dr. Who", "who@example.com")], library, { "who@example.com": "Nobody" })).toEqual([])
   })
 
   test("a title is a legal file name", () => {

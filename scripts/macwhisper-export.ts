@@ -126,6 +126,10 @@ export interface Meeting {
   session: string
   /** The owner: the name the transcript's labels carry; null when none is clear. */
   owner: string | null
+  /** The calendar title MacWhisper matched to the meeting, when it did. */
+  calendarTitle?: string | null
+  /** The voice-library names of the calendar's invitees sent to the flow; set once the flow ran. */
+  invited?: string[]
   /** The two audio files, relative to MacWhisper's media folder; null when it holds none. */
   micFile: string | null
   appFile: string | null
@@ -369,6 +373,7 @@ export function renderNote(m: Meeting): string {
     `people: ${flowList(who.people)}`,
     `unknown_speakers: ${who.unknown}`,
     "tags: [meeting]",
+    ...(m.invited?.length ? [`invited: ${flowList(m.invited)}`] : []),
     ...(m.record ? ["record: model"] : []),
     `source: macwhisper:${m.id}`,
     `speakers: ${m.speakers}`,
@@ -594,6 +599,7 @@ function transcripts(due: Listed[]): Meeting[] {
       owner: ownerOf(mine.map((l) => l.speaker)),
       micFile: media.get(m.id.replaceAll("-", ""))?.mic ?? null,
       appFile: media.get(m.id.replaceAll("-", ""))?.app ?? null,
+      calendarTitle: m.calendarTitle,
       speakers: "pending",
       unnamed: [],
       record: null,
@@ -738,6 +744,8 @@ interface Meta {
   session: string
   /** The voice library as the last flow saw it. */
   voices: string
+  /** The voice-library names the flow was sent as --people. */
+  invited: string[]
 }
 
 function readMeta(dir: string): Meta | null {
@@ -756,19 +764,133 @@ function unwrapFlow(file: string): void {
   chmodSync(file, 0o600)
 }
 
-let voicesMemo: string | null | undefined
-/** A fingerprint of the voice library (who is enrolled, with how many clips); null when it cannot be read. */
-function voicesNow(): string | null {
-  if (voicesMemo !== undefined) return voicesMemo
+interface Library {
+  /** Who is enrolled, with how many clips; null when the library cannot be read. */
+  fingerprint: string | null
+  names: string[]
+}
+
+let libraryMemo: Library | undefined
+/** The voice library: its fingerprint and the names enrolled in it; none when it cannot be read. */
+function voiceLibrary(): Library {
+  if (libraryMemo) return libraryMemo
   const r = run([agw(), "audio", "voices", "list", "--format", "json", "--wait", "120"], 180_000)
   try {
     const people = (JSON.parse(r.stdout) as { output: { people: { name: string; clips: number }[] } }).output.people
-    voicesMemo = createHash("sha256").update(JSON.stringify(people.map((p) => [p.name, p.clips]).sort())).digest("hex").slice(0, 12)
+    libraryMemo = {
+      fingerprint: createHash("sha256").update(JSON.stringify(people.map((p) => [p.name, p.clips]).sort())).digest("hex").slice(0, 12),
+      names: people.map((p) => p.name),
+    }
   } catch {
     console.log(`voice library unreadable (rc ${r.rc}): ${r.out.slice(0, 200)}`)
-    voicesMemo = null
+    libraryMemo = { fingerprint: null, names: [] }
   }
-  return voicesMemo
+  return libraryMemo
+}
+
+const voicesNow = (): string | null => voiceLibrary().fingerprint
+
+/** A calendar event the MacBook's Calendar app holds, with its invitees (display name and address). */
+interface CalendarEvent {
+  calendar: string
+  title: string
+  start: string
+  end: string
+  attendees: { name: string; email: string }[]
+}
+
+/** Every event that overlaps a window, read-only, in the MacBook's Calendar app (JavaScript for Automation; argv: from, to in ISO 8601). */
+const CALENDAR_JXA = `function run(argv) {
+  const from = new Date(argv[0])
+  const to = new Date(argv[1])
+  const text = (read) => { try { return String(read() ?? "") } catch (error) { return "" } }
+  const out = []
+  for (const cal of Application("Calendar").calendars()) {
+    for (const e of cal.events.whose({ startDate: { _lessThan: to }, endDate: { _greaterThan: from } })()) {
+      const attendees = (() => { try { return e.attendees() } catch (error) { return [] } })()
+      out.push({
+        calendar: text(() => cal.name()),
+        title: text(() => e.summary()),
+        start: e.startDate().toISOString(),
+        end: e.endDate().toISOString(),
+        attendees: attendees.map((a) => ({ name: text(() => a.displayName()), email: text(() => a.email()) })),
+      })
+    }
+  }
+  return JSON.stringify(out)
+}`
+
+/** The calendar read: MACWHISPER_CALENDAR (a program, given from and to) in tests, else the MacBook's Calendar app over `ssh iumac`. */
+function calendarCmd(from: string, to: string): string[] {
+  if (process.env.MACWHISPER_CALENDAR) return [process.env.MACWHISPER_CALENDAR, from, to]
+  const script = Buffer.from(CALENDAR_JXA).toString("base64")
+  const remote = `f=$(mktemp).js && echo '${script}' | base64 -d >"$f" && osascript -l JavaScript "$f" '${from}' '${to}'; rc=$?; rm -f "$f"; exit $rc`
+  return ["ssh", ...SSH_OPTS, HOST, remote]
+}
+
+/** The one event the meeting is: it overlaps the meeting and, when MacWhisper matched a calendar title, carries that title. Several events, or one without invitees, is no answer. */
+export function eventFor(meeting: Pick<Meeting, "date" | "durationS">, calendarTitle: string | null, events: CalendarEvent[]): { event: CalendarEvent } | { reason: string } {
+  const from = utcMs(meeting.date)
+  const to = from + Math.max(60, meeting.durationS ?? 0) * 1000
+  const overlapping = events.filter((e) => Date.parse(e.start) < to && Date.parse(e.end) > from)
+  const named = calendarTitle ? overlapping.filter((e) => e.title === calendarTitle) : overlapping
+  if (named.length === 0) return { reason: "no calendar event overlaps" }
+  if (named.length > 1) return { reason: `${named.length} events overlap` }
+  if (named[0].attendees.length === 0) return { reason: "its event lists no invitees" }
+  return { event: named[0] }
+}
+
+/** The voice-library names of the invitees: an alias (by display name or address) wins, else the first word of the display name when it is a library name. Each name once, in invitation order. */
+export function mapInvitees(attendees: CalendarEvent["attendees"], library: string[], aliases: Record<string, string>): string[] {
+  const known = new Map(library.map((name) => [name.toLowerCase(), name] as const))
+  const names = attendees.flatMap((a) => {
+    const aliased = [a.name, a.email].map((key) => aliases[key.trim().toLowerCase()]).find(Boolean)
+    const first = (a.name.trim().split(/\s+/)[0] ?? "").toLowerCase()
+    const name = aliased ? known.get(aliased.toLowerCase()) : known.get(first)
+    return name ? [name] : []
+  })
+  return [...new Set(names)]
+}
+
+/** The alias file, `people.json` in the state folder: {"display name or address": "LibraryName"}. Missing or unreadable is no aliases. */
+function aliasesOf(): Record<string, string> {
+  const file = join(stateBase(), "people.json")
+  if (!existsSync(file)) return {}
+  try {
+    const json = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>
+    const pairs = Object.entries(json).filter((entry): entry is [string, string] => typeof entry[1] === "string")
+    return Object.fromEntries(pairs.map(([key, name]) => [key.trim().toLowerCase(), name.trim()]))
+  } catch (error) {
+    console.log(`people.json unreadable: ${error instanceof Error ? error.message : String(error)}`)
+    return {}
+  }
+}
+
+interface Invited {
+  /** The voice-library names sent to the flow as --people; empty sends none. */
+  people: string[]
+  /** The line the run logs. */
+  note: string
+}
+
+/** The invitees of the calendar event the meeting overlaps, as voice-library names. Nothing found is an empty list and its reason, never a guess. */
+function invitedFor(m: Meeting, library: string[]): Invited {
+  const none = (reason: string): Invited => ({ people: [], note: `invitees: none found (${reason})` })
+  const from = new Date(utcMs(m.date))
+  const to = new Date(from.getTime() + Math.max(60, m.durationS ?? 0) * 1000)
+  const r = run(calendarCmd(from.toISOString(), to.toISOString()), 120_000)
+  if (r.rc !== 0) return none(`calendar unreadable (rc ${r.rc})`)
+  let events: CalendarEvent[]
+  try {
+    events = JSON.parse(r.stdout) as CalendarEvent[]
+  } catch {
+    return none("calendar answered nothing usable")
+  }
+  const found = eventFor(m, m.calendarTitle ?? null, events)
+  if ("reason" in found) return none(found.reason)
+  const people = mapInvitees(found.event.attendees, library, aliasesOf())
+  if (people.length === 0) return none(`${found.event.attendees.length} invitees, none in the voice library`)
+  return { people, note: `invitees: ${people.length} of ${found.event.attendees.length} in the voice library` }
 }
 
 /** Fetches one of MacWhisper's media files into `dir`. */
@@ -787,7 +909,7 @@ function fetchMedia(remote: string, dir: string): "ok" | "unreachable" | "missin
   return "ok"
 }
 
-type Flow = { kind: "ok"; turns: Line[]; unnamed: string[]; record: ModelRecord | null } | { kind: "failed" } | { kind: "waiting" }
+type Flow = { kind: "ok"; turns: Line[]; unnamed: string[]; record: ModelRecord | null; invited: string[] } | { kind: "failed" } | { kind: "waiting" }
 
 /** The speaker flow for one meeting. A run still going is "waiting": the same idempotency key picks it up next time. */
 function runFlow(m: Meeting, voices: string): Flow {
@@ -807,17 +929,20 @@ function runFlow(m: Meeting, voices: string): Flow {
       if (got === "unreachable") return { kind: "waiting" }
       if (got === "missing") return { kind: "failed" }
     }
+    const invited = invitedFor(m, voiceLibrary().names)
+    console.log(invited.note)
+    const peopleFlag = invited.people.length ? ["--people", invited.people.join(",")] : []
     const wait = flowWaitS(m.durationS)
     const flow = run(
       [
-        agw(), "audio", "meeting", "--mic", mic, "--app", app, ...(m.owner ? ["--owner", m.owner] : []),
-        "--format", "json", "--wait", String(wait), "--idempotency-key", `mw-${m.id}-${m.session}-${voices || "none"}`,
+        agw(), "audio", "meeting", "--mic", mic, "--app", app, ...(m.owner ? ["--owner", m.owner] : []), ...peopleFlag,
+        "--format", "json", "--wait", String(wait), "--idempotency-key", `mw-${m.id}-${m.session}-${voices || "none"}${peopleFlag.length ? `-${invited.people.join("-")}` : ""}`,
       ],
       (wait + 120) * 1000,
     )
     if (flow.rc === 10) return { kind: "waiting" }
     const prev = readMeta(dir)
-    writeFileSync(join(dir, "meta.json"), JSON.stringify({ exportedAt: prev && prev.session === m.session ? prev.exportedAt : new Date().toISOString(), session: m.session, voices } satisfies Meta))
+    writeFileSync(join(dir, "meta.json"), JSON.stringify({ exportedAt: prev && prev.session === m.session ? prev.exportedAt : new Date().toISOString(), session: m.session, voices, invited: invited.people } satisfies Meta))
     if (flow.rc !== 0) {
       console.log(`speaker flow failed (rc ${flow.rc}): ${flow.out.slice(0, 300)}`)
       return { kind: "failed" }
@@ -839,6 +964,7 @@ function runFlow(m: Meeting, voices: string): Flow {
         turns,
         unnamed: [...new Set(turns.map((t) => t.speaker).filter((s) => UNNAMED.test(s)))],
         record,
+        invited: invited.people,
       }
     } catch (error) {
       console.log(`speaker flow answered nothing usable: ${error instanceof Error ? error.message : String(error)}`)
@@ -946,6 +1072,7 @@ function main(only?: string): void {
         m.lines = flow.turns
         m.unnamed = flow.unnamed
         m.record = flow.record
+        m.invited = flow.invited
         m.speakers = flow.unnamed.length ? "partial" : "named"
       }
     }
