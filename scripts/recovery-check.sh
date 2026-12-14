@@ -11,10 +11,11 @@
 #   running    resumable AND the foreground is `claude` (or the agent reported itself: status.app, the same live-agent
 #              rule hc-resume uses, because a foreground fact can be stale)
 #   waiting    resumable, not running, the foreground is positively a login shell: hc-resume has not typed yet, or
-#              typed and Claude is still loading. Never a factory terminal (below)
+#              typed and Claude is still loading. Never a factory terminal (below); a `plan:<repo>` tab does count
 #   skipped    the rest of resumable: foreground unknown or some other program, or a factory terminal at a login shell
 #              (labelled factory.key, the label and reason of scripts/hc-resume.ts FACTORY_KEY / FACTORY_SKIP: the factory
-#              resumes it on demand); hc-resume never types into those
+#              resumes it on demand; a `plan:<repo>` planning tab is not one, hc-resume resumes it); hc-resume never types
+#              into those
 # running + waiting + skipped = resumable. Each terminal also carries hc-resume's last verdict since boot, read from
 # ~/Library/Logs/hc-resume.log: sent (at), skipped / failed (with the reason).
 #
@@ -115,7 +116,7 @@ recovery_measure() {
                                           and ((.labels["jk.claude.session"] // "") == "") and ((.labels["jk.resume.cmd"] // "") == "")
                                           and login_shell)))) as $lost
     | [.[] | select(.state == "live" and .keep == true and ((.labels["jk.claude.session"] // "") != ""))
-       | (((.labels["factory.key"] // "") != "")) as $factory
+       | (((.labels["factory.key"] // "") | . != "" and (startswith("plan:") | not))) as $factory
        | (if ((argv0 | base) == "claude") or ((.status.app // "") != "") then "running"
           elif login_shell and ($factory | not) then "waiting" else "skipped" end) as $s
        | ($v[.address] // null) as $d

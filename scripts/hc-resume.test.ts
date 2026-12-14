@@ -555,7 +555,7 @@ test("a factory terminal (factory.key) is never typed into, at a login shell or 
   const logs: string[] = []
   const sent: string[] = []
   const r = createResumer(async (a) => { sent.push(a) }, (l) => logs.push(l), { staggerMs: 0 })
-  const factory = term({ address: "t1", labels: { "jk.claude.session": ID, "factory.key": "issue_1" } })
+  const factory = term({ address: "t1", labels: { "jk.claude.session": ID, "factory.key": "lead-1-1" } })
   r.handle(snap(factory))
   r.handle(snap(factory))
   r.handle(restarted(factory))
@@ -566,6 +566,17 @@ test("a factory terminal (factory.key) is never typed into, at a login shell or 
   r.handle(snap(term({ address: "t2" })))
   await r.settled()
   expect(sent).toEqual(["t2"])
+})
+
+test("a planning tab (factory.key plan:<repo>) is resumed: the factory never brings it back; a team member is not", async () => {
+  const sent: string[] = []
+  const r = createResumer(async (a) => { sent.push(a) }, () => {}, { staggerMs: 0 })
+  r.handle(snap(
+    term({ address: "t1", labels: { "jk.claude.session": ID, "factory.key": "plan:argo" } }),
+    term({ address: "t2", labels: { "jk.claude.session": ID, "factory.key": "team-queue-manager" } }),
+  ))
+  await r.settled()
+  expect(sent).toEqual(["t1"])
 })
 
 test("a skip reason that changes is logged again; a resumed terminal is not logged as skipped afterwards", async () => {
@@ -708,6 +719,17 @@ test("lost tracker: only a program seen before the boot, in a named tab, is repo
   tr.handle({ kind: "snapshot", terminals: [running(a, ["bun", "dev"])] })
   tr.handle({ kind: "snapshot", terminals: [atShell(a)] })
   expect(logs).toHaveLength(2)
+})
+
+test("lost tracker: a planning tab is observed like any named tab, nothing else brings its program back", () => {
+  const logs: string[] = []
+  let clock = BOOT - 5000
+  const tr = createLostTracker({ store: memStore(), bootedAtMs: BOOT, now: () => clock, log: (l) => logs.push(l) })
+  const p = named("t1", "argo / plan", { "factory.key": "plan:argo" })
+  tr.handle({ kind: "snapshot", terminals: [running(p, ["vim"])] })
+  clock = BOOT + 60_000
+  tr.handle({ kind: "snapshot", terminals: [atShell(p)] })
+  expect(logs).toEqual(["not restorable: t1 argo / plan vim"])
 })
 
 test("lost tracker: a factory terminal is never reported as not restorable", () => {

@@ -30,8 +30,10 @@
 // ever typed without that opt-in label. A terminal in a named space/tab (label `where`) with neither label is only OBSERVED: the
 // foreground program it runs is kept in a small state file, and when such a terminal is later found at a login shell after a
 // reboot (or a `restarted` event) the line `not restorable: <address> <where> <program>` is logged, which recovery-check names.
-// A terminal labelled `factory.key` belongs to the software factory, which revives it with the session's own environment:
-// this script never types into it (one skip line, whatever its foreground).
+// A terminal labelled `factory.key` belongs to the software factory, which brings it back itself (a lead with its session's
+// own environment, a team member as a fresh session at its next wake): this script never types into it (one skip line,
+// whatever its foreground). The exception is a `plan:<repo>` key, the planning tabs: the factory never resumes those
+// (issue 7107: they sat at a shell after a boot), so they are resumed like any other terminal.
 // Runs under launchd KeepAlive: com.jkrumm.hc-resume.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
@@ -74,8 +76,13 @@ const SESSION = "jk.claude.session"
 const CONFIG = "jk.claude.config"
 /** Opt-in label: the command to type into the terminal's shell after its program was lost (a reboot). */
 export const RESUME_CMD = "jk.resume.cmd"
-/** Set by the software factory on the terminals it runs: the factory resumes them, this script never types into them. */
+/** Set by the software factory on the terminals it runs: the factory brings them back and this script never types into them,
+ *  except the `plan:<repo>` ones (PLAN_KEY below). */
 const FACTORY_KEY = "factory.key"
+/** The planning tabs' keys, which nothing but this script resumes. */
+const PLAN_KEY = "plan:"
+/** recovery-check.sh holds the same rule: such a terminal at a login shell is skipped there, never waiting. */
+const factoryResumes = (labels: Record<string, string>): boolean => Boolean(labels[FACTORY_KEY]) && !labels[FACTORY_KEY].startsWith(PLAN_KEY)
 const FACTORY_SKIP = "factory terminal: the factory resumes it"
 /** Set by the app on a terminal in a named space/tab: `<space> / <tab>`. */
 const WHERE = "where"
@@ -264,7 +271,7 @@ export function createLostTracker(o: { store: ProgramStore; bootedAtMs: number; 
         const a = t.address
         const labels = t.labels ?? {}
         const where = (labels[WHERE] ?? "").trim()
-        if ((t.state && t.state !== "live") || t.keep === false || labels[SESSION] || labels[RESUME_CMD] || labels[FACTORY_KEY] || !where) { delete programs[a]; continue }
+        if ((t.state && t.state !== "live") || t.keep === false || labels[SESSION] || labels[RESUME_CMD] || factoryResumes(labels) || !where) { delete programs[a]; continue }
         const restarted = m.kind === "restarted"
         if (!restarted && hasLiveAgent(t)) continue
         const prev = programs[a]
@@ -347,7 +354,7 @@ export function createResumer(send: Deps["send"], log: (l: string) => void = () 
     const rerun = sessionId ? undefined : labels[RESUME_CMD]
     const id = sessionId || rerun
     if (!id) return
-    if (labels[FACTORY_KEY]) { noteSkip(t.address, { reason: FACTORY_SKIP, unknown: false }); return }
+    if (factoryResumes(labels)) { noteSkip(t.address, { reason: FACTORY_SKIP, unknown: false }); return }
     if (inflight.has(t.address) || attempted.get(t.address) === id) return
     const skip = skipOf(t, argvFallback, rerun !== undefined)
     if (skip === "running") {

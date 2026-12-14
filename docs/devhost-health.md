@@ -120,7 +120,7 @@ recovery: 25 resumable, 10 running claude, 12 waiting, 3 skipped
 | resumable | live terminals, kept, labelled `jk.claude.session`: what hc-resume may bring back |
 | running claude | resumable whose foreground is `claude` (or whose agent reported itself, hc-resume's own live-agent rule) |
 | waiting | resumable, not running, foreground positively a login shell: not typed into yet, or typed and Claude is still loading |
-| skipped | the rest: foreground unknown or another program, which hc-resume never types into; a factory terminal (`factory.key`) at a login shell too, since the factory resumes it on demand |
+| skipped | the rest: foreground unknown or another program, which hc-resume never types into; a factory terminal (`factory.key`) at a login shell too, since the factory resumes it on demand. A `plan:<repo>` planning tab is not one: hc-resume resumes it |
 
 running + waiting + skipped = resumable. A non-Claude program lost with the boot (a named tab, no resume label) is not in these numbers: the line gains `, N not restorable` and it prints one `not restorable: <address> <space> / <tab> <program>` per tab still at a shell (JSON: `lost`); it never WARNs. `jk.resume.cmd` opts a tab in to a rerun: `docs/herdr-core.md` §Resume, "Non-Claude programs in named tabs". The JSON adds, per terminal, hc-resume's last verdict since boot from
 `~/Library/Logs/hc-resume.log`: `sent` (at), `skipped` or `failed` (with the reason). A waiting terminal with verdict
