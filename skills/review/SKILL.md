@@ -26,7 +26,7 @@ Args: `[scope (default uncommitted; head, <ref>, <a>..<b>) | --pr N | --branch B
    <the agent's reply>
    REVIEW_REPLY_EOF
    ```
-   From the REPL, write the reply to `replyFile` (`jobDir/reply.json`, prepare's `jobDir`) with `write()` and redirect it into submit. The reply never enters the command line, so backticks and `${…}` in it are safe; no `.env()` value is needed for it:
+   From the REPL, write the reply to `replyFile` (`jobDir/reply.json`; `jobId` and `jobDir` are prepare's fields) with `write()` and redirect it into submit. The reply never enters the command line, so backticks and `${…}` in it are safe; no `.env()` value is needed for it:
    ```
    const replyFile = `${jobDir}/reply.json`; await write(replyFile, reply);
    await $`session=(); [ -n "$FACTORY_SESSION" ] && session=(--session "$FACTORY_SESSION"); agw review submit ${jobId} --attempt 1 --reviewer <model-id> "\${session[@]}" --commit --format json < ${replyFile}`;
