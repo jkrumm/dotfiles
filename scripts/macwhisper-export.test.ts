@@ -606,25 +606,31 @@ describe("macwhisper-export", () => {
     expect(readFileSync(tie, "utf8")).toContain("people: []\nunknown_speakers: 0\ntags: [meeting]\n---")
   })
 
-  test("a note that lists its own owner in people loses him in the export's commit; a hand-edited one is kept", () => {
-    const w = world([])
+  test("a note that lists its meeting's owner loses him once, in one commit; the remote party who talks more stays; a hand-edited one is kept", () => {
+    const w = world([
+      { n: "6", date: ago(60 * MINUTE), labels: ["Attendees", "Johannes"] },
+      { n: "7", date: ago(50 * MINUTE), labels: ["Attendees", "Johannes"] },
+    ])
     const dir = join(w.vault, "Records/Meetings/2026")
     mkdirSync(dir, { recursive: true })
-    const note = (title: string, id: string) =>
-      ["---", `title: "${title}"`, "date: 2026-12-05", `source: macwhisper:${id}`, "speakers: named", 'people: ["Johannes", "Bea"]', "unknown_speakers: 0", "tags: [meeting]", "---", "", `# ${title}`, "", "**Johannes** [00:00] Hi.", "", "**Bea** [00:03] Ja.", "", "**Johannes** [00:05] Gut.", "", "**Johannes** [00:08] Klar.", ""].join("\n")
+    // Bea speaks more turns than the owner: a repair that trusts the body would strip her.
+    const note = (title: string, id: string, session: string) =>
+      ["---", `title: "${title}"`, "date: 2026-12-05", "start: 2026-12-05T09:00:00Z", `source: macwhisper:${id}`, `session: ${session}`, "speakers: named", 'people: ["Johannes", "Bea"]', "unknown_speakers: 0", "tags: [meeting]", "---", "", `# ${title}`, "", "**Bea** [00:00] Hi.", "", "**Johannes** [00:03] Ja.", "", "**Bea** [00:05] Gut.", "", "**Bea** [00:08] Klar.", ""].join("\n")
     const repaired = join(dir, "2026-12-05 1000 Repaired.md")
     const hand = join(dir, "2026-12-05 1100 Hand.md")
-    writeFileSync(repaired, note("Repaired", "99999999-9999-9999-9999-999999999999"))
-    writeFileSync(hand, note("Hand", "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"))
+    writeFileSync(repaired, note("Repaired", "66666666-6666-6666-6666-666666666666", "6F".repeat(16)))
+    writeFileSync(hand, note("Hand", "77777777-7777-7777-7777-777777777777", "7F".repeat(16)))
     w.git("add", "-A")
     w.git("commit", "-qm", "records: meetings export")
-    writeFileSync(hand, note("Hand", "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa") + "\nEdited.\n")
+    writeFileSync(hand, note("Hand", "77777777-7777-7777-7777-777777777777", "7F".repeat(16)) + "\nEdited.\n")
     w.git("commit", "-qam", "edit by hand")
     const before = w.commits()
     expect(w.run().rc).toBe(0)
     expect(w.commits()).toBe(before + 1)
     expect(readFileSync(repaired, "utf8")).toContain('people: ["Bea"]\nunknown_speakers: 0')
     expect(readFileSync(hand, "utf8")).toContain('people: ["Johannes", "Bea"]')
+    expect(w.run().rc).toBe(0)
+    expect(w.commits()).toBe(before + 1)
   })
 
   test("a note from before the people keys gets them once, from its body; a hand-edited one is kept", () => {
