@@ -615,7 +615,7 @@ describe("macwhisper-export", () => {
     mkdirSync(dir, { recursive: true })
     // Bea speaks more turns than the owner: a repair that trusts the body would strip her.
     const note = (title: string, id: string, session: string) =>
-      ["---", `title: "${title}"`, "date: 2026-12-05", "start: 2026-12-05T09:00:00Z", `source: macwhisper:${id}`, `session: ${session}`, "speakers: named", 'people: ["Johannes", "Bea"]', "unknown_speakers: 0", "tags: [meeting]", "---", "", `# ${title}`, "", "**Bea** [00:00] Hi.", "", "**Johannes** [00:03] Ja.", "", "**Bea** [00:05] Gut.", "", "**Bea** [00:08] Klar.", ""].join("\n")
+      ["---", `title: "${title}"`, "date: 2026-12-05", "start: 2026-12-05T09:00:00Z", `source: macwhisper:${id}`, `session: ${session}`, "speakers: named", 'people: ["Johannes", "Attendees", "Bea"]', "unknown_speakers: 0", "tags: [meeting]", "---", "", `# ${title}`, "", "**Bea** [00:00] Hi.", "", "**Johannes** [00:03] Ja.", "", "**Bea** [00:05] Gut.", "", "**Bea** [00:08] Klar.", ""].join("\n")
     const repaired = join(dir, "2026-12-05 1000 Repaired.md")
     const hand = join(dir, "2026-12-05 1100 Hand.md")
     writeFileSync(repaired, note("Repaired", "66666666-6666-6666-6666-666666666666", "6F".repeat(16)))
@@ -628,7 +628,7 @@ describe("macwhisper-export", () => {
     expect(w.run().rc).toBe(0)
     expect(w.commits()).toBe(before + 1)
     expect(readFileSync(repaired, "utf8")).toContain('people: ["Bea"]\nunknown_speakers: 0')
-    expect(readFileSync(hand, "utf8")).toContain('people: ["Johannes", "Bea"]')
+    expect(readFileSync(hand, "utf8")).toContain('people: ["Johannes", "Attendees", "Bea"]')
     expect(existsSync(join(w.state, "owner-checked", "66666666-6666-6666-6666-666666666666"))).toBe(true)
     const calls = w.sshCalls()
     expect(w.run().rc).toBe(0)

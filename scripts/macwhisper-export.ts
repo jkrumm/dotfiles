@@ -655,9 +655,9 @@ function withPeople(text: string, owner: string | null): string {
   return `${text.slice(0, end)}\npeople: ${flowList(who.people)}\nunknown_speakers: ${who.unknown}\ntags: [meeting]${text.slice(end)}`
 }
 
-/** A note whose people list names the owner loses him; the rest of the note stays. */
-function withoutOwner(text: string, owner: string): string {
-  const people = flowList(peopleOf(text).filter((p) => p !== owner))
+/** The people list without the names the `drop` test takes; the rest of the note stays. */
+function withoutPeople(text: string, drop: (name: string) => boolean): string {
+  const people = flowList(peopleOf(text).filter((p) => !drop(p)))
   return text.replace(/^people: .*$/m, () => `people: ${people}`)
 }
 
@@ -688,7 +688,7 @@ function markOwner(id: string): void {
   writeFileSync(ownerMark(id), "")
 }
 
-/** Once per meeting, the people rule: a note from before the people keys gets them, and a note listing its meeting's owner loses him. The owner is the one the export names from the MacWhisper labels; a meeting MacWhisper no longer holds gives a legacy note the body's labels and leaves any other note alone. A hand-edited note is kept. */
+/** Once per meeting, the people rule: a note from before the people keys gets them, and a note listing its meeting's owner or a default label loses it. The owner is the one the export names from the MacWhisper labels; a meeting MacWhisper no longer holds gives a legacy note the body's labels and leaves any other note alone. A hand-edited note is kept. */
 function repairPeople(vault: string, listed: Listed[]): void {
   const meetings = new Map(listed.map((m) => [m.id, m] as const))
   const todo = notes(vault).flatMap((path) => {
@@ -709,8 +709,9 @@ function repairPeople(vault: string, listed: Listed[]): void {
     const known = meetings.has(id)
     if (legacy) return [{ path, before: text, after: withPeople(text, known ? (owners.get(id) ?? null) : ownerOf(bodyLabels(text))) }]
     const owner = known ? (owners.get(id) ?? null) : null
-    if (owner === null || !peopleOf(text).includes(owner)) return []
-    return [{ path, before: text, after: withoutOwner(text, owner) }]
+    const drop = (name: string) => name === owner || DEFAULT_LABEL.test(name)
+    if (!peopleOf(text).some(drop)) return []
+    return [{ path, before: text, after: withoutPeople(text, drop) }]
   })
   if (!commitNotes(vault, rewrites)) return
   for (const { id } of todo) markOwner(id)
