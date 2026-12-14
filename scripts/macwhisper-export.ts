@@ -24,7 +24,7 @@
 // before that key existed counts as older, once: its replacement carries the key, so it is not tried again.
 //
 // A note's frontmatter names its `time`, `duration_min`, `app`, `people` (the named speakers, the owner left out),
-// `unknown_speakers` and `tags`. A note from before `people` existed gets it once, from its body's turns, in one commit; a note that lists its meeting's owner in `people` loses him once, in one commit.
+// `unknown_speakers`, `tags` and `invited` (the invitees sent as `--people`, from the calendar event the meeting overlaps). A note from before `people` existed gets it once, from its body's turns, in one commit; a note that lists its meeting's owner in `people` loses him once, in one commit.
 // A note whose speaker flow returned a record (`record: model`) carries that record's Summary, Decisions and Actions
 // in place of MacWhisper's summary.
 //
@@ -824,7 +824,7 @@ const CALENDAR_JXA = `function run(argv) {
 function calendarCmd(from: string, to: string): string[] {
   if (process.env.MACWHISPER_CALENDAR) return [process.env.MACWHISPER_CALENDAR, from, to]
   const script = Buffer.from(CALENDAR_JXA).toString("base64")
-  const remote = `f=$(mktemp).js && echo '${script}' | base64 -d >"$f" && osascript -l JavaScript "$f" '${from}' '${to}'; rc=$?; rm -f "$f"; exit $rc`
+  const remote = `base=$(mktemp) && f="$base.js" && echo '${script}' | base64 -d >"$f" && osascript -l JavaScript "$f" '${from}' '${to}'; rc=$?; rm -f "$base" "$f"; exit $rc`
   return ["ssh", ...SSH_OPTS, HOST, remote]
 }
 
@@ -832,11 +832,10 @@ function calendarCmd(from: string, to: string): string[] {
 export function eventFor(meeting: Pick<Meeting, "date" | "durationS">, calendarTitle: string | null, events: CalendarEvent[]): { event: CalendarEvent } | { reason: string } {
   const from = utcMs(meeting.date)
   const to = from + Math.max(60, meeting.durationS ?? 0) * 1000
-  const overlapping = events.filter((e) => Date.parse(e.start) < to && Date.parse(e.end) > from)
+  const overlapping = events.filter((e) => e.attendees.length > 0 && Date.parse(e.start) < to && Date.parse(e.end) > from)
   const named = calendarTitle ? overlapping.filter((e) => e.title === calendarTitle) : overlapping
-  if (named.length === 0) return { reason: "no calendar event overlaps" }
+  if (named.length === 0) return { reason: "no calendar event with invitees overlaps" }
   if (named.length > 1) return { reason: `${named.length} events overlap` }
-  if (named[0].attendees.length === 0) return { reason: "its event lists no invitees" }
   return { event: named[0] }
 }
 
@@ -873,18 +872,20 @@ interface Invited {
   note: string
 }
 
-/** The invitees of the calendar event the meeting overlaps, as voice-library names. Nothing found is an empty list and its reason, never a guess. */
-function invitedFor(m: Meeting, library: string[]): Invited {
+/** The invitees of the calendar event the meeting overlaps, as voice-library names. Nothing found is an empty list and its reason, never a guess; an unreadable calendar keeps the `kept` invitees the folder already holds. */
+function invitedFor(m: Meeting, library: string[], kept: string[]): Invited {
   const none = (reason: string): Invited => ({ people: [], note: `invitees: none found (${reason})` })
+  const unreadable = (reason: string): Invited =>
+    kept.length ? { people: kept, note: `invitees: ${reason}, kept the earlier invitees (${kept.join(", ")})` } : none(reason)
   const from = new Date(utcMs(m.date))
   const to = new Date(from.getTime() + Math.max(60, m.durationS ?? 0) * 1000)
   const r = run(calendarCmd(from.toISOString(), to.toISOString()), 120_000)
-  if (r.rc !== 0) return none(`calendar unreadable (rc ${r.rc})`)
+  if (r.rc !== 0) return unreadable(`calendar unreadable (rc ${r.rc})`)
   let events: CalendarEvent[]
   try {
     events = JSON.parse(r.stdout) as CalendarEvent[]
   } catch {
-    return none("calendar answered nothing usable")
+    return unreadable("calendar answered nothing usable")
   }
   const found = eventFor(m, m.calendarTitle ?? null, events)
   if ("reason" in found) return none(found.reason)
@@ -929,7 +930,7 @@ function runFlow(m: Meeting, voices: string): Flow {
       if (got === "unreachable") return { kind: "waiting" }
       if (got === "missing") return { kind: "failed" }
     }
-    const invited = invitedFor(m, voiceLibrary().names)
+    const invited = invitedFor(m, voiceLibrary().names, readMeta(dir)?.invited ?? [])
     console.log(invited.note)
     const peopleFlag = invited.people.length ? ["--people", invited.people.join(",")] : []
     const wait = flowWaitS(m.durationS)

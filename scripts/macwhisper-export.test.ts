@@ -862,7 +862,7 @@ describe("macwhisper-export", () => {
     w.put("library.json", LIBRARY_FABI)
     const r = w.run()
     expect(r.rc).toBe(0)
-    expect(r.out).toContain("invitees: none found (no calendar event overlaps)")
+    expect(r.out).toContain("invitees: none found (no calendar event with invitees overlaps)")
     expect(readFileSync(join(w.root, "flow.log"), "utf8")).not.toContain("--people")
     expect(w.note()).not.toContain("invited:")
   })
@@ -873,6 +873,18 @@ describe("macwhisper-export", () => {
     expect(r.rc).toBe(0)
     expect(r.out).toContain("invitees: none found (calendar unreadable (rc 1))")
     expect(readFileSync(join(w.root, "flow.log"), "utf8")).not.toContain("--people")
+  })
+
+  test("an unreadable calendar keeps the invitees the folder already holds", () => {
+    const w = world(RECENT)
+    w.put("flow.json", flowJson([ADA, UNKNOWN]))
+    w.put("library.json", LIBRARY_FABI)
+    mkdirSync(w.folder(MEETING_4), { recursive: true })
+    writeFileSync(join(w.folder(MEETING_4), "meta.json"), JSON.stringify({ exportedAt: new Date().toISOString(), session: "1f", voices: "x", invited: ["Fabi"] }))
+    const r = w.run({ MACWHISPER_CALENDAR: w.stub("calendar-down-kept", "exit 1") })
+    expect(r.rc).toBe(0)
+    expect(r.out).toContain("calendar unreadable (rc 1), kept the earlier invitees (Fabi)")
+    expect(readFileSync(join(w.root, "flow.log"), "utf8")).toContain("--people Fabi --format json")
   })
 
   test("a people.json alias maps an invitee the first name does not", () => {
@@ -892,9 +904,9 @@ describe("macwhisper-export", () => {
     const later = at("2026-12-14T14:00:00Z", "2026-12-14T15:00:00Z", "Later")
     expect(eventFor(meeting, null, [inside, later])).toEqual({ event: inside })
     expect(eventFor(meeting, "Weekly", [inside, later])).toEqual({ event: inside })
-    expect(eventFor(meeting, "Later", [inside, later])).toEqual({ reason: "no calendar event overlaps" })
+    expect(eventFor(meeting, "Later", [inside, later])).toEqual({ reason: "no calendar event with invitees overlaps" })
     expect(eventFor(meeting, null, [inside, at("2026-12-14T12:30:00Z", "2026-12-14T13:30:00Z", "Other")])).toEqual({ reason: "2 events overlap" })
-    expect(eventFor(meeting, null, [at("2026-12-14T12:00:00Z", "2026-12-14T13:00:00Z", "Solo", [])])).toEqual({ reason: "its event lists no invitees" })
+    expect(eventFor(meeting, null, [at("2026-12-14T12:00:00Z", "2026-12-14T13:00:00Z", "Holidays", [])])).toEqual({ reason: "no calendar event with invitees overlaps" })
   })
 
   test("an alias wins by address, a display name's first word maps otherwise, and each name is once", () => {
