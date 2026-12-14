@@ -17,10 +17,11 @@
 // Speakers: the MacWhisper lines are one per track and cannot tell attendees apart, so each due meeting's two audio files are
 // fetched from the MacBook (`macbook-file get`) into a private state folder and sent through `agw audio meeting`, which returns
 // named, interleaved turns (enrolled voices by name, the rest "Speaker <n>"). The mic file is deleted right after the flow; the
-// app track and the flow's JSON stay only while the note has unnamed labels, at most 14 days. A flow that fails leaves the note
-// as MacWhisper has it (`speakers: pending`). `name <meeting-id> <label> <name>` enrolls a voice and redoes the note.
-// A note is replaced only when every commit to it is this export's, and either its voices are not all named and the voice
-// library changed since, or MacWhisper holds a newer session for the meeting than the note's `session:` key. A note from
+// app track and the flow's JSON stay 14 days after the export, named or not. A flow that fails leaves the note
+// as MacWhisper has it (`speakers: pending`). `name <meeting-id> <label> <name>` enrolls a voice and redoes the note;
+// `fix <meeting-id> --absent A,B --present C,D --label X=Name` stores who is in the meeting (sent as --exclude and --people) and redoes it.
+// A note is replaced only when every commit to it is this export's or fix's, and either its voices are not all named and the voice
+// library changed since, or MacWhisper holds a newer session for the meeting than the note's `session:` key, or `fix` asks. A note from
 // before that key existed counts as older, once: its replacement carries the key, so it is not tried again.
 //
 // A note's frontmatter names its `time`, `duration_min`, `app`, `people` (the named speakers, the owner left out),
@@ -47,6 +48,17 @@ const HOST = "iumac"
 const DIR = "Records/Meetings"
 const FOLDER_NOTE = `${DIR}/Meetings.md`
 const COMMIT_MESSAGE = "records: meetings export"
+/** The commit of a note `fix` redid: an untouched note has only this and the export's commits. */
+const CORRECT_MESSAGE = "records: meeting corrected"
+/** A name a person has in the voice library, as `agw audio voices name` takes it; `speaker_N` is a label, not a name. */
+const PERSON = /^(?!speaker_\d+$)\p{L}[\p{L}\p{N}_-]{0,39}$/iu
+const FIX_USAGE = [
+  "usage: bun scripts/macwhisper-export.ts fix <meeting-id> [--absent A,B] [--present C,D] [--label X=Name]...",
+  "  --absent   names whose voices the speaker flow never gets; replaces the stored list",
+  "  --present  names the flow gets as --people instead of the calendar's invitees; replaces the stored list",
+  "  --label    enrolls the speaker label X as Name first (agw audio voices name); repeatable",
+  "redoes the note from the kept audio, fully named or not; the audio is kept 14 days after the export; a note edited by hand is refused",
+].join("\n")
 /** `agw vault write` takes 50 paths: 49 notes and the folder note. A longer backlog goes to the next run. */
 const MAX_NOTES = 49
 /** A meeting is due once no edit to its session is younger than this. */
@@ -258,7 +270,7 @@ function transcript(m: Meeting): string {
 
 function unknownVoices(m: Meeting): string {
   const label = m.unnamed[0]
-  return `Unknown voices: tell any agent which name a Speaker label is, e.g. ${label} in this meeting is <name>; the agent runs \`bun ~/SourceRoot/dotfiles/scripts/macwhisper-export.ts name ${m.id} "${label}" <name>\`.`
+  return `Unknown voices: tell any agent which name a Speaker label is, e.g. ${label} in this meeting is <name>; the agent runs \`bun ~/SourceRoot/dotfiles/scripts/macwhisper-export.ts name ${m.id} "${label}" <name>\`. Wrong people here: the agent runs \`bun ~/SourceRoot/dotfiles/scripts/macwhisper-export.ts fix ${m.id} --absent <names> --present <names>\`.`
 }
 
 /** The people a meeting names: its speaker labels in order of first turn, the owner and default labels left out; `unknown` counts the Speaker N labels. */
@@ -645,11 +657,11 @@ function noteIndex(vault: string): Map<string, NoteInfo> {
   return index
 }
 
-/** Replacing a note is for an untouched one: every commit to it is this export's. */
+/** Replacing a note is for an untouched one: every commit to it is this export's, or fix's. */
 function onlyExports(vault: string, path: string): boolean {
   const log = run(["git", "-C", vault, "log", "--no-color", "--format=%s", "--", path], 60_000)
   if (log.rc !== 0) throw new Error(`git log failed in ${vault}: ${log.out}`)
-  return log.stdout.split("\n").filter(Boolean).every((s) => s === COMMIT_MESSAGE)
+  return log.stdout.split("\n").filter(Boolean).every((s) => s === COMMIT_MESSAGE || s === CORRECT_MESSAGE)
 }
 
 /** A note the export wrote before the people keys: it has a `source:` line and no `people:`. */
@@ -728,6 +740,7 @@ function repairPeople(vault: string, listed: Listed[]): void {
   if (rewrites.length) console.log(`people fixed in ${rewrites.length} notes`)
 }
 
+const vaultDir = () => process.env.MACWHISPER_VAULT ?? join(homedir(), "SourceRoot", "brain")
 const agw = () => process.env.MACWHISPER_AGW ?? "agw"
 const stateBase = () => process.env.MACWHISPER_STATE ?? join(homedir(), ".local", "state", "macwhisper-export")
 const stateRoot = () => join(stateBase(), "meetings")
@@ -746,6 +759,10 @@ interface Meta {
   voices: string
   /** The voice-library names the flow was sent as --people. */
   invited: string[]
+  /** `fix --absent`: the names whose voices the flow never gets (--exclude). */
+  exclude?: string[]
+  /** `fix --present`: the names the flow gets as --people instead of the calendar's invitees. */
+  people?: string[]
 }
 
 function readMeta(dir: string): Meta | null {
@@ -754,6 +771,24 @@ function readMeta(dir: string): Meta | null {
   } catch {
     return null
   }
+}
+
+/** A folder's age: since its export, or its mtime when no meta.json says. */
+const folderAge = (dir: string, now: number): number => {
+  const meta = readMeta(dir)
+  return now - (meta ? Date.parse(meta.exportedAt) : statSync(dir).mtimeMs)
+}
+
+/** The meeting's audio is kept while its folder holds meeting.json and is at most 14 days old. */
+function keptAudio(id: string): boolean {
+  const dir = stateDir(id)
+  return existsSync(join(dir, "meeting.json")) && folderAge(dir, Date.now()) <= KEEP_MS
+}
+
+/** Stores a meeting's corrections in its meta.json; the folder keeps its export day. */
+function correctMeta(dir: string, session: string, correction: Pick<Meta, "exclude" | "people">): void {
+  const meta: Meta = readMeta(dir) ?? { exportedAt: new Date(statSync(dir).mtimeMs).toISOString(), session, voices: "", invited: [] }
+  writeFileSync(join(dir, "meta.json"), JSON.stringify({ ...meta, ...correction }))
 }
 
 /** Makes a kept meeting.json the flow's output. Folders exported before it was saved bare hold agw's whole `--format json` answer, the output under `output`. */
@@ -930,20 +965,22 @@ function runFlow(m: Meeting, voices: string): Flow {
       if (got === "unreachable") return { kind: "waiting" }
       if (got === "missing") return { kind: "failed" }
     }
-    const invited = invitedFor(m, voiceLibrary().names, readMeta(dir)?.invited ?? [])
+    const prev = readMeta(dir)
+    const invited = prev?.people ? { people: prev.people, note: "invitees: set by fix (" + prev.people.join(", ") + ")" } : invitedFor(m, voiceLibrary().names, prev?.invited ?? [])
     console.log(invited.note)
+    const exclude = prev?.exclude ?? []
     const peopleFlag = invited.people.length ? ["--people", invited.people.join(",")] : []
+    const excludeFlag = exclude.length ? ["--exclude", exclude.join(",")] : []
     const wait = flowWaitS(m.durationS)
     const flow = run(
       [
-        agw(), "audio", "meeting", "--mic", mic, "--app", app, ...(m.owner ? ["--owner", m.owner] : []), ...peopleFlag,
-        "--format", "json", "--wait", String(wait), "--idempotency-key", `mw-${m.id}-${m.session}-${voices || "none"}${peopleFlag.length ? `-${invited.people.join("-")}` : ""}`,
+        agw(), "audio", "meeting", "--mic", mic, "--app", app, ...(m.owner ? ["--owner", m.owner] : []), ...peopleFlag, ...excludeFlag,
+        "--format", "json", "--wait", String(wait), "--idempotency-key", `mw-${m.id}-${m.session}-${voices || "none"}${peopleFlag.length ? `-${invited.people.join("-")}` : ""}${exclude.length ? `-x-${exclude.join("-")}` : ""}`,
       ],
       (wait + 120) * 1000,
     )
     if (flow.rc === 10) return { kind: "waiting" }
-    const prev = readMeta(dir)
-    writeFileSync(join(dir, "meta.json"), JSON.stringify({ exportedAt: prev && prev.session === m.session ? prev.exportedAt : new Date().toISOString(), session: m.session, voices, invited: invited.people } satisfies Meta))
+    writeFileSync(join(dir, "meta.json"), JSON.stringify({ exportedAt: prev && prev.session === m.session ? prev.exportedAt : new Date().toISOString(), session: m.session, voices, invited: invited.people, ...(prev?.exclude && { exclude: prev.exclude }), ...(prev?.people && { people: prev.people }) } satisfies Meta))
     if (flow.rc !== 0) {
       console.log(`speaker flow failed (rc ${flow.rc}): ${flow.out.slice(0, 300)}`)
       return { kind: "failed" }
@@ -976,22 +1013,19 @@ function runFlow(m: Meeting, voices: string): Flow {
   }
 }
 
-/** Removes the folders nothing needs: the note is fully named, or the 14 days are over. A folder without a note yet gets a day. */
+/** Removes the folders nothing needs: 14 days after the export, named or not; a folder with no note yet gets a day. */
 function purge(index: Map<string, NoteInfo>, now: number): void {
   const root = stateRoot()
   if (!existsSync(root)) return
   for (const id of readdirSync(root)) {
     const dir = join(root, id)
-    const meta = readMeta(dir)
-    const age = now - (meta ? Date.parse(meta.exportedAt) : statSync(dir).mtimeMs)
-    const note = index.get(id)
-    const wanted = note ? note.speakers !== "named" : age < 24 * 3_600_000
-    if (age > KEEP_MS || !wanted) rmSync(dir, { recursive: true, force: true })
+    const limit = index.has(id) ? KEEP_MS : 24 * 3_600_000
+    if (folderAge(dir, now) > limit) rmSync(dir, { recursive: true, force: true })
   }
 }
 
-function main(only?: string): void {
-  const vault = process.env.MACWHISPER_VAULT ?? join(homedir(), "SourceRoot", "brain")
+function main(only?: string, correct = false): void {
+  const vault = vaultDir()
   const base = stateBase()
   let now = Date.now()
   // `name` runs beside the schedule: it neither reads nor consumes the bell.
@@ -1025,7 +1059,9 @@ function main(only?: string): void {
   const due = mine.filter((m) => !done.has(m.id) && settled(m))
   const again = mine.filter((m) => {
     const note = index.get(m.id)
-    if (!done.has(m.id) || !settled(m) || !note) return false
+    if (!done.has(m.id) || !note) return false
+    if (correct) return onlyExports(vault, note.path)
+    if (!settled(m)) return false
     const newer = m.session !== note.session
     if (!newer) {
       const meta = readMeta(stateDir(m.id))
@@ -1061,6 +1097,8 @@ function main(only?: string): void {
   const meetings = exporting ? transcripts([...due, ...again]) : []
   const replacing = new Set(again.map((m) => m.id))
   const items: Item[] = []
+  // A replacement whose note would not change keeps the note it has, and is no commit.
+  const unchanged = new Set<string>()
   let flows = 0
   for (const m of meetings) {
     const replace = replacing.has(m.id)
@@ -1079,6 +1117,11 @@ function main(only?: string): void {
     }
     // A replacement that got no better flow keeps the note it has.
     if (replace && m.speakers === "pending" && m.session === index.get(m.id)?.session) continue
+    const existing = replace ? index.get(m.id)?.path : undefined
+    if (existing && renderNote(m) === readFileSync(join(vault, existing), "utf8")) {
+      unchanged.add(m.id)
+      continue
+    }
     items.push({ meeting: m, path: replace ? (index.get(m.id)?.path ?? null) : null })
   }
   const { batch, paths: notePaths, undo: undoNotes } = writeNotes(vault, items)
@@ -1095,7 +1138,7 @@ function main(only?: string): void {
   let wrote: string[] = []
   let added = 0
   if (paths.length) {
-    const commit = run([agw(), "vault", "write", ...paths, "--from-disk", "--message", COMMIT_MESSAGE, "--vault", vault, "--commit"], 400_000)
+    const commit = run([agw(), "vault", "write", ...paths, "--from-disk", "--message", correct ? CORRECT_MESSAGE : COMMIT_MESSAGE, "--vault", vault, "--commit"], 400_000)
     if (commit.rc === 0) {
       wrote = batch.map((i) => i.meeting.id)
       for (const id of wrote) markOwner(id)
@@ -1108,6 +1151,7 @@ function main(only?: string): void {
       console.log(`deferred: vault cap reached, ${exporting ? `${due.length} meetings wait` : `${timing.paths.length} notes wait for their timing keys`}`)
     }
   }
+  if (correct && only && !wrote.includes(only) && !unchanged.has(only)) throw new Error("the note was not redone: its speaker flow did not finish, or the vault deferred the commit (the lines above say which)")
   logTiming(added)
   // A due meeting with no transcript is waiting too: it reaches the stale check instead of staying silent.
   const waiting = due.filter((m) => !wrote.includes(m.id))
@@ -1117,6 +1161,7 @@ function main(only?: string): void {
       `exported ${wrote.length - replaced} of ${due.length} due meetings in one commit${replaced ? `, replaced ${replaced} notes` : ""}${waiting.length ? `, ${waiting.length} left for the next run` : ""}`,
     )
   } else if (exporting && !meetings.length) console.log(`nothing new: ${listed.length} meetings, no due one has a transcript`)
+  else if (unchanged.size) console.log("unchanged: " + unchanged.size + " note(s) already say what the flow gave")
   else if (exporting && !items.length) console.log(`waiting: ${meetings.length} meetings for the speaker flow or their audio`)
   const stale = waiting.filter((m) => now - touchedMs(m) >= STALE_MS)
   if (stale.length) throw new Error(`${stale.length} finished meetings older than 24 hours still not exported`)
@@ -1131,7 +1176,7 @@ function nameVoice(args: string[]): void {
     process.exit(2)
   }
   const meeting = join(stateDir(id), "meeting.json")
-  if (!existsSync(meeting)) {
+  if (!keptAudio(id)) {
     console.error("audio no longer kept; name the voice from a newer meeting")
     process.exit(1)
   }
@@ -1149,13 +1194,88 @@ function nameVoice(args: string[]): void {
   }
 }
 
+/** The names of a comma list; null when one of them is not a name a person can have. */
+function namesOf(list: string): string[] | null {
+  const names = list.split(",").map((n) => n.trim())
+  return names.every((n) => PERSON.test(n)) ? names : null
+}
+
+interface FixArgs {
+  id: string
+  absent: string[] | null
+  present: string[] | null
+  labels: { label: string; name: string }[]
+}
+
+/** The arguments of `fix`: the meeting, then flag and value pairs; null for anything else, or when nothing is to be fixed. */
+function fixArgs(args: string[]): FixArgs | null {
+  const [id, ...flags] = args
+  if (!id || !MEETING_ID.test(id)) return null
+  const out: FixArgs = { id, absent: null, present: null, labels: [] }
+  for (let i = 0; i < flags.length; i += 2) {
+    const flag = flags[i]
+    const value = flags[i + 1]
+    if (value === undefined) return null
+    if (flag === "--label") {
+      const eq = value.indexOf("=")
+      const name = value.slice(eq + 1)
+      if (eq < 1 || !PERSON.test(name)) return null
+      out.labels.push({ label: value.slice(0, eq), name })
+      continue
+    }
+    const names = namesOf(value)
+    if (!names || (flag !== "--absent" && flag !== "--present")) return null
+    if (flag === "--absent") out.absent = names
+    else out.present = names
+  }
+  return out.absent || out.present || out.labels.length ? out : null
+}
+
+function fail(message: string): never {
+  console.error(message)
+  process.exit(1)
+}
+
+/** `fix <meeting-id>`: stores who is in the meeting, enrolls the labels given, and redoes the note from the kept audio, fully named or not. */
+function fixMeeting(args: string[]): void {
+  if (args[0] === "--help" || args[0] === "-h") return console.log(FIX_USAGE)
+  const fix = fixArgs(args)
+  if (!fix) {
+    console.error(FIX_USAGE)
+    process.exit(2)
+  }
+  if (!keptAudio(fix.id)) fail("audio no longer kept: a meeting's folder is kept 14 days after its export")
+  const vault = vaultDir()
+  const note = noteIndex(vault).get(fix.id)
+  if (!note || !exported(vault).has(fix.id)) fail("no exported note for this meeting; nothing to correct")
+  if (!onlyExports(vault, note.path)) fail("kept " + note.path + ": edited by hand; not corrected")
+  const dir = stateDir(fix.id)
+  correctMeta(dir, note.session ?? "", { ...(fix.absent && { exclude: fix.absent }), ...(fix.present && { people: fix.present }) })
+  const meeting = join(dir, "meeting.json")
+  unwrapFlow(meeting)
+  for (const { label, name } of fix.labels) {
+    const named = run([agw(), "audio", "voices", "name", meeting, label, name, "--commit", "--format", "json", "--wait", "300"], 420_000)
+    if (named.rc !== 0) throw new Error("agw audio voices name failed for " + label + " (rc " + named.rc + "): " + named.out)
+    console.log("named " + label + " as " + name)
+  }
+  // The schedule holds jobrun's macwhisper-export lock, as name does: the two never run together.
+  const release = acquireLock(defaultStateDir(), "macwhisper-export")
+  if (!release) fail("the scheduled export is running; the corrections are stored, rerun fix when it finishes")
+  try {
+    main(fix.id, true)
+  } finally {
+    release()
+  }
+}
+
 if (import.meta.main) {
   try {
     const [command, ...rest] = process.argv.slice(2)
     if (command === "name") nameVoice(rest)
+    else if (command === "fix") fixMeeting(rest)
     else if (command === undefined) main()
     else {
-      console.error(USAGE)
+      console.error([USAGE, FIX_USAGE].join("\n"))
       process.exit(2)
     }
   } catch (error) {

@@ -194,7 +194,7 @@ describe("macwhisper-export", () => {
     expect(note).not.toContain("Unknown voices")
     expect(note).toContain("\n2026-11-30 10:45 · Teams · 2 min\n")
     expect(note).not.toContain("retire-after")
-    expect(existsSync(w.folder("11111111-1111-1111-1111-111111111111"))).toBe(false)
+    expect(existsSync(w.folder("11111111-1111-1111-1111-111111111111"))).toBe(true)
     expect(readFileSync(join(w.vault, "Records/Meetings/Meetings.md"), "utf8")).toContain("- [[2026-12-02 1451 Teams meeting|Teams meeting]] — 2026-12-02")
     expect(w.commits()).toBe(2)
     const before = w.sshCalls()
@@ -475,7 +475,7 @@ describe("macwhisper-export", () => {
     expect(w.commits()).toBe(3)
     expect(w.note()).toContain("speakers: named\n")
     expect(w.note()).toContain("**Bea** [00:03] Hi.")
-    expect(existsSync(w.folder(MEETING_4))).toBe(false)
+    expect(existsSync(w.folder(MEETING_4))).toBe(true)
     expect(w.git("log", "--format=%s").stdout.toString().trim().split("\n")).toEqual(["records: meetings export", "records: meetings export", "init"])
   })
 
@@ -592,6 +592,82 @@ describe("macwhisper-export", () => {
     aged(15)
     w.run()
     expect(existsSync(w.folder(MEETING_4))).toBe(false)
+  })
+
+  const lastFlow = (w: { root: string }) => readFileSync(join(w.root, "flow.log"), "utf8").trim().split("\n").at(-1) ?? ""
+
+  test("fix redoes a fully named note without the absent person, keeps that, and sends the present ones as --people", () => {
+    const w = world(RECENT)
+    w.put("flow.json", flowJson([ADA, BEA]))
+    expect(w.run().rc).toBe(0)
+    expect(w.note()).toContain("speakers: named\n")
+    w.put("flow.json", flowJson([ADA, ADA_AGAIN]))
+    const absent = w.run({}, ["fix", MEETING_4, "--absent", "Bea"])
+    expect(absent.rc).toBe(0)
+    expect(lastFlow(w)).toContain("--exclude Bea")
+    expect(w.git("log", "-1", "--format=%s").stdout.toString().trim()).toBe("records: meeting corrected")
+    expect(w.commits()).toBe(3)
+    w.put("flow.json", flowJson([ADA, UNKNOWN]))
+    const present = w.run({}, ["fix", MEETING_4, "--present", "Ada"])
+    expect(present.rc).toBe(0)
+    expect(lastFlow(w)).toContain("--people Ada --exclude Bea")
+    expect(w.commits()).toBe(4)
+  })
+
+  test("fix refuses a note the owner edited by hand, and a malformed argument", () => {
+    const w = world(RECENT)
+    w.put("flow.json", flowJson([ADA, BEA]))
+    w.run()
+    const dir = join(w.vault, "Records/Meetings/2026")
+    appendFileSync(join(dir, readdirSync(dir)[0] as string), "\nAn owner's line.\n")
+    w.git("commit", "-qam", "owner edit")
+    const refused = w.run({}, ["fix", MEETING_4, "--absent", "Bea"])
+    expect(refused.rc).toBe(1)
+    expect(refused.out).toContain("edited by hand; not corrected")
+    expect(readFileSync(join(w.root, "flow.log"), "utf8").match(/audio meeting/g)?.length).toBe(1)
+    expect(w.run({}, ["fix", MEETING_4, "--absent", "Ada;Bea"]).rc).toBe(2)
+  })
+
+  test("fix answers 'audio no longer kept' for a folder past its 14 days", () => {
+    const w = world(RECENT)
+    w.put("flow.json", flowJson([ADA, BEA]))
+    w.run()
+    writeFileSync(join(w.folder(MEETING_4), "meta.json"), JSON.stringify({ exportedAt: new Date(Date.now() - 15 * 86_400_000).toISOString(), session: "4F".repeat(16), voices: "x", invited: [] }))
+    const r = w.run({}, ["fix", MEETING_4, "--absent", "Bea"])
+    expect(r.rc).toBe(1)
+    expect(r.out).toContain("audio no longer kept")
+    expect(w.commits()).toBe(2)
+  })
+
+  test("the unknown-voices hint and fix's --help name the correction", () => {
+    const w = world(RECENT)
+    w.put("flow.json", flowJson([ADA, UNKNOWN]))
+    expect(w.run().rc).toBe(0)
+    expect(w.note()).toContain("macwhisper-export.ts fix " + MEETING_4 + " --absent <names> --present <names>")
+    const help = w.run({}, ["fix", "--help"])
+    expect(help.rc).toBe(0)
+    expect(help.out).toContain("usage: bun scripts/macwhisper-export.ts fix <meeting-id>")
+  })
+
+  test("a fix that changes no byte of the note leaves it and its history alone", () => {
+    const w = world(RECENT)
+    w.put("flow.json", flowJson([ADA, BEA]))
+    w.run()
+    const r = w.run({}, ["fix", MEETING_4, "--absent", "Nobody"])
+    expect(r.rc).toBe(0)
+    expect(r.out).toContain("unchanged: 1 note(s)")
+    expect(w.commits()).toBe(2)
+  })
+
+  test("fix --label enrolls the label first, then redoes the note with the name given", () => {
+    const w = world(RECENT)
+    w.put("flow.json", flowJson([ADA, UNKNOWN]))
+    expect(w.run().rc).toBe(0)
+    w.put("flow.json", flowJson([ADA, BEA]))
+    const r = w.run({}, ["fix", MEETING_4, "--label", "Speaker 2=Bea"])
+    expect(r.rc).toBe(0)
+    expect(readFileSync(join(w.root, "name.log"), "utf8")).toContain(`${join(w.folder(MEETING_4), "meeting.json")} Speaker 2 Bea --commit`)
+    expect(w.note()).toContain("speakers: named\n")
   })
 
   test("a note carries its time, duration, app, people and tags; the owner is left out of people and the index", () => {
