@@ -31,7 +31,7 @@ if [ "$installed" = "$latest" ]; then
   exit 3
 fi
 # Headlines (the bold items) of every release between the two; the full text and the app: scripts/herdr-changelog.sh.
-echo "  changelog headlines since $installed (full: scripts/herdr-changelog.sh, triage: skills/upgrade-deps herdr-core step 1):"
+echo "  changelog headlines since $installed (full: scripts/herdr-changelog.sh, triage: skills/upgrade-deps/herdr.md step 1):"
 bash "$(dirname "$0")/herdr-changelog.sh" core "$installed" 2>/dev/null | grep -E '^## \[|^- \*\*|^- `hc ' | cut -c1-200 | sed 's/^/    /'
 
 # 2. Signing requirement of the new bundle must equal the installed one.

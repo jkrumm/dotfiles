@@ -2670,7 +2670,7 @@ brew-upgrade-dry:
 # Deliberate only: stops every container service, and someone must be at the mini's screen afterwards.
 brew-upgrade-container:
 	@bash $(DOTFILES_DIR)/scripts/brew-upgrade.sh --container
-# Read-only: what is pending on this Mac, and the mini too when run from the MacBook (skills/upgrade-deps step 0).
+# Read-only: what is pending on this Mac, and the mini too when run from the MacBook (skills/upgrade-deps/machine.md step 0).
 update-inventory:
 	@bash $(DOTFILES_DIR)/scripts/update-inventory.sh
 

@@ -5,7 +5,7 @@
 #   update-inventory.sh --local   this Mac only (what the MacBook run asks the mini for)
 #
 # Changes nothing. One `brew update` refreshes the index, every other brew call runs with HOMEBREW_NO_AUTO_UPDATE=1.
-# The runbook that reads this is skills/upgrade-deps, Machine mode. Network calls are bounded. bash 3.2.
+# The runbook that reads this is skills/upgrade-deps/machine.md. Network calls are bounded. bash 3.2.
 set -u
 
 LOCAL_ONLY=0
@@ -40,7 +40,7 @@ cooldown_secs() {
   echo "${v:-259200}"
 }
 
-# Big vendors that publish through GitHub releases: no cooldown, like a vendor CDN (skills/upgrade-deps step 2).
+# Big vendors that publish through GitHub releases: no cooldown, like a vendor CDN (skills/upgrade-deps/machine.md step 2).
 VENDOR_OWNERS=" openai zed-industries "
 
 # go | go (vendor) | wait until <date> | check by hand, for one cask. $1 token, $2 url, $3 current version.
