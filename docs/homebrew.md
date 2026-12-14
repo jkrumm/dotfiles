@@ -101,6 +101,7 @@ machine is protected before `caddy-dns-build` has run even once.
 | `make brew-upgrade` | Converge pins, upgrade outdated **homebrew/core formulae**, then assert the invariants above |
 | `make brew-upgrade-dry` | True no-op preview — reports what *would* be pinned/upgraded and touches nothing |
 | `make brew-upgrade-container` | The one upgrade of the held `container` formula (§Upgrading container) |
+| `make update-inventory` | Read-only: pending formulae, casks with their cooldown verdict and the one `brew upgrade --cask --greedy` line, Claude Code, herdr, factory; from the MacBook the mini too (`--local` for one Mac) |
 
 A real `make brew-upgrade` takes a pid lock (`~/.local/state/brew-upgrade/lock`) and refuses
 a second concurrent run, naming the holder; `--dry-run` and `--pins-only` ignore it. The

@@ -2653,7 +2653,7 @@ brew-dump:
 	@cat /tmp/Brewfile.head /tmp/Brewfile.gen > $(DOTFILES_DIR)/Brewfile
 	@echo "  ✓ Brewfile regenerated — REVIEW THE DIFF: git -C $(DOTFILES_DIR) diff Brewfile"
 
-.PHONY: brew-upgrade brew-upgrade-dry brew-upgrade-container
+.PHONY: brew-upgrade brew-upgrade-dry brew-upgrade-container update-inventory
 # Guarded `brew upgrade` — see scripts/brew-upgrade.sh for the full rationale.
 # Blanket-upgrading homebrew/core formulae is NOT the npm-style supply-chain
 # risk (reviewed PRs, Homebrew-CI-built bottles) — the real hazard here is
@@ -2670,6 +2670,9 @@ brew-upgrade-dry:
 # Deliberate only: stops every container service, and someone must be at the mini's screen afterwards.
 brew-upgrade-container:
 	@bash $(DOTFILES_DIR)/scripts/brew-upgrade.sh --container
+# Read-only: what is pending on this Mac, and the mini too when run from the MacBook (skills/upgrade-deps step 0).
+update-inventory:
+	@bash $(DOTFILES_DIR)/scripts/update-inventory.sh
 
 # ============================================================================
 # Clean — purge caches (brew, npm, pnpm, bun)
@@ -4546,6 +4549,7 @@ help:
 	@echo "  make brew-upgrade       Upgrade outdated homebrew/core formulae (skips pinned caddy + casks + third-party taps, then asserts the invariants)"
 	@echo "  make brew-upgrade-dry   Preview without upgrading"
 	@echo "  make brew-upgrade-container  Deliberate container upgrade: stops container services, needs a click at the mini's screen"
+	@echo "  make update-inventory   Read-only: what is pending on this Mac (and the mini from the MacBook) — brew, casks with cooldown, Claude Code, herdr, factory"
 	@echo "  make architecture-check Assert every loaded/on-disk launchd label is in docs/architecture.md, and every mapped label for this machine exists"
 	@echo "  make architecture-check-test Hermetic suite for the above (fake launchctl + map)"
 	@echo "  make cli-refs           quoted CLI commands/flags in agent texts the live CLI lacks, CLI index rows, injected commands (ARGS=\"--root <dir> --json\")"

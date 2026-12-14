@@ -43,18 +43,22 @@ here ("use /upgrade-deps"). When the ask is a machine upgrade rather than a
 project, skip Phases 1–6 and run this instead, on **both** Macs (the mini over
 `ssh mini '… </dev/null'` — a cask upgrade that reads stdin hangs headless).
 
+0. **Inventory and drain.** `make update-inventory` on the MacBook prints both Macs (read-only; it refreshes
+   the brew index; `--local` for one Mac). On the owner's update ask, drain the mini's factory first:
+   `ssh mini 'PATH=$HOME/.local/bin:/opt/homebrew/bin:$PATH factory queue set drain --until <iso, a few hours ahead> --reason "<why>"' </dev/null`.
+   Casks and the MacBook go now; the mini's formula upgrade and the herdr-core update wait until the inventory's
+   `working` count is 0, or only for the leads the owner accepts. After step 8, `factory queue set run`
+   (same ssh form).
 1. **Formulae first:** `make brew-upgrade-dry`, then `make brew-upgrade`. A
    `brew link` failure aborts the assertions: `brew link --overwrite --dry-run X`
    names the conflict — a stray non-brew file (vendor installer binary, pip
    leftovers in `site-packages`); move it aside, `brew link --overwrite X`,
    re-run `make brew-upgrade` until it prints its assertions.
-2. **Cooldown, per cask:** `brew outdated --cask --greedy --json=v2`. Big
-   vendors (1Password, OpenAI, Spotify, Zed, …) go now. A third-party tap or
-   single-maintainer cask waits until its release is older than
-   `minimumReleaseAge` in `~/.bunfig.toml` (3 days) —
-   `gh api repos/<owner>/<repo>/releases/tags/<tag> --jq .published_at`. The
-   same rule holds for the `oven-sh/bun` tap formula. Name the casks explicitly:
-   `brew upgrade --cask --greedy <list>`; never a bare `brew upgrade --cask`.
+2. **Cooldown, per cask:** the inventory prints each cask's verdict (`go`, `go (vendor)`, `wait until <date>`,
+   `check by hand`) and the one `brew upgrade --cask --greedy <list>` line for the `go` ones. Big vendors
+   (1Password, OpenAI, Spotify, Zed, …) go now. A third-party tap or single-maintainer cask waits until its
+   release is older than `minimumReleaseAge` in `~/.bunfig.toml` (3 days). The same rule holds for the
+   `oven-sh/bun` tap formula. Never a bare `brew upgrade --cask`.
 3. **Fixups after casks:**
    - `1password-cli` → re-add `/opt/homebrew/Caskroom/1password-cli/<ver>/op`
      to Full Disk Access **by hand** on the MacBook (`docs/homebrew.md`).
@@ -73,6 +77,9 @@ project, skip Phases 1–6 and run this instead, on **both** Macs (the mini over
    from the MacBook, at home (subsection below). **Never unattended on the mini:**
    macOS majors.
 6. **Agent tooling, and what is *running*.** Installed ≠ running; check both.
+   - **Claude Code:** self-updates on both Macs (`autoUpdatesChannel`). The inventory compares `~/.local/bin/claude
+     --version` with npm latest; behind → `claude update` on that Mac. On the mini, run it in a
+     terminal there, never `ssh mini 'claude …'` (the login keychain is out of reach over ssh).
    - **Cooldown override** only on the owner's explicit ask for "recent agent
      tooling" — per command (`brew upgrade --cask <name>`), never by editing
      `minimumReleaseAge` or `brew-upgrade.sh`.
