@@ -41,7 +41,7 @@ Start the reads as the skill loads; he can talk while they run.
 
 Ground carries each follow-up and handover of the packet as one line, so the generators see them, and lists the dated
 events ahead (a retirement, a cooldown). It ends with one line: "Ground: N facts, M premises re-checked on master,
-K contradictions."
+K contradictions." Ground also carries each open referral to planning from `factory read needs --format plain` (a `next planning referral_<key> asks planning` line), one line each, with its key.
 
 ## 2. Reconcile
 

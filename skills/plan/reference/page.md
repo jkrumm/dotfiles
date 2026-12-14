@@ -48,15 +48,15 @@ He answers "land" or corrects.
 6. **Record the verdicts you took.** Run `factory read needs`. For every open gate or Spec his words in this sitting
    settled, record it there now: `factory gate answer <gate> --answer "<the answer>" --note "<his words>"`, or
    `factory artifact verdict <artifact> --verdict <looks_good|with_notes|changes> --note "<his words>"` on his word. A row written from his notes
-   does not end the wait: the Issue behind it stays held.
+   does not end the wait: the Issue behind it stays held. Then close each referral to planning from the same read: `factory team take --referral <key> --member planning` when a row of this plan carries it, else `factory team decline --referral <key> --member planning --reason "<why>"`.
 
 Done when the plan reads back as written and you print:
 
 `Landed: N rows in R repos, K start light, O on opus, W filable now, horizon H days`
 
-`Verdicts: gate_<n> "<answer>", artifact_<id> <outcome>; decided and still open: none`
+`Verdicts: gate_<n> "<answer>", artifact_<id> <outcome>; referral_<key> taken|declined; decided and still open: none`
 
-The second line is the landing check: it names every open gate or Spec this sitting decided. One that is decided and not
+The second line is the landing check: it names every open gate, Spec or referral this sitting decided. One that is decided and not
 recorded is listed as still open with why, and the sitting is not done until he or you record it.
 
 K and O come from `factory plan check`, W from `factory plan show`, H from `factory read roadmap`.
