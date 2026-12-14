@@ -13,6 +13,10 @@ afterAll(() => roots.forEach((r) => rmSync(r, { recursive: true, force: true }))
 /** MacWhisper's timestamp, UTC: `2026-11-30 09:45:12.179`. */
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString().replace("T", " ").replace("Z", "")
 
+/** The speaker rows the fixture writes; a spec's `labels` name the speakers of its two transcript lines. */
+const SPEAKERS = { Ada: "aa", Attendees: "bb", Johannes: "cc", Microphone: "dd" } as const
+type Label = keyof typeof SPEAKERS
+
 interface Spec {
   n: string
   date: string
@@ -24,6 +28,8 @@ interface Spec {
   retranscribed?: string | null
   /** No transcript text and no lines: due, never exportable. */
   silent?: boolean
+  /** The speakers of the two transcript lines, in order. */
+  labels?: [Label, Label]
 }
 
 /** Old meetings: one run writes both finished ones. */
@@ -44,7 +50,7 @@ function fixtureDb(path: string, specs: Spec[], drop?: [string, string]): void {
   db.run("CREATE TABLE transcriptline (sessionId BLOB, speakerID BLOB, start INT, orderIndex INT, text TEXT)")
   db.run("CREATE TABLE speaker (id BLOB, name TEXT)")
   db.run("CREATE TABLE mediafile (id BLOB, type TEXT, filename TEXT, recordedMeetingID BLOB)")
-  db.run("INSERT INTO speaker VALUES (x'aa', 'Ada')")
+  for (const [name, id] of Object.entries(SPEAKERS)) db.run("INSERT INTO speaker VALUES (unhex(?), ?)", [id, name])
   for (const s of specs) {
     const session = `${s.n}f`.repeat(16)
     db.run("INSERT INTO recordedmeeting VALUES (unhex(?), ?, NULL, NULL, 'Teams', 125, NULL)", [s.n.repeat(32), s.date])
@@ -60,7 +66,10 @@ function fixtureDb(path: string, specs: Spec[], drop?: [string, string]): void {
       s.done ?? 1,
     ])
     db.run("INSERT INTO mediafile VALUES (x'01', 'meetingMicAudio', ?, unhex(?)), (x'02', 'meetingAppAudio', ?, unhex(?))", [`mic-${s.n}.m4a`, s.n.repeat(32), `app-${s.n}.m4a`, s.n.repeat(32)])
-    if (!s.silent) db.run("INSERT INTO transcriptline VALUES (unhex(?), x'aa', 0, 1, 'Hallo [[x]]'), (unhex(?), x'aa', 4000, 2, 'zusammen.')", [session, session])
+    if (!s.silent) {
+      const [first, second]: [Label, Label] = s.labels ?? ["Ada", "Ada"]
+      db.run("INSERT INTO transcriptline VALUES (unhex(?), unhex(?), 0, 1, 'Hallo [[x]]'), (unhex(?), unhex(?), 4000, 2, 'zusammen.')", [session, SPEAKERS[first], session, SPEAKERS[second]])
+    }
   }
   if (drop) db.run(`ALTER TABLE ${drop[0]} DROP COLUMN ${drop[1]}`)
   db.close()
@@ -571,6 +580,51 @@ describe("macwhisper-export", () => {
     writeFileSync(join(w.root, "fail"), "")
     expect(w.run().rc).toBe(0)
     expect(w.note()).toContain("people: []\nunknown_speakers: 0\ntags: [meeting]\n")
+  })
+
+  test("the owner is the name the labels carry, never a default label; a tie or none passes no --owner", () => {
+    const flowOf = (labels: [Label, Label]) => {
+      const w = world([{ n: "5", date: ago(60 * MINUTE), labels }])
+      w.put("flow.json", flowJson([ADA, BEA, ADA_AGAIN]))
+      expect(w.run().rc).toBe(0)
+      return readFileSync(join(w.root, "flow.log"), "utf8")
+    }
+    expect(flowOf(["Attendees", "Johannes"])).toContain("--owner Johannes --format json")
+    expect(flowOf(["Attendees", "Microphone"])).not.toContain("--owner")
+    expect(flowOf(["Ada", "Johannes"])).not.toContain("--owner")
+  })
+
+  test("the people backfill never lists the owner, even on a 1:1 tie with a default label", () => {
+    const w = world([])
+    const dir = join(w.vault, "Records/Meetings/2026")
+    mkdirSync(dir, { recursive: true })
+    const tie = join(dir, "2026-12-03 0900 Tie.md")
+    writeFileSync(tie, ["---", 'title: "Tie"', "date: 2026-12-03", "source: macwhisper:88888888-8888-8888-8888-888888888888", "speakers: named", "---", "", "# Tie", "", "**Attendees** [00:00] Hi.", "", "**Johannes** [00:03] Ja.", "", "**Attendees** [00:05] Gut.", "", "**Johannes** [00:08] Klar.", ""].join("\n"))
+    w.git("add", "-A")
+    w.git("commit", "-qm", "records: meetings export")
+    expect(w.run().rc).toBe(0)
+    expect(readFileSync(tie, "utf8")).toContain("people: []\nunknown_speakers: 0\ntags: [meeting]\n---")
+  })
+
+  test("a note that lists its own owner in people loses him in the export's commit; a hand-edited one is kept", () => {
+    const w = world([])
+    const dir = join(w.vault, "Records/Meetings/2026")
+    mkdirSync(dir, { recursive: true })
+    const note = (title: string, id: string) =>
+      ["---", `title: "${title}"`, "date: 2026-12-05", `source: macwhisper:${id}`, "speakers: named", 'people: ["Johannes", "Bea"]', "unknown_speakers: 0", "tags: [meeting]", "---", "", `# ${title}`, "", "**Johannes** [00:00] Hi.", "", "**Bea** [00:03] Ja.", "", "**Johannes** [00:05] Gut.", "", "**Johannes** [00:08] Klar.", ""].join("\n")
+    const repaired = join(dir, "2026-12-05 1000 Repaired.md")
+    const hand = join(dir, "2026-12-05 1100 Hand.md")
+    writeFileSync(repaired, note("Repaired", "99999999-9999-9999-9999-999999999999"))
+    writeFileSync(hand, note("Hand", "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"))
+    w.git("add", "-A")
+    w.git("commit", "-qm", "records: meetings export")
+    writeFileSync(hand, note("Hand", "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa") + "\nEdited.\n")
+    w.git("commit", "-qam", "edit by hand")
+    const before = w.commits()
+    expect(w.run().rc).toBe(0)
+    expect(w.commits()).toBe(before + 1)
+    expect(readFileSync(repaired, "utf8")).toContain('people: ["Bea"]\nunknown_speakers: 0')
+    expect(readFileSync(hand, "utf8")).toContain('people: ["Johannes", "Bea"]')
   })
 
   test("a note from before the people keys gets them once, from its body; a hand-edited one is kept", () => {

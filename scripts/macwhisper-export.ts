@@ -24,7 +24,7 @@
 // before that key existed counts as older, once: its replacement carries the key, so it is not tried again.
 //
 // A note's frontmatter names its `time`, `duration_min`, `app`, `people` (the named speakers, the owner left out),
-// `unknown_speakers` and `tags`. A note from before `people` existed gets it once, from its body's turns, in one commit.
+// `unknown_speakers` and `tags`. A note from before `people` existed gets it once, from its body's turns, in one commit; one that lists its own owner in `people` loses him in the same commit.
 // A note whose speaker flow returned a record (`record: model`) carries that record's Summary, Decisions and Actions
 // in place of MacWhisper's summary.
 //
@@ -65,6 +65,8 @@ const MEDIA = "Library/Application Support/MacWhisper/Database/ExternalMedia"
 const MEDIA_FILE = /^\w[\w .()-]*(\/\w[\w .()-]*)*$/
 /** A diarized label the voice library did not name. */
 const UNNAMED = /^Speaker \d+$/
+/** A track's default label, not a person: MacWhisper's names for the mic and app tracks, and an unnamed Speaker N. */
+const DEFAULT_LABEL = /^(Attendees|Microphone|Speaker \d+)$/
 /** Speaker flows per run: each is paid and takes minutes. A longer backlog goes to the next run. */
 const MAX_FLOWS = 3
 /** agw's own wait budget: a run stays near 2 min per flow, inside the grader's window (3 x the 10 min cadence). A flow still going is picked up by the next run (same idempotency key). */
@@ -118,7 +120,7 @@ export interface Meeting {
   touched: number
   /** The newest session's id (hex): the note's `session:` key. */
   session: string
-  /** The mic track's speaker: how MacWhisper names the owner, when it is a real name. */
+  /** The owner: the name the transcript's labels carry; null when none is clear. */
   owner: string | null
   /** The two audio files, relative to MacWhisper's media folder; null when it holds none. */
   micFile: string | null
@@ -251,11 +253,11 @@ function unknownVoices(m: Meeting): string {
   return `Unknown voices: tell any agent which name a Speaker label is, e.g. ${label} in this meeting is <name>; the agent runs \`bun ~/SourceRoot/dotfiles/scripts/macwhisper-export.ts name ${m.id} "${label}" <name>\`.`
 }
 
-/** The people a meeting names: its speaker labels in order of first turn, the owner left out; `unknown` counts the Speaker N labels. */
+/** The people a meeting names: its speaker labels in order of first turn, the owner and default labels left out; `unknown` counts the Speaker N labels. */
 function attendees(labels: string[], owner: string | null): { people: string[]; unknown: number } {
   const distinct = [...new Set(labels)]
   return {
-    people: distinct.filter((l) => l !== owner && !UNNAMED.test(l)),
+    people: distinct.filter((l) => l !== owner && !DEFAULT_LABEL.test(l)),
     unknown: distinct.filter((l) => UNNAMED.test(l)).length,
   }
 }
@@ -538,12 +540,13 @@ function listMeetings(): Listed[] {
   return [...newest.values()]
 }
 
-/** The mic track's speaker, as MacWhisper names it: the name most lines carry, unless it is a default label. */
-function ownerOf(lines: Line[]): string | null {
+/** The owner: the name most labels carry, never a default label. A tie between names is no answer, so the flow gets no --owner and agw's owner stands. */
+function ownerOf(labels: (string | null)[]): string | null {
   const counts = new Map<string, number>()
-  for (const l of lines) if (l.speaker) counts.set(l.speaker, (counts.get(l.speaker) ?? 0) + 1)
-  const top = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0]
-  return top && !UNNAMED.test(top) && top.length <= 40 ? top : null
+  for (const l of labels) if (l && !DEFAULT_LABEL.test(l) && l.length <= 40) counts.set(l, (counts.get(l) ?? 0) + 1)
+  const [top, next] = [...counts].sort((a, b) => b[1] - a[1])
+  if (!top || next?.[1] === top[1]) return null
+  return top[0]
 }
 
 /** The due meetings with their transcripts; a meeting with neither text nor lines is left out. */
@@ -584,7 +587,7 @@ function transcripts(due: Listed[]): Meeting[] {
       lines: mine.map(({ speaker, startMs, text }) => ({ speaker, startMs, text })),
       touched: touchedMs(m),
       session: m.session,
-      owner: ownerOf(mine),
+      owner: ownerOf(mine.map((l) => l.speaker)),
       micFile: media.get(m.id.replaceAll("-", ""))?.mic ?? null,
       appFile: media.get(m.id.replaceAll("-", ""))?.app ?? null,
       speakers: "pending",
@@ -642,28 +645,41 @@ function onlyExports(vault: string, path: string): boolean {
 /** A note the export wrote before the people keys: it has a `source:` line and no `people:`. */
 const predates = (front: string) => /^source: macwhisper:/m.test(front) && !/^people: /m.test(front)
 
-/** The people a note's body names, from its `**Name** [` turns: the label with the most turns is the owner, as the export picks it. */
+/** The labels a note's body names: its `**Name** [` turns, without the Others and Unknown turns that stand for no one. */
+const bodyLabels = (text: string) => turnLabels(text).filter((l) => l !== "Others" && l !== "Unknown")
+
+/** The people a note's body names; the owner, when clear, is left out. */
 function withPeople(text: string): string {
-  const turns = turnLabels(text)
-    .filter((l) => l !== "Others" && l !== "Unknown")
-  const counts = new Map<string, number>()
-  for (const l of turns) counts.set(l, (counts.get(l) ?? 0) + 1)
-  const owner = [...counts].filter(([l]) => !UNNAMED.test(l)).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null
-  const who = attendees(turns, owner)
+  const turns = bodyLabels(text)
+  const who = attendees(turns, ownerOf(turns))
   const end = text.indexOf("\n---", 4)
   return `${text.slice(0, end)}\npeople: ${flowList(who.people)}\nunknown_speakers: ${who.unknown}\ntags: [meeting]${text.slice(end)}`
 }
 
-/** Once per note: the notes from before the people keys get them in one commit; a hand-edited one is kept and logged. */
+/** A note whose people list names its owner loses him; the rest of the note stays. */
+function withoutOwner(text: string, owner: string): string {
+  const people = flowList(peopleOf(text).filter((p) => p !== owner))
+  return text.replace(/^people: .*$/m, () => `people: ${people}`)
+}
+
+/** The fix a note's people need, or null: one from before the people keys gets them; one that lists its own owner loses him. */
+function corrected(text: string): string | null {
+  if (predates(frontmatterOf(text))) return withPeople(text)
+  const owner = ownerOf(bodyLabels(text))
+  return owner !== null && peopleOf(text).includes(owner) ? withoutOwner(text, owner) : null
+}
+
+/** The people fixes in one commit: a note from before the people keys gets them, one listing its own owner loses him; a hand-edited one is kept and logged. */
 function backfill(vault: string): void {
   const rewrites = notes(vault).flatMap((path) => {
     const text = readFileSync(join(vault, path), "utf8")
-    if (!predates(frontmatterOf(text))) return []
+    const after = corrected(text)
+    if (after === null) return []
     if (!onlyExports(vault, path)) {
       console.log(`kept ${path}: edited by hand`)
       return []
     }
-    return [{ path, before: text, after: withPeople(text) }]
+    return [{ path, before: text, after }]
   })
   if (!rewrites.length) return
   const folderNote = join(vault, FOLDER_NOTE)
