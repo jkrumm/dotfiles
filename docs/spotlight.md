@@ -7,6 +7,12 @@ from the MacBook), not per directory. The heartbeat's `spotlight` component (`sc
 **Undo:** `sudo mdutil -a -i on` (the index rebuilds, which costs CPU for hours). **Fix after an update turned it on:**
 `sudo mdutil -a -i off`, a step that needs the owner's sudo, so an Errand with that command, never a sudoers rule.
 
+**A volume that is a test or measurement leftover needs no sudo and no Errand:** `diskutil unmount /Volumes/<name>`, then
+`diskutil apfs deleteVolume <diskNsM>` (both run unprivileged). Check first that it is the leftover: the name, the creation
+date and the used space, against the Issue that added it. An Issue that adds a volume (`diskutil apfs addVolume`) deletes it
+before it ships: indexing showed as on only after the next reboot (`fstest-probe`, added 2026-12-03, failed the heartbeat from
+2026-12-14).
+
 ## Do not rely on `mdfind` or `mdls` on the mini
 
 They return nothing (or stale results) with the index off. Checked with `rg` over `~/SourceRoot` and `~/IuRoot` (2026-11-14): no
