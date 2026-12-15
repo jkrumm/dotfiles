@@ -109,8 +109,8 @@ id, or `clickstack_get_alert` through the query verb to find it first).
 - Map-typed attributes (`SpanAttributes`, `LogAttributes`) need
   `mapValue['key']` / `ILIKE` syntax, not dot access — `query_guide` has the
   full reference.
-- Tool list differs by version: local runs 2.33.0-beta (28 tools, no
-  `query_tiles`/`emerging_signals`), prod runs 2.36.0-beta (31 tools as of 2026-10-29). Don't
+- Tool list differs by version: prod and local run different releases (prod: the image tag of the
+  `clickstack` container on the VPS). Don't
   assume parity — the tools verb with `--env <env>` shows which before you script against one.
 
 ## Schema facts (prod, verified 2026-08-27)
@@ -145,8 +145,7 @@ id, or `clickstack_get_alert` through the query verb to find it first).
   `unhandledrejection`/`TypeError`/`eventListener.error` are `StatusCode='Error'`,
   `console.error` is `Unset`. Page loads: `documentLoad` spans + `location.href`.
 - fpp-server: the `Root` server span is an unrouted 404 (scanners); real work is
-  `GET /ws` + Internal `ws.*` spans (`room.id`, `user.id`, `action.type`). Its
-  logs have an **empty Body** — everything lives in `LogAttributes['event.name']`.
+  `GET /ws` + Internal `ws.*` spans (`room.id`, `user.id`, `action.type`).
 - `seriesLimit` on line/stacked_bar ranks by the plotted value, not by volume —
   "p95 of the 8 busiest routes" needs a `clickstack_sql` tile.
 - **Durations**: `numberFormat: {output: "duration", factor: 0.000000001}` on
