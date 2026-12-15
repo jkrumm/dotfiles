@@ -4,8 +4,7 @@
 <dict>
   <key>Label</key><string>com.jkrumm.macwhisper-export</string>
   <!-- Every 10 minutes: MacWhisper's recorded meetings on the MacBook into the vault's Records/Meetings, one commit per run
-       that has a due meeting. A run with nothing due is one ssh call, plus a voice-library
-       check while a note with unnamed voices still has its audio. A MacBook that does not answer is one "skipped" line,
+       that has a due meeting. A run with nothing due is one ssh call. A MacBook that does not answer is one "skipped" line,
        exit 0: the next run takes the backlog. MacWhisper's webhook rings it early through mini-apps (`launchctl kickstart`). A due
        meeting also goes through the speaker flow (at most 3 per run, each about 3 s per audio minute (2 to 8 minutes) plus its audio fetches; a flow still going is picked up by the next run), so the job's own timeout is a hang guard. -->
   <key>ProgramArguments</key>
