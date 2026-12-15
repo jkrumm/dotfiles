@@ -21,7 +21,7 @@
 // as MacWhisper has it (`speakers: pending`). A meeting with no finished MacWhisper session has no such text: its note waits for a flow that works, and the next run retries. `name <meeting-id> <label> <name>` enrolls a voice and redoes the note;
 // `fix <meeting-id> --absent A,B --present C,D --label X=Name` stores who is in the meeting (sent as --exclude and --people) and redoes it.
 // A note is replaced only when every commit to it is this export's or fix's, and either its voices are not all named and the voice
-// library changed since (a meeting at most 14 days old), or `fix` asks. A session that appears or changes later redoes only a pending note (its flow failed). A note from
+// library changed since (a meeting at most 14 days old), or `fix` asks. A session that appears or changes later redoes only a pending note (its flow failed). A pending note whose flow never ran because a track was missing is redone once both tracks are listed (a meeting at most 14 days old). A note from
 // before that key existed counts as older, once: its replacement carries the key, so it is not tried again.
 //
 // A note's frontmatter names its `time`, `duration_min`, `app`, `people` (the named speakers, the owner left out),
@@ -172,6 +172,8 @@ interface Listed {
   created: string | null
   updated: string | null
   retranscribed: string | null
+  /** 1 when both audio tracks are in the media table. */
+  media: number
 }
 
 interface ColumnRow {
@@ -204,10 +206,10 @@ const COLUMN_SQL = `SELECT json_group_array(json_object('table', t, 'column', c)
 /** Every recorded meeting with its newest finished session when it has one. One with none is due only once it has both audio tracks and a duration (one still recording has no duration). */
 const LIST_SQL =
   "SELECT json_group_array(json_object('id', id, 'date', date, 'title', title, 'calendarTitle', calendarTitle, 'app', app, " +
-  "'duration', duration, 'session', session, 'created', created, 'updated', updated, 'retranscribed', retranscribed)) FROM " +
+  "'duration', duration, 'session', session, 'created', created, 'updated', updated, 'retranscribed', retranscribed, 'media', media)) FROM " +
   "(SELECT lower(hex(m.id)) AS id, m.date AS date, m.title AS title, m.matchedCalendarTitle AS calendarTitle, m.appName AS app, " +
   "m.duration AS duration, NULLIF(hex(s.id), '') AS session, s.dateCreated AS created, s.dateUpdated AS updated, " +
-  "s.dateRetranscribed AS retranscribed FROM recordedmeeting m LEFT JOIN session s ON s.recordedMeetingID = m.id AND " +
+  `s.dateRetranscribed AS retranscribed, ${hasMedia("m")} AS media FROM recordedmeeting m LEFT JOIN session s ON s.recordedMeetingID = m.id AND ` +
   `${finished("s")} AND s.dateCreated = (SELECT MAX(f.dateCreated) FROM session f WHERE f.recordedMeetingID = m.id AND ${finished("f")}) ` +
   `WHERE m.dateDeleted IS NULL AND (s.id IS NOT NULL OR (m.duration IS NOT NULL AND ${hasMedia("m")})));`
 const sessionSql = (ids: string) =>
@@ -963,7 +965,11 @@ function runFlow(m: Meeting, voices: string): Flow {
       const got = fetchMedia(remote, dir)
       // A refused file is final and the note goes out as MacWhisper has it; any other failure waits, and the 24 h stale check bounds it.
       if (got === "unreachable") return { kind: "waiting" }
-      if (got === "missing") return { kind: "failed" }
+      if (got === "missing") {
+        // Meta marks the flow as tried: a pending note without it is rerun when its second track appears.
+        if (!readMeta(dir)) writeFileSync(join(dir, "meta.json"), JSON.stringify({ exportedAt: new Date().toISOString(), session: m.session, voices, joined: [] } satisfies Meta))
+        return { kind: "failed" }
+      }
     }
     const prev = readMeta(dir)
     const joined = prev?.people ? { people: prev.people, note: "joined: set by fix (" + prev.people.join(", ") + ")" } : joinedFor(m, voiceLibrary().names, prev?.joined ?? [])
@@ -1070,9 +1076,11 @@ function main(only?: string, correct = false): void {
     const newer = (m.session ?? NO_SESSION) !== note.session && (note.session === null || !flowWrote)
     if (!newer) {
       const meta = readMeta(stateDir(m.id))
+      // A pending note the flow never ran for (no meta: a second track was missing) is redone once both tracks are there, within the audio keep window.
+      const tracksArrived = note.speakers === "pending" && !meta && m.media === 1 && (only || now - utcMs(m.date) <= KEEP_MS)
       // A library change reruns a meeting dated at most 14 days ago, the length of the audio keep window; `name` names that meeting itself.
       const library = note.speakers === "named" || !meta || !(only || now - utcMs(m.date) <= KEEP_MS) ? null : voicesNow()
-      if (library === null || library === meta?.voices) return false
+      if (!tracksArrived && (library === null || library === meta?.voices)) return false
     }
     if (onlyExports(vault, note.path)) return true
     console.log(`kept ${note.path}: edited by hand`)

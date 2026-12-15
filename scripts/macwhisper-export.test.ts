@@ -653,6 +653,22 @@ describe("macwhisper-export", () => {
     expect(w.commits()).toBe(2)
   })
 
+  test("a pending note whose second track appears later runs the speaker flow and is rewritten with speakers", () => {
+    const w = world([{ n: "4", date: ago(60 * MINUTE), noApp: true }])
+    expect(w.run().rc).toBe(0)
+    expect(w.note()).toContain("speakers: pending\n")
+    expect(existsSync(join(w.root, "flow.log"))).toBe(false)
+    expect(w.run().out).toContain("nothing new")
+    const db = new Database(w.db)
+    db.run("INSERT INTO mediafile VALUES (x'02', 'meetingAppAudio', ?, unhex(?))", ["app-4.m4a", "4".repeat(32)])
+    db.close()
+    expect(w.run().rc).toBe(0)
+    expect(w.note()).toContain("speakers: named\nsession: " + "4F".repeat(16) + "\n---")
+    expect(existsSync(join(w.root, "flow.log"))).toBe(true)
+    expect(w.commits()).toBe(3)
+    expect(w.run().out).toContain("nothing new")
+  })
+
   test("a sessionless note leaves out the flow's owner: MEETING_OWNER_NAME, or agw's Me", () => {
     const w = world([{ n: "7", date: ago(60 * MINUTE), noSession: true }])
     expect(w.run({ MEETING_OWNER_NAME: "Ada" }).rc).toBe(0)
