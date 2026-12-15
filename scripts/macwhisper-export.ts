@@ -2,7 +2,7 @@
 // macwhisper-export — MacWhisper's recorded meetings on the MacBook into the vault's Records/Meetings (every 10 minutes, under jobrun).
 //
 // Read-only queries on the MacBook's live database over `ssh iumac`; nothing is copied. A run with nothing due is one ssh
-// call (plus one voice-library check while a note with unnamed voices still has its audio). A due meeting (no edit to its session in the last 10 minutes, so a title edit or a late update lands in its note)
+// call (plus one voice-library check while a note with unnamed voices still has its audio). A due meeting (its recording has ended and no edit to its session is younger than 10 minutes, so a title edit or a late update lands in its note; a meeting with no finished session is due too)
 // gets a second call for its transcript. One note per due meeting, the folder note rebuilt, ONE commit through
 // `agw vault write` (the vault port allows 3 records commits a day). A MacBook that does not answer is "skipped", exit 0.
 //
@@ -18,10 +18,10 @@
 // fetched from the MacBook (`macbook-file get`) into a private state folder and sent through `agw audio meeting`, which returns
 // named, interleaved turns (enrolled voices by name, the rest "Speaker <n>"). The mic file is deleted right after the flow; the
 // app track and the flow's JSON stay 14 days after the export, named or not. A flow that fails leaves the note
-// as MacWhisper has it (`speakers: pending`). `name <meeting-id> <label> <name>` enrolls a voice and redoes the note;
+// as MacWhisper has it (`speakers: pending`). A meeting with no finished MacWhisper session has no such text: its note waits for a flow that works, and the next run retries. `name <meeting-id> <label> <name>` enrolls a voice and redoes the note;
 // `fix <meeting-id> --absent A,B --present C,D --label X=Name` stores who is in the meeting (sent as --exclude and --people) and redoes it.
 // A note is replaced only when every commit to it is this export's or fix's, and either its voices are not all named and the voice
-// library changed since (a meeting at most 14 days old), or MacWhisper holds a newer session for the meeting than the note's `session:` key, or `fix` asks. A note from
+// library changed since (a meeting at most 14 days old), or `fix` asks. A session that appears or changes later redoes only a pending note (its flow failed). A note from
 // before that key existed counts as older, once: its replacement carries the key, so it is not tried again.
 //
 // A note's frontmatter names its `time`, `duration_min`, `app`, `people` (the named speakers, the owner left out),
@@ -70,6 +70,8 @@ const STALE_MS = 24 * 3_600_000
 const SSH_OPTS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8"]
 const DB = '$HOME/Library/Application Support/MacWhisper/Database/main.sqlite'
 const SESSION_ID = /^[0-9A-F]{32}$/
+/** The `session:` key of a meeting MacWhisper holds no finished session for: its speaker flow is then its only text. */
+const NO_SESSION = "none"
 const MEETING_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 /** MacWhisper's media folder on the MacBook, written from its home as `macbook-file` takes it. */
 const MEDIA = "Library/Application Support/MacWhisper/Database/ExternalMedia"
@@ -134,7 +136,7 @@ export interface Meeting {
   lines: Line[]
   /** When the meeting was last edited, in ms: the newest of its session's dates. */
   touched: number
-  /** The newest session's id (hex): the note's `session:` key. */
+  /** The newest finished session's id (hex), or NO_SESSION: the note's `session:` key. */
   session: string
   /** The owner: the name the transcript's labels carry; null when none is clear. */
   owner: string | null
@@ -158,7 +160,7 @@ interface MediaRow {
   filename: string
 }
 
-/** One row of the meeting list: the meeting's newest finished session. */
+/** One row of the meeting list: the meeting's newest finished session, null when it has none. */
 interface Listed {
   id: string
   date: string
@@ -166,8 +168,8 @@ interface Listed {
   calendarTitle: string | null
   app: string
   duration: number | null
-  session: string
-  created: string
+  session: string | null
+  created: string | null
   updated: string | null
   retranscribed: string | null
 }
@@ -190,19 +192,24 @@ interface LineRow extends Line {
   orderIndex: number
 }
 
-/** Every finished session: one still recording or transcribing waits for a later run. */
-const FINISHED =
-  "m.dateDeleted IS NULL AND s.dateDeleted IS NULL AND s.isTransient = 0 AND s.isBeingRetranscribed = 0 " +
-  "AND s.isIncomingLiveStream = 0 AND s.transcriptionDidSucceed = 1"
+/** A session the export reads: one still recording or transcribing waits for a later run. */
+const finished = (alias: string) =>
+  `${alias}.dateDeleted IS NULL AND ${alias}.isTransient = 0 AND ${alias}.isBeingRetranscribed = 0 AND ${alias}.isIncomingLiveStream = 0 AND ${alias}.transcriptionDidSucceed = 1`
+/** Both audio tracks of a meeting are in MacWhisper's media table. */
+const hasMedia = (alias: string) =>
+  `EXISTS (SELECT 1 FROM mediafile f WHERE f.recordedMeetingID = ${alias}.id AND f.type = 'meetingMicAudio') AND EXISTS (SELECT 1 FROM mediafile f WHERE f.recordedMeetingID = ${alias}.id AND f.type = 'meetingAppAudio')`
 const COLUMN_SQL = `SELECT json_group_array(json_object('table', t, 'column', c)) FROM (${Object.keys(COLUMNS)
   .map((t) => `SELECT '${t}' AS t, name AS c FROM pragma_table_info('${t}')`)
   .join(" UNION ALL ")});`
+/** Every recorded meeting with its newest finished session when it has one. One with none is due only once it has both audio tracks and a duration (one still recording has no duration). */
 const LIST_SQL =
   "SELECT json_group_array(json_object('id', id, 'date', date, 'title', title, 'calendarTitle', calendarTitle, 'app', app, " +
   "'duration', duration, 'session', session, 'created', created, 'updated', updated, 'retranscribed', retranscribed)) FROM " +
   "(SELECT lower(hex(m.id)) AS id, m.date AS date, m.title AS title, m.matchedCalendarTitle AS calendarTitle, m.appName AS app, " +
-  "m.duration AS duration, hex(s.id) AS session, s.dateCreated AS created, s.dateUpdated AS updated, " +
-  `s.dateRetranscribed AS retranscribed FROM recordedmeeting m JOIN session s ON s.recordedMeetingID = m.id WHERE ${FINISHED});`
+  "m.duration AS duration, NULLIF(hex(s.id), '') AS session, s.dateCreated AS created, s.dateUpdated AS updated, " +
+  "s.dateRetranscribed AS retranscribed FROM recordedmeeting m LEFT JOIN session s ON s.recordedMeetingID = m.id AND " +
+  `${finished("s")} AND s.dateCreated = (SELECT MAX(f.dateCreated) FROM session f WHERE f.recordedMeetingID = m.id AND ${finished("f")}) ` +
+  `WHERE m.dateDeleted IS NULL AND (s.id IS NOT NULL OR (m.duration IS NOT NULL AND ${hasMedia("m")})));`
 const sessionSql = (ids: string) =>
   "SELECT json_group_array(json_object('session', hex(id), 'userTitle', userChosenTitle, 'aiTitle', aiTitle, " +
   `'summary', aiSummary, 'fullText', fullText)) FROM session WHERE hex(id) IN (${ids});`
@@ -223,9 +230,11 @@ const utcMs = (date: string): number => {
 }
 const pad = (n: number) => String(n).padStart(2, "0")
 
-/** When a meeting was last edited, in ms: the newest of its session's three dates. */
-function touchedMs(m: Pick<Listed, "created" | "updated" | "retranscribed">): number {
-  return Math.max(...[m.created, m.updated, m.retranscribed].filter((d): d is string => !!d).map(utcMs))
+/** When a meeting was last edited, in ms: the newest of its session's three dates; with no session, when its recording ended. */
+function touchedMs(m: Pick<Listed, "date" | "duration" | "created" | "updated" | "retranscribed">): number {
+  const dates = [m.created, m.updated, m.retranscribed].filter((d): d is string => !!d)
+  if (!dates.length) return utcMs(m.date) + Math.max(0, m.duration ?? 0) * 1000
+  return Math.max(...dates.map(utcMs))
 }
 
 /** The meeting's start in this host's time zone. */
@@ -369,11 +378,13 @@ function recordOf(value: unknown): ModelRecord | null {
   return record.summary || record.decisions.length || record.actions.length ? record : null
 }
 
+/** agw's microphone speaker when no MacWhisper label names one: agw's `audio meeting --owner` default (its help: MEETING_OWNER_NAME, else "Me"). A sessionless note's flow runs on it. */
+const flowOwner = (): string => process.env.MEETING_OWNER_NAME?.trim() || "Me"
 export function renderNote(m: Meeting): string {
   const when = local(m.date)
   const minutes = minutesOf(m.durationS)
   const facts = [`${when.day} ${when.time}`, m.app, ...(minutes ? [`${minutes} min`] : [])]
-  const who = attendees(m.lines.flatMap((l) => (l.speaker ? [l.speaker] : [])), m.owner)
+  const who = attendees(m.lines.flatMap((l) => (l.speaker ? [l.speaker] : [])), m.owner ?? (m.session === NO_SESSION ? flowOwner() : null))
   return [
     "---",
     `title: ${JSON.stringify(m.title)}`,
@@ -556,7 +567,7 @@ function listMeetings(): Listed[] {
   for (const r of rows) {
     const id = uuid(r.id)
     const kept = newest.get(id)
-    if (!kept || r.created > kept.created) newest.set(id, { ...r, id })
+    if (!kept || (r.created ?? "") > (kept.created ?? "")) newest.set(id, { ...r, id })
   }
   return [...newest.values()]
 }
@@ -570,13 +581,13 @@ function ownerOf(labels: (string | null)[]): string | null {
   return top[0]
 }
 
-/** The due meetings with their transcripts; a meeting with neither text nor lines is left out. */
+/** The due meetings with their transcripts. A meeting with a session but neither text nor lines is left out; one without a session keeps its place for the speaker flow. */
 function transcripts(due: Listed[]): Meeting[] {
   for (const m of due) {
-    if (!SESSION_ID.test(m.session)) throw new Error(`unreadable session id: ${m.session}`)
+    if (m.session !== null && !SESSION_ID.test(m.session)) throw new Error(`unreadable session id: ${m.session}`)
     if (!MEETING_ID.test(m.id)) throw new Error(`unreadable meeting id: ${m.id}`)
   }
-  const ids = due.map((m) => `'${m.session}'`).join(",")
+  const ids = due.flatMap((m) => (m.session ? [`'${m.session}'`] : [])).join(",")
   const meetingIds = due.map((m) => `'${m.id.replaceAll("-", "")}'`).join(",")
   const { answers, rc, err } = ask([sessionSql(ids), lineSql(ids), mediaSql(meetingIds)])
   const [sessions, lines, mediaRows] = answers as [SessionRow[] | undefined, LineRow[] | undefined, MediaRow[] | undefined]
@@ -591,23 +602,25 @@ function transcripts(due: Listed[]): Meeting[] {
   }
   const bySession = new Map(sessions.map((s) => [s.session, s] as const))
   return due.flatMap((m) => {
-    const s = bySession.get(m.session)
-    if (!s) return []
-    const mine = lines
-      .filter((l) => l.session === m.session)
-      .sort((a, b) => a.orderIndex - b.orderIndex || a.startMs - b.startMs)
-    const title = [s.userTitle, m.title, m.calendarTitle, s.aiTitle].map((t) => String(t ?? "").trim()).find(Boolean)
+    const s = m.session === null ? undefined : bySession.get(m.session)
+    if (m.session !== null && !s) return []
+    const mine = m.session === null
+      ? []
+      : lines
+          .filter((l) => l.session === m.session)
+          .sort((a, b) => a.orderIndex - b.orderIndex || a.startMs - b.startMs)
+    const title = [s?.userTitle, m.title, m.calendarTitle, s?.aiTitle].map((t) => String(t ?? "").trim()).find(Boolean)
     const meeting: Meeting = {
       id: m.id,
       date: m.date,
       title: title ?? `${m.app} meeting`,
       app: m.app,
       durationS: typeof m.duration === "number" ? m.duration : null,
-      summary: String(s.summary ?? "").trim() || null,
-      fullText: String(s.fullText ?? "").trim(),
+      summary: String(s?.summary ?? "").trim() || null,
+      fullText: String(s?.fullText ?? "").trim(),
       lines: mine.map(({ speaker, startMs, text }) => ({ speaker, startMs, text })),
       touched: touchedMs(m),
-      session: m.session,
+      session: m.session ?? NO_SESSION,
       owner: ownerOf(mine.map((l) => l.speaker)),
       micFile: media.get(m.id.replaceAll("-", ""))?.mic ?? null,
       appFile: media.get(m.id.replaceAll("-", ""))?.app ?? null,
@@ -616,7 +629,7 @@ function transcripts(due: Listed[]): Meeting[] {
       unnamed: [],
       record: null,
     }
-    return meeting.fullText || meeting.lines.length ? [meeting] : []
+    return m.session === null || meeting.fullText || meeting.lines.length ? [meeting] : []
   })
 }
 
@@ -650,7 +663,7 @@ function noteIndex(vault: string): Map<string, NoteInfo> {
     index.set(id, {
       path,
       speakers: /^speakers: (\w+)$/m.exec(front)?.[1] ?? null,
-      session: /^session: ([0-9A-F]{32})$/m.exec(front)?.[1] ?? null,
+      session: /^session: (\w+)$/m.exec(front)?.[1] ?? null,
       start: /^start: (\S+)$/m.exec(front)?.[1] ?? null,
     })
   }
@@ -1051,7 +1064,10 @@ function main(only?: string, correct = false): void {
     if (!done.has(m.id) || !note) return false
     if (correct) return onlyExports(vault, note.path)
     if (!settled(m)) return false
-    const newer = m.session !== note.session
+    // A note the speaker flow wrote keeps its text when a MacWhisper session appears or changes; a note from before the
+    // `session:` key is replaced once, as before.
+    const flowWrote = note.speakers === "named" || note.speakers === "partial"
+    const newer = (m.session ?? NO_SESSION) !== note.session && (note.session === null || !flowWrote)
     if (!newer) {
       const meta = readMeta(stateDir(m.id))
       // A library change reruns a meeting dated at most 14 days ago, the length of the audio keep window; `name` names that meeting itself.
@@ -1106,6 +1122,8 @@ function main(only?: string, correct = false): void {
         m.speakers = flow.unnamed.length ? "partial" : "named"
       }
     }
+    // Without a session the speaker flow is the note's only text: no flow, no note; the next run retries.
+    if (m.session === NO_SESSION && m.speakers === "pending") continue
     // A replacement that got no better flow keeps the note it has.
     if (replace && m.speakers === "pending" && m.session === index.get(m.id)?.session) continue
     const existing = replace ? index.get(m.id)?.path : undefined
@@ -1146,6 +1164,8 @@ function main(only?: string, correct = false): void {
   logTiming(added)
   // A due meeting with no transcript is waiting too: it reaches the stale check instead of staying silent.
   const waiting = due.filter((m) => !wrote.includes(m.id))
+  const unflowed = waiting.filter((m) => m.session === null).length
+  if (unflowed) console.log(`${unflowed} sessionless ${unflowed === 1 ? "meeting waits" : "meetings wait"} for a finished speaker flow; the next run retries`)
   const replaced = again.filter((m) => wrote.includes(m.id)).length
   if (wrote.length) {
     console.log(

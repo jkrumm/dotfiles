@@ -32,6 +32,12 @@ interface Spec {
   silent?: boolean
   /** The speakers of the two transcript lines, in order. */
   labels?: [Label, Label]
+  /** No finished MacWhisper session: no session row, no transcript lines. */
+  noSession?: boolean
+  /** Still recording: no duration. */
+  recording?: boolean
+  /** No app-audio media row. */
+  noApp?: boolean
 }
 
 /** Old meetings: one run writes both finished ones. */
@@ -55,23 +61,26 @@ function fixtureDb(path: string, specs: Spec[], drop?: [string, string]): void {
   for (const [name, id] of Object.entries(SPEAKERS)) db.run("INSERT INTO speaker VALUES (unhex(?), ?)", [id, name])
   for (const s of specs) {
     const session = `${s.n}f`.repeat(16)
-    db.run("INSERT INTO recordedmeeting VALUES (unhex(?), ?, NULL, NULL, 'Teams', 125, NULL)", [s.n.repeat(32), s.date])
-    db.run("INSERT INTO session VALUES (unhex(?), unhex(?), ?, ?, ?, NULL, ?, ?, ?, NULL, 0, 0, 0, ?)", [
-      session,
-      s.n.repeat(32),
-      s.created ?? s.date,
-      s.updated ?? null,
-      s.retranscribed ?? null,
-      s.aiTitle ?? null,
-      s.summary ?? null,
-      s.silent ? "" : "full",
-      s.done ?? 1,
-    ])
-    db.run("INSERT INTO mediafile VALUES (x'01', 'meetingMicAudio', ?, unhex(?)), (x'02', 'meetingAppAudio', ?, unhex(?))", [`mic-${s.n}.m4a`, s.n.repeat(32), `app-${s.n}.m4a`, s.n.repeat(32)])
-    if (!s.silent) {
-      const [first, second]: [Label, Label] = s.labels ?? ["Ada", "Ada"]
-      db.run("INSERT INTO transcriptline VALUES (unhex(?), unhex(?), 0, 1, 'Hallo [[x]]'), (unhex(?), unhex(?), 4000, 2, 'zusammen.')", [session, SPEAKERS[first], session, SPEAKERS[second]])
+    db.run("INSERT INTO recordedmeeting VALUES (unhex(?), ?, NULL, NULL, 'Teams', ?, NULL)", [s.n.repeat(32), s.date, s.recording ? null : 125])
+    if (!s.noSession) {
+      db.run("INSERT INTO session VALUES (unhex(?), unhex(?), ?, ?, ?, NULL, ?, ?, ?, NULL, 0, 0, 0, ?)", [
+        session,
+        s.n.repeat(32),
+        s.created ?? s.date,
+        s.updated ?? null,
+        s.retranscribed ?? null,
+        s.aiTitle ?? null,
+        s.summary ?? null,
+        s.silent ? "" : "full",
+        s.done ?? 1,
+      ])
+      if (!s.silent) {
+        const [first, second]: [Label, Label] = s.labels ?? ["Ada", "Ada"]
+        db.run("INSERT INTO transcriptline VALUES (unhex(?), unhex(?), 0, 1, 'Hallo [[x]]'), (unhex(?), unhex(?), 4000, 2, 'zusammen.')", [session, SPEAKERS[first], session, SPEAKERS[second]])
+      }
     }
+    db.run("INSERT INTO mediafile VALUES (x'01', 'meetingMicAudio', ?, unhex(?))", [`mic-${s.n}.m4a`, s.n.repeat(32)])
+    if (!s.noApp) db.run("INSERT INTO mediafile VALUES (x'02', 'meetingAppAudio', ?, unhex(?))", [`app-${s.n}.m4a`, s.n.repeat(32)])
   }
   if (drop) db.run(`ALTER TABLE ${drop[0]} DROP COLUMN ${drop[1]}`)
   db.close()
@@ -88,6 +97,7 @@ const LIBRARY_1 = JSON.stringify({ status: "done", output: { people: [{ name: "C
 const LIBRARY_2 = JSON.stringify({ status: "done", output: { people: [{ name: "Cleo", clips: 1, matches: 0, lastMatch: null }, { name: "Bea", clips: 1, matches: 0, lastMatch: null }] } })
 const MEETING_4 = "44444444-4444-4444-4444-444444444444"
 const MEETING_5 = "55555555-5555-5555-5555-555555555555"
+const MEETING_7 = "77777777-7777-7777-7777-777777777777"
 const RECORD = {
   summary: "Daily sync on the export.",
   decisions: ["Ship the record [[x]] first."],
@@ -185,7 +195,7 @@ describe("macwhisper-export", () => {
     const w = world()
     expect(w.run().rc).toBe(0)
     const notes = readdirSync(join(w.vault, "Records/Meetings/2026")).sort()
-    expect(notes).toEqual(["2026-11-30 1045 Meeting – Daily A B.md", "2026-12-02 1451 Teams meeting.md"])
+    expect(notes).toEqual(["2026-11-30 1045 Meeting – Daily A B.md", "2026-12-02 1451 Teams meeting.md", "2026-12-04 1100 Teams meeting.md"])
     const note = readFileSync(join(w.vault, "Records/Meetings/2026", notes[0] as string), "utf8")
     expect(note).toContain(
       'title: "Meeting – Daily: A/B"\ndate: 2026-11-30\nstart: 2026-11-30T09:45:12Z\ndurationMin: 2\nunnamed: []\ntime: "10:45"\nduration_min: 2\napp: "Teams"\npeople: ["Bea"]\nunknown_speakers: 0\ntags: [meeting]\nsource: macwhisper:11111111-1111-1111-1111-111111111111\n',
@@ -201,7 +211,7 @@ describe("macwhisper-export", () => {
     expect(readFileSync(join(w.vault, "Records/Meetings/Meetings.md"), "utf8")).toContain("- [[2026-12-02 1451 Teams meeting|Teams meeting]] — 2026-12-02")
     expect(w.commits()).toBe(2)
     const before = w.sshCalls()
-    expect(w.run().out).toContain("nothing new: 2 meetings, all exported")
+    expect(w.run().out).toContain("nothing new: 3 meetings, all exported")
     expect(w.sshCalls() - before).toBe(1)
     expect(w.commits()).toBe(2)
   })
@@ -274,8 +284,8 @@ describe("macwhisper-export", () => {
     const w = world()
     const r = w.run({ MACWHISPER_AGW: w.stub("agw-capped-old", "echo VAULT_CAP_REACHED >&2; exit 1") })
     expect(r.rc).toBe(1)
-    expect(r.out).toContain("deferred: vault cap reached, 2 meetings wait")
-    expect(r.out).toContain("2 finished meetings older than 24 hours still not exported")
+    expect(r.out).toContain("deferred: vault cap reached, 3 meetings wait")
+    expect(r.out).toContain("3 finished meetings older than 24 hours still not exported")
     expect(w.commits()).toBe(1)
   })
 
@@ -558,7 +568,7 @@ describe("macwhisper-export", () => {
     expect(new Set(callers)).toEqual(new Set(["macwhisper-export"]))
   })
 
-  test("a newer MacWhisper session replaces an untouched note", () => {
+  test("a newer MacWhisper session does not redo a note the speaker flow wrote", () => {
     const w = world(RECENT)
     w.run()
     expect(w.note()).toContain(`session: ${"4F".repeat(16)}`)
@@ -566,9 +576,87 @@ describe("macwhisper-export", () => {
     db.run("UPDATE session SET id = unhex(?)", ["AB".repeat(16)])
     db.run("UPDATE transcriptline SET sessionId = unhex(?)", ["AB".repeat(16)])
     db.close()
+    expect(w.run().out).toContain("nothing new")
+    expect(w.note()).toContain(`session: ${"4F".repeat(16)}`)
+    expect(w.commits()).toBe(2)
+  })
+
+  test("a newer MacWhisper session replaces a note whose speaker flow failed", () => {
+    const w = world(RECENT)
+    w.put("fail", "")
+    w.run()
+    expect(w.note()).toContain("speakers: pending\n")
+    const db = new Database(w.db)
+    db.run("UPDATE session SET id = unhex(?)", ["AB".repeat(16)])
+    db.run("UPDATE transcriptline SET sessionId = unhex(?)", ["AB".repeat(16)])
+    db.close()
     expect(w.run().out).toContain("replaced 1 notes")
     expect(w.note()).toContain(`session: ${"AB".repeat(16)}`)
+    expect(w.note()).toContain("speakers: pending\n")
     expect(w.commits()).toBe(3)
+  })
+
+  test("a meeting with no MacWhisper session is exported by the speaker flow: session none, its flow key says none", () => {
+    const w = world([{ n: "7", date: ago(60 * MINUTE), noSession: true }])
+    expect(w.run().rc).toBe(0)
+    expect(w.note()).toContain("speakers: named\nsession: none\n---")
+    expect(w.note()).toContain("# Teams meeting")
+    expect(w.note()).toContain("**Ada** [00:00] Hallo [ [x]] zusammen.")
+    expect(readFileSync(join(w.root, "flow.log"), "utf8")).toContain(`--idempotency-key mw-${MEETING_7}-none-`)
+    expect(w.commits()).toBe(2)
+  })
+
+  test("a meeting with no session that is still recording, or has no app track, waits: no note, no flow", () => {
+    const w = world([
+      { n: "7", date: ago(60 * MINUTE), noSession: true, recording: true },
+      { n: "8", date: ago(60 * MINUTE), noSession: true, noApp: true },
+    ])
+    const r = w.run()
+    expect(r.rc).toBe(0)
+    expect(r.out).toContain("nothing new: 0 meetings")
+    expect(w.commits()).toBe(1)
+    expect(existsSync(join(w.root, "flow.log"))).toBe(false)
+  })
+
+  test("a MacWhisper session that appears after the note does not run the flow again", () => {
+    const w = world([{ n: "7", date: ago(60 * MINUTE), noSession: true }])
+    w.run()
+    const flows = () => readFileSync(join(w.root, "flow.log"), "utf8").trim().split("\n").length
+    const before = flows()
+    const db = new Database(w.db)
+    db.run("INSERT INTO session VALUES (unhex(?), unhex(?), ?, NULL, NULL, NULL, NULL, NULL, 'full', NULL, 0, 0, 0, 1)", ["AB".repeat(16), "7".repeat(32), ago(30 * MINUTE)])
+    db.close()
+    expect(w.run().out).toContain("nothing new")
+    expect(flows()).toBe(before)
+    expect(w.note()).toContain("session: none\n---")
+    expect(w.commits()).toBe(2)
+  })
+
+  test("a sessionless meeting whose flow fails writes no note; the next run with a working flow writes it", () => {
+    const w = world([{ n: "7", date: ago(60 * MINUTE), noSession: true }])
+    w.put("fail", "")
+    const r = w.run()
+    expect(r.rc).toBe(0)
+    expect(r.out).toContain("speaker flow failed")
+    expect(r.out).toContain("1 sessionless meeting waits for a finished speaker flow")
+    expect(w.commits()).toBe(1)
+    rmSync(join(w.root, "fail"))
+    expect(w.run().rc).toBe(0)
+    expect(w.note()).toContain("speakers: named\nsession: none\n---")
+    expect(w.commits()).toBe(2)
+  })
+
+  test("a session with only its mic track is still exported, its note pending, as before", () => {
+    const w = world([{ n: "4", date: ago(60 * MINUTE), noApp: true }])
+    expect(w.run().rc).toBe(0)
+    expect(w.note()).toContain("speakers: pending\nsession: " + "4F".repeat(16) + "\n---")
+    expect(w.commits()).toBe(2)
+  })
+
+  test("a sessionless note leaves out the flow's owner: MEETING_OWNER_NAME, or agw's Me", () => {
+    const w = world([{ n: "7", date: ago(60 * MINUTE), noSession: true }])
+    expect(w.run({ MEETING_OWNER_NAME: "Ada" }).rc).toBe(0)
+    expect(w.note()).toContain('people: ["Bea"]\nunknown_speakers: 0\n')
   })
 
   test("a deleted note is not written again even with a newer session", () => {
@@ -722,7 +810,7 @@ describe("macwhisper-export", () => {
     expect(note).toContain("speakers: partial\n")
     const index = readFileSync(join(w.vault, "Records/Meetings/Meetings.md"), "utf8")
     expect(index).toContain("— 2026-11-30 — Bea\n")
-    expect(index).not.toContain("Ada")
+    expect(index).toContain("2026-12-04 1100 Teams meeting|Teams meeting]] — 2026-12-04 — Ada, Bea")
   })
 
   test("a meeting with no named speaker has an empty people list and a zero count", () => {
@@ -930,6 +1018,7 @@ describe("macwhisper-export", () => {
       "INSERT INTO session SELECT unhex(?), unhex(?), dateCreated, dateUpdated, dateRetranscribed, userChosenTitle, aiTitle, aiSummary, fullText, dateDeleted, isTransient, isBeingRetranscribed, isIncomingLiveStream, transcriptionDidSucceed FROM session",
       ["5F".repeat(16), "5".repeat(32)],
     )
+    db.run("INSERT INTO mediafile SELECT id, type, filename, unhex(?) FROM mediafile", ["5".repeat(32)])
     db.close()
     const before = w.commits()
     const r = w.run()
