@@ -441,6 +441,8 @@ describe("macwhisper-export", () => {
     const gone = w.run({ MACWHISPER_FILES: w.stub("files-gone", "echo 'reason: notfound' >&2; exit 1") })
     expect(gone.rc).toBe(0)
     expect(w.note()).toContain("speakers: pending\n")
+    // The refusal is final: meta marks the flow as tried, so a later run does not fetch again.
+    expect(existsSync(join(w.folder(MEETING_4), "meta.json"))).toBe(true)
     for (const code of [69, 1]) {
       const w2 = world(RECENT)
       expect(w2.run({ MACWHISPER_FILES: w2.stub("files-down", `exit ${code}`) }).out).toContain("waiting: 1 meetings")
