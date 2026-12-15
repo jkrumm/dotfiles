@@ -230,12 +230,3 @@ Full setup, the verbs the dispatcher `scripts/iumac-gate.sh` serves, the identit
 
 Owning doc for the rest of the remote-dev model: `docs/remote-dev.md`. Map:
 `docs/architecture.md`.
-
-## MacBook-only subsystems (moved from the root AGENTS.md)
-
-opbackup + secrets auto-reseed (hourly guard, `make opbackup-{setup,check,teardown}`),
-the battery charge limiter (`make batt-{setup,limit,status}`), the database
-tunnel (`make db-tunnel-setup`), the Keychain half of the HomeLab SMB keepalive (`make
-smb-keepalive-setup`, which also runs on the mini) and the reverse `ssh iumac` reach on :2222 all
-run only on the MacBook and cost every mini agent context for no benefit — full
-command tables and gotchas: `docs/macbook.md`.
