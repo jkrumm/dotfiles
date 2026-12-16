@@ -471,8 +471,6 @@ function operatorSequencing(ch: string, doubled: boolean): Sequencing {
   return "seq";
 }
 const BLANK_CHARS = new Set([" ", "\t", "\r"]);
-/** The `]]` that closes a `[[ `: a word of its own, unlike the one ending `[[:space:]]`. */
-const TEST_CLOSE = /\s\]\](?=[\s;&|()<>]|$)/g;
 /** A `#` after one of these starts a word, and so a comment (`${#x}` and `a#b` start none). */
 const COMMENT_PRECEDERS = new Set([...BLANK_CHARS, ...OPERATOR_CHARS, "(", ")", "<", ">"]);
 
@@ -496,14 +494,13 @@ class CommandSplitter {
   readonly redirects: Redirect[] = [];
   /** Where the `(( … ))` around the cursor closes: before it, `<<`, `<`, `>` and `#` are arithmetic. */
   private arithmeticEnd = 0;
-  /** Where the `[[ … ]]` around the cursor closes: before it, `#` is pattern text. */
-  private testEnd = 0;
+  /** Between a `[[` and its `]]` on one line, where a `#` can be regex text. */
+  private inTest = false;
   /** Open `${ … }` expansions, where a `#` is an operator and no comment. */
   private parameterDepth = 0;
 
   private readonly handlers = [
     this.escape,
-    this.testExpression,
     this.comment,
     this.ansiCQuote,
     this.singleQuote,
@@ -541,10 +538,21 @@ class CommandSplitter {
 
   private endToken(): void {
     if (!this.hasToken) return;
+    this.trackTest();
     if (this.redirecting === null) this.current.push(this.token);
     else this.redirects.push({ operator: this.redirecting, target: this.token });
     this.redirecting = null;
     this.dropToken();
+  }
+
+  /**
+   * `[[` in command position opens a test and `]]` closes it, both typed bare: a quoted one, or a glob like
+   * `[[:space:]]`, is another word. A newline closes it too, so an unclosed one reaches no further than its line.
+   */
+  private trackTest(): void {
+    const bare = (word: string) => this.token === word && this.input.startsWith(word, this.i - word.length);
+    if (bare("]]")) this.inTest = false;
+    else if (bare("[[") && this.current.every((word) => KEYWORDS.has(word))) this.inTest = true;
   }
 
   private dropToken(): void {
@@ -603,21 +611,12 @@ class CommandSplitter {
     return true;
   }
 
-  /** Only notes where a `[[` closes; it claims no character. */
-  private testExpression(): boolean {
-    // A test is `[[` and a blank (`[[:space:]]` is a glob), closed on its own line: an unclosed one reaches no further.
-    if (this.hasToken || !this.input.startsWith("[[", this.i) || !BLANK_CHARS.has(this.input[this.i + 2])) return false;
-    const line = this.input.slice(this.i + 2, quoteEnd(this.input, this.i + 2, "\n"));
-    TEST_CLOSE.lastIndex = 0;
-    const close = TEST_CLOSE.exec(line);
-    if (close) this.testEnd = this.i + 2 + close.index;
-    return false;
-  }
-
   /** `#` at the start of a word: the rest of the line is no shell text, so its quotes open nothing. */
   private comment(): boolean {
-    if (this.ch !== "#" || this.hasToken || this.parameterDepth > 0 || this.i < Math.max(this.arithmeticEnd, this.testEnd)) return false;
+    if (this.ch !== "#" || this.hasToken || this.parameterDepth > 0 || this.i < this.arithmeticEnd) return false;
     if (this.i > 0 && !COMMENT_PRECEDERS.has(this.input[this.i - 1])) return false;
+    // In a test, `(#|$)` and `(//|#)` are regex text; a `#` after a blank is still a comment.
+    if (this.inTest && "(|".includes(this.input[this.i - 1])) return false;
     // zsh glob flags, `*(#qN)` and `(#i)x`: a letter right after `(#` is no comment.
     if (this.input[this.i - 1] === "(" && /[a-zA-Z]/.test(this.input[this.i + 1] ?? "")) return false;
     this.i = quoteEnd(this.input, this.i, "\n"); // the newline stays, it ends the command
@@ -748,6 +747,7 @@ class CommandSplitter {
     }
     const doubled = DOUBLED_OPERATORS.has(ch) && this.input[this.i + 1] === ch;
     this.endCommand(operatorSequencing(ch, doubled));
+    if (ch === "\n") this.inTest = false;
     if (doubled) this.i++;
     this.i++;
     return true;
