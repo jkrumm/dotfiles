@@ -79,17 +79,6 @@ const MANAGER_VALUE_FLAGS = new Set(["--cwd", "--dir", "-C", "--prefix", "--filt
 /** Compiler calls that check nothing, or never end and would hold the slot. */
 const TSC_NO_CHECK = new Set(["--watch", "-w", "--version", "-v", "--help", "-h", "--init", "--showConfig", "--all"]);
 const SOURCE_FILE = /\.([cm]?[jt]sx?|vue|svelte|astro)$/;
-/** A redirection word: `>`, `2>`, `>out.log`; a bare operator has its target in the next word. */
-const REDIRECT = /^\d*[<>]/;
-
-/**
- * `splitIntoCommands`, with the `&` of a redirection dropped first (`2>&1` → `2>1`, `&>log` → `>log`): the shared
- * tokenizer cuts a command there, hiding the words after it. For classifying only; the command that runs is untouched.
- */
-function commandsOf(text: string): string[][] {
-  return splitIntoCommands(text.replace(/(?<!&)&>|([<>])&(?!&)/g, (_, direction?: string) => direction ?? ">"));
-}
-
 function basename(token: string): string {
   return token.split("/").pop() ?? token;
 }
@@ -122,10 +111,8 @@ function namesSourceFile(words: string[]): boolean {
   for (let i = 0; i < words.length; i++) {
     const word = words[i];
     if (word === "#") break;
-    if (REDIRECT.test(word)) {
-      if (/[<>]$/.test(word)) i++;
-    } else if (word === "--outFile") i++;
-    else if (!word.startsWith("-") && SOURCE_FILE.test(word.replace(/[<>].*$/, ""))) return true;
+    if (word === "--outFile") i++;
+    else if (!word.startsWith("-") && SOURCE_FILE.test(word)) return true;
   }
   return false;
 }
@@ -257,10 +244,7 @@ function namedFiles(args: string[]): number | null {
   for (let i = 0; i < args.length; i++) {
     const word = args[i];
     if (word === "#") break;
-    // A redirection; a bare operator (`>`, `2>`) has its target in the next word.
-    if (REDIRECT.test(word)) {
-      if (/[<>]$/.test(word)) i++;
-    } else if (word.startsWith("-")) {
+    if (word.startsWith("-")) {
       if (word.startsWith("--watch")) return null;
       if (TEST_VALUE_FLAGS.has(word)) i++;
       else if (!TEST_BOOLEAN_FLAGS.has(word) && !/^--[^=]+=/.test(word)) return null;
@@ -273,7 +257,7 @@ function namedFiles(args: string[]): number | null {
 /** Does every test run in `body` name its test files, a few in all? Then it takes the quick lane, not the line. */
 export function isQuick(body: string): boolean {
   let total = 0;
-  for (const simple of commandsOf(body)) {
+  for (const simple of splitIntoCommands(body)) {
     const run = testRun(simple);
     if (!run) {
       // A runner further in (`then make check`, `caffeinate bun test`) is one nobody judged: keep the line.
@@ -341,7 +325,7 @@ export function rewrite(
 ): Rewrite | null {
   if (!opts.hasFactory || opts.env.FACTORY_SLOT_ACTIVE) return null;
 
-  const simples = commandsOf(command);
+  const simples = splitIntoCommands(command);
   if (simples.some(takesOwnSlot)) return null;
 
   if (!simples.some((simple) => testRunner(simple) !== null)) return null;
@@ -390,7 +374,7 @@ function runDir(simple: string[], dir: string, env: Record<string, string | unde
  * every run takes its own. A slot run nested in the wrapper reuses its slot, so wrapping a mix is safe.
  */
 function needsSlot(body: string, dir: string, env: Record<string, string | undefined>): { dir: string; runner: string } | null {
-  for (const simple of commandsOf(body)) {
+  for (const simple of splitIntoCommands(body)) {
     const run = testRun(simple);
     if (!run) continue;
     const target = runDir(simple, dir, env);
@@ -425,7 +409,7 @@ const COMPOUND_WORDS = new Set(["if", "then", "else", "elif", "fi", "for", "whil
 const STATE_WORDS = new Set(["set", "shopt", "source", ".", "unset", "alias", "declare", "local", "typeset", "read", "shift", "trap", "umask", "ulimit", "eval", "pushd", "popd"]);
 /** Does the segment hold a command made only of variable assignments (`PORT=4000`, `A="x y"`, `V=$(cmd)`)? Those are not exported. */
 function hasBareAssignment(text: string): boolean {
-  return commandsOf(text).some((tokens) => tokens.length > 0 && tokens.every((t) => /^[A-Za-z_][A-Za-z0-9_]*=/.test(t)));
+  return splitIntoCommands(text).some((tokens) => tokens.length > 0 && tokens.every((t) => /^[A-Za-z_][A-Za-z0-9_]*=/.test(t)));
 }
 
 /**

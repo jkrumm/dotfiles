@@ -27,6 +27,7 @@ import {
   projectDirectories,
   shouldBlock,
   splitIntoCommands,
+  redirectTargets,
   splitWithContext,
   unwrapWrappers,
 } from "./docker-makefile";
@@ -74,6 +75,27 @@ describe("splitWithContext — how each command is sequenced", () => {
 });
 
 describe("splitIntoCommands", () => {
+  test("a redirection is no word of the command, and its & separates nothing", () => {
+    for (const cmd of ["kill 2>&1 12", "kill &>log 12", "kill 12&>>log", "kill >& log 12", "kill >&2 <&3 12", "2>err kill 12 >| out"]) {
+      expect(splitIntoCommands(cmd)).toEqual([["kill", "12"]]);
+    }
+  });
+
+  test("a lone or doubled & still separates", () => {
+    expect(splitIntoCommands("a & >f b")).toEqual([["a"], ["b"]]);
+    expect(splitIntoCommands("a &&>f b")).toEqual([["a"], ["b"]]);
+  });
+
+  test("quoted and escaped operators, and process substitutions, are no redirections", () => {
+    expect(splitIntoCommands("a '>' '<x>' b")).toEqual([["a", ">", "<x>", "b"]]);
+    expect(splitIntoCommands("a \\>& b")).toEqual([["a", ">"], ["b"]]);
+    expect(splitIntoCommands("diff <(ls a) b")).toContainEqual(["ls", "a"]);
+  });
+
+  test("output targets are read wherever they stand", () => {
+    expect(redirectTargets("a >x 2>&1 <in; bash -c 'b >>y' \"$(c &>z)\"")).toEqual(["x", "1", "z", "y"]);
+  });
+
   test("splits on unquoted operators", () => {
     expect(splitIntoCommands("a && b | c ; d")).toEqual([["a"], ["b"], ["c"], ["d"]]);
   });

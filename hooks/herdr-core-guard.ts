@@ -36,13 +36,13 @@
  *
  * Not covered (same hazard class): `hc send <terminal> '<cmd>'` typing a denied
  * command into a terminal, `make setup` reaching `herdr-core-setup`, `osascript`
- * restart, `echo '<cmd>' | bash`, a `>|` clobber redirection (the tokenizer reads the `|` as a pipe), a script that wraps a denied command,
+ * restart, `echo '<cmd>' | bash`, a script that wraps a denied command,
  * `rm`, `sed -i`, `chmod` or `truncate` on the wrapper paths, and a relative path after `cd ~/.local/bin`.
  */
 
 import { homedir } from "node:os";
-import { collect, type Invocation } from "./broad-kill-guard.ts";
-import { splitIntoCommands } from "./docker-makefile.ts";
+import { collect, type Invocation, shellHeredocBodies } from "./broad-kill-guard.ts";
+import { redirectTargets } from "./docker-makefile.ts";
 
 interface HookInput {
   tool_name: string;
@@ -138,18 +138,6 @@ function writesCoreBinary({ name, args }: Invocation): boolean {
   return isCoreBinaryPath(dir === -1 ? (paths.at(-1) ?? "") : (args[dir + 1] ?? ""));
 }
 
-/** Targets of redirections (`>`, `>>`, `>|`, `&>`, `N>`) among raw tokens. */
-function redirectTargets(tokens: string[]): string[] {
-  const out: string[] = [];
-  for (let i = 0; i < tokens.length; i++) {
-    const m = /^(?:\d*|&)>{1,2}\|?(.*)$/.exec(tokens[i]);
-    if (!m) continue;
-    const target = m[1] || tokens[i + 1] || "";
-    if (!target.startsWith("&")) out.push(target);
-  }
-  return out;
-}
-
 // ── Looking through ssh and hc run ───────────────────────────────────────────
 
 const SSH_VALUE_FLAGS = new Set([
@@ -233,9 +221,6 @@ function invocationViolation(inv: Invocation, finders: Invocation[], depth: numb
   }
 
   if (writesCoreBinary(inv)) return deny(`\`${name}\` writes a wrapper at \`~/.local/bin/{hc,herdr-core}\``);
-  if (redirectTargets(args).some(isCoreBinaryPath)) {
-    return deny("A redirection writes a wrapper at `~/.local/bin/{hc,herdr-core}`");
-  }
   return null;
 }
 
@@ -249,11 +234,11 @@ export function findViolation(command: string, depth = 0, overrides = false): st
     const violation = invocationViolation(inv, finders, depth, flagged);
     if (violation) return violation;
   }
-  // A leading redirection (`> ~/.local/bin/hc echo …`) is stripped before collect sees the command, and the
-  // tokenizer drops what follows a heredoc opener on its line (`cat <<EOF > ~/.local/bin/hc`).
-  const lines = [...command.matchAll(/(?<!<)<<(?!<)-?[ \t]*['"]?[^\s'"<>;&|]+['"]?([^\n]*)/g)].map((m) => m[1]);
-  for (const tokens of [...splitIntoCommands(command), ...lines.flatMap((l) => splitIntoCommands(l))]) {
-    if (redirectTargets(tokens).some(isCoreBinaryPath)) {
+  // The tokenizer drops what follows a heredoc opener on its line (`cat <<EOF > ~/.local/bin/hc`), and the
+  // bodies fed to a shell.
+  for (const script of [command, ...shellHeredocBodies(command)]) {
+    const lines = [...script.matchAll(/(?<!<)<<(?!<)-?[ \t]*['"]?[^\s'"<>;&|]+['"]?([^\n]*)/g)].map((m) => m[1]);
+    if ([script, ...lines].flatMap(redirectTargets).some(isCoreBinaryPath)) {
       return deny("A redirection writes a wrapper at `~/.local/bin/{hc,herdr-core}`");
     }
   }

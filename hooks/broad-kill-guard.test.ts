@@ -95,6 +95,13 @@ describe("deny", () => {
     denied("env -S 'pkill -f gate.sh'");
     denied("env --split-string='killall node'");
     denied("bash <<'EOF'\npkill -f gate.sh\nEOF");
+    denied("bash 2>&1 <<'EOF'\npkill -f gate.sh\nEOF");
+    denied("bash &>log <<< 'pkill -f gate.sh'");
+    denied("pkill 2>&1 -f gate.sh");
+    denied("timeout 2>&1 10 pkill -f gate.sh");
+    denied("timeout 2>/dev/null 10 killall node");
+    denied("sudo -T 5 pkill -f gate.sh");
+    denied("bash -c 2>&1 'pkill -f gate.sh'");
     denied("bash <<EOF\nkillall node\nEOF");
     denied("sh <<< 'pkill -f gate.sh'");
     denied("bash <<'END-SCRIPT'\npkill -f gate.sh\nEND-SCRIPT");
@@ -295,6 +302,24 @@ describe("another agent's process", () => {
   test("signal 0 only probes", () => {
     allowedFor("kill -0 211");
     allowedFor("kill -s 0 211");
+  });
+
+  test("a redirect with an ampersand does not move the PID out of the kill", () => {
+    deniedFor("kill 2>&1 211");
+    deniedFor("kill &>log 211");
+    deniedFor("kill 211&>log");
+    deniedFor("kill &>> log 211");
+    deniedFor("kill >&2 211");
+    deniedFor("kill >& log 211");
+    deniedFor("kill 2>&1 -9 211");
+    deniedFor("&>log kill 211");
+    deniedFor("pkill 2>&1 -P 211");
+    deniedFor("pkill -P 2>&1 211");
+    deniedFor("pkill -g &>log 210");
+  });
+
+  test("redirect words are no targets, and a probe stays a probe", () => {
+    expect(findViolation("kill 2>&1 -0 211", caller)).toBeNull();
   });
 
   test("a caller outside any agent is not judged", () => {

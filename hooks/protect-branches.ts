@@ -378,8 +378,6 @@ function runsInThisShell(commands: ShellCommand[], index: number): boolean {
 }
 
 const CD_FLAG = /^-[PLe@]+$/;
-const REDIRECT = /^\d*[<>&]/;
-const REDIRECT_OPERATOR_ONLY = /^\d*(?:>>?|<|>&|&>>?)$/;
 
 /**
  * What a `cd` / `pushd` / `popd` command does: null when it is none of them, the
@@ -389,19 +387,10 @@ function readCd(tokens: string[]): string | "unknown" | null {
   if (tokens[0] === "popd") return "unknown";
   if (tokens[0] !== "cd" && tokens[0] !== "pushd") return null;
 
-  const args = withoutRedirections(tokens.slice(1));
+  const args = tokens.slice(1);
   while (CD_FLAG.test(args[0] ?? "")) args.shift();
   if (args[0] === "--") args.shift();
   return args.length === 1 && args[0] !== "-" && !args[0].startsWith("-") ? args[0] : "unknown";
-}
-
-function withoutRedirections(args: string[]): string[] {
-  const kept: string[] = [];
-  for (let i = 0; i < args.length; i++) {
-    if (!REDIRECT.test(args[i])) kept.push(args[i]);
-    else if (REDIRECT_OPERATOR_ONLY.test(args[i])) i++;
-  }
-  return kept;
 }
 
 /** Where a `cd <path>` taken from `cwd` leaves the shell; a path that is no directory leaves it there. */

@@ -127,20 +127,10 @@ function enterWrapper(t: string, state: WrapperState): number {
   return 1;
 }
 
-/**
- * Commands hidden inside a shell string: `bash -c '…'`, `sh -c`, `zsh -c`
- * (including `-lc`-style clusters) and `eval …`. Returns the parsed inner
- * commands, which may themselves nest.
- */
-function nestedShellCommands(tokens: string[]): string[][] {
-  const script = nestedScript(unwrapWrappers(tokens));
-  return script === undefined ? [] : splitIntoCommands(script);
-}
-
-const SHELLS = new Set(["sh", "bash", "zsh"]);
+export const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh"]);
 const SHELL_C_FLAG = /^-[a-zA-Z]*c[a-zA-Z]*$/;
 
-/** The shell text a wrapped command executes: an `eval` body or a `-c` script. */
+/** The shell text a wrapped command executes: an `eval` body or a `-c` script (`-lc` clusters too). */
 function nestedScript(rest: string[]): string | undefined {
   const name = basename(rest[0] ?? "");
   if (name === "eval") return rest.slice(1).join(" ");
@@ -264,11 +254,11 @@ function findClosing(src: string, start: number, open: string, close: string): n
 }
 
 /**
- * Collect commands from `$(...)` / backtick substitutions appearing anywhere in
+ * Collect the scripts of the `$(...)` / backtick substitutions appearing anywhere in
  * src. Used for unquoted heredoc bodies, where the body is stdin data but
  * substitutions inside it still execute.
  */
-function collectSubstitutions(src: string, sink: string[][]): void {
+function collectSubstitutions(src: string, sink: string[]): void {
   let i = 0;
   while (i < src.length) {
     const c = src[i];
@@ -283,13 +273,13 @@ function collectSubstitutions(src: string, sink: string[][]): void {
     }
     if (c === "$" && src[i + 1] === "(") {
       const end = findClosing(src, i + 2, "(", ")");
-      for (const cmd of splitIntoCommands(src.slice(i + 2, end))) sink.push(cmd);
+      sink.push(src.slice(i + 2, end));
       i = end + 1;
       continue;
     }
     if (c === "`") {
       const end = findClosing(src, i + 1, "", "`");
-      for (const cmd of splitIntoCommands(src.slice(i + 1, end))) sink.push(cmd);
+      sink.push(src.slice(i + 1, end));
       i = end + 1;
       continue;
     }
@@ -300,6 +290,24 @@ function collectSubstitutions(src: string, sink: string[][]): void {
 export function splitIntoCommands(input: string): string[][] {
   return splitWithContext(input).map((command) => command.tokens);
 }
+
+/**
+ * Every file the input redirects output to, wherever the redirection stands. The commands above hold no
+ * redirections: their words are the command's own.
+ */
+export function redirectTargets(input: string): string[] {
+  const splitter = new CommandSplitter(input);
+  splitter.run();
+  return splitter.redirects.filter(({ operator }) => operator.includes(">")).map(({ target }) => target);
+}
+
+interface Redirect {
+  operator: string;
+  target: string;
+}
+
+/** `>`, `>>`, `>|`, `>&`, `&>`, `&>>`, `<`, `<&`, `<>`, `<<<`. `<<` is the heredoc's. */
+const REDIRECTION_OPERATOR = /^(?:&>>?|<<<|<>|<&|<|>>?[&|]?)/;
 
 /** The operator that ended a command, or that started it (`sep`): how it is sequenced. */
 export type Sequencing = "start" | "seq" | "and" | "or" | "pipe" | "bg" | "group" | "end";
@@ -448,6 +456,9 @@ class CommandSplitter {
   private token = "";
   private hasToken = false;
   private i = 0;
+  /** The redirection operator whose target is the next word. */
+  private redirecting: string | null = null;
+  readonly redirects: Redirect[] = [];
 
   private readonly handlers = [
     this.escape,
@@ -455,6 +466,7 @@ class CommandSplitter {
     this.doubleQuote,
     this.substitution,
     this.heredoc,
+    this.redirection,
     this.operator,
     this.group,
     this.blank,
@@ -485,7 +497,13 @@ class CommandSplitter {
 
   private endToken(): void {
     if (!this.hasToken) return;
-    this.current.push(this.token);
+    if (this.redirecting === null) this.current.push(this.token);
+    else this.redirects.push({ operator: this.redirecting, target: this.token });
+    this.redirecting = null;
+    this.dropToken();
+  }
+
+  private dropToken(): void {
     this.token = "";
     this.hasToken = false;
   }
@@ -493,11 +511,13 @@ class CommandSplitter {
   /** `next` is what follows the command; it also becomes the `sep` of the one after. */
   private endCommand(next: Sequencing): void {
     this.endToken();
+    this.redirecting = null;
     const hadCommand = this.current.length > 0;
     let closedGroup = false;
     if (hadCommand) {
       this.commands.push({ tokens: this.current, sep: this.sep, next, grouped: this.depth > 0, nested: false });
-      this.pushNested(nestedShellCommands(this.current));
+      const script = nestedScript(unwrapWrappers(this.current));
+      if (script !== undefined) this.pushScript(script);
       this.current = [];
     } else {
       closedGroup = this.closeGroupWith(next);
@@ -517,11 +537,13 @@ class CommandSplitter {
     return true;
   }
 
-  /** Commands the current one runs inside itself; their position in the sequence is unknowable. */
-  private pushNested(commands: string[][]): void {
-    for (const tokens of commands) {
+  /** A script the current command runs inside itself; its commands' position in the sequence is unknowable. */
+  private pushScript(script: string): void {
+    const inner = new CommandSplitter(script);
+    for (const { tokens } of inner.run()) {
       this.commands.push({ tokens, sep: "start", next: "end", grouped: true, nested: true });
     }
+    this.redirects.push(...inner.redirects);
   }
 
   /** The next character is literal; backslash-newline is a continuation the shell drops. */
@@ -567,7 +589,7 @@ class CommandSplitter {
   private substitution(): boolean {
     const span = substitutionSpan(this.input, this.i);
     if (!span) return false;
-    this.pushNested(splitIntoCommands(this.input.slice(span.start, span.end)));
+    this.pushScript(this.input.slice(span.start, span.end));
     // The substitution itself yields a value in the outer token.
     this.add("\0");
     this.i = span.end + 1;
@@ -601,13 +623,32 @@ class CommandSplitter {
     const { body, bodyEnd } = readHeredocBody(this.input, start, header);
     // An unquoted delimiter still expands substitutions inside the body.
     if (!header.literal) {
-      const substituted: string[][] = [];
+      const substituted: string[] = [];
       collectSubstitutions(body, substituted);
-      this.pushNested(substituted);
+      for (const script of substituted) this.pushScript(script);
     }
     // The newline after the delimiter word ended this simple command.
     this.endCommand("seq");
     this.i = bodyEnd;
+  }
+
+  /**
+   * An unquoted redirection is no word of the command: its operator, its descriptor and its target leave the
+   * tokens, so the `&` of `2>&1` or `&>log` separates nothing. A process substitution (`<(…)`) is none.
+   */
+  private redirection(): boolean {
+    const operator = REDIRECTION_OPERATOR.exec(this.input.slice(this.i, this.i + 3))?.[0];
+    if (!operator || this.input[this.i + operator.length] === "(") return false;
+    if (this.isDescriptor(operator)) this.dropToken();
+    else this.endToken();
+    this.redirecting = operator;
+    this.i += operator.length;
+    return true;
+  }
+
+  /** The `2` of `2>`: digits typed bare, right before the operator. `&>` takes none. */
+  private isDescriptor(operator: string): boolean {
+    return !operator.startsWith("&") && /^\d+$/.test(this.token) && this.input.slice(this.i - this.token.length, this.i) === this.token;
   }
 
   /** Unquoted operators end the current simple command. */

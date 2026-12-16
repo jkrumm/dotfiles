@@ -342,6 +342,12 @@ describe("the repo comes from the working directory when the command names none"
   const at = (repos: string[] | null) => ({ cwd: "/work/checkout", resolveRepos: () => repos });
   const reasonOf = (cmd: string, repos: string[] | null) => findViolation(cmd, at(repos)) ?? "";
 
+  test("a redirection between the words does not hide the merge", () => {
+    expect(reasonOf("gh pr 2>&1 merge 125 --admin", ["o/other"])).not.toBe("");
+    expect(reasonOf("gh &>log pr merge 125 --admin", ["o/other"])).not.toBe("");
+    expect(reasonOf("gh api 2>&1 -X PUT repos/o/r/pulls/1/merge", ["o/other"])).not.toBe("");
+  });
+
   test("a listed repo: allowed", () => {
     expect(findViolation("gh pr merge 125 --admin", at([TEAMCHAT]))).toBeNull();
     expect(findViolation("gh pr merge 125 --squash --admin 2>&1; echo rc=$?", at([TEAMCHAT]))).toBeNull();

@@ -65,6 +65,14 @@ describe("inspectPush — a protected branch named in prose is data", () => {
     expect(inspectPush("git push -u origin HEAD")).toEqual({ kind: "current-branch" });
   });
 
+  test("a redirection is no remote and no refspec", () => {
+    expect(inspectPush("git push origin 2>&1")).toEqual({ kind: "current-branch" });
+    expect(inspectPush("git push origin &>log")).toEqual({ kind: "current-branch" });
+    expect(inspectPush("git push &>log origin master")).toEqual({ kind: "protected-ref" });
+    expect(inspectPush("git 2>&1 push origin master")).toEqual({ kind: "protected-ref" });
+    expect(inspectPush("git push -o '<x>' origin master")).toEqual({ kind: "protected-ref" });
+  });
+
   test("a feature branch is neither", () => {
     expect(inspectPush("git push origin feat/thing")).toEqual({ kind: "none" });
     expect(inspectPush("git push --force-with-lease origin feat/thing")).toEqual({ kind: "none" });

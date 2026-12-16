@@ -42,7 +42,7 @@
  * factory lead, which runs `--standalone`) are one agent to the ownership check.
  */
 
-import { splitIntoCommands } from "./docker-makefile.ts";
+import { SHELLS, splitIntoCommands } from "./docker-makefile.ts";
 
 interface HookInput {
   tool_name: string;
@@ -95,14 +95,9 @@ const WRAPPERS: Record<string, WrapperSpec> = {
 /** Shell keywords that precede a command in `for … do <cmd>` and friends. */
 const KEYWORDS = new Set(["do", "then", "else", "elif", "if", "while", "until", "!"]);
 
-const SHELLS = new Set(["bash", "sh", "zsh", "dash", "ksh"]);
-
 const basename = (token: string): string => token.split("/").pop() ?? token;
 
-/** `>file`, `2>`, `<in` at the start of a command: not the executable. */
-const REDIRECT = /^\d*(?:>>?|<)/;
-
-/** Skip keywords, redirections, env assignments and wrappers; return the command proper. */
+/** Skip keywords, env assignments and wrappers; return the command proper. */
 function resolve(input: string[]): Invocation | null {
   let tokens = input;
   let i = 0;
@@ -112,9 +107,9 @@ function resolve(input: string[]): Invocation | null {
       i++;
       continue;
     }
-    // `>/dev/null cmd`, `> out cmd`; `2>&1 cmd` / `2>&- cmd` arrive as `2>` then `1` / `-`.
-    if (REDIRECT.test(t) || /^[\d-]+$/.test(t)) {
-      i += /^\d*(?:>>?|<)$/.test(t) ? 2 : 1;
+    // A number is no command: the value of a wrapper flag the table below does not list (`sudo -T 5 cmd`).
+    if (/^\d+$/.test(t)) {
+      i++;
       continue;
     }
     const name = basename(t);
@@ -216,14 +211,16 @@ export function collect(command: string, depth = 0): Invocation[] {
 
 /**
  * Scripts fed to a shell on stdin: `bash <<EOF … EOF`, `sh <<-'EOF' … EOF`,
- * `bash <<< 'script'`. (The tokenizer reads `<<<` as a heredoc and drops it.)
+ * `bash <<< 'script'`. (The tokenizer takes `<<<` and its word out of the command.)
  */
-function shellHeredocBodies(command: string): string[] {
+export function shellHeredocBodies(command: string): string[] {
   const shell = String.raw`(?:^|[;&|\n(\x60]|\$\()[ \t]*(?:[A-Za-z_]\w*=\S*[ \t]+)*(?:(?:sudo|env|nohup|time|exec|command)[ \t]+(?:-\S+[ \t]+)*)*(?:\S*/)?(?:bash|sh|zsh|dash|ksh)\b`;
-  const herestring = new RegExp(String.raw`${shell}[^\n|;&]*?<<<[ \t]*(?:'([^']*)'|"([^"]*)"|(\S+))`, "g");
+  // Up to the next separator; the `&` of `2>&1` or `&>log` is none.
+  const sameCommand = String.raw`(?:[<>]&|&>|[^\n|;&])`;
+  const herestring = new RegExp(String.raw`${shell}${sameCommand}*?<<<[ \t]*(?:'([^']*)'|"([^"]*)"|(\S+))`, "g");
   const strings = [...command.matchAll(herestring)].map((m) => m[1] ?? m[2] ?? m[3]);
   const heredoc = new RegExp(
-    String.raw`${shell}[^\n|;&]*?<<-?[ \t]*(['"]?)([^\s'"<>;&|]+)\1[^\n]*\n([\s\S]*?)\n[ \t]*\2[ \t]*(?:\n|$)`,
+    String.raw`${shell}${sameCommand}*?<<-?[ \t]*(['"]?)([^\s'"<>;&|]+)\1[^\n]*\n([\s\S]*?)\n[ \t]*\2[ \t]*(?:\n|$)`,
     "g",
   );
   return [...strings, ...[...command.matchAll(heredoc)].map((m) => m[3])];
@@ -303,9 +300,7 @@ function killTargets(args: string[]): string[] {
   if (args[0] === "-s" || args[0] === "-n") i = 2;
   else if (args[0]?.startsWith("-") && args[0] !== "--") i = 1; // `-9`, `-TERM`
   if (args[i] === "--") i++;
-  const rest = args.slice(i);
-  // `2>/dev/null`, `> log`, `2>&1` (arrives as `2>` and `1`): redirections, not targets.
-  return rest.filter((t, k) => !REDIRECT.test(t) && !/^\d*(?:>>?|<)$/.test(rest[k - 1] ?? ""));
+  return args.slice(i);
 }
 
 // ── Ownership ────────────────────────────────────────────────────────────────
