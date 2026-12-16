@@ -15,13 +15,13 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }))
 
 function jobrun(args: string[], env: Record<string, string> = {}) {
   const r = Bun.spawnSync(["bun", SCRIPT, ...args], {
-    env: { ...process.env, JOBRUN_STATE_DIR: dir, JOBRUN_SOURCEROOT: join(dir, "src"), ...env },
+    env: { ...process.env, JOBRUN_STATE_DIR: dir, JOBRUN_SOURCEROOT: join(dir, "src"), JOBRUN_OTLP_ENDPOINT: "off", ...env },
     stdout: "pipe", stderr: "pipe",
   })
   return { rc: r.exitCode, out: r.stdout.toString(), err: r.stderr.toString() }
 }
 async function jobrunAsync(args: string[], env: Record<string, string> = {}) {
-  const p = Bun.spawn(["bun", SCRIPT, ...args], { env: { ...process.env, JOBRUN_STATE_DIR: dir, JOBRUN_SOURCEROOT: join(dir, "src"), ...env }, stdout: "ignore", stderr: "ignore" })
+  const p = Bun.spawn(["bun", SCRIPT, ...args], { env: { ...process.env, JOBRUN_STATE_DIR: dir, JOBRUN_SOURCEROOT: join(dir, "src"), JOBRUN_OTLP_ENDPOINT: "off", ...env }, stdout: "ignore", stderr: "ignore" })
   return { rc: await p.exited }
 }
 // Short TERM -> KILL grace and pipe drain; production defaults are 10 s and 2 s.
@@ -29,6 +29,11 @@ const FAST = { JOBRUN_KILL_GRACE_MS: "300", JOBRUN_DRAIN_MS: "200" }
 const state = (label: string) => JSON.parse(readFileSync(join(dir, `${label}.json`), "utf8")) as JobState
 
 describe("help", () => {
+  test("every environment variable jobrun reads for its callers is in the help text", () => {
+    const names = new Set(readFileSync(SCRIPT, "utf8").match(/(?<=process\.env\.)JOBRUN_(?!KILL_GRACE|DRAIN)[A-Z_]+/g))
+    expect(names).toContain("JOBRUN_OTLP_ENDPOINT")
+    for (const n of names) expect(HELP, n).toContain(n)
+  })
   test("every option the parser accepts is in the help text", () => {
     // parseArgs reads its allowed set from OPTIONS; a flag it accepts that is not in OPTIONS throws "unknown option"
     for (const o of OPTIONS) {
@@ -279,6 +284,92 @@ describe("jobrun end to end", () => {
     const rows = gradeAll(dir, { now: Date.now(), loaded: () => true })
     expect(rows.find((x) => x.label === "contract")?.grade).toBe("ok")
   })
+})
+
+describe("telemetry", () => {
+  type Hit = { path: string; type: string | null; body: any }
+  /** A fake agent on a free port; `answer` replaces the 200. */
+  async function withReceiver(run: (url: string, hits: Hit[]) => Promise<void>, answer?: () => Response | Promise<Response>) {
+    const hits: Hit[] = []
+    const srv = Bun.serve({
+      port: 0,
+      fetch: async (req) => {
+        hits.push({ path: new URL(req.url).pathname, type: req.headers.get("content-type"), body: await req.json() })
+        return answer ? answer() : new Response("{}")
+      },
+    })
+    try {
+      await run(`http://127.0.0.1:${srv.port}`, hits)
+    } finally {
+      srv.stop(true)
+    }
+  }
+  async function traced(args: string[], env: Record<string, string>) {
+    const p = Bun.spawn(["bun", SCRIPT, ...args], { env: { ...process.env, JOBRUN_STATE_DIR: dir, JOBRUN_SOURCEROOT: join(dir, "src"), ...FAST, ...env }, stdout: "pipe", stderr: "pipe" })
+    const [err, rc] = await Promise.all([new Response(p.stderr).text(), p.exited, new Response(p.stdout).text()])
+    return { rc, err }
+  }
+  const span = (hits: Hit[]) => hits.find((h) => h.path === "/v1/traces")?.body.resourceSpans[0].scopeSpans[0].spans[0]
+  const metricNames = (hits: Hit[]) => hits.find((h) => h.path === "/v1/metrics")?.body.resourceMetrics[0].scopeMetrics[0].metrics.map((m: { name: string }) => m.name)
+
+  for (const c of [
+    { label: "t-ok", rc: 0, code: 1, args: ["--", "true"] },
+    { label: "t-fail", rc: 3, code: 2, args: ["--", "sh", "-c", "exit 3"] },
+    { label: "t-slow", rc: 124, code: 2, args: ["--timeout", "1", "--", "sleep", "30"] },
+  ]) {
+    test(`a run with rc ${c.rc} sends its span and both metrics`, () =>
+      withReceiver(async (url, hits) => {
+        const r = await traced([c.label, "--owner", "o", ...c.args], { JOBRUN_OTLP_ENDPOINT: url })
+        expect(r.rc).toBe(c.rc)
+        expect(r.err).not.toContain("telemetry")
+        expect(hits.map((h) => h.type)).toEqual(["application/json", "application/json"])
+        expect([span(hits).name, span(hits).status.code]).toEqual([`job.${c.label}`, c.code])
+        expect(metricNames(hits)).toEqual(["basalt.job.runs", "basalt.job.duration"])
+      }), 15000)
+  }
+
+  test("an undelivered push is sent as rc 75 and not as an error", () =>
+    withReceiver(async (url, hits) => {
+      const r = await traced(["t-undelivered", "--owner", "o", "--kuma", "op://v/i/f", "--", "true"], { JOBRUN_OTLP_ENDPOINT: url, JOBRUN_SECRETS_RUN: "false" })
+      expect(r.rc).toBe(75)
+      expect(span(hits).status.code).toBe(1)
+      expect(span(hits).attributes).toContainEqual({ key: "job.rc", value: { intValue: "75" } })
+    }))
+
+  test("an interrupted run and a skipped one send nothing", () =>
+    withReceiver(async (url, hits) => {
+      const rel = acquireLock(dir, "t-lock")
+      await traced(["t-skipped", "--owner", "o", "--lock", "t-lock", "--", "true"], { JOBRUN_OTLP_ENDPOINT: url })
+      rel?.()
+      const p = Bun.spawn(["bun", SCRIPT, "t-stopped", "--owner", "o", "--", "sh", "-c", "echo up; sleep 30"], { env: { ...process.env, JOBRUN_STATE_DIR: dir, JOBRUN_SOURCEROOT: join(dir, "src"), ...FAST, JOBRUN_OTLP_ENDPOINT: url }, stdout: "pipe", stderr: "ignore" })
+      await p.stdout.getReader().read() // the job runs, so jobrun's signal handlers are in place
+      p.kill("SIGTERM")
+      await p.exited
+      expect(hits).toEqual([])
+    }), 15000)
+
+  /** The run against a dead or broken agent: same rc, same kind of state file, at most one line, at most 2 s extra. */
+  async function unharmed(label: string, url: string) {
+    let at = Date.now()
+    const base = await traced([`${label}-base`, "--owner", "o", "--", "sh", "-c", "exit 3"], { JOBRUN_OTLP_ENDPOINT: "off" })
+    const baseMs = Date.now() - at
+    at = Date.now()
+    const r = await traced([label, "--owner", "o", "--", "sh", "-c", "exit 3"], { JOBRUN_OTLP_ENDPOINT: url })
+    expect(Date.now() - at - baseMs).toBeLessThan(2000)
+    expect([base.rc, r.rc]).toEqual([3, 3])
+    expect(r.err.match(/^jobrun: telemetry: .*$/gm)).toHaveLength(1)
+    const shape = (s: JobState) => ({ keys: Object.keys(s), rc: s.rc, fails: s.consecutive_fail, tail: s.tail.length })
+    expect(shape(state(label))).toEqual(shape(state(`${label}-base`)))
+  }
+
+  test("a refused port changes nothing", async () => {
+    const srv = Bun.serve({ port: 0, fetch: () => new Response("") })
+    const url = `http://127.0.0.1:${srv.port}`
+    srv.stop(true)
+    await unharmed("t-refused", url)
+  }, 15000)
+  test("a receiver answering 500 changes nothing", () => withReceiver((url) => unharmed("t-500", url), () => new Response("no", { status: 500 })), 15000)
+  test("a receiver that hangs 5 s changes nothing", () => withReceiver((url) => unharmed("t-hang", url), () => Bun.sleep(5000).then(() => new Response("{}"))), 15000)
 })
 
 describe("dotfiles job deadlines", () => {

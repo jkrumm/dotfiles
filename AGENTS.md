@@ -26,7 +26,7 @@ A nested `AGENTS.md` loads only when you Read a file in its directory, not on an
 
 ## Verify & Monitor
 
-`make verify` is `make doctor` with host conditions and other leads' drift as WARN, so it fails only on what a change to this repo can break; `make doctor` fails all of it. `make logs` prints a bounded log tail. This repo runs no service: no health URL and no OTel `service.name`. Kuma: `MacMini Dev Host - Push` (liveness: tailnet, sshd, core socket; mini only) and `MacMini Secret Seed - Push` (8-day mtime). Detail: `docs/devhost-health.md`.
+`make verify` is `make doctor` with host conditions and other leads' drift as WARN, so it fails only on what a change to this repo can break; `make doctor` fails all of it. `make logs` prints a bounded log tail. This repo runs no service and has no health URL; `jobrun` exports as `service.name` `jobrun` (`docs/background-jobs.md` §Telemetry). Kuma: `MacMini Dev Host - Push` (liveness: tailnet, sshd, core socket; mini only) and `MacMini Secret Seed - Push` (8-day mtime). Detail: `docs/devhost-health.md`.
 
 ## Gotchas
 

@@ -13,6 +13,7 @@ import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, re
 import { homedir, constants as osConstants } from "node:os"
 import { dirname, join } from "node:path"
 import { type JobState, PUSH_UNDELIVERED_RC, TIMEOUT_RC, defaultStateDir, isHostOverloaded, readHostLoad } from "./lib/jobs-grade.ts"
+import { otlpEndpoint, sendJobRun } from "./lib/otlp-job.ts"
 
 const TAIL_LINES = 40
 const RUN_HISTORY = 5
@@ -45,7 +46,8 @@ ${OPTIONS.map((o) => `  ${o.flag} ${o.arg}\n      ${o.summary}`).join("\n")}
 Prefixes every output line with a timestamp and writes the state file atomically (last run, rc, output tail,
 run history); scripts/lib/jobs-grade.ts is the only grading logic. \`jobrun <label> --help\` runs no job and writes nothing.
 Exit: the command's rc · 64 usage error · 70 lock error · 75 ran fine but its own push was undelivered · 124 deadline · 127 cannot start.
-Environment (tests and tools): JOBRUN_STATE_DIR, JOBRUN_SOURCEROOT, JOBRUN_SECRETS_RUN.
+Each recorded run also sends one span and the basalt.job.* metrics to the host agent (docs/background-jobs.md §Telemetry).
+Environment: JOBRUN_OTLP_ENDPOINT (default http://127.0.0.1:4417; off disables). Tests and tools: JOBRUN_STATE_DIR, JOBRUN_SOURCEROOT, JOBRUN_SECRETS_RUN.
 `
 
 export interface Args {
@@ -210,12 +212,15 @@ export interface RunResult {
   hostOverloaded?: boolean
 }
 
+// Not the job's fault, so not a failure: jobrun was told to stop, the push could not be delivered (the check ran), or the run
+// timed out while the host was overloaded (jobs-grade grades those `undelivered` / `overloaded`).
+const isHostTimeout = (run: RunResult) => run.rc === TIMEOUT_RC && !!run.hostOverloaded
+const isFailed = (run: RunResult) => run.rc !== 0 && !run.interrupted && run.rc !== PUSH_UNDELIVERED_RC && !isHostTimeout(run)
+
 export function nextState(prev: JobState | null, args: Args, run: RunResult): JobState {
   const iso = (ms: number) => new Date(ms).toISOString()
-  // Not the job's fault, so not a failure: jobrun was told to stop, the push could not be delivered (the check ran), or the run
-  // timed out while the host was overloaded (jobs-grade grades those `undelivered` / `overloaded`).
-  const hostTimeout = run.rc === TIMEOUT_RC && !!run.hostOverloaded
-  const failed = run.rc !== 0 && !run.interrupted && run.rc !== PUSH_UNDELIVERED_RC && !hostTimeout
+  const hostTimeout = isHostTimeout(run)
+  const failed = isFailed(run)
   const durationMs = run.finished - run.started
   const failTimes = [...(prev?.fail_times ?? []), ...(failed ? [iso(run.finished)] : [])]
     .filter((t) => run.finished - Date.parse(t) < DAY_MS)
@@ -328,6 +333,24 @@ async function pushKuma(ref: string, label: string): Promise<void> {
   if (!res.ok) throw new Error(`kuma push HTTP ${res.status}`)
 }
 
+/** One span and two metric points per run. A deadline is an error there even on an overloaded host. */
+async function sendTelemetry(a: Args, run: RunResult, rc: number): Promise<void> {
+  const endpoint = otlpEndpoint(process.env.JOBRUN_OTLP_ENDPOINT)
+  if (!endpoint || run.interrupted) return
+  const timedOut = run.rc === TIMEOUT_RC
+  await sendJobRun(endpoint, {
+    label: a.label,
+    owner: a.owner,
+    rc,
+    failed: timedOut || isFailed({ ...run, rc }),
+    timedOut,
+    hostOverloaded: !!run.hostOverloaded,
+    started: run.started,
+    finished: run.finished,
+    version: a.owner === "dotfiles" ? run.sha : ownerSha("dotfiles"),
+  })
+}
+
 /** Help is asked for in the words before the first `--`; the command after it keeps its own `--help`. */
 export function wantsHelp(argv: string[]): boolean {
   if (argv.length === 0) return true
@@ -368,6 +391,7 @@ export async function main(argv: string[]): Promise<number> {
   const run_id = `${started.toString(36)}-${process.pid}`
   const tail: string[] = []
   let result: { rc: number; interrupted: boolean }
+  let recorded: RunResult
   try {
     result = await runCommand(a.cmd, a.timeout, (l) => {
       log(l)
@@ -376,20 +400,23 @@ export async function main(argv: string[]): Promise<number> {
     })
     if (result.rc === 124) log(`jobrun: deadline ${a.timeout}s exceeded, killed`)
     const prev = readPrev(statePath)
-    const next = nextState(prev, a, { run_id, started, finished: Date.now(), rc: result.rc, tail, sha: ownerSha(a.owner), interrupted: result.interrupted, hostOverloaded: overloadedAtStart || isHostOverloaded(readHostLoad()) })
+    recorded = { run_id, started, finished: Date.now(), rc: result.rc, tail, sha: ownerSha(a.owner), interrupted: result.interrupted, hostOverloaded: overloadedAtStart || isHostOverloaded(readHostLoad()) }
+    const next = nextState(prev, a, recorded)
     writeAtomic(statePath, `${JSON.stringify(next, null, 2)}\n`)
   } finally {
     release() // before the Kuma push: a slow push must not hold other jobs' lock
   }
-  if (result.rc === 0 && a.kuma) {
+  let rc = result.rc
+  if (rc === 0 && a.kuma) {
     try {
       await pushKuma(a.kuma, a.label)
     } catch (e) {
       log(`jobrun: ${(e as Error).message}`)
-      return PUSH_UNDELIVERED_RC // the run is recorded ok; the undelivered push is the monitor's problem and graded as such
+      rc = PUSH_UNDELIVERED_RC // the run is recorded ok; the undelivered push is the monitor's problem and graded as such
     }
   }
-  return result.rc
+  await sendTelemetry(a, recorded, rc) // after the lock and the state file: it changes neither them nor rc
+  return rc
 }
 
 if (import.meta.main) process.exit(await main(process.argv.slice(2)))
