@@ -49,7 +49,7 @@
  * is one agent.
  */
 
-import { SHELLS, splitIntoCommands } from "./docker-makefile.ts";
+import { KEYWORDS, SHELLS, splitIntoCommands } from "./docker-makefile.ts";
 
 interface HookInput {
   session_id?: string;
@@ -99,9 +99,6 @@ const WRAPPERS: Record<string, WrapperSpec> = {
   nohup: wrapper(),
   time: wrapper(),
 };
-
-/** Shell keywords that precede a command in `for … do <cmd>` and friends. */
-const KEYWORDS = new Set(["do", "then", "else", "elif", "if", "while", "until", "!"]);
 
 const basename = (token: string): string => token.split("/").pop() ?? token;
 

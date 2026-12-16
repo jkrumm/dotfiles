@@ -131,7 +131,7 @@ export const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh"]);
 const SHELL_C_FLAG = /^-[a-zA-Z]*c[a-zA-Z]*$/;
 
 /** Shell keywords a command can follow on the same line (`then bash -c …`). */
-const KEYWORDS = new Set(["if", "then", "elif", "else", "while", "until", "do", "!", "coproc"]);
+export const KEYWORDS = new Set(["if", "then", "elif", "else", "while", "until", "do", "!", "coproc"]);
 
 /** The shell text a command executes: an `eval` body or a `-c` script (`-lc` clusters too). */
 function nestedScript(command: string[]): string | undefined {
@@ -471,6 +471,8 @@ function operatorSequencing(ch: string, doubled: boolean): Sequencing {
   return "seq";
 }
 const BLANK_CHARS = new Set([" ", "\t", "\r"]);
+/** The `]]` that closes a `[[`: a word of its own, unlike the one ending `[[:space:]]`. */
+const TEST_CLOSE = /\s\]\](?=[\s;&|()<>]|$)/g;
 /** A `#` after one of these starts a word, and so a comment (`${#x}` and `a#b` start none). */
 const COMMENT_PRECEDERS = new Set([...BLANK_CHARS, ...OPERATOR_CHARS, "(", ")", "<", ">"]);
 
@@ -494,11 +496,14 @@ class CommandSplitter {
   readonly redirects: Redirect[] = [];
   /** Where the `(( … ))` around the cursor closes: before it, `<<`, `<`, `>` and `#` are arithmetic. */
   private arithmeticEnd = 0;
+  /** Where the `[[ … ]]` around the cursor closes: before it, `#` is pattern text. */
+  private testEnd = 0;
   /** Open `${ … }` expansions, where a `#` is an operator and no comment. */
   private parameterDepth = 0;
 
   private readonly handlers = [
     this.escape,
+    this.testExpression,
     this.comment,
     this.ansiCQuote,
     this.singleQuote,
@@ -598,9 +603,18 @@ class CommandSplitter {
     return true;
   }
 
+  /** Only notes where a `[[` closes; it claims no character. */
+  private testExpression(): boolean {
+    if (this.hasToken || !this.input.startsWith("[[", this.i)) return false;
+    TEST_CLOSE.lastIndex = this.i + 2;
+    const close = TEST_CLOSE.exec(this.input);
+    if (close) this.testEnd = close.index;
+    return false;
+  }
+
   /** `#` at the start of a word: the rest of the line is no shell text, so its quotes open nothing. */
   private comment(): boolean {
-    if (this.ch !== "#" || this.hasToken || this.parameterDepth > 0 || this.i < this.arithmeticEnd) return false;
+    if (this.ch !== "#" || this.hasToken || this.parameterDepth > 0 || this.i < Math.max(this.arithmeticEnd, this.testEnd)) return false;
     if (this.i > 0 && !COMMENT_PRECEDERS.has(this.input[this.i - 1])) return false;
     // zsh glob flags, `*(#qN)` and `(#i)x`: a letter right after `(#` is no comment.
     if (this.input[this.i - 1] === "(" && /[a-zA-Z]/.test(this.input[this.i + 1] ?? "")) return false;

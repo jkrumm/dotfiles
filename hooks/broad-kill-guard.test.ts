@@ -92,6 +92,8 @@ describe("deny", () => {
     denied("((x<<=1))\npkill -f gate.sh");
     denied("(( 1 << 2 ))\npkill -f gate.sh");
     denied("if true; then bash -c 'pkill -f gate.sh'; fi");
+    denied("[[ $line =~ ^(//|#) ]] && pkill -f gate.sh");
+    denied("coproc pkill -f gate.sh");
     allowed("echo ok # it's not pkill -f gate.sh");
   });
 

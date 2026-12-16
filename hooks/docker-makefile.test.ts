@@ -150,6 +150,13 @@ describe("forms that hid the rest of the input", () => {
     expect(splitIntoCommands("a # pkill -f x")).toEqual([["a"]]);
   });
 
+  test("a # in a [[ … ]] regex opens no comment, one after it does", () => {
+    for (const input of ["[[ $l =~ ^[[:space:]]*(#|$) ]] && pkill -f x", "if [[ $l =~ ^(//|#) ]]; then pkill -f x; fi", "[[ a ]] # it's\npkill -f x"]) {
+      expect(splitIntoCommands(input).map((c) => c.join(" ")).join("\n")).toMatch(/pkill -f x/);
+    }
+    expect(splitIntoCommands("[[ a ]] # pkill -f x")).toEqual([["[[", "a", "]]"]]);
+  });
+
   test("a comparison in arithmetic is no redirection, a subshell's redirection still is one", () => {
     expect(redirectTargets("((a > b)); ((echo c) > d)")).toEqual(["d"]);
     expect(redirectTargets("((cat <<EOF) )\n> no\nEOF")).toEqual([]);
