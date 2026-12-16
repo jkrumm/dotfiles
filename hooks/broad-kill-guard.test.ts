@@ -256,13 +256,9 @@ describe("another agent's process", () => {
     deniedFor("pkill -g 210");
   });
 
-  test("a listing that names another agent's PID and feeds a kill", () => {
-    deniedFor("ps -p 211 -o pid= | xargs kill");
-    deniedFor("kill $(ps -p 110,211 -o pid=)");
-    deniedFor("kill $(ps -p211 -o ppid=)");
+  test("a scoped pgrep that names another agent's tree and feeds a kill", () => {
     deniedFor("pgrep -P 210 | xargs kill");
     deniedFor("kill $(pgrep -g 210)");
-    allowedFor("ps -p 111 -o pid= | xargs kill");
     allowedFor("kill $(pgrep -P 110)");
     allowedFor("ps -p 211; kill 111");
   });
@@ -323,13 +319,16 @@ describe("pattern matches without -f", () => {
     denied("ps -axo pid,command | grep 'factory land' | awk '{print $1}' | xargs kill");
     denied("kill $(ps -axo pid,command | grep 'factory land' | awk '{print $1}')");
     denied("for p in $(ps ax | awk '/factory land/ {print $1}'); do kill $p; done");
+    denied("ps -p 211 -o pid= | xargs kill");
+    denied("kill $(ps -p 211 -o ppid=)");
+    denied("ps -p $FOREIGN -o pid= | xargs kill");
     denied("kill -9 -1");
   });
 
   test("allow: a scoped pgrep and a plain ps beside a literal kill", () => {
     allowed("kill $(pgrep -P 1234)");
     allowed("ps -p 1234; kill 1234");
-    allowed('ps -p "$PID" && kill "$PID"');
+    allowed('ps -p 1234 && kill -0 "$PID"');
     allowed("ps aux; kill $!");
     allowed('pgrep -x caddy; kill -0 "$PID" && echo alive');
     allowed("kill -1 1234");

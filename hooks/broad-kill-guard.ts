@@ -17,7 +17,7 @@
  *   - `killall`;
  *   - `kill`, `xargs kill` and `pkill -P`/`-g` whose target is not a literal
  *     PID (`$!`, a number, `%job`) in a command that also runs a `pgrep` without
- *     `-P`/`-g` or a `ps` without `-p`.
+ *     `-P`/`-g` or any `ps`.
  *     The rule is deliberately coarse: the shell structure is flattened by the
  *     tokenizer, so "the same call also ran `pgrep`" stands in for "fed by it".
  *     `kill "$(cat pidfile)"` is therefore fine alone and denied beside a
@@ -379,15 +379,6 @@ function literalTargets(inv: Invocation): Target[] {
   return [];
 }
 
-/** The PIDs a `ps -p` names: `-p 1,2`, `-p1`, `--pid=1`. */
-function psTargets(args: string[]): Target[] {
-  const lists = args.map((a, i) => /^(?:-[a-zA-Z]*p|--pid=?)(.*)$/.exec(a)).flatMap((m, i) => (m ? [m[1] || args[i + 1]] : []));
-  return lists
-    .flatMap((list) => (list ?? "").split(/[,\s]+/))
-    .filter((v) => /^[1-9]\d*$/.test(v))
-    .map((v) => ({ id: Number(v), by: "pid" as const }));
-}
-
 /** A `kill` whose targets come from elsewhere in the command: stdin or a substitution. */
 function isFed(inv: Invocation): boolean {
   if (inv.name !== "kill" || isProbe(inv.args)) return false;
@@ -397,15 +388,11 @@ function isFed(inv: Invocation): boolean {
 
 /**
  * Every PID the command signals that can be read off it: the literal targets, and, where a `kill` is fed by a
- * listing in the same command (`kill $(ps -p 1 -o ppid=)`, `pgrep -P 1 | xargs kill`), the PIDs that listing names.
+ * scoped `pgrep` in the same command (`pgrep -P 1 | xargs kill`), the PIDs its scope holds.
  */
 function signalledTargets(invocations: Invocation[]): Target[] {
   const fed = invocations.some(isFed);
-  return invocations.flatMap((inv) => {
-    if (inv.name === "ps") return fed ? psTargets(inv.args) : [];
-    if (inv.name === "pgrep") return fed ? literalTargets(inv) : [];
-    return literalTargets(inv);
-  });
+  return invocations.flatMap((inv) => (inv.name === "pgrep" && !fed ? [] : literalTargets(inv)));
 }
 
 /** Why a literal target is another agent's, or null. */
@@ -444,10 +431,7 @@ export function findViolation(command: string, caller?: Caller): string | null {
     const { values } = parseProcArgs(inv.args);
     return !values.has("P") && !values.has("g");
   });
-  // `ps -p <pid>` asks about a process already named; any other `ps` can feed a pattern.
-  const usesPs = invocations.some(
-    (inv) => inv.name === "ps" && !inv.args.some((a) => /^-[a-zA-Z]*p\d*$/.test(a) || a.startsWith("--pid")),
-  );
+  const usesPs = invocations.some((inv) => inv.name === "ps");
 
   for (const inv of invocations) {
     if (inv.name === "killall") {
