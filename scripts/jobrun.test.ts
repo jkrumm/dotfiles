@@ -287,6 +287,7 @@ describe("jobrun end to end", () => {
 })
 
 describe("telemetry", () => {
+  // `any`: the body is the parsed OTLP JSON, read only by the assertions below
   type Hit = { path: string; type: string | null; body: any }
   /** A fake agent on a free port; `answer` replaces the 200. */
   async function withReceiver(run: (url: string, hits: Hit[]) => Promise<void>, answer?: () => Response | Promise<Response>) {

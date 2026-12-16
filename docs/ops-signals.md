@@ -84,7 +84,7 @@ human reading the alert, plus `human-queue` (`ask-human`) for physical, biometri
 | Question | Truth | Not this, because |
 |-|-|-|
 | **Is job X healthy right now?** | **The `jobrun` state dir** (`~/.local/state/jobs/<label>.json`) on the job's machine. One grading function, `scripts/lib/jobs-grade`, is shared by the heartbeat, `make doctor` and the MacBook wake hook | **Kuma** only knows "a push arrived": no rc, no tail, loses a flap between pushes. **OTel/HyperDX** can alert on absence, but would put the mini's local truth behind the VPS collector, so a network blip makes every job look dead at once |
-| **What happened over time?** | **OTel, as a mirror only**: `jobrun` emits one best-effort OTLP log per run (`service.name=jobrun`) for dashboards and trends. Never alerting | — |
+| **What happened over time?** | **OTel, as a mirror only**: `jobrun` sends one best-effort span and the `basalt.job.*` metrics per run (`service.name=jobrun`, `docs/background-jobs.md` §Telemetry) for dashboards and trends. Never alerting | — |
 | **Is the mini itself alive?** | **Kuma** (§2) | — |
 
 ## 5. Dead-man's switch vs failure
