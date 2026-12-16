@@ -615,8 +615,8 @@ class CommandSplitter {
   private comment(): boolean {
     if (this.ch !== "#" || this.hasToken || this.parameterDepth > 0 || this.i < this.arithmeticEnd) return false;
     if (this.i > 0 && !COMMENT_PRECEDERS.has(this.input[this.i - 1])) return false;
-    // In a test, `(#|$)`, `(//|#)` and `)#` are regex text: only a `#` after a blank or a newline is a comment.
-    if (this.inTest && !BLANK_CHARS.has(this.input[this.i - 1]) && this.input[this.i - 1] !== "\n") return false;
+    // In a test, `(#|$)`, `(//|#)` and `)#` are regex text. After anything else a `#` stays a comment.
+    if (this.inTest && "(|)".includes(this.input[this.i - 1])) return false;
     // zsh glob flags, `*(#qN)` and `(#i)x`: a letter right after `(#` is no comment.
     if (this.input[this.i - 1] === "(" && /[a-zA-Z]/.test(this.input[this.i + 1] ?? "")) return false;
     this.i = quoteEnd(this.input, this.i, "\n"); // the newline stays, it ends the command

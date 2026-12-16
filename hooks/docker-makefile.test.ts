@@ -155,7 +155,7 @@ describe("forms that hid the rest of the input", () => {
       expect(splitIntoCommands(input).map((c) => c.join(" ")).join("\n")).toMatch(/pkill -f x/);
     }
     expect(splitIntoCommands("[[ a ]] # pkill -f x")).toEqual([["[[", "a", "]]"]]);
-    for (const input of ["grep [[:space:]]x f # it's\n[[ a ]]; pkill -f x", "[[ a # it's\n[[ b ]]; pkill -f x", "ls [[:alpha:]] x # it's ]]\npkill -f x", "echo [[ # it's\npkill -f x"]) {
+    for (const input of ["grep [[:space:]]x f # it's\n[[ a ]]; pkill -f x", "[[ a # it's\n[[ b ]]; pkill -f x", "ls [[:alpha:]] x # it's ]]\npkill -f x", "echo [[ # it's\npkill -f x", "[[ -n a &&#'\n-n b ]]; pkill -f x; echo '\ny'"]) {
       expect(splitIntoCommands(input)).toContainEqual(PKILL);
     }
   });
