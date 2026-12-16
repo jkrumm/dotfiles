@@ -56,6 +56,8 @@ const MAX_NOTES = 49
 /** A meeting is due once no edit to its session is younger than this; after a bell, BELL_SETTLE_MS. */
 const SETTLE_MS = 10 * 60_000
 const BELL_SETTLE_MS = Math.max(1, Number(process.env.MACWHISPER_BELL_SETTLE_MS) || 60_000)
+/** A history read takes under a second on a quiet host and over a minute on an overloaded one. */
+const GIT_TIMEOUT_MS = 5 * 60_000
 /** A finished meeting still not exported this long after its last edit fails the run. */
 const STALE_MS = 24 * 3_600_000
 const SSH_OPTS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8"]
@@ -321,8 +323,8 @@ function notes(vault: string): string[] {
 
 /** The meetings with a `source:` line anywhere in the vault's git history. */
 function exported(vault: string): Set<string> {
-  const history = run(["git", "-C", vault, "log", "--no-color", "--format=", "-p", "-G^source: macwhisper:", "--", DIR], 60_000)
-  if (history.rc !== 0) throw new Error(`git log failed in ${vault}: ${history.out}`)
+  const history = run(["git", "-C", vault, "log", "--no-color", "--format=", "-p", "-G^source: macwhisper:", "--", DIR], GIT_TIMEOUT_MS)
+  if (history.rc !== 0) throw new Error(`git log failed in ${vault} (${why(history)})`)
   return new Set([...history.out.matchAll(/^\+source: macwhisper:([0-9a-f-]{36})$/gm)].map((m) => m[1] as string))
 }
 
@@ -383,17 +385,27 @@ export function writeNotes(vault: string, items: Item[]): { batch: Item[]; paths
 /** Who the agw calls are for: agw's host reads AGW_CALLER into its usage records (agent-workflows packages/cli/src/host.ts). */
 const CALLER = "macwhisper-export"
 
-function run(cmd: string[], timeout = 120_000, stdin?: string): { rc: number; killed: boolean; stdout: string; out: string } {
+type Run = { rc: number; killed: boolean; stdout: string; stderr: string; out: string }
+
+/** `out` is stdout and stderr, for matching a marker only: a message about a failed command takes `why`. */
+function run(cmd: string[], timeout = 120_000, stdin?: string): Run {
   const env = cmd[0] === agw() ? { ...process.env, AGW_CALLER: CALLER } : process.env
   const p = Bun.spawnSync(cmd, { stdin: stdin === undefined ? "ignore" : new TextEncoder().encode(stdin), stdout: "pipe", stderr: "pipe", timeout, env, maxBuffer: 256 * 1024 * 1024 })
   const stdout = p.stdout.toString()
-  return { rc: p.exitCode ?? 1, killed: p.exitCode === null, stdout, out: `${stdout}${p.stderr.toString()}`.trim() }
+  const stderr = p.stderr.toString()
+  return { rc: p.exitCode ?? 1, killed: p.exitCode === null, stdout, stderr, out: `${stdout}${stderr}`.trim() }
+}
+
+/** A failed command for a message: exit code, whether it was killed, the first lines of stderr. Never stdout: it can hold note text, and this job's output is a log. */
+function why(r: Run): string {
+  const err = r.stderr.trim().split("\n").slice(0, 3).join(" | ").slice(0, 300)
+  return `rc ${r.rc}${r.killed ? ", killed" : ""}${err ? `: ${err}` : ""}`
 }
 
 class Skipped extends Error {}
 
 /** Runs the statements on the MacBook, one ssh call. Each answers one JSON line, in order; a failing one leaves its line out. */
-function ask(statements: string[]): { answers: unknown[]; rc: number; err: string } {
+function ask(statements: string[]): { answers: unknown[]; err: string } {
   const r = run(
     [process.env.MACWHISPER_SSH ?? "ssh", ...SSH_OPTS, HOST, `sqlite3 -readonly -list -noheader "${DB}"`],
     60_000,
@@ -406,19 +418,25 @@ function ask(statements: string[]): { answers: unknown[]; rc: number; err: strin
     mkdirSync(stateBase(), { recursive: true, mode: 0o700 })
     writeFileSync(join(stateBase(), "reached"), `${new Date().toISOString()}\n`)
   }
-  const answers = r.stdout.split("\n").filter((line) => line.startsWith("[")).map((line) => JSON.parse(line) as unknown)
-  return { answers, rc: r.rc, err: r.out }
+  const answers = r.stdout.split("\n").filter((line) => line.startsWith("[")).flatMap((line) => {
+    try {
+      return [JSON.parse(line) as unknown]
+    } catch {
+      return [] // a cut-off line: the parser's message would quote it
+    }
+  })
+  return { answers, err: why(r) }
 }
 
 /** The meetings with a finished transcript, each with its newest session. One ssh call: the schema check, then the list. */
 function listMeetings(): Listed[] {
-  const { answers, rc, err } = ask([COLUMN_SQL, LIST_SQL])
+  const { answers, err } = ask([COLUMN_SQL, LIST_SQL])
   const [columns, rows] = answers as [ColumnRow[] | undefined, (Listed)[] | undefined]
-  if (!columns) throw new Error(`the MacWhisper query failed (rc ${rc}): ${err}`)
+  if (!columns) throw new Error(`the MacWhisper query failed (${err})`)
   const present = new Set(columns.map((c) => `${c.table}.${c.column}`))
   const missing = Object.entries(COLUMNS).flatMap(([table, names]) => names.map((n) => `${table}.${n}`)).filter((c) => !present.has(c))
   if (missing.length) throw new Error(`MacWhisper's database lacks ${missing.join(", ")}`)
-  if (!rows) throw new Error(`the MacWhisper meeting query failed (rc ${rc}): ${err}`)
+  if (!rows) throw new Error(`the MacWhisper meeting query failed (${err})`)
   const newest = new Map<string, Listed>()
   for (const r of rows) {
     const id = uuid(r.id)
@@ -435,9 +453,9 @@ function transcripts(due: Listed[]): Meeting[] {
     if (!MEETING_ID.test(m.id)) throw new Error(`unreadable meeting id: ${m.id}`)
   }
   const ids = due.flatMap((m) => (m.session ? [`'${m.session}'`] : [])).join(",")
-  const { answers, rc, err } = ask([sessionSql(ids), lineSql(ids)])
+  const { answers, err } = ask([sessionSql(ids), lineSql(ids)])
   const [sessions, lines] = answers as [SessionRow[] | undefined, LineRow[] | undefined]
-  if (!sessions || !lines) throw new Error(`the MacWhisper transcript query failed (rc ${rc}): ${err}`)
+  if (!sessions || !lines) throw new Error(`the MacWhisper transcript query failed (${err})`)
   const bySession = new Map(sessions.map((s) => [s.session, s] as const))
   const file = (name: string | null) => (name && MEDIA_FILE.test(name) ? name : null)
   return due.flatMap((m) => {
@@ -488,8 +506,8 @@ function noteIndex(vault: string): Map<string, string> {
 
 /** Replacing a note is for an untouched one: every commit to it is this export's, or fix's. */
 function onlyExports(vault: string, path: string): boolean {
-  const log = run(["git", "-C", vault, "log", "--no-color", "--format=%s", "--", path], 60_000)
-  if (log.rc !== 0) throw new Error(`git log failed in ${vault}: ${log.out}`)
+  const log = run(["git", "-C", vault, "log", "--no-color", "--format=%s", "--", path], GIT_TIMEOUT_MS)
+  if (log.rc !== 0) throw new Error(`git log failed in ${vault} (${why(log)})`)
   return log.stdout.split("\n").filter(Boolean).every((s) => s === COMMIT_MESSAGE || s === CORRECT_MESSAGE)
 }
 
@@ -546,7 +564,7 @@ function voiceLibrary(): Library {
       names: people.map((p) => p.name),
     }
   } catch {
-    console.log(`voice library unreadable (rc ${r.rc}): ${r.out.slice(0, 200)}`)
+    console.log(`voice library unreadable (${why(r)})`)
     libraryMemo = { fingerprint: null, names: [] }
   }
   return libraryMemo
@@ -622,7 +640,7 @@ function joinedFor(m: Meeting, library: string[], kept: string[]): Joined {
     kept.length ? { people: kept, note: `joined: ${reason}, kept the earlier names (${kept.join(", ")})` } : { people: [], note: `joined: none found (${reason})` }
   const from = utcMs(m.date)
   const r = readTeams(new Date(from).toISOString(), new Date(from + Math.max(60, m.durationS ?? 0) * 1000).toISOString())
-  if (r.rc !== 0) return miss(`Teams cache unreadable (rc ${r.rc}): ${r.out.slice(0, 160)}`)
+  if (r.rc !== 0) return miss(`Teams cache unreadable (${why(r)})`)
   let calls: TeamsCall[]
   try {
     calls = JSON.parse(r.stdout) as TeamsCall[]
@@ -643,7 +661,7 @@ function fetchMedia(remote: string, dir: string): "ok" | "unreachable" | "missin
   const r = run([process.env.MACWHISPER_FILES ?? "macbook-file", "get", `${MEDIA}/${remote}`, dir], 300_000)
   if (r.rc !== 0 || !existsSync(local)) {
     rmSync(local, { force: true })
-    console.log(`audio fetch failed (rc ${r.rc}): ${r.out.slice(0, 200)}`)
+    console.log(`audio fetch failed (${why(r)})`)
     // A file the MacBook does not have (or refuses) is final: its helper names it `reason: notfound` (exit 1) or exits 126. Every
     // other failure (a timeout, a failed copy) may pass.
     return r.rc === 126 || r.out.includes("reason: notfound") ? "missing" : "unreachable"
@@ -692,7 +710,7 @@ function runFlow(m: Meeting): Flow {
     // fix may have stored a correction while this flow ran: keep the stored one, not the copy read before the flow.
     writeFileSync(join(dir, "meta.json"), JSON.stringify({ ...readMeta(dir), exportedAt: prev?.exportedAt ?? new Date().toISOString(), joined: joined.people } satisfies Meta))
     if (flow.rc !== 0) {
-      console.log(`speaker flow failed (rc ${flow.rc}): ${flow.out.slice(0, 300)}`)
+      console.log(`speaker flow failed (${why(flow)})`)
       return { kind: "failed" }
     }
     try {
@@ -708,7 +726,7 @@ function runFlow(m: Meeting): Flow {
       if (!record && parsed.output?.record != null) console.log("speaker flow's record is empty or not usable: MacWhisper's summary stays")
       return { kind: "ok", turns, unnamed: [...new Set(turns.map((t) => t.speaker).filter((s) => UNNAMED.test(s)))], record, joined: joined.people }
     } catch (error) {
-      console.log(`speaker flow answered nothing usable: ${error instanceof Error ? error.message : String(error)}`)
+      console.log(`speaker flow answered nothing usable: ${error instanceof SyntaxError ? "not JSON" : error instanceof Error ? error.message : String(error)}`)
       return { kind: "failed" }
     }
   } finally {
@@ -798,7 +816,7 @@ function main(only?: string): void {
       purge(noteIndex(vault), Date.now())
     } else {
       undo()
-      if (!commit.out.includes("VAULT_CAP_REACHED")) throw new Error(`agw vault write failed (rc ${commit.rc}), nothing kept: ${commit.out}`)
+      if (!commit.out.includes("VAULT_CAP_REACHED")) throw new Error(`agw vault write failed, nothing kept (${why(commit)})`)
       console.log(`deferred: vault cap reached, ${due.length} meetings wait`)
     }
   }
@@ -878,7 +896,7 @@ function fixMeeting(args: string[]): void {
   const meeting = join(dir, "meeting.json")
   for (const { label, name } of fix.labels) {
     const named = run([agw(), "audio", "voices", "name", meeting, label, name, "--commit", "--format", "json", "--wait", "300"], 420_000)
-    if (named.rc !== 0) throw new Error("agw audio voices name failed for " + label + " (rc " + named.rc + "): " + named.out)
+    if (named.rc !== 0) throw new Error(`agw audio voices name failed for ${label} (${why(named)})`)
     console.log("named " + label + " as " + name)
   }
   main(fix.id)

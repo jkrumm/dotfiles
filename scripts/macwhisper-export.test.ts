@@ -750,7 +750,7 @@ describe("macwhisper-export", () => {
     const w = world(RECENT)
     const r = w.run({ MACWHISPER_TEAMS: w.stub("teams-down", "echo 'operation not permitted' >&2; exit 1") })
     expect(r.rc).toBe(0)
-    expect(r.out).toContain("joined: none found (Teams cache unreadable (rc 1): operation not permitted)")
+    expect(r.out).toContain("joined: none found (Teams cache unreadable (rc 1: operation not permitted))")
     expect(flowLog(w)).not.toContain("--people")
   })
 
@@ -790,6 +790,33 @@ describe("macwhisper-export", () => {
     expect(mapPeople(["Koch, Ada", "Koch, Mirjam"], ["Ada", "Mirjam"], {}, "Ada Koch")).toEqual(["Mirjam"])
     const call: TeamsCall = { start: "2026-12-14T12:00:00Z", end: "2026-12-14T13:00:00Z", people: ["Koch, Ada"] }
     expect(callFor({ date: "2026-12-14 12:00:00.000", durationS: 3600 }, [call], "Ada Koch")).toEqual({ call })
+  })
+
+  test("a failing command that holds note text on stdout leaves none of it in the output", () => {
+    const secret = "NOTE-TEXT-MARKER"
+    const failing = `echo '${secret}'; echo 'fatal: bad object' >&2; exit 1`
+
+    const history = world(RECENT)
+    history.stub("git", `case " $* " in *" log "*) ${failing} ;; esac\nPATH='${process.env.PATH}' exec git "$@"`)
+    const log = history.run({ PATH: `${history.root}:${process.env.PATH}` })
+    expect(log.rc).toBe(1)
+    expect(log.out).toContain("(rc 1: fatal: bad object)")
+    expect(log.out).not.toContain(secret)
+
+    const query = world(RECENT)
+    const ssh = query.stub("ssh-half", `if [ -e '${query.root}/listed' ]; then printf '["${secret}"]\\n["${secret}'; exit 1; fi\ntouch '${query.root}/listed'\nsqlite3 -readonly -list -noheader '${query.db}'`)
+    const transcript = query.run({ MACWHISPER_SSH: ssh })
+    expect(transcript.rc).toBe(1)
+    expect(transcript.out).toContain("transcript query failed (rc 1)")
+    expect(transcript.out).not.toContain(secret)
+
+    const flow = world(RECENT)
+    const agw = flow.stub("agw-broken", `case "$1 $2" in\n"audio voices") cat '${flow.root}/library.json' ;;\n*) ${failing} ;;\nesac`)
+    const write = flow.run({ MACWHISPER_AGW: agw })
+    expect(write.rc).toBe(1)
+    expect(write.out).toContain("speaker flow failed (rc 1: fatal: bad object)")
+    expect(write.out).toContain("agw vault write failed, nothing kept (rc 1: fatal: bad object)")
+    expect(write.out).not.toContain(secret)
   })
 
   test("a title is a legal file name", () => {
