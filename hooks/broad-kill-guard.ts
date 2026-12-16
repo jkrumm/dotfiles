@@ -16,18 +16,26 @@
  *   - `pkill` with `-f`/`--full`, or without a `-P <pid>` / `-g <pgid>` scope;
  *   - `killall`;
  *   - `kill`, `xargs kill` and `pkill -P`/`-g` whose target is not a literal
- *     PID (`$!`, a number, `%job`) in a command that also runs `pgrep -f`.
- *     The last rule is deliberately coarse: the shell structure is flattened by
- *     the tokenizer, so "the same call also ran `pgrep -f`" stands in for "fed
- *     by it". `kill "$(cat pidfile)"` is therefore fine alone and denied beside
- *     a `pgrep -f` — split it into two calls.
+ *     PID (`$!`, a number, `%job`) in a command that also runs a `pgrep` without
+ *     `-P`/`-g`, and `xargs kill` in a command that also runs `ps`.
+ *     The rule is deliberately coarse: the shell structure is flattened by the
+ *     tokenizer, so "the same call also ran `pgrep`" stands in for "fed by it".
+ *     `kill "$(cat pidfile)"` is therefore fine alone and denied beside a
+ *     `pgrep` — split it into two calls.
+ *   - a literal PID or process group (`kill`, `pkill -P`/`-g`) that belongs to
+ *     another agent's session: its process tree holds a claude, opencode or
+ *     codex process and not the caller's. Incident 2026-12-16: a lead listed
+ *     `pgrep -f 'factory land …'` in one call and killed the 32 PIDs one call
+ *     each, ending other leads' land runs. A process with no agent above it
+ *     (a detached server, an orphan) stays killable, as does `kill -0`.
+ *   - `kill` of `-1`, which is every process of the user.
  *
  * Allowed: `kill <literal pid>`, `kill $!`, `kill "$(cat pidfile)"`, `kill %1`,
  * `pkill -P <literal pid | $!>`, `pgrep` alone, and every word above inside
  * quotes (a grep pattern, a commit message).
  *
- * Not covered (out of scope, same hazard class): `kill $(pgrep <name>)` without
- * `-f`, `ps | grep | awk | xargs kill`, `echo '<cmd>' | bash`, and a heredoc fed
+ * Not covered (out of scope, same hazard class): a target held in a variable
+ * that no `pgrep` in the same call fills, `echo '<cmd>' | bash`, and a heredoc fed
  * to a shell behind a wrapper option value or a leading redirection
  * (`sudo -u root bash <<EOF`) — the heredoc scan is a regex, not the tokenizer.
  */
@@ -296,15 +304,113 @@ function killTargets(args: string[]): string[] {
   return args.slice(i);
 }
 
+// ── Ownership ────────────────────────────────────────────────────────────────
+
+export interface Proc {
+  pid: number;
+  ppid: number;
+  pgid: number;
+  /** The program's path or name, as `ps -o comm=` prints it. */
+  comm: string;
+}
+
+/** Who is asking: the hook's own PID and a way to read the process table. */
+export interface Caller {
+  pid: number;
+  processes: () => Proc[];
+}
+
+const AGENTS = new Set(["claude", "opencode", "opencode.exe", "codex"]);
+
+const isAgent = (p: Proc): boolean => AGENTS.has(basename(p.comm)) || p.comm.includes("/claude/versions/");
+
+export function parseProcesses(ps: string): Proc[] {
+  return ps.split("\n").flatMap((line) => {
+    const m = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.+?)\s*$/.exec(line);
+    return m ? [{ pid: Number(m[1]), ppid: Number(m[2]), pgid: Number(m[3]), comm: m[4] }] : [];
+  });
+}
+
+function readProcesses(): Proc[] {
+  const ps = Bun.spawnSync(["/bin/ps", "-axo", "pid=,ppid=,pgid=,comm="]);
+  return ps.success ? parseProcesses(ps.stdout.toString()) : [];
+}
+
+/** The agent processes on the way from `pid` up, itself included, nearest first. */
+function agentsAbove(table: ReadonlyMap<number, Proc>, pid: number): number[] {
+  const agents: number[] = [];
+  const seen = new Set<number>();
+  for (let p = table.get(pid); p && !seen.has(p.pid); p = table.get(p.ppid)) {
+    seen.add(p.pid);
+    if (isAgent(p)) agents.push(p.pid);
+  }
+  return agents;
+}
+
+interface Target {
+  id: number;
+  /** A process group rather than one process. */
+  group: boolean;
+}
+
+/** The literal PIDs and groups an invocation would signal. */
+function literalTargets(inv: Invocation): Target[] {
+  if (inv.name === "kill") {
+    const [first, second] = inv.args;
+    // Signal 0 only asks whether the process lives; `-l` lists signal names.
+    if (first === "-0" || first === "-l" || first === "-L" || ((first === "-s" || first === "-n") && second === "0")) {
+      return [];
+    }
+    return killTargets(inv.args)
+      .filter((t) => /^-?[1-9]\d*$/.test(t))
+      .map((t) => ({ id: Math.abs(Number(t)), group: t.startsWith("-") }));
+  }
+  if (inv.name === "pkill") {
+    const { values } = parseProcArgs(inv.args);
+    return (["P", "g"] as const).flatMap((flag) => {
+      const value = values.get(flag) ?? "";
+      return /^[1-9]\d*$/.test(value) ? [{ id: Number(value), group: flag === "g" }] : [];
+    });
+  }
+  return [];
+}
+
+/** Why a literal target is another agent's, or null. */
+function foreignTarget(targets: Target[], caller: Caller): string | null {
+  if (targets.length === 0) return null;
+  const table = new Map(caller.processes().map((p) => [p.pid, p]));
+  const own = agentsAbove(table, caller.pid)[0];
+  if (own === undefined) return null;
+
+  for (const { id, group } of targets) {
+    const pids = group ? [...table.values()].filter((p) => p.pgid === id).map((p) => p.pid) : [id];
+    for (const pid of pids) {
+      const agents = agentsAbove(table, pid);
+      if (agents.length > 0 && !agents.includes(own)) {
+        return (
+          `PID ${pid} belongs to another agent's session (agent PID ${agents[0]}): a PID from \`pgrep\` or \`ps\` ` +
+          "may be another lead's `factory land` with the same command line. Stop only what this session started " +
+          "(its background task, or the PID you wrote to a pidfile)."
+        );
+      }
+    }
+  }
+  return null;
+}
+
 // ── Policy ───────────────────────────────────────────────────────────────────
 
 /** Why this command must not run, or null when it may. */
-export function findViolation(command: string): string | null {
+export function findViolation(command: string, caller?: Caller): string | null {
   const invocations = collect(command);
 
-  const usesPgrepFull = invocations.some(
-    (inv) => inv.name === "pgrep" && parseProcArgs(inv.args).flags.has("f"),
-  );
+  // `pgrep` without a parent or group scope matches across the machine.
+  const usesPgrep = invocations.some((inv) => {
+    if (inv.name !== "pgrep") return false;
+    const { values } = parseProcArgs(inv.args);
+    return !values.has("P") && !values.has("g");
+  });
+  const usesPs = invocations.some((inv) => inv.name === "ps");
 
   for (const inv of invocations) {
     if (inv.name === "killall") {
@@ -320,21 +426,25 @@ export function findViolation(command: string): string | null {
       if (scope === undefined) {
         return `\`pkill\` without \`-P <pid>\` or \`-g <pgid>\` matches by name across the machine. ${REASON}`;
       }
-      if (usesPgrepFull && !isLiteralPid(scope)) {
-        return `\`pkill -P\`/\`-g\` fed by \`pgrep -f\` reaches whatever \`pgrep -f\` matched. ${REASON}`;
+      if (usesPgrep && !isLiteralPid(scope)) {
+        return `\`pkill -P\`/\`-g\` fed by \`pgrep\` reaches whatever \`pgrep\` matched. ${REASON}`;
       }
     }
 
-    if (inv.name === "kill" && usesPgrepFull) {
+    if (inv.name === "kill" && killTargets(inv.args).includes("-1")) {
+      return `\`kill\` of -1 signals every process of the user. ${REASON}`;
+    }
+
+    if (inv.name === "kill" && (usesPgrep || (usesPs && inv.stdin))) {
       const targets = killTargets(inv.args);
       // No visible target means it arrives some other way (stdin, or `xargs -I{}`
       // whose braces the tokenizer split away).
       if (inv.stdin || targets.length === 0 || targets.some((t) => !isLiteralKillTarget(t))) {
-        return `\`kill\` fed by \`pgrep -f\` reaches whatever \`pgrep -f\` matched. ${REASON}`;
+        return `\`kill\` fed by a pattern match (\`pgrep\`, \`ps\`) reaches whatever it matched. ${REASON}`;
       }
     }
   }
-  return null;
+  return caller ? foreignTarget(invocations.flatMap(literalTargets), caller) : null;
 }
 
 function deny(reason: string): never {
@@ -356,6 +466,9 @@ if (import.meta.main) {
   const input: HookInput = JSON.parse(await Bun.stdin.text());
   if (input.tool_name !== "Bash") process.exit(0);
 
-  const violation = findViolation((input.tool_input?.command ?? "").trim());
+  const violation = findViolation((input.tool_input?.command ?? "").trim(), {
+    pid: process.pid,
+    processes: readProcesses,
+  });
   if (violation) deny(violation);
 }

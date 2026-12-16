@@ -8,7 +8,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import { findViolation } from "./broad-kill-guard";
+import { type Caller, findViolation, parseProcesses } from "./broad-kill-guard";
 
 const HOOK = `${import.meta.dir}/broad-kill-guard.ts`;
 
@@ -216,5 +216,84 @@ describe("hook I/O", () => {
 
   test("silent on a non-Bash tool", async () => {
     expect(await run("Edit", "pkill -f gate.sh")).toEqual({ code: 0, stdout: "" });
+  });
+});
+
+describe("another agent's process", () => {
+  // Two lead sessions under one terminal holder, and a detached server. The hook runs as 130, a child of lead 100.
+  const table = parseProcesses(`
+      1     0     1 /sbin/launchd
+     50     1    50 /Applications/Core.app/Contents/MacOS/herdr-core
+    100    50   100 claude
+    110   100   110 /bin/zsh
+    111   110   110 factory
+    130   100   100 bun
+    200    50   200 claude
+    210   200   210 /bin/zsh
+    211   210   210 factory
+    212   211   212 make
+    300     1   300 bun
+  `);
+  const caller: Caller = { pid: 130, processes: () => table };
+  const deniedFor = (cmd: string) => expect(findViolation(cmd, caller)).toContain("another agent");
+  const allowedFor = (cmd: string) => expect(findViolation(cmd, caller)).toBeNull();
+
+  test("the incident: a literal PID of another lead's land run or its shell", () => {
+    deniedFor("kill '211'");
+    deniedFor("kill 210");
+    deniedFor('kill -9 "211"');
+    deniedFor("kill -TERM 111 211");
+    deniedFor("kill 212");
+    deniedFor("kill 200");
+  });
+
+  test("its process group, and pkill scoped to it", () => {
+    deniedFor("kill -- -210");
+    deniedFor("kill -9 -212");
+    deniedFor("pkill -P 211");
+    deniedFor("pkill -g 210");
+  });
+
+  test("the caller's own, an unowned or a gone process stays killable", () => {
+    allowedFor("kill 111");
+    allowedFor("kill -- -110");
+    allowedFor("pkill -P 110");
+    allowedFor("kill 300");
+    allowedFor("kill 999999");
+    allowedFor("kill $!");
+  });
+
+  test("signal 0 only probes", () => {
+    allowedFor("kill -0 211");
+    allowedFor("kill -s 0 211");
+  });
+
+  test("a caller outside any agent is not judged", () => {
+    expect(findViolation("kill 211", { pid: 300, processes: () => table })).toBeNull();
+  });
+
+  test("the hook process itself reads the live table", async () => {
+    // PID 1 has no agent above it, so this passes wherever the suite runs.
+    const proc = Bun.spawn([HOOK], {
+      stdin: new TextEncoder().encode(JSON.stringify({ tool_name: "Bash", tool_input: { command: "kill 1" } })),
+      stdout: "pipe",
+    });
+    expect(await new Response(proc.stdout).text()).toBe("");
+    expect(await proc.exited).toBe(0);
+  });
+});
+
+describe("pattern matches without -f", () => {
+  test("deny", () => {
+    denied("kill $(pgrep factory)");
+    denied("pgrep -x factory | xargs kill");
+    denied("ps -axo pid,command | grep 'factory land' | awk '{print $1}' | xargs kill");
+    denied("kill -9 -1");
+  });
+
+  test("allow: a scoped pgrep and a plain ps beside a literal kill", () => {
+    allowed("kill $(pgrep -P 1234)");
+    allowed("ps -p 1234; kill 1234");
+    allowed("kill -1 1234");
   });
 });
