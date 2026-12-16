@@ -98,7 +98,7 @@
         ]
       },
       {
-        "matcher": "WebFetch",
+        "matcher": "WebFetch|WebSearch",
         "hooks": [
           {
             "type": "command",

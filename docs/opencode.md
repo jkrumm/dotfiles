@@ -53,7 +53,7 @@ The guard list is not written down in the plugin: it is the PreToolUse groups of
 
 | Not under OpenCode | Why |
 |-|-|
-| `web-fetch-route` | a route to `agw web read`, not a guard |
+| `web-fetch-route` | a route to `agw web read` / `agw web search`, not a guard |
 | `model-discipline`, `iu-model-guard` | they judge Claude Code's Agent tool and prompt; `opencode.json` declares no Opus or Fable id |
 | `nested-agents`, SessionStart/End, UserPromptSubmit, `permission-allow` | context injection and session plumbing, not stops; `permission: allow` replaces the permission prompt |
 | session-env guards | the hooks run with the shared service's environment, not the session's, so `review-bypass-guard` (keyed on `FACTORY_SESSION`) and `test-slot`'s `FACTORY_SLOT_ACTIVE` check see none of it. a factory lead started by `oc-lead` runs a private server (`--standalone`), whose shell tool and hooks do see the session's environment (§A factory lead); `oc` stays on the shared service |

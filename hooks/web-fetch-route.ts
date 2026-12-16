@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 
 /**
- * PreToolUse hook: send `WebFetch` to `agw web read` on a machine that has agw.
+ * PreToolUse hook: send `WebFetch` to `agw web read` and `WebSearch` to `agw web search` on a machine that has agw.
  *
  * `WebFetch` cannot read what bot walls, PDFs-as-text and YouTube need, and a session that meets that reports "I can't
  * access this page" although agent-workflows' fetch chain (direct, a real headed Chrome, Tavily Extract; PDF text;
@@ -19,7 +19,7 @@ import { join } from "node:path";
 
 interface HookInput {
   tool_name: string;
-  tool_input?: { url?: string; prompt?: string; [key: string]: unknown };
+  tool_input?: { url?: string; prompt?: string;  query?: string; [key: string]: unknown };
 }
 
 const INTERNAL_SUFFIXES = [".local", ".internal", ".lan", ".localdomain", ".localhost", ".home.arpa", ".ts.net"];
@@ -44,9 +44,20 @@ const quote = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`;
 
 const isYoutube = (hostname: string) => /(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com)$/i.test(hostname);
 
-/** The deny reason for a URL that should go through agw, or null to let `WebFetch` run. */
+/** The deny reason for a call that should go through agw, or null to let it run. */
 export function routeReason(input: HookInput, available = agwAvailable()): string | null {
-  if (input.tool_name !== "WebFetch" || !available) return null;
+  if (!available) return null;
+  if (input.tool_name === "WebSearch") {
+    const query = input.tool_input?.query?.trim();
+    if (!query) return null;
+    return (
+      "WebSearch is routed through agw on this machine.\n" +
+      `Run: agw web search ${quote(query)} --format plain\n` +
+      "(--max-results N, up to 20; --depth advanced for longer snippets. The hits are candidates: read a page with agw web read. " +
+      "For a researched answer use the /research skill.)"
+    );
+  }
+  if (input.tool_name !== "WebFetch") return null;
   const raw = input.tool_input?.url;
   if (!raw) return null;
   let url: URL;

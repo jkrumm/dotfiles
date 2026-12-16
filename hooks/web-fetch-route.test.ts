@@ -25,6 +25,13 @@ describe("routeReason", () => {
     }
   });
 
+  test("a search goes to agw web search, quoted for the shell; no agw or no query fails open", () => {
+    const call = (query?: string) => ({ tool_name: "WebSearch", tool_input: query ? { query } : {} });
+    expect(routeReason(call("mom's tea & tins"), true)).toContain("agw web search 'mom'\\''s tea & tins' --format plain");
+    expect(routeReason(call("tea"), false)).toBeNull();
+    expect(routeReason(call(), true)).toBeNull();
+  });
+
   test("fails open: no agw, another tool, a URL agw refuses, not http(s), not a URL, no url", () => {
     expect(routeReason(fetchCall("https://example.com/a"), false)).toBeNull();
     expect(routeReason({ tool_name: "Read", tool_input: { url: "https://example.com/a" } }, true)).toBeNull();
