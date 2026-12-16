@@ -315,6 +315,7 @@ describe("another agent's process", () => {
 describe("pattern matches without -f", () => {
   test("deny", () => {
     denied("kill $(pgrep factory)");
+    denied("kill $(pgrep -P $P -f 'factory land')");
     denied("pgrep -x factory | xargs kill");
     denied("ps -axo pid,command | grep 'factory land' | awk '{print $1}' | xargs kill");
     denied("kill $(ps -axo pid,command | grep 'factory land' | awk '{print $1}')");
@@ -332,5 +333,8 @@ describe("pattern matches without -f", () => {
     allowed("ps aux; kill $!");
     allowed('pgrep -x caddy; kill -0 "$PID" && echo alive');
     allowed("kill -1 1234");
+    allowed("kill 1234 2>/dev/null; ps -p 1234");
+    allowed("kill 1234 2>&1; ps -p 1234");
+    allowed("kill 1234 > /dev/null; pgrep -x caddy");
   });
 });

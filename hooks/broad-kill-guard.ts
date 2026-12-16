@@ -301,7 +301,9 @@ function killTargets(args: string[]): string[] {
   if (args[0] === "-s" || args[0] === "-n") i = 2;
   else if (args[0]?.startsWith("-") && args[0] !== "--") i = 1; // `-9`, `-TERM`
   if (args[i] === "--") i++;
-  return args.slice(i);
+  const rest = args.slice(i);
+  // `2>/dev/null`, `> log`, `2>&1` (arrives as `2>` and `1`): redirections, not targets.
+  return rest.filter((t, k) => !REDIRECT.test(t) && !/^\d*(?:>>?|<)$/.test(rest[k - 1] ?? ""));
 }
 
 // ── Ownership ────────────────────────────────────────────────────────────────
@@ -425,11 +427,11 @@ function foreignTarget(targets: Target[], caller: Caller): string | null {
 export function findViolation(command: string, caller?: Caller): string | null {
   const invocations = collect(command);
 
-  // `pgrep` without a parent or group scope matches across the machine.
+  // `pgrep -f`, or one without a parent or group scope, matches across the machine.
   const usesPgrep = invocations.some((inv) => {
     if (inv.name !== "pgrep") return false;
-    const { values } = parseProcArgs(inv.args);
-    return !values.has("P") && !values.has("g");
+    const { flags, values } = parseProcArgs(inv.args);
+    return flags.has("f") || (!values.has("P") && !values.has("g"));
   });
   const usesPs = invocations.some((inv) => inv.name === "ps");
 
