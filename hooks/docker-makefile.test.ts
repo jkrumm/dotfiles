@@ -92,6 +92,18 @@ describe("splitIntoCommands", () => {
     expect(splitIntoCommands("diff <(ls a) b")).toContainEqual(["ls", "a"]);
   });
 
+  test("an unquoted ${…} stays inside its word, its substitutions still run", () => {
+    expect(splitIntoCommands("ls ${HOME}/x ${a:-b c} ${#v}")).toEqual([["ls", "${HOME}/x", "${a:-b c}", "${#v}"]]);
+    expect(splitIntoCommands("echo ${a:-${b}}/x")).toEqual([["echo", "${a:-${b}}/x"]]);
+    expect(splitIntoCommands("echo ${x:-$(pkill -f x)}")).toContainEqual(["pkill", "-f", "x"]);
+    expect(splitIntoCommands("echo '${x}' \"${y}\"")).toEqual([["echo", "${x}", "${y}"]]);
+  });
+
+  test("a redirection target keeps its ${…}", () => {
+    expect(redirectTargets("echo x > ${HOME}/.local/bin/hc")).toEqual(["${HOME}/.local/bin/hc"]);
+    expect(redirectTargets("echo x >${HOME:-/tmp}/a")).toEqual(["${HOME:-/tmp}/a"]);
+  });
+
   test("output targets are read wherever they stand", () => {
     expect(redirectTargets("a >x 2>&1 <in; bash -c 'b >>y' \"$(c &>z)\"")).toEqual(["x", "1", "z", "y"]);
   });
@@ -247,7 +259,7 @@ describe("heredoc bodies are data, not commands", () => {
   });
 
   test("a comment on the opener line opens no quote and no second heredoc", () => {
-    expect(splitIntoCommands("cat <<EOF # don't <<X\nbody\nEOF\nls ${#a}")).toEqual([["cat"], ["ls", "$"], ["#a"]]);
+    expect(splitIntoCommands("cat <<EOF # don't <<X\nbody\nEOF\nls ${#a}")).toEqual([["cat"], ["ls", "${#a}"]]);
   });
 
   test("parsing resumes after the heredoc terminator", () => {
@@ -541,6 +553,29 @@ describe("projectDirectories — a cd cannot shake off the project", () => {
   test("does not duplicate a directory reached two ways", () => {
     const dirs = projectDirectories("cd /usr && docker compose -f /usr/x.yml up", "/usr");
     expect(dirs).toEqual(["/usr"]);
+  });
+});
+
+describe("a keyword before the command is not the command", () => {
+  test.each([
+    "if true; then docker compose up; fi",
+    "while true; do docker compose up -d; done",
+    "if ! docker compose up; then echo no; fi",
+    "if true; then sudo -u deploy docker compose up; fi",
+    "true && if true; then DOCKER_HOST=tcp://x docker compose up; fi",
+  ])("blocks: %s", (cmd) => {
+    expect(shouldBlock(cmd)).toBe(true);
+  });
+
+  test("unwrapWrappers skips leading keywords, and only leading ones", () => {
+    expect(unwrapWrappers(["then", "docker", "up"])).toEqual(["docker", "up"]);
+    expect(unwrapWrappers(["if", "!", "env", "A=1", "docker", "up"])).toEqual(["docker", "up"]);
+    expect(unwrapWrappers(["sudo", "then", "docker"])).toEqual(["then", "docker"]);
+    expect(unwrapWrappers(["echo", "then"])).toEqual(["echo", "then"]);
+  });
+
+  test("a mention behind a keyword stays allowed", () => {
+    expect(shouldBlock("if true; then echo docker compose up; fi")).toBe(false);
   });
 });
 

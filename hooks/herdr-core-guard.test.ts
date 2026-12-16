@@ -167,6 +167,12 @@ describe("deny: wrappers at ~/.local/bin/{hc,herdr-core}", () => {
     denied("(( 1 << 2 ))\ncat /tmp/wrapper > ~/.local/bin/hc");
   });
 
+  test("redirection through an unquoted ${…}", () => {
+    denied("echo x > ${HOME}/.local/bin/hc");
+    denied("echo x >> ${HOME}/.local/bin/herdr-core");
+    denied("cat <<EOF > ${HOME}/.local/bin/hc\n#!/bin/sh\nEOF");
+  });
+
   test("redirection", () => {
     denied("echo '#!/bin/sh' > ~/.local/bin/hc");
     denied("echo x >> ~/.local/bin/herdr-core");

@@ -83,7 +83,8 @@ export function unwrapWrappers(tokens: string[]): string[] {
   const state: WrapperState = { wrapper: null, needsDuration: false };
   let i = 0;
   while (i < tokens.length) {
-    const skip = wrapperSkip(tokens[i], state);
+    // A keyword before the command proper (`then docker …`) is no command: skip it like a wrapper.
+    const skip = state.wrapper === null && KEYWORDS.has(tokens[i]) ? 1 : wrapperSkip(tokens[i], state);
     if (skip === 0) break;
     i += skip;
   }
@@ -135,9 +136,7 @@ export const KEYWORDS = new Set(["if", "then", "elif", "else", "while", "until",
 
 /** The shell text a command executes: an `eval` body or a `-c` script (`-lc` clusters too). */
 function nestedScript(command: string[]): string | undefined {
-  let start = 0;
-  while (KEYWORDS.has(command[start])) start++;
-  const rest = unwrapWrappers(command.slice(start));
+  const rest = unwrapWrappers(command);
   const name = basename(rest[0] ?? "");
   if (name === "eval") return rest.slice(1).join(" ");
   return SHELLS.has(name) ? shellCommandString(rest) : undefined;
@@ -499,6 +498,7 @@ class CommandSplitter {
     this.escape,
     this.comment,
     this.ansiCQuote,
+    this.parameterExpansion,
     this.singleQuote,
     this.doubleQuote,
     this.substitution,
@@ -632,6 +632,23 @@ class CommandSplitter {
     while (end < this.input.length && this.input[end] !== "'") end += this.input[end] === "\\" ? 2 : 1;
     this.add(decodeAnsiC(this.input.slice(this.i + 2, end)));
     this.i = end + 1;
+    return true;
+  }
+
+  /**
+   * An unquoted `${name}` is one word, never a group: `> ${HOME}/x` has the target `${HOME}/x`. Substitutions
+   * inside (`${x:-$(cmd)}`) still run. An unclosed one is left to `group`.
+   */
+  private parameterExpansion(): boolean {
+    if (!this.input.startsWith("${", this.i)) return false;
+    const close = findClosing(this.input, this.i + 2, "{", "}");
+    if (close >= this.input.length) return false;
+    const text = this.input.slice(this.i, close + 1);
+    const scripts: string[] = [];
+    collectSubstitutions(text, scripts);
+    for (const script of scripts) this.pushScript(script);
+    this.add(text);
+    this.i = close + 1;
     return true;
   }
 
