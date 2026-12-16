@@ -151,10 +151,13 @@ describe("forms that hid the rest of the input", () => {
   });
 
   test("a # in a [[ … ]] regex opens no comment, one after it does", () => {
-    for (const input of ["[[ $l =~ ^[[:space:]]*(#|$) ]] && pkill -f x", "if [[ $l =~ ^(//|#) ]]; then pkill -f x; fi", "[[ a ]] # it's\npkill -f x"]) {
+    for (const input of ["[[ $l =~ ^[[:space:]]*(#|$) ]] && pkill -f x", "if [[ $l =~ ^(//|#) ]]; then pkill -f x; fi"]) {
       expect(splitIntoCommands(input).map((c) => c.join(" ")).join("\n")).toMatch(/pkill -f x/);
     }
     expect(splitIntoCommands("[[ a ]] # pkill -f x")).toEqual([["[[", "a", "]]"]]);
+    for (const input of ["grep [[:space:]]x f # it's\n[[ a ]]; pkill -f x", "[[ a # it's\n[[ b ]]; pkill -f x"]) {
+      expect(splitIntoCommands(input)).toContainEqual(PKILL);
+    }
   });
 
   test("a comparison in arithmetic is no redirection, a subshell's redirection still is one", () => {

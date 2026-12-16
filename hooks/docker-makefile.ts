@@ -471,7 +471,7 @@ function operatorSequencing(ch: string, doubled: boolean): Sequencing {
   return "seq";
 }
 const BLANK_CHARS = new Set([" ", "\t", "\r"]);
-/** The `]]` that closes a `[[`: a word of its own, unlike the one ending `[[:space:]]`. */
+/** The `]]` that closes a `[[ `: a word of its own, unlike the one ending `[[:space:]]`. */
 const TEST_CLOSE = /\s\]\](?=[\s;&|()<>]|$)/g;
 /** A `#` after one of these starts a word, and so a comment (`${#x}` and `a#b` start none). */
 const COMMENT_PRECEDERS = new Set([...BLANK_CHARS, ...OPERATOR_CHARS, "(", ")", "<", ">"]);
@@ -605,10 +605,12 @@ class CommandSplitter {
 
   /** Only notes where a `[[` closes; it claims no character. */
   private testExpression(): boolean {
-    if (this.hasToken || !this.input.startsWith("[[", this.i)) return false;
-    TEST_CLOSE.lastIndex = this.i + 2;
-    const close = TEST_CLOSE.exec(this.input);
-    if (close) this.testEnd = close.index;
+    // A test is `[[` and a blank (`[[:space:]]` is a glob), closed on its own line: an unclosed one reaches no further.
+    if (this.hasToken || !this.input.startsWith("[[", this.i) || !BLANK_CHARS.has(this.input[this.i + 2])) return false;
+    const line = this.input.slice(this.i + 2, quoteEnd(this.input, this.i + 2, "\n"));
+    TEST_CLOSE.lastIndex = 0;
+    const close = TEST_CLOSE.exec(line);
+    if (close) this.testEnd = this.i + 2 + close.index;
     return false;
   }
 
