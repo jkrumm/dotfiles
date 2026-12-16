@@ -9,7 +9,8 @@
        Release layout: ~/.basalt-reference/releases/<sha>, `current` -> the live one. launch.sh derives GIT_SHA from the
        release directory name, sets DATABASE_URL, checks Postgres and reads API_TOKEN through secrets-run from the host
        file ~/.basalt-reference/env.tpl (one reference, mode 600, written by the same make target); the plist carries no
-       secret. -->
+       secret (the telemetry endpoint is an address on loopback). A changed plist is read only after bootout and
+       bootstrap: the deploy's `kickstart -k` keeps the old environment. -->
   <key>ProgramArguments</key>
   <array>
     <string>/bin/zsh</string>
@@ -20,6 +21,8 @@
     <key>PORT</key><string>7741</string>
     <key>HOST</key><string>127.0.0.1</string>
     <key>APP_ENV</key><string>prod</string>
+    <!-- host-agent's loopback OTLP receiver takes no key, so no OTEL_EXPORTER_OTLP_HEADERS: the agent holds it. -->
+    <key>OTEL_EXPORTER_OTLP_ENDPOINT</key><string>http://127.0.0.1:4417</string>
     <!-- Peer login over the unix socket as the role basalt_reference (no password, config/postgres/cluster.yaml). The app's
          postgres-js client reads PGHOST and PGUSER when DATABASE_URL names neither: launch.sh sets DATABASE_URL=postgres:///basalt_reference.
          A URL with the socket path in its host does not work, postgres-js does not decode it. -->

@@ -1784,8 +1784,8 @@ claude-accounts-poll-teardown:
 	echo "  ✓ claude-accounts-poll torn down (unloaded, plist removed)"
 
 # basalt-server's reference app: the plist is installed and never loaded here. The basalt-server deploy creates
-# ~/.basalt-reference/current and loads the label on its first run, and reloads it when this file changes; until then a load
-# would crash-loop on the missing launch script. Mini only (the backend check mini-apps-setup uses), so the MacBook's setup skips it.
+# ~/.basalt-reference/current and loads the label on its first run; until then a load
+# would crash-loop on the missing launch script. A later plist change needs bootout and bootstrap by hand (its restart is kickstart -k, which keeps the old environment). Mini only (the backend check mini-apps-setup uses), so the MacBook's setup skips it.
 # It also writes the file launch.sh reads the API token through (a reference, never the value): basalt-server's public
 # repo may not name one, so this is its only home besides the host.
 BASALT_REFERENCE_LABEL := com.jkrumm.basalt-reference
