@@ -174,6 +174,27 @@ describe("heredoc bodies are data, not commands", () => {
     expect(shouldBlock("grep docker <<< 'docker compose up'")).toBe(false);
   });
 
+  test("the rest of the opener line is commands, the bodies follow it in order", () => {
+    expect(splitIntoCommands("cat <<A 3<<-B | grep x && ls\n$a\nA\n\tb\n\tB\npwd")).toEqual([
+      ["cat"],
+      ["grep", "x"],
+      ["ls"],
+      ["pwd"],
+    ]);
+    expect(shouldBlock("cat <<EOF | docker compose up\nbody\nEOF")).toBe(true);
+  });
+
+  test("a pipe that ends the opener line continues after the body", () => {
+    expect(splitWithContext("cat <<EOF |\nbody\nEOF\nwc -l").map((c) => [c.tokens[0], c.sep])).toEqual([
+      ["cat", "start"],
+      ["wc", "pipe"],
+    ]);
+  });
+
+  test("a comment on the opener line opens no quote and no second heredoc", () => {
+    expect(splitIntoCommands("cat <<EOF # don't <<X\nbody\nEOF\nls ${#a}")).toEqual([["cat"], ["ls", "$"], ["#a"]]);
+  });
+
   test("parsing resumes after the heredoc terminator", () => {
     expect(shouldBlock("cat <<'EOF'\nhello\nEOF\ndocker compose up")).toBe(true);
   });

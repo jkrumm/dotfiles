@@ -442,6 +442,8 @@ function operatorSequencing(ch: string, doubled: boolean): Sequencing {
   return "seq";
 }
 const BLANK_CHARS = new Set([" ", "\t", "\r"]);
+/** What a `#` must follow to start a comment (`${#x}` and `a#b` start none). */
+const COMMENT_PRECEDER = /[\s;&|()<>]/;
 
 /**
  * Single-pass shell tokenizer. Each handler claims the character at the cursor
@@ -456,6 +458,8 @@ class CommandSplitter {
   private token = "";
   private hasToken = false;
   private i = 0;
+  /** Heredocs opened on the current line; their bodies follow its newline, in this order. */
+  private pending: HeredocHeader[] = [];
   /** The redirection operator whose target is the next word. */
   private redirecting: string | null = null;
   readonly redirects: Redirect[] = [];
@@ -466,6 +470,7 @@ class CommandSplitter {
     this.doubleQuote,
     this.substitution,
     this.heredoc,
+    this.openerComment,
     this.redirection,
     this.operator,
     this.group,
@@ -598,7 +603,8 @@ class CommandSplitter {
 
   /**
    * Heredoc. The body is stdin data, never commands: a commit message or a doc
-   * written with `<<'EOF'` routinely *mentions* docker.
+   * written with `<<'EOF'` routinely *mentions* docker. The rest of the opener
+   * line is still commands (`<<EOF | pkill …`), so the body waits for its newline.
    */
   private heredoc(): boolean {
     if (!isHeredocStart(this.input, this.i)) return false;
@@ -609,27 +615,40 @@ class CommandSplitter {
       this.i += 2;
       return true;
     }
-    const newline = this.input.indexOf("\n", header.end);
-    if (newline === -1) {
-      this.endCommand("end");
-      this.i = this.input.length;
-      return true;
-    }
-    this.consumeHeredocBody(header, newline + 1);
+    if (this.isDescriptor("<<")) this.dropToken();
+    else this.endToken();
+    this.pending.push(header);
+    this.i = header.end;
     return true;
   }
 
-  private consumeHeredocBody(header: HeredocHeader, start: number): void {
-    const { body, bodyEnd } = readHeredocBody(this.input, start, header);
-    // An unquoted delimiter still expands substitutions inside the body.
-    if (!header.literal) {
-      const substituted: string[] = [];
-      collectSubstitutions(body, substituted);
-      for (const script of substituted) this.pushScript(script);
+  /**
+   * A comment on a heredoc's opener line: a quote or `<<` in it must not swallow
+   * the body and the commands after it. Comments elsewhere are not recognised.
+   */
+  private openerComment(): boolean {
+    if (this.ch !== "#" || this.pending.length === 0 || this.hasToken) return false;
+    if (!COMMENT_PRECEDER.test(this.input[this.i - 1])) return false;
+    const newline = this.input.indexOf("\n", this.i);
+    this.i = newline === -1 ? this.input.length : newline;
+    return true;
+  }
+
+  /** Consume the pending bodies from `start`; returns the index just past the last terminator. */
+  private consumeHeredocBodies(start: number): number {
+    let end = start - 1;
+    for (const header of this.pending) {
+      const { body, bodyEnd } = readHeredocBody(this.input, end + 1, header);
+      // An unquoted delimiter still expands substitutions inside the body.
+      if (!header.literal) {
+        const substituted: string[] = [];
+        collectSubstitutions(body, substituted);
+        for (const script of substituted) this.pushScript(script);
+      }
+      end = bodyEnd;
     }
-    // The newline after the delimiter word ended this simple command.
-    this.endCommand("seq");
-    this.i = bodyEnd;
+    this.pending = [];
+    return end;
   }
 
   /**
@@ -655,6 +674,13 @@ class CommandSplitter {
   private operator(): boolean {
     const ch = this.ch;
     if (!OPERATOR_CHARS.has(ch)) return false;
+    if (ch === "\n" && this.pending.length > 0) {
+      // Before the command ends: the body's substitutions run ahead of it.
+      const end = this.consumeHeredocBodies(this.i + 1);
+      this.endCommand("seq");
+      this.i = end;
+      return true;
+    }
     const doubled = DOUBLED_OPERATORS.has(ch) && this.input[this.i + 1] === ch;
     this.endCommand(operatorSequencing(ch, doubled));
     if (doubled) this.i++;

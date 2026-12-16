@@ -110,6 +110,10 @@ describe("deny", () => {
     denied(`env -S "'killall' node"`);
     denied("env -S '-i pkill -f gate.sh'");
     denied("sudo -n bash <<EOF\nkillall node\nEOF");
+    denied("cat <<EOF | pkill -f gate.sh\nbody\nEOF");
+    denied("cat <<'EOF' && killall node\nbody\nEOF");
+    denied("cat <<A <<B; pkill -f gate.sh\none\nA\ntwo\nB");
+    denied("cat <<EOF # it's the gate\nbody\nEOF\npkill -f gate.sh");
   });
 
   test("xargs -I{} replacement operands do not hide the kill", () => {

@@ -234,13 +234,9 @@ export function findViolation(command: string, depth = 0, overrides = false): st
     const violation = invocationViolation(inv, finders, depth, flagged);
     if (violation) return violation;
   }
-  // The tokenizer drops what follows a heredoc opener on its line (`cat <<EOF > ~/.local/bin/hc`), and the
-  // bodies fed to a shell.
-  for (const script of [command, ...shellHeredocBodies(command)]) {
-    const lines = [...script.matchAll(/(?<!<)<<(?!<)-?[ \t]*['"]?[^\s'"<>;&|]+['"]?([^\n]*)/g)].map((m) => m[1]);
-    if ([script, ...lines].flatMap(redirectTargets).some(isCoreBinaryPath)) {
-      return deny("A redirection writes a wrapper at `~/.local/bin/{hc,herdr-core}`");
-    }
+  // The tokenizer drops heredoc bodies; one fed to a shell is a script.
+  if ([command, ...shellHeredocBodies(command)].flatMap(redirectTargets).some(isCoreBinaryPath)) {
+    return deny("A redirection writes a wrapper at `~/.local/bin/{hc,herdr-core}`");
   }
   return null;
 }

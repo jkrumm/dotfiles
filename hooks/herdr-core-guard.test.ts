@@ -165,6 +165,8 @@ describe("deny: wrappers at ~/.local/bin/{hc,herdr-core}", () => {
     denied("echo x >> ~/.local/bin/herdr-core");
     denied("echo x >~/.local/bin/hc");
     denied("cat <<'EOF' > $HOME/.local/bin/hc\n#!/bin/sh\nEOF");
+    denied("cat <<EOF > ~/.local/bin/hc\n#!/bin/sh\nEOF");
+    denied("cat <<EOF | tee ~/.local/bin/hc\n#!/bin/sh\nEOF");
     denied("> ~/.local/bin/hc echo x");
     denied("echo x >& ~/.local/bin/hc");
     denied("echo x >&~/.local/bin/hc");
