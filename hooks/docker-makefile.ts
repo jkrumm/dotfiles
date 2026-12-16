@@ -264,6 +264,37 @@ function findClosing(src: string, start: number, open: string, close: string): n
  * substitutions inside it still execute. A single quote is a literal character
  * there (bash does not quote in a heredoc body), so it hides nothing.
  */
+/** Where the `${` expansion whose body starts at `from` closes: a quoted or substituted `}` closes nothing. */
+function parameterEnd(src: string, from: number): number {
+  let depth = 1;
+  let j = from;
+  while (j < src.length) {
+    const c = src[j];
+    if (c === "\\") j += 2;
+    else if (c === "'") j = quoteEnd(src, j + 1, "'") + 1;
+    else if (c === '"') j = doubleQuoteEnd(src, j + 1) + 1;
+    else if (c === "`") j = findClosing(src, j + 1, "", "`") + 1;
+    else if (c === "$" && src[j + 1] === "(") j = findClosing(src, j + 2, "(", ")") + 1;
+    else if (c === "$" && src[j + 1] === "{") {
+      depth++;
+      j += 2;
+    } else if (c === "}" && --depth === 0) return j;
+    else j++;
+  }
+  return src.length;
+}
+
+/** The closing quote of the double-quoted text starting at `from`; a `$(…)` inside may hold quotes of its own. */
+function doubleQuoteEnd(src: string, from: number): number {
+  let j = from;
+  while (j < src.length && src[j] !== '"') {
+    if (src[j] === "\\") j += 2;
+    else if (src[j] === "$" && src[j + 1] === "(") j = findClosing(src, j + 2, "(", ")") + 1;
+    else j++;
+  }
+  return Math.min(j, src.length);
+}
+
 function collectSubstitutions(src: string, sink: string[]): void {
   let i = 0;
   while (i < src.length) {
@@ -641,7 +672,7 @@ class CommandSplitter {
    */
   private parameterExpansion(): boolean {
     if (!this.input.startsWith("${", this.i)) return false;
-    const close = findClosing(this.input, this.i + 2, "{", "}");
+    const close = parameterEnd(this.input, this.i + 2);
     if (close >= this.input.length) return false;
     const text = this.input.slice(this.i, close + 1);
     const scripts: string[] = [];

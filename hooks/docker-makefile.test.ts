@@ -99,6 +99,13 @@ describe("splitIntoCommands", () => {
     expect(splitIntoCommands("echo '${x}' \"${y}\"")).toEqual([["echo", "${x}", "${y}"]]);
   });
 
+  test("a quoted or substituted } closes no ${…}", () => {
+    for (const input of ['echo ${x:-"}"} ; docker compose up', "echo ${x:-'}'} ; docker compose up", 'echo ${x:-"$(echo "}")"} ; docker compose up', "echo ${x:-\\}} ; docker compose up"]) {
+      expect(splitIntoCommands(input)).toContainEqual(["docker", "compose", "up"]);
+    }
+    expect(splitIntoCommands('echo ${x:-"}"}/y')).toEqual([["echo", '${x:-"}"}/y']]);
+  });
+
   test("a redirection target keeps its ${…}", () => {
     expect(redirectTargets("echo x > ${HOME}/.local/bin/hc")).toEqual(["${HOME}/.local/bin/hc"]);
     expect(redirectTargets("echo x >${HOME:-/tmp}/a")).toEqual(["${HOME:-/tmp}/a"]);
