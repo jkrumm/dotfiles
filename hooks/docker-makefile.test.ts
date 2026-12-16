@@ -120,6 +120,46 @@ describe("splitIntoCommands", () => {
   });
 });
 
+describe("forms that hid the rest of the input", () => {
+  const PKILL = ["pkill", "-f", "x"];
+
+  test.each([
+    ["ANSI-C quote with an escaped quote", "echo $'it\\'s'; pkill -f x"],
+    ["ANSI-C quote as a heredoc delimiter", "cat <<$'EOF'\nbody\nEOF\npkill -f x"],
+    ["quote in a comment line", "# it's\npkill -f x"],
+    ["quote in a trailing comment", "echo a # it's \"so\npkill -f x"],
+    ["shift-assign in an arithmetic command", "((x<<=1))\npkill -f x"],
+    ["shift in an arithmetic command", "(( 1 << 2 ))\npkill -f x"],
+    ["shift in an arithmetic expansion", "n=$((1 << 2))\npkill -f x"],
+    ["substitution behind a shift", "echo $(( 1 << $(pkill -f x) ))"],
+    ["shell string behind keywords", "if true; then bash -c 'pkill -f x'; fi"],
+    ["eval behind a keyword and a wrapper", "for i in a; do sudo eval 'pkill -f x'; done"],
+  ])("sees the command after a %s", (_, input) => {
+    expect(splitIntoCommands(input)).toContainEqual(PKILL);
+  });
+
+  test("decodes ANSI-C escapes, and leaves what it does not know as typed", () => {
+    expect(splitIntoCommands("a $'x\\ty\\x41\\101\\u0042' $'\\q\\U99999999' $$'b'")).toEqual([["a", "x\tyAAB", "\\q\\U99999999", "$$b"]]);
+    expect(splitIntoCommands("bash -c $'echo\\npkill -f x'")).toContainEqual(PKILL);
+  });
+
+  test("a # inside a word, a quote or an expansion opens no comment", () => {
+    for (const input of ["echo a#b; pkill -f x", "echo '#' \\#; pkill -f x", "echo ${#v} ${v// #/}; pkill -f x", "echo $# \"\" ''#; pkill -f x", "((16#ff)); pkill -f x", "ls *(#qN) (#i)a*; pkill -f x"]) {
+      expect(splitIntoCommands(input)).toContainEqual(PKILL);
+    }
+    expect(splitIntoCommands("a # pkill -f x")).toEqual([["a"]]);
+  });
+
+  test("a comparison in arithmetic is no redirection, a subshell's redirection still is one", () => {
+    expect(redirectTargets("((a > b)); ((echo c) > d)")).toEqual(["d"]);
+    expect(redirectTargets("((cat <<EOF) )\n> no\nEOF")).toEqual([]);
+  });
+
+  test("a redirection in a shell string behind a keyword is read", () => {
+    expect(redirectTargets("then bash -c 'a > b'")).toEqual(["b"]);
+  });
+});
+
 describe("mentions of docker are not invocations", () => {
   // The exact command that misfired: the `|` inside the quoted grep pattern
   // read as a pipe, and `docker-socket` read as the docker binary.

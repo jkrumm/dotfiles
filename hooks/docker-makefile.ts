@@ -130,8 +130,14 @@ function enterWrapper(t: string, state: WrapperState): number {
 export const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh"]);
 const SHELL_C_FLAG = /^-[a-zA-Z]*c[a-zA-Z]*$/;
 
-/** The shell text a wrapped command executes: an `eval` body or a `-c` script (`-lc` clusters too). */
-function nestedScript(rest: string[]): string | undefined {
+/** Shell keywords a command can follow on the same line (`then bash -c …`). */
+const KEYWORDS = new Set(["if", "then", "elif", "else", "while", "until", "do", "!", "coproc"]);
+
+/** The shell text a command executes: an `eval` body or a `-c` script (`-lc` clusters too). */
+function nestedScript(command: string[]): string | undefined {
+  let start = 0;
+  while (KEYWORDS.has(command[start])) start++;
+  const rest = unwrapWrappers(command.slice(start));
   const name = basename(rest[0] ?? "");
   if (name === "eval") return rest.slice(1).join(" ");
   return SHELLS.has(name) ? shellCommandString(rest) : undefined;
@@ -273,7 +279,7 @@ function collectSubstitutions(src: string, sink: string[]): void {
     }
     if (c === "$" && src[i + 1] === "(") {
       const end = findClosing(src, i + 2, "(", ")");
-      sink.push(src.slice(i + 2, end));
+      sink.push(substitutionScript(src, i, { start: i + 2, end }));
       i = end + 1;
       continue;
     }
@@ -349,10 +355,28 @@ function substitutionSpan(src: string, i: number): Span | null {
   return null;
 }
 
+/** The script of a substitution. `$((…))` keeps both parentheses, so it is read as arithmetic. */
+function substitutionScript(src: string, i: number, { start, end }: Span): string {
+  return src.startsWith("$((", i) ? src.slice(i + 1, end + 1) : src.slice(start, end);
+}
+
 /** Index of the next `quote` at or after `from`, or end of string. */
 function quoteEnd(src: string, from: number, quote: string): number {
   const close = src.indexOf(quote, from);
   return close === -1 ? src.length : close;
+}
+
+const ANSI_C_ESCAPE = /\\(x[0-9a-fA-F]{1,2}|u[0-9a-fA-F]{1,4}|U[0-9a-fA-F]{1,8}|[0-7]{1,3}|[\s\S])/g;
+const ANSI_C_LETTERS: Record<string, string> = { a: "\x07", b: "\b", e: "\x1b", E: "\x1b", f: "\f", n: "\n", r: "\r", t: "\t", v: "\v", "\\": "\\", "'": "'", '"': '"', "?": "?" };
+
+/** What the body of a `$'…'` stands for. An escape the shell does not know stays as typed; a NUL is dropped. */
+function decodeAnsiC(body: string): string {
+  return body.replace(ANSI_C_ESCAPE, (typed, escape: string) => {
+    const code = /^[xuU]./.test(escape) ? parseInt(escape.slice(1), 16) : /^[0-7]/.test(escape) ? parseInt(escape, 8) : null;
+    if (code === null) return ANSI_C_LETTERS[escape] ?? typed;
+    if (code === 0) return "";
+    return code > 0x10ffff ? typed : String.fromCodePoint(code);
+  });
 }
 
 /** `<<` heredoc opener; `<<<` is a herestring (a word), so it is excluded. */
@@ -391,6 +415,11 @@ function readHeredocHeader(src: string, opener: number): HeredocHeader {
 
 function readDelimiterPart(src: string, header: HeredocHeader): void {
   const c = src[header.end];
+  // `<<$'EOF'`: the `$` belongs to the quote, not to the delimiter.
+  if (c === "$" && (src[header.end + 1] === "'" || src[header.end + 1] === '"')) {
+    header.end++;
+    return;
+  }
   if (c === "'" || c === '"') return readQuotedDelimiterPart(src, header, c);
   if (c === "\\") return readEscapedDelimiterPart(src, header);
   header.word += c;
@@ -442,8 +471,8 @@ function operatorSequencing(ch: string, doubled: boolean): Sequencing {
   return "seq";
 }
 const BLANK_CHARS = new Set([" ", "\t", "\r"]);
-/** What a `#` must follow to start a comment (`${#x}` and `a#b` start none). */
-const COMMENT_PRECEDER = /[\s;&|()<>]/;
+/** A `#` after one of these starts a word, and so a comment (`${#x}` and `a#b` start none). */
+const COMMENT_PRECEDERS = new Set([...BLANK_CHARS, ...OPERATOR_CHARS, "(", ")", "<", ">"]);
 
 /**
  * Single-pass shell tokenizer. Each handler claims the character at the cursor
@@ -463,14 +492,19 @@ class CommandSplitter {
   /** The redirection operator whose target is the next word. */
   private redirecting: string | null = null;
   readonly redirects: Redirect[] = [];
+  /** Where the `(( … ))` around the cursor closes: before it, `<<`, `<`, `>` and `#` are arithmetic. */
+  private arithmeticEnd = 0;
+  /** Open `${ … }` expansions, where a `#` is an operator and no comment. */
+  private parameterDepth = 0;
 
   private readonly handlers = [
     this.escape,
+    this.comment,
+    this.ansiCQuote,
     this.singleQuote,
     this.doubleQuote,
     this.substitution,
     this.heredoc,
-    this.openerComment,
     this.redirection,
     this.operator,
     this.group,
@@ -521,7 +555,7 @@ class CommandSplitter {
     let closedGroup = false;
     if (hadCommand) {
       this.commands.push({ tokens: this.current, sep: this.sep, next, grouped: this.depth > 0, nested: false });
-      const script = nestedScript(unwrapWrappers(this.current));
+      const script = nestedScript(this.current);
       if (script !== undefined) this.pushScript(script);
       this.current = [];
     } else {
@@ -564,6 +598,32 @@ class CommandSplitter {
     return true;
   }
 
+  /** `#` at the start of a word: the rest of the line is no shell text, so its quotes open nothing. */
+  private comment(): boolean {
+    if (this.ch !== "#" || this.hasToken || this.parameterDepth > 0 || this.i < this.arithmeticEnd) return false;
+    if (this.i > 0 && !COMMENT_PRECEDERS.has(this.input[this.i - 1])) return false;
+    // zsh glob flags, `*(#qN)` and `(#i)x`: a letter right after `(#` is no comment.
+    if (this.input[this.i - 1] === "(" && /[a-zA-Z]/.test(this.input[this.i + 1] ?? "")) return false;
+    this.i = quoteEnd(this.input, this.i, "\n"); // the newline stays, it ends the command
+    return true;
+  }
+
+  /** `$'…'`: unlike in single quotes, a backslash escapes here, `\'` included. */
+  private ansiCQuote(): boolean {
+    // `$$'…'` is the shell's PID followed by a plain single quote.
+    if (this.input.startsWith("$$'", this.i)) {
+      this.add("$$");
+      this.i += 2;
+      return true;
+    }
+    if (!this.input.startsWith("$'", this.i)) return false;
+    let end = this.i + 2;
+    while (end < this.input.length && this.input[end] !== "'") end += this.input[end] === "\\" ? 2 : 1;
+    this.add(decodeAnsiC(this.input.slice(this.i + 2, end)));
+    this.i = end + 1;
+    return true;
+  }
+
   /** Single quotes: pure data, no substitution of any kind. */
   private singleQuote(): boolean {
     if (this.ch !== "'") return false;
@@ -594,7 +654,7 @@ class CommandSplitter {
   private substitution(): boolean {
     const span = substitutionSpan(this.input, this.i);
     if (!span) return false;
-    this.pushScript(this.input.slice(span.start, span.end));
+    this.pushScript(substitutionScript(this.input, this.i, span));
     // The substitution itself yields a value in the outer token.
     this.add("\0");
     this.i = span.end + 1;
@@ -607,7 +667,7 @@ class CommandSplitter {
    * line is still commands (`<<EOF | pkill …`), so the body waits for its newline.
    */
   private heredoc(): boolean {
-    if (!isHeredocStart(this.input, this.i)) return false;
+    if (this.i < this.arithmeticEnd || !isHeredocStart(this.input, this.i)) return false; // a shift, not a heredoc
     const header = readHeredocHeader(this.input, this.i);
     if (header.word === "") {
       // Not a heredoc we understand — treat as ordinary redirection chars.
@@ -619,18 +679,6 @@ class CommandSplitter {
     else this.endToken();
     this.pending.push(header);
     this.i = header.end;
-    return true;
-  }
-
-  /**
-   * A comment on a heredoc's opener line: a quote or `<<` in it must not swallow
-   * the body and the commands after it. Comments elsewhere are not recognised.
-   */
-  private openerComment(): boolean {
-    if (this.ch !== "#" || this.pending.length === 0 || this.hasToken) return false;
-    if (!COMMENT_PRECEDER.test(this.input[this.i - 1])) return false;
-    const newline = this.input.indexOf("\n", this.i);
-    this.i = newline === -1 ? this.input.length : newline;
     return true;
   }
 
@@ -656,6 +704,7 @@ class CommandSplitter {
    * tokens, so the `&` of `2>&1` or `&>log` separates nothing. A process substitution (`<(…)`) is none.
    */
   private redirection(): boolean {
+    if (this.i < this.arithmeticEnd) return false;
     const operator = REDIRECTION_OPERATOR.exec(this.input.slice(this.i, this.i + 3))?.[0];
     if (!operator || this.input[this.i + operator.length] === "(") return false;
     if (this.isDescriptor(operator)) this.dropToken();
@@ -691,10 +740,24 @@ class CommandSplitter {
   /** Subshell / group boundaries also start a fresh command position. */
   private group(): boolean {
     if (!GROUP_CHARS.has(this.ch)) return false;
+    this.trackArithmetic();
+    this.trackParameter();
     this.endCommand("group");
     this.depth = Math.max(0, this.depth + (OPENING_GROUP_CHARS.has(this.ch) ? 1 : -1));
     this.i++;
     return true;
+  }
+
+  /** `((` whose inner parenthesis closes right before another is arithmetic; else it is two subshells. */
+  private trackArithmetic(): void {
+    if (!this.input.startsWith("((", this.i)) return;
+    const close = findClosing(this.input, this.i + 2, "(", ")");
+    if (this.input[close + 1] === ")") this.arithmeticEnd = Math.max(this.arithmeticEnd, close);
+  }
+
+  private trackParameter(): void {
+    if (this.ch === "{" && this.input[this.i - 1] === "$") this.parameterDepth++;
+    else if (this.ch === "}" && this.parameterDepth > 0) this.parameterDepth--;
   }
 
   private blank(): boolean {

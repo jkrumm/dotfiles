@@ -160,6 +160,13 @@ describe("deny: wrappers around the same words", () => {
 });
 
 describe("deny: wrappers at ~/.local/bin/{hc,herdr-core}", () => {
+  test("redirection in a shell string behind a keyword, or after a form that hid it", () => {
+    denied("if true; then bash -c 'cat /tmp/wrapper > ~/.local/bin/hc'; fi");
+    denied("echo $'it\\'s'; cat /tmp/wrapper > ~/.local/bin/hc");
+    denied("# it's\ncat /tmp/wrapper > ~/.local/bin/hc");
+    denied("(( 1 << 2 ))\ncat /tmp/wrapper > ~/.local/bin/hc");
+  });
+
   test("redirection", () => {
     denied("echo '#!/bin/sh' > ~/.local/bin/hc");
     denied("echo x >> ~/.local/bin/herdr-core");

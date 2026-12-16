@@ -86,6 +86,15 @@ describe("deny", () => {
     denied("xargs pkill < list");
   });
 
+  test("ANSI-C quotes, comments, shifts and keywords do not hide the call", () => {
+    denied("echo $'it\\'s'; pkill -f gate.sh");
+    denied("# it's\npkill -f gate.sh");
+    denied("((x<<=1))\npkill -f gate.sh");
+    denied("(( 1 << 2 ))\npkill -f gate.sh");
+    denied("if true; then bash -c 'pkill -f gate.sh'; fi");
+    allowed("echo ok # it's not pkill -f gate.sh");
+  });
+
   test("redirections, long wrapper options, env -S and shell stdin do not hide the call", () => {
     denied(">/dev/null pkill -f gate.sh");
     denied("2>&1 pkill -f gate.sh");
