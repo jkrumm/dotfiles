@@ -1811,7 +1811,12 @@ basalt-reference-setup: ## Install the basalt-reference env.tpl and LaunchAgent 
 	if [ -f "$$DST" ] && diff -q "$$TMP" "$$DST" >/dev/null 2>&1; then \
 		rm -f "$$TMP"; echo "    · $(BASALT_REFERENCE_LABEL) (up to date, not loaded by setup)"; \
 	else \
-		mv "$$TMP" "$$DST"; echo "    ✓ $(BASALT_REFERENCE_LABEL) (installed, not loaded: the basalt-server deploy loads it)"; \
+		mv "$$TMP" "$$DST"; \
+		if launchctl print "gui/$$(id -u)/$(BASALT_REFERENCE_LABEL)" >/dev/null 2>&1; then \
+			echo "    ! $(BASALT_REFERENCE_LABEL) installed; the loaded job keeps the old plist: launchctl bootout, then bootstrap"; \
+		else \
+			echo "    ✓ $(BASALT_REFERENCE_LABEL) (installed, not loaded: the basalt-server deploy loads it)"; \
+		fi; \
 	fi
 
 # The mail core (row mail-host; the app is argo's apps/mail-core, row mail-core): the plist is installed and never
