@@ -220,6 +220,11 @@ describe("heredoc bodies are data, not commands", () => {
     expect(shouldBlock("cat <<EOF\nresult: $(docker compose up)\nEOF")).toBe(true);
   });
 
+  test("an apostrophe in an unquoted heredoc body hides no substitution after it", () => {
+    expect(shouldBlock("cat <<EOF\nit's $(docker compose up)\nEOF")).toBe(true);
+    expect(shouldBlock("cat <<EOF\nit's \`docker compose up\`\nEOF")).toBe(true);
+  });
+
   test("a herestring is not a heredoc", () => {
     expect(shouldBlock("grep docker <<< 'docker compose up'")).toBe(false);
   });

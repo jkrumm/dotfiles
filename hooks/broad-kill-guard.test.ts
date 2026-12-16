@@ -125,6 +125,8 @@ describe("deny", () => {
     denied("cat <<'EOF' && killall node\nbody\nEOF");
     denied("cat <<A <<B; pkill -f gate.sh\none\nA\ntwo\nB");
     denied("cat <<EOF # it's the gate\nbody\nEOF\npkill -f gate.sh");
+    denied("cat <<EOF\nit's $(pkill -f gate.sh)\nEOF");
+    denied("cat <<EOF\nit's \`pkill -f gate.sh\`\nEOF");
   });
 
   test("xargs -I{} replacement operands do not hide the kill", () => {

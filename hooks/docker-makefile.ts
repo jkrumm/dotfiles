@@ -262,7 +262,8 @@ function findClosing(src: string, start: number, open: string, close: string): n
 /**
  * Collect the scripts of the `$(...)` / backtick substitutions appearing anywhere in
  * src. Used for unquoted heredoc bodies, where the body is stdin data but
- * substitutions inside it still execute.
+ * substitutions inside it still execute. A single quote is a literal character
+ * there (bash does not quote in a heredoc body), so it hides nothing.
  */
 function collectSubstitutions(src: string, sink: string[]): void {
   let i = 0;
@@ -270,11 +271,6 @@ function collectSubstitutions(src: string, sink: string[]): void {
     const c = src[i];
     if (c === "\\") {
       i += 2;
-      continue;
-    }
-    if (c === "'") {
-      const close = src.indexOf("'", i + 1);
-      i = (close === -1 ? src.length : close) + 1;
       continue;
     }
     if (c === "$" && src[i + 1] === "(") {
