@@ -295,8 +295,9 @@ describe("another agent's process", () => {
     // Two stand-in agents, siblings: the hook runs under one and is asked to kill the other.
     const dir = mkdtempSync(`${tmpdir()}/kill-guard-`);
     symlinkSync("/bin/bash", `${dir}/claude`);
-    symlinkSync("/bin/sleep", `${dir}/codex`);
-    const other = Bun.spawn([`${dir}/codex`, "30"]);
+    symlinkSync("/bin/bash", `${dir}/codex`);
+    // Bash, not sleep: a multicall coreutils (Ubuntu 26.04) refuses to run under another name. It blocks on the pipe.
+    const other = Bun.spawn([`${dir}/codex`, "-c", "read _"], { stdin: "pipe" });
     try {
       const hook = Bun.spawn([`${dir}/claude`, "-c", `${HOOK}; true`], {
         stdin: new TextEncoder().encode(
