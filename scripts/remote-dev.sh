@@ -21,8 +21,10 @@ set -uo pipefail
 
 HOST="${REMOTE_DEV_HOST:-mini}"
 
-usage_die() { printf '\033[31merror:\033[0m %s\n' "$*" >&2; exit 2; } # a malformed command line: exit 2, nothing started
-die()  { printf '\033[31merror:\033[0m %s\n' "$*" >&2; exit 1; }
+# Colour codes only on a terminal: a piped stderr (an agent's) must not carry ESC bytes.
+err_line() { if [[ -t 2 ]]; then printf '\033[31merror:\033[0m %s\n' "$*" >&2; else printf 'error: %s\n' "$*" >&2; fi; }
+usage_die() { err_line "$@"; exit 2; } # a malformed command line: exit 2, nothing started
+die()  { err_line "$@"; exit 1; }
 note() { printf '\033[2m%s\033[0m\n' "$*"; }
 # " --effort '<level>'" for a spawned agent: RD_EFFORT wins, then the factory role's effort ($2),
 # else the per-model default from config/claude-effort.json (Sonnet high, Opus/Fable medium); empty
@@ -1048,5 +1050,5 @@ case "${1:-}" in
   read)   shift; cmd_read "$@" ;;
   say)    shift; cmd_say "$@" ;;
   ""|-h|--help|help) usage ;;
-  *) die "unknown subcommand '$1' — run 'rd help'" ;;
+  *) usage_die "unknown subcommand '$1' — run 'rd help'" ;;
 esac

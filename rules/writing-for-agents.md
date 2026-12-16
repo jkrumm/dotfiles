@@ -71,6 +71,13 @@ An agent opens help only for a capability it knows exists. Three layers, each wi
 
 The skill's own text is what a listing cannot say: when to reach for a verb, the order of steps, a trap, an exit code to act on.
 
+4. **The contract,** the same for every CLI of ours:
+   - Exit codes are agw's table (`agw schema --exit-codes`: 0 ok, 1 other failure, 2 usage, 3 auth, 4 not found, 7 network); a CLI may document more in its `--help`.
+   - An unknown verb or flag exits 2, starts nothing and writes one line that names the word and the help command; `scripts/cli-refs.ts` probes it.
+   - An error is one line on stderr with the next command (agw and factory: one JSON line with kind, message, hint, at most about 400 bytes).
+   - Data commands take `--format json|plain`.
+   - A CLI that calls an HTTP API sends a user agent that names it.
+
 ## Format
 
 - **Full sentences.** Dropping articles and abbreviating raised cost where it was measured, and a clipped line is read two ways.

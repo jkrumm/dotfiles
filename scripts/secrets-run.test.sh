@@ -780,7 +780,9 @@ if [[ -e "$HELPMARK" ]]; then bad "help: run --help executed the command"; else 
 out=$(run run --env-file="$TESTREPO/app.env.tpl" -- sh -c 'echo "arg=$1"' sh --help 2>/dev/null)
 assert_contains "help: a --help after -- reaches the command" "arg=--help" "$out"
 # an unknown verb is still an error
-if "$SHIM" bogus >/dev/null 2>&1; then bad "help: unknown verb must still fail"; else ok "help: unknown verb still fails"; fi
+unk_err=$("$SHIM" bogus 2>&1 >/dev/null); unk_rc=$?
+assert_eq "unknown verb: exits 2" "2" "$unk_rc"
+assert_eq "unknown verb: one stderr line, no usage block" "secrets-run: unknown verb 'bogus' (run|read|export|put; secrets-run --help)" "$unk_err"
 
 # === service-account read-through: a personal miss is read once and kept ====================
 # A throwaway repo of its own (the cases above must keep their cache as it is): a cache with a

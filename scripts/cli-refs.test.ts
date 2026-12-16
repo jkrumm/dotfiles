@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { CLIS, extract, injections, parseRuleRows, parseTable, run, subCommands } from "./cli-refs.ts"
+import { CLIS, extract, injections, parseRuleRows, parseTable, run, subCommands, UNKNOWN_VERB } from "./cli-refs.ts"
 
 const SCRIPT = join(import.meta.dir, "cli-refs.ts")
 
@@ -47,11 +47,17 @@ echo '  goto <url>                  navigate'
 echo 'Global options:'; echo '  --json                      output response as JSON'`,
 }
 
-function bin(names: string[] = Object.keys(FAKES).filter((n) => n !== "jobrun")): string {
+// What a fake does when asked the unknown-verb probe: by default it meets the contract (exit 2, one line).
+const REFUSE = `echo "x: unknown verb" >&2; exit 2`
+
+// playwright-cli is a listed gap in CLIS: like the real one, its fake exits 1.
+const GAPS: Record<string, string> = { "playwright-cli": `echo "no" >&2; exit 1` }
+
+function bin(names: string[] = Object.keys(FAKES).filter((n) => n !== "jobrun"), refuse: Record<string, string> = {}): string {
   const dir = mkdtempSync(join(tmpdir(), "cli-refs-bin-"))
   for (const name of names) {
     const path = join(dir, name)
-    writeFileSync(path, `#!/bin/sh\n${FAKES[name]}\n`)
+    writeFileSync(path, `#!/bin/sh\n[ "$1" = ${UNKNOWN_VERB} ] && { ${refuse[name] ?? GAPS[name] ?? REFUSE}; }\n${FAKES[name]}\n`)
     chmodSync(path, 0o755)
   }
   return `${dir}:/usr/bin:/bin`
@@ -321,6 +327,46 @@ describe("rule rows", () => {
   test("a repo without rules/clis.md is not asked for one", async () => {
     const r = await scan({ "docs/a.md": "`factory version`\n" })
     expect(r.code).toBe(0)
+  })
+})
+
+describe("unknown verb", () => {
+  const rules = { "rules/clis.md": ruleFile() }
+
+  test("exit 2 with one stderr line passes", async () => {
+    const r = await scan(rules)
+    expect(r.err).not.toContain("an unknown verb")
+    expect(r.code).toBe(0)
+  })
+
+  test("exit 1 is a finding", async () => {
+    const r = await scan(rules, bin(undefined, { agw: `echo "agw: no" >&2; exit 1` }))
+    expect(r.code).toBe(1)
+    expect(r.err).toContain("unknown verb: agw: an unknown verb exits 1, the contract says 2")
+  })
+
+  test("two stderr lines is a finding", async () => {
+    const r = await scan(rules, bin(undefined, { hc: `echo one >&2; echo two >&2; exit 2` }))
+    expect(r.code).toBe(1)
+    expect(r.err).toContain("hc: an unknown verb writes 2 stderr lines, the contract says at most 1")
+  })
+
+  test("a CLI with a gap is skipped with its reason", async () => {
+    const r = await scan(rules)
+    expect(r.code).toBe(0)
+    expect(r.err).toContain("cli-refs: playwright-cli: unknown-verb probe skipped (third-party, exits 1)")
+  })
+
+  test("a gap that passes is a finding", async () => {
+    const r = await scan(rules, bin(undefined, { "playwright-cli": REFUSE }))
+    expect(r.code).toBe(1)
+    expect(r.err).toContain("playwright-cli: meets the unknown-verb rule now, so its unknownVerbGap")
+    expect(r.err).not.toContain("agw: meets")
+  })
+
+  test("a repo without rules/clis.md is not probed", async () => {
+    const r = await scan({ "docs/a.md": "`agw version`\n" }, bin(undefined, { agw: `exit 0` }))
+    expect(r.err).not.toContain("unknown verb")
   })
 })
 

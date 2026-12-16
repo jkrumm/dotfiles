@@ -12,6 +12,9 @@
 // skills/ is run twice, once as is and once with the directories of its CLI removed from PATH; both exit 0, and a skill's
 // normal runs print at most INJECT_MAX bytes together. Injected lines are not quotes: the run proves them.
 //
+// A third check probes the contract's one machine-checkable rule: `<cli> cli-refs-no-such-verb` exits 2 with at most one stderr line
+// (only where rules/clis.md exists; a CLI with an unknownVerbGap in CLIS is skipped with its reason).
+//
 // Exit 0 clean · 1 a finding · 2 usage error. A deliberate historical mention carries `<!-- cli-refs: ignore -->` on its line
 // or alone on the line above (above a code fence: the whole block).
 //
@@ -29,6 +32,7 @@ type Spec = {
   globalFlags?: string[]
   passthrough?: boolean // an unknown first word is forwarded to another program, so it is no finding
   helpVerbs?: string[] // verbs whose own help is asked although the CLI is not deep (the verb's flags are in its help alone)
+  unknownVerbGap?: string // why the CLI does not yet meet the contract's unknown-verb rule: the probe is skipped with this reason, and is a finding once the CLI passes (delete the line)
 }
 
 // The one table: which CLIs are checked and how each is asked. Add a CLI here and nowhere else.
@@ -48,10 +52,11 @@ export const CLIS: Record<string, Spec> = {
   "playwright-cli": {
     verbs: true,
     deep: true,
+    unknownVerbGap: "third-party, exits 1",
     noHelp: ["close", "close-all", "kill-all", "detach", "delete-data", "install", "install-browser"],
   },
   epx: { verbs: true, deep: true },
-  "chrome-devtools": { verbs: true, deep: true },
+  "chrome-devtools": { verbs: true, deep: true, unknownVerbGap: "third-party, exits 1" },
   rd: { verbs: true, deep: true },
   "shared-chrome": { verbs: true, deep: true },
   "claude-account": { verbs: true, deep: true },
@@ -70,6 +75,7 @@ const LABEL: Record<Finding["kind"], string> = {
   "unknown-flag": "no such flag",
   "unknown-command": "no such command",
   "rule-row": "rule row",
+  "unknown-verb": "unknown verb",
   injected: "injected command",
 }
 const TIMEOUT_MS = 25_000
@@ -84,7 +90,7 @@ export const FALLBACK = "is not on this machine"
 export type Finding = {
   file: string
   line: number
-  kind: "unknown-command" | "unknown-flag" | "rule-row" | "injected"
+  kind: "unknown-command" | "unknown-flag" | "rule-row" | "unknown-verb" | "injected"
   cli: string
   what: string
   text: string
@@ -217,6 +223,22 @@ class Asker {
       try {
         const [out, err] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()])
         return { code: await proc.exited, out: `${out}${err}` }
+      } finally {
+        clearTimeout(timer)
+      }
+    })
+  }
+
+  // `<cli> <word>` with stdin closed: the exit code and the non-empty lines of stderr. null when the CLI is not installed.
+  refuse(cli: string, word: string): Promise<{ code: number; errLines: number } | null> {
+    return this.slot(async () => {
+      const bin = this.which(cli)
+      if (!bin) return null
+      const proc = Bun.spawn([bin, word], { stdin: "ignore", stdout: "pipe", stderr: "pipe", env: this.env as Record<string, string> })
+      const timer = setTimeout(() => proc.kill(), TIMEOUT_MS)
+      try {
+        const [, err] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()])
+        return { code: await proc.exited, errLines: err.split("\n").filter((l) => l.trim() !== "").length }
       } finally {
         clearTimeout(timer)
       }
@@ -455,6 +477,36 @@ export async function checkRuleRows(root: string, asker: Asker): Promise<{ findi
   return { findings, skipped, rows: rows.length }
 }
 
+// ── unknown verb ──────────────────────────────────────────────────────────────────────────────────────────────────────
+
+export const UNKNOWN_VERB = "cli-refs-no-such-verb"
+
+// The contract's one probed rule (rules/writing-for-agents.md §A CLI): an unknown verb exits 2 and writes at most one line to stderr.
+// Probed for every installed CLI of CLIS that has verbs and does not forward unknown words; a CLI with an unknownVerbGap is skipped
+// with its reason, and is a finding once it passes.
+export async function checkUnknownVerb(asker: Asker): Promise<{ findings: Finding[]; skipped: string[] }> {
+  const findings: Finding[] = []
+  const skipped: string[] = []
+  const bad = (cli: string, what: string): Finding => ({ file: RULE_FILE, line: 1, kind: "unknown-verb", cli, what, text: `${cli} ${UNKNOWN_VERB}` })
+  const probed = Object.entries(CLIS).filter(([, spec]) => spec.verbs && !spec.passthrough)
+  await Promise.all(
+    probed.map(async ([cli, spec]) => {
+      const got = await asker.refuse(cli, UNKNOWN_VERB)
+      if (!got) return
+      const meets = got.code === 2 && got.errLines <= 1
+      if (spec.unknownVerbGap) {
+        if (meets) findings.push(bad(cli, `${cli}: meets the unknown-verb rule now, so its unknownVerbGap ("${spec.unknownVerbGap}") must go`))
+        else skipped.push(`${cli}: unknown-verb probe skipped (${spec.unknownVerbGap})`)
+        return
+      }
+      if (got.code !== 2) findings.push(bad(cli, `${cli}: an unknown verb exits ${got.code}, the contract says 2`))
+      else if (got.errLines > 1) findings.push(bad(cli, `${cli}: an unknown verb writes ${got.errLines} stderr lines, the contract says at most 1`))
+    }),
+  )
+  skipped.sort()
+  return { findings, skipped }
+}
+
 // ── injected commands ─────────────────────────────────────────────────────────────────────────────────────────────────
 
 export type Injection = { file: string; line: number; command: string }
@@ -551,9 +603,10 @@ export async function run(argv: string[], opts: { env?: Env; cwd?: string } = {}
   findings.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.what.localeCompare(b.what))
 
   const rule = await checkRuleRows(root, asker)
+  const verb = existsSync(join(root, RULE_FILE)) ? await checkUnknownVerb(asker) : { findings: [], skipped: [] }
   const inject = await checkInjected(root, files, asker)
-  findings.push(...rule.findings, ...inject.findings)
-  skipped.push(...rule.skipped)
+  findings.push(...rule.findings, ...verb.findings, ...inject.findings)
+  skipped.push(...rule.skipped, ...verb.skipped)
   findings.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.what.localeCompare(b.what))
 
   const seen = new Set<string>()

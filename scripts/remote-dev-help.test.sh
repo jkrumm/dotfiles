@@ -61,8 +61,12 @@ rd issue --help; has "a retired verb's --help points at the factory CLI" "$out" 
 RD_DRY_RUN=1 rd say worker --help
 lacks "rd say <agent> --help is not help" "$out" "rd say <agent> <text"
 
-# an unknown verb is still an error, with --help or without
+# an unknown verb is still an error, with --help or without: exit 2 (a malformed line), one stderr line, no ESC byte
 rd frobnicate --help
 [ "$rc" -ne 0 ] && ok "unknown verb with --help still fails" || bad "unknown verb exited 0"
+rd cli-refs-no-such-verb
+[ "$rc" -eq 2 ] && ok "unknown verb exits 2" || bad "unknown verb exited $rc"
+[ "$(printf '%s\n' "$err" | wc -l | tr -d ' ')" -eq 1 ] && ok "unknown verb writes one stderr line" || bad "unknown verb wrote: $err"
+case "$err" in *$'\033'*) bad "unknown verb line carries an ESC byte" ;; *) ok "unknown verb line has no ESC byte" ;; esac
 
 [ "$fails" -eq 0 ] && { echo "PASS"; exit 0; } || { echo "$fails FAILED"; exit 1; }

@@ -29,6 +29,7 @@ EOF
 }
 
 die() { printf 'macbook-file: %s\n' "$*" >&2; exit 1; }
+unknown_verb() { printf 'macbook-file: unknown verb %s (ls|get|put; macbook-file help)\n' "${1//[$'\n\r']/ }" >&2; exit 2; }
 bad_usage() { printf 'macbook-file: %s\n\n' "$*" >&2; usage >&2; exit 2; }
 
 # A path as the MacBook reads it. An unquoted ~ was already expanded here, to this machine's home.
@@ -145,5 +146,5 @@ case "${1:-}" in
   get) shift; cmd_get "$@" ;;
   put) shift; cmd_put "$@" ;;
   help | --help | -h | "") usage ;;
-  *) bad_usage "unknown verb $1" ;;
+  *) unknown_verb "$1" ;;
 esac
