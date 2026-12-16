@@ -367,7 +367,7 @@ function literalTargets(inv: Invocation): Target[] {
       .filter((t) => /^-?[1-9]\d*$/.test(t))
       .map((t) => ({ id: Math.abs(Number(t)), by: t.startsWith("-") ? ("group" as const) : ("pid" as const) }));
   }
-  if (inv.name === "pkill") {
+  if (inv.name === "pkill" || inv.name === "pgrep") {
     const { values } = parseProcArgs(inv.args);
     return (["P", "g"] as const).flatMap((flag) => {
       return (values.get(flag) ?? "")
@@ -377,6 +377,35 @@ function literalTargets(inv: Invocation): Target[] {
     });
   }
   return [];
+}
+
+/** The PIDs a `ps -p` names: `-p 1,2`, `-p1`, `--pid=1`. */
+function psTargets(args: string[]): Target[] {
+  const lists = args.map((a, i) => /^(?:-[a-zA-Z]*p|--pid=?)(.*)$/.exec(a)).flatMap((m, i) => (m ? [m[1] || args[i + 1]] : []));
+  return lists
+    .flatMap((list) => (list ?? "").split(/[,\s]+/))
+    .filter((v) => /^[1-9]\d*$/.test(v))
+    .map((v) => ({ id: Number(v), by: "pid" as const }));
+}
+
+/** A `kill` whose targets come from elsewhere in the command: stdin or a substitution. */
+function isFed(inv: Invocation): boolean {
+  if (inv.name !== "kill" || isProbe(inv.args)) return false;
+  const targets = killTargets(inv.args);
+  return inv.stdin === true || targets.length === 0 || targets.some((t) => !isLiteralKillTarget(t));
+}
+
+/**
+ * Every PID the command signals that can be read off it: the literal targets, and, where a `kill` is fed by a
+ * listing in the same command (`kill $(ps -p 1 -o ppid=)`, `pgrep -P 1 | xargs kill`), the PIDs that listing names.
+ */
+function signalledTargets(invocations: Invocation[]): Target[] {
+  const fed = invocations.some(isFed);
+  return invocations.flatMap((inv) => {
+    if (inv.name === "ps") return fed ? psTargets(inv.args) : [];
+    if (inv.name === "pgrep") return fed ? literalTargets(inv) : [];
+    return literalTargets(inv);
+  });
 }
 
 /** Why a literal target is another agent's, or null. */
@@ -452,7 +481,7 @@ export function findViolation(command: string, caller?: Caller): string | null {
       }
     }
   }
-  return caller ? foreignTarget(invocations.flatMap(literalTargets), caller) : null;
+  return caller ? foreignTarget(signalledTargets(invocations), caller) : null;
 }
 
 function deny(reason: string): never {

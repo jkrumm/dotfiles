@@ -256,6 +256,17 @@ describe("another agent's process", () => {
     deniedFor("pkill -g 210");
   });
 
+  test("a listing that names another agent's PID and feeds a kill", () => {
+    deniedFor("ps -p 211 -o pid= | xargs kill");
+    deniedFor("kill $(ps -p 110,211 -o pid=)");
+    deniedFor("kill $(ps -p211 -o ppid=)");
+    deniedFor("pgrep -P 210 | xargs kill");
+    deniedFor("kill $(pgrep -g 210)");
+    allowedFor("ps -p 111 -o pid= | xargs kill");
+    allowedFor("kill $(pgrep -P 110)");
+    allowedFor("ps -p 211; kill 111");
+  });
+
   test("the caller's own, an unowned or a gone process stays killable", () => {
     allowedFor("kill 111");
     allowedFor("kill -- -110");
