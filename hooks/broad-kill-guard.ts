@@ -38,6 +38,8 @@
  * that no `pgrep` in the same call fills, `echo '<cmd>' | bash`, and a heredoc fed
  * to a shell behind a wrapper option value or a leading redirection
  * (`sudo -u root bash <<EOF`) — the heredoc scan is a regex, not the tokenizer.
+ * Sessions that share one OpenCode server (`oc` on the background service, not a
+ * factory lead, which runs `--standalone`) are one agent to the ownership check.
  */
 
 import { splitIntoCommands } from "./docker-makefile.ts";

@@ -272,6 +272,26 @@ describe("another agent's process", () => {
     allowedFor("kill $!");
   });
 
+  test("two OpenCode leads: each --standalone client keeps a private server, which is its lead's agent", () => {
+    // `ps` shape read on the mini: core -> `opencode --standalone` -> `opencode.exe serve --stdio` -> shell.
+    const leads = parseProcesses(`
+       50     1    50 /Applications/Core.app/Contents/MacOS/herdr-core
+      400    50   400 /opt/opencode-bin/bin/opencode.exe
+      401   400   400 /opt/opencode-bin/bin/opencode.exe
+      410   401   410 /bin/zsh
+      411   410   410 sleep
+      430   401   430 bun
+      500    50   500 /opt/opencode-bin/bin/opencode.exe
+      501   500   500 /opt/opencode-bin/bin/opencode.exe
+      510   501   510 /bin/zsh
+      511   510   510 sleep
+    `);
+    const lead: Caller = { pid: 430, processes: () => leads };
+    expect(findViolation("kill 511", lead)).toContain("another agent");
+    expect(findViolation("kill -- -510", lead)).toContain("another agent");
+    expect(findViolation("kill 411", lead)).toBeNull();
+  });
+
   test("signal 0 only probes", () => {
     allowedFor("kill -0 211");
     allowedFor("kill -s 0 211");
