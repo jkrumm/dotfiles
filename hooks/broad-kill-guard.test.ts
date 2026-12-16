@@ -8,7 +8,9 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import { type Caller, findViolation, parseProcesses } from "./broad-kill-guard";
+import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { type Caller, findViolation, parseProcesses, readProcesses } from "./broad-kill-guard";
 
 const HOOK = `${import.meta.dir}/broad-kill-guard.ts`;
 
@@ -272,14 +274,34 @@ describe("another agent's process", () => {
     expect(findViolation("kill 211", { pid: 300, processes: () => table })).toBeNull();
   });
 
-  test("the hook process itself reads the live table", async () => {
-    // PID 1 has no agent above it, so this passes wherever the suite runs.
-    const proc = Bun.spawn([HOOK], {
-      stdin: new TextEncoder().encode(JSON.stringify({ tool_name: "Bash", tool_input: { command: "kill 1" } })),
-      stdout: "pipe",
-    });
-    expect(await new Response(proc.stdout).text()).toBe("");
-    expect(await proc.exited).toBe(0);
+  test("a parent's children and a comma list are judged", () => {
+    deniedFor("pkill -P 111,211");
+    deniedFor("pkill -g 110,210");
+    deniedFor("pkill -P 50");
+  });
+
+  test("the live table holds this process under its parent", () => {
+    expect(readProcesses().find((p) => p.pid === process.pid)?.ppid).toBe(process.ppid);
+  });
+
+  test("the hook denies another agent's process on a real table", async () => {
+    // Two stand-in agents, siblings: the hook runs under one and is asked to kill the other.
+    const dir = mkdtempSync(`${tmpdir()}/kill-guard-`);
+    symlinkSync("/bin/bash", `${dir}/claude`);
+    symlinkSync("/bin/sleep", `${dir}/codex`);
+    const other = Bun.spawn([`${dir}/codex`, "30"]);
+    try {
+      const hook = Bun.spawn([`${dir}/claude`, "-c", `${HOOK}; true`], {
+        stdin: new TextEncoder().encode(
+          JSON.stringify({ tool_name: "Bash", tool_input: { command: `kill ${other.pid}` } }),
+        ),
+        stdout: "pipe",
+      });
+      expect(await new Response(hook.stdout).text()).toContain("another agent");
+    } finally {
+      other.kill();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
@@ -288,12 +310,17 @@ describe("pattern matches without -f", () => {
     denied("kill $(pgrep factory)");
     denied("pgrep -x factory | xargs kill");
     denied("ps -axo pid,command | grep 'factory land' | awk '{print $1}' | xargs kill");
+    denied("kill $(ps -axo pid,command | grep 'factory land' | awk '{print $1}')");
+    denied("for p in $(ps ax | awk '/factory land/ {print $1}'); do kill $p; done");
     denied("kill -9 -1");
   });
 
   test("allow: a scoped pgrep and a plain ps beside a literal kill", () => {
     allowed("kill $(pgrep -P 1234)");
     allowed("ps -p 1234; kill 1234");
+    allowed('ps -p "$PID" && kill "$PID"');
+    allowed("ps aux; kill $!");
+    allowed('pgrep -x caddy; kill -0 "$PID" && echo alive');
     allowed("kill -1 1234");
   });
 });

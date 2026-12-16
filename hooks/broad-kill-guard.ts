@@ -17,7 +17,7 @@
  *   - `killall`;
  *   - `kill`, `xargs kill` and `pkill -P`/`-g` whose target is not a literal
  *     PID (`$!`, a number, `%job`) in a command that also runs a `pgrep` without
- *     `-P`/`-g`, and `xargs kill` in a command that also runs `ps`.
+ *     `-P`/`-g` or a `ps` without `-p`.
  *     The rule is deliberately coarse: the shell structure is flattened by the
  *     tokenizer, so "the same call also ran `pgrep`" stands in for "fed by it".
  *     `kill "$(cat pidfile)"` is therefore fine alone and denied beside a
@@ -331,7 +331,7 @@ export function parseProcesses(ps: string): Proc[] {
   });
 }
 
-function readProcesses(): Proc[] {
+export function readProcesses(): Proc[] {
   const ps = Bun.spawnSync(["/bin/ps", "-axo", "pid=,ppid=,pgid=,comm="]);
   return ps.success ? parseProcesses(ps.stdout.toString()) : [];
 }
@@ -349,27 +349,31 @@ function agentsAbove(table: ReadonlyMap<number, Proc>, pid: number): number[] {
 
 interface Target {
   id: number;
-  /** A process group rather than one process. */
-  group: boolean;
+  /** The process itself, the members of the group, or the children of the parent. */
+  by: "pid" | "group" | "parent";
+}
+
+/** `kill` with signal 0 only asks whether the process lives; `-l` lists signal names. */
+function isProbe(args: string[]): boolean {
+  const [first, second] = args;
+  return first === "-0" || first === "-l" || first === "-L" || ((first === "-s" || first === "-n") && second === "0");
 }
 
 /** The literal PIDs and groups an invocation would signal. */
 function literalTargets(inv: Invocation): Target[] {
   if (inv.name === "kill") {
-    const [first, second] = inv.args;
-    // Signal 0 only asks whether the process lives; `-l` lists signal names.
-    if (first === "-0" || first === "-l" || first === "-L" || ((first === "-s" || first === "-n") && second === "0")) {
-      return [];
-    }
+    if (isProbe(inv.args)) return [];
     return killTargets(inv.args)
       .filter((t) => /^-?[1-9]\d*$/.test(t))
-      .map((t) => ({ id: Math.abs(Number(t)), group: t.startsWith("-") }));
+      .map((t) => ({ id: Math.abs(Number(t)), by: t.startsWith("-") ? ("group" as const) : ("pid" as const) }));
   }
   if (inv.name === "pkill") {
     const { values } = parseProcArgs(inv.args);
     return (["P", "g"] as const).flatMap((flag) => {
-      const value = values.get(flag) ?? "";
-      return /^[1-9]\d*$/.test(value) ? [{ id: Number(value), group: flag === "g" }] : [];
+      return (values.get(flag) ?? "")
+        .split(",")
+        .filter((v) => /^[1-9]\d*$/.test(v))
+        .map((v) => ({ id: Number(v), by: flag === "g" ? ("group" as const) : ("parent" as const) }));
     });
   }
   return [];
@@ -382,8 +386,9 @@ function foreignTarget(targets: Target[], caller: Caller): string | null {
   const own = agentsAbove(table, caller.pid)[0];
   if (own === undefined) return null;
 
-  for (const { id, group } of targets) {
-    const pids = group ? [...table.values()].filter((p) => p.pgid === id).map((p) => p.pid) : [id];
+  for (const { id, by } of targets) {
+    const pids =
+      by === "pid" ? [id] : [...table.values()].filter((p) => (by === "group" ? p.pgid : p.ppid) === id).map((p) => p.pid);
     for (const pid of pids) {
       const agents = agentsAbove(table, pid);
       if (agents.length > 0 && !agents.includes(own)) {
@@ -410,7 +415,10 @@ export function findViolation(command: string, caller?: Caller): string | null {
     const { values } = parseProcArgs(inv.args);
     return !values.has("P") && !values.has("g");
   });
-  const usesPs = invocations.some((inv) => inv.name === "ps");
+  // `ps -p <pid>` asks about a process already named; any other `ps` can feed a pattern.
+  const usesPs = invocations.some(
+    (inv) => inv.name === "ps" && !inv.args.some((a) => /^-[a-zA-Z]*p\d*$/.test(a) || a.startsWith("--pid")),
+  );
 
   for (const inv of invocations) {
     if (inv.name === "killall") {
@@ -435,7 +443,7 @@ export function findViolation(command: string, caller?: Caller): string | null {
       return `\`kill\` of -1 signals every process of the user. ${REASON}`;
     }
 
-    if (inv.name === "kill" && (usesPgrep || (usesPs && inv.stdin))) {
+    if (inv.name === "kill" && (usesPgrep || usesPs) && !isProbe(inv.args)) {
       const targets = killTargets(inv.args);
       // No visible target means it arrives some other way (stdin, or `xargs -I{}`
       // whose braces the tokenizer split away).
