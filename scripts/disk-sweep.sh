@@ -503,14 +503,15 @@ step_worktrees() {
 # A hand-made work worktree under ~/IuRoot/worktrees belongs to no Issue, so the worktrees step never reaches it, and each one
 # keeps its own node_modules/ (~300-900 MB). 2026-12-16: 12 GiB of them put ~/IuRoot over its disk-budget cap (Issue 7522).
 # Only those dirs and .venv/ go, both regenerable by an install, and only from a worktree that nothing changed in 14 days
-# (the dep dirs' own mtime counts: a fresh install is a change), no process holds (lsof) and no LaunchAgent names: a runtime
+# (the dep dirs' own mtime counts: a fresh install is a change), no process holds (lsof) and no LaunchAgent or LaunchDaemon plist names: a runtime
 # worktree runs for weeks without a write. Without a trustworthy open-file set nothing is removed.
 step_idle-worktrees() {
   local root="$HOME/IuRoot/worktrees" agents="$HOME/Library/LaunchAgents"
   [ -d "$root" ] || { skip idle-worktrees "no $root"; return 0; }
   [ -x "$LSOF" ] || { skip idle-worktrees "$LSOF missing — cannot tell which worktrees are in use"; return 0; }
   root=$(cd "$root" && pwd -P) || { echo "idle-worktrees: FAILED: cannot resolve $root"; return 1; }
-  local before after raw open list wt name dir total removed left idle=0
+  local before after raw open list named wt name dir total removed left idle=0
+  named=$(cat "$agents"/*.plist /Library/LaunchDaemons/*.plist 2>/dev/null || true)
   raw=$(open_files) || { echo "idle-worktrees: FAILED: lsof gave no open-file set — nothing removed"; return 1; }
   open=$(open_names "$root" "$raw") || { echo "idle-worktrees: FAILED: could not reduce the open-file set — nothing removed"; return 1; }
   before=$(free_kb "$HOME")
@@ -519,11 +520,11 @@ step_idle-worktrees() {
     [ -d "$wt" ] && [ ! -L "$wt" ] || continue
     name=${wt##*/}
     case $'\n'"$open"$'\n' in *$'\n'"$name"$'\n'*) continue ;; esac
-    # A plist names the worktree or a path under it, under either spelling of the home path.
-    if grep -rqE -- "IuRoot/worktrees/${name//./\\.}([^A-Za-z0-9._-]|$)" "$agents" 2>/dev/null; then continue; fi
-    # Old dep dirs are pruned unprinted; anything else changed in 14 days, a recently installed dep dir included, is printed.
-    # An unreadable tree prints an error, so it is kept too. .git is not looked at: any `git status` rewrites its index.
-    [ -z "$(find "$wt" \( -type d \( -name node_modules -o -name .venv \) ! -mmin -20160 -prune \) -o -name .git -prune -o -mmin -20160 -print -quit 2>&1)" ] || continue
+    # A literal substring, under either spelling of the home path: a name that is a prefix of a named one is kept too.
+    if grep -qF -- "IuRoot/worktrees/$name" <<<"$named"; then continue; fi
+    # Anything changed in 14 days, inside the dep dirs too (a tool's cache under node_modules/). An unreadable tree prints an
+    # error, so it is kept. .git is not looked at: any `git status` rewrites its index.
+    [ -z "$(find "$wt" -name .git -prune -o -mmin -20160 -print -quit 2>&1)" ] || continue
     local found=0
     while IFS= read -r -d '' dir; do
       printf '%s\0' "$dir" >> "$list"

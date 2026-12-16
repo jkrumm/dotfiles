@@ -78,7 +78,7 @@ So `du -sh` on a build or private row reads higher than the budget does. A clone
 | `pkg-caches` | uv prune (forced when a `uv run` holds the lock), `brew cleanup -s`, npm over 3 GB, npx installs (`~/.npm/_npx`) over 7 days old, bun cache entries no tree clones (§The bun cache) |
 | `lima-cache`, `sim-runtimes`, `simulators` | Lima IPSWs a day old; all but the newest simulator runtime per platform, and the devices they orphaned |
 | `worktrees` | `target/`, `node_modules/` and `.venv/` of a closed Issue's factory worktree (source stays) |
-| `idle-worktrees` | `node_modules/` and `.venv/` of a `~/IuRoot/worktrees/*` worktree where nothing changed in 14 days, no process holds a file and no LaunchAgent names it (source stays; reinstall with the repo's install command) |
+| `idle-worktrees` | `node_modules/` and `.venv/` of a `~/IuRoot/worktrees/*` worktree where nothing changed in 14 days, no process holds a file and no LaunchAgent or LaunchDaemon plist names it (source stays; reinstall with the repo's install command) |
 | `incremental` | cargo's `incremental` caches under a main checkout's `target/` under `~/SourceRoot` (any `incremental` dir up to three levels deep: `debug/`, `release/`, `<triple>/debug/`), when nothing in one changed in 2 h; deps and check output stay |
 | `seeds`, `scratch` | cargo seeds a day old except the current key's and the newest; `~/cache` dirs of closed Issues, idle ones over 14 days, sccache over 5 GB |
 | `docker` | build cache over 5 GB, dangling and unused images over 48 h, anonymous volumes. Named volumes are only listed |
