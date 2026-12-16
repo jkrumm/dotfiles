@@ -16,8 +16,8 @@
  *   - `pkill` with `-f`/`--full`, or without a `-P <pid>` / `-g <pgid>` scope;
  *   - `killall`;
  *   - `kill`, `xargs kill` and `pkill -P`/`-g` whose target is not a literal
- *     PID (`$!`, a number, `%job`) in a command that also runs a `pgrep` without
- *     `-P`/`-g` or any `ps`.
+ *     PID (`$!`, a number, `%job`) in a command that also runs any `ps`, or a
+ *     `pgrep` with `-f` or without `-P`/`-g`.
  *     The rule is deliberately coarse: the shell structure is flattened by the
  *     tokenizer, so "the same call also ran `pgrep`" stands in for "fed by it".
  *     `kill "$(cat pidfile)"` is therefore fine alone and denied beside a
