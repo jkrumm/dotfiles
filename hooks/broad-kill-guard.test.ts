@@ -8,9 +8,9 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { type Caller, findViolation, parseProcesses, readProcesses } from "./broad-kill-guard";
+import { type Caller, findViolation, parseProcesses, readEnv, readProcesses } from "./broad-kill-guard";
 
 const HOOK = `${import.meta.dir}/broad-kill-guard.ts`;
 
@@ -297,6 +297,97 @@ describe("another agent's process", () => {
     expect(findViolation("kill 511", lead)).toContain("another agent");
     expect(findViolation("kill -- -510", lead)).toContain("another agent");
     expect(findViolation("kill 411", lead)).toBeNull();
+  });
+
+  describe("sessions of the shared OpenCode service", () => {
+    // 600 is the service; 610 and 620 are two sessions' shells, 630 a session's /bin/sleep, whose env macOS withholds.
+    const shared = parseProcesses(`
+        1     0     1 /sbin/launchd
+      600     1   600 /opt/opencode-bin/bin/opencode.exe
+      610   600   610 /bin/zsh
+      611   610   610 bun
+      612   611   610 sleep
+      620   600   620 /bin/zsh
+      621   620   620 bun
+      630   600   630 sleep
+      640   600   640 bun
+    `);
+    const env: Record<number, string> = {
+      611: " OPENCODE_SESSION_ID=ses_mine TERM=x",
+      621: " OPENCODE_SESSION_ID=ses_other TERM=x",
+      640: " OPENCODE_SESSION_ID=ses_mine",
+    };
+    const service = (args: string): Caller => ({
+      pid: 640,
+      processes: () => shared,
+      session: "ses_mine",
+      args: () => args,
+      env: (pid) => env[pid] ?? "",
+    });
+    const oc = service("/opt/opencode-bin/bin/opencode.exe serve --service");
+
+    test("another session's child is refused, by PID, group and parent", () => {
+      for (const cmd of ["kill 621", "kill -- -620", "pkill -P 620", "kill 611 621", "kill 600 621"]) {
+        expect(findViolation(cmd, oc)).toContain("another agent's session (OpenCode session ses_other)");
+      }
+    });
+
+    test("the own child passes, also under a parent whose env is withheld", () => {
+      for (const cmd of ["kill 611", "kill 610", "kill 612", "kill -- -610", "pkill -P 610"]) {
+        expect(findViolation(cmd, oc)).toBeNull();
+      }
+    });
+
+    test("a process that tells no session passes", () => {
+      expect(findViolation("kill 630", oc)).toBeNull();
+      expect(findViolation("kill 620", oc)).toBeNull();
+    });
+
+    test("a private server's sessions are one agent: a factory lead kills its subagent's process", () => {
+      expect(findViolation("kill 621", service("/opt/opencode-bin/bin/opencode.exe serve --stdio --port 0"))).toBeNull();
+    });
+  });
+
+  test.skipIf(process.platform !== "darwin")("the hook tells two sessions of a real service apart", async () => {
+    // Stand-ins: bun under the name `opencode` as the service, one bun child per session.
+    const dir = mkdtempSync(`${tmpdir()}/kill-guard-`);
+    symlinkSync(process.execPath, `${dir}/opencode`);
+    writeFileSync(
+      `${dir}/service.js`,
+      `const child = (session) => Bun.spawn([process.execPath, "-e", "process.stdin.resume()"], {
+        stdin: "pipe", env: { ...process.env, OPENCODE_SESSION_ID: session },
+      });
+      const mine = child("ses_mine");
+      const other = child("ses_other");
+      const ask = async (pid) => {
+        const hook = Bun.spawn([${JSON.stringify(HOOK)}], {
+          stdin: new TextEncoder().encode(JSON.stringify(
+            { session_id: "ses_mine", tool_name: "Bash", tool_input: { command: "kill " + pid } })),
+          stdout: "pipe",
+        });
+        return await new Response(hook.stdout).text();
+      };
+      console.log(JSON.stringify({ mine: await ask(mine.pid), other: await ask(other.pid) }));
+      mine.kill();
+      other.kill();`,
+    );
+    try {
+      const service = Bun.spawn([`${dir}/opencode`, `${dir}/service.js`, "serve", "--service"], { stdout: "pipe" });
+      const out = JSON.parse(await new Response(service.stdout).text());
+      expect(out.mine).toBe("");
+      expect(out.other).toContain("OpenCode session ses_other");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test.skipIf(process.platform !== "darwin")("the environment of an Apple binary is withheld, so it names no session", () => {
+    const child = Bun.spawn(["/bin/sleep", "5"], { env: { OPENCODE_SESSION_ID: "ses_x" } });
+    try {
+      expect(readEnv(child.pid)).not.toContain("ses_x");
+    } finally {
+      child.kill();
+    }
   });
 
   test("signal 0 only probes", () => {

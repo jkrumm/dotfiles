@@ -38,13 +38,21 @@
  * that no `pgrep` in the same call fills, `echo '<cmd>' | bash`, and a heredoc fed
  * to a shell behind a wrapper option value or a leading redirection
  * (`sudo -u root bash <<EOF`) — the heredoc scan is a regex, not the tokenizer.
- * Sessions that share one OpenCode server (`oc` on the background service, not a
- * factory lead, which runs `--standalone`) are one agent to the ownership check.
+ *
+ * Sessions on the shared OpenCode background service (`oc`, `serve --service`)
+ * hang under one server process, so there the session decides: OpenCode puts
+ * `OPENCODE_SESSION_ID` into every shell tool's environment, and a target that
+ * carries another one than the payload's `session_id` is another agent's (a
+ * subagent has its own). macOS shows no environment for Apple's own binaries
+ * (`/bin/sleep`, `/bin/bash`), so such a process passes unless a parent below
+ * the server tells whose it is. A private server (`--standalone`, factory leads)
+ * is one agent.
  */
 
 import { SHELLS, splitIntoCommands } from "./docker-makefile.ts";
 
 interface HookInput {
+  session_id?: string;
   tool_name: string;
   tool_input?: { command?: string; [key: string]: unknown };
 }
@@ -313,10 +321,15 @@ export interface Proc {
   comm: string;
 }
 
-/** Who is asking: the hook's own PID and a way to read the process table. */
+/** Who is asking: the hook's own PID, its session and ways to read the processes. */
 export interface Caller {
   pid: number;
   processes: () => Proc[];
+  /** The hook payload's `session_id`. */
+  session?: string;
+  /** A process's command line, without and with its environment. */
+  args?: (pid: number) => string;
+  env?: (pid: number) => string;
 }
 
 const AGENTS = new Set(["claude", "opencode", "opencode.exe", "codex"]);
@@ -334,6 +347,24 @@ export function readProcesses(): Proc[] {
   const ps = Bun.spawnSync(["/bin/ps", "-axo", "pid=,ppid=,pgid=,comm="]);
   return ps.success ? parseProcesses(ps.stdout.toString()) : [];
 }
+
+function ps(flags: string, pid: number): string {
+  const out = Bun.spawnSync(["/bin/ps", flags, "-p", String(pid), "-o", "command="]);
+  return out.success ? out.stdout.toString().trimEnd() : "";
+}
+
+export const readArgs = (pid: number): string => ps("-ww", pid);
+
+/** What `ps -E` appends to the command line; empty where macOS withholds it. */
+export function readEnv(pid: number): string {
+  const args = readArgs(pid);
+  const full = ps("-Eww", pid);
+  return full.startsWith(args) ? full.slice(args.length) : "";
+}
+
+/** The OpenCode background service every `oc` session attaches to. The name is asked too: a claude's argv is its prompt. */
+const isSharedService = (p: Proc, args: string): boolean =>
+  basename(p.comm).startsWith("opencode") && / serve( .*)? --service( |$)/.test(args);
 
 /** The agent processes on the way from `pid` up, itself included, nearest first. */
 function agentsAbove(table: ReadonlyMap<number, Proc>, pid: number): number[] {
@@ -394,12 +425,32 @@ function signalledTargets(invocations: Invocation[]): Target[] {
   return invocations.flatMap((inv) => (inv.name === "pgrep" && !fed ? [] : literalTargets(inv)));
 }
 
+/**
+ * The other session a process of the shared service belongs to, or null: its own, or unknown. Every process
+ * between it and the server is asked, so a readable parent answers for a child whose environment is withheld.
+ */
+function otherSession(table: ReadonlyMap<number, Proc>, pid: number, server: number, caller: Caller): string | null {
+  let other: string | null = null;
+  const seen = new Set<number>();
+  for (let p = table.get(pid); p && p.pid !== server && !seen.has(p.pid); p = table.get(p.ppid)) {
+    seen.add(p.pid);
+    const session = /(?:^| )OPENCODE_SESSION_ID=(\S+)/.exec(caller.env?.(p.pid) ?? "")?.[1];
+    if (session === caller.session) return null;
+    other ??= session ?? null;
+  }
+  return other;
+}
+
+const STOP_ONLY_OWN = "Stop only what this session started (its background task, or the PID you wrote to a pidfile).";
+
 /** Why a literal target is another agent's, or null. */
 function foreignTarget(targets: Target[], caller: Caller): string | null {
   if (targets.length === 0) return null;
   const table = new Map(caller.processes().map((p) => [p.pid, p]));
   const own = agentsAbove(table, caller.pid)[0];
   if (own === undefined) return null;
+  const server = table.get(own);
+  const shared = caller.session !== undefined && server !== undefined && isSharedService(server, caller.args?.(own) ?? "");
 
   for (const { id, by } of targets) {
     const pids =
@@ -409,9 +460,12 @@ function foreignTarget(targets: Target[], caller: Caller): string | null {
       if (agents.length > 0 && !agents.includes(own)) {
         return (
           `PID ${pid} belongs to another agent's session (agent PID ${agents[0]}): a PID from \`pgrep\` or \`ps\` ` +
-          "may be another lead's `factory land` with the same command line. Stop only what this session started " +
-          "(its background task, or the PID you wrote to a pidfile)."
+          `may be another lead's \`factory land\` with the same command line. ${STOP_ONLY_OWN}`
         );
+      }
+      const session = shared && agents.includes(own) ? otherSession(table, pid, own, caller) : null;
+      if (session !== null) {
+        return `PID ${pid} belongs to another agent's session (OpenCode session ${session}). ${STOP_ONLY_OWN}`;
       }
     }
   }
@@ -489,6 +543,9 @@ if (import.meta.main) {
   const violation = findViolation((input.tool_input?.command ?? "").trim(), {
     pid: process.pid,
     processes: readProcesses,
+    session: input.session_id,
+    args: readArgs,
+    env: readEnv,
   });
   if (violation) deny(violation);
 }
