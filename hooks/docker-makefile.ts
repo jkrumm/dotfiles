@@ -238,7 +238,10 @@ const VALUE_FLAGS = new Set([
  * never treated as a command or an operator. Command substitutions (`$(...)`
  * and backticks) are parsed recursively so commands nested in them are seen.
  */
-/** Index of the delimiter that closes a nested construct, or end of string. */
+/**
+ * Index of the delimiter that closes a nested construct, or end of string. Inside `$(…)` the text is a
+ * script, so a quoted `)` closes nothing: its quotes are skipped whole, as the tokenizer reads them.
+ */
 function findClosing(src: string, start: number, open: string, close: string): number {
   let depth = 1;
   let j = start;
@@ -248,6 +251,13 @@ function findClosing(src: string, start: number, open: string, close: string): n
       j += 2;
       continue;
     }
+    if (open === "(") {
+      const past = quotedEnd(src, j);
+      if (past !== null) {
+        j = past;
+        continue;
+      }
+    }
     if (open && c === open) depth++;
     else if (c === close) {
       depth--;
@@ -256,6 +266,26 @@ function findClosing(src: string, start: number, open: string, close: string): n
     j++;
   }
   return src.length;
+}
+
+/** Index just past the quoted string (`'…'`, `$'…'`, `"…"`) that starts at `i`, or null where none does. */
+function quotedEnd(src: string, i: number): number | null {
+  if (src[i] === "'") return quoteEnd(src, i + 1, "'") + 1;
+  if (src[i] === "$" && src[i + 1] === "'") {
+    let j = i + 2;
+    while (j < src.length && src[j] !== "'") j += src[j] === "\\" ? 2 : 1;
+    return j + 1;
+  }
+  if (src[i] !== '"') return null;
+  let j = i + 1;
+  while (j < src.length && src[j] !== '"') {
+    const c = src[j];
+    if (c === "\\") j += 2;
+    else if (c === "$" && src[j + 1] === "(") j = findClosing(src, j + 2, "(", ")") + 1;
+    else if (c === "`") j = findClosing(src, j + 1, "", "`") + 1;
+    else j++;
+  }
+  return j + 1;
 }
 
 /**

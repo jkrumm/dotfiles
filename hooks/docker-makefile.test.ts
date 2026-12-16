@@ -134,6 +134,28 @@ describe("splitIntoCommands", () => {
     expect(cmds).toContainEqual(["docker", "compose", "up"]);
   });
 
+  test("a quoted ) inside a command substitution does not end it", () => {
+    const docker = ["docker", "compose", "up"];
+    for (const input of [
+      "echo $(echo ')') ; docker compose up",
+      'echo "$(echo ")")" ; docker compose up',
+      "echo $(echo $')') ; docker compose up",
+      "echo $(echo \")\") ; docker compose up",
+      "echo {a,$(echo ')')} ; docker compose up",
+      "{ echo $(echo ')') ; docker compose up; }",
+      "echo ${x:-$(echo ')')} ; docker compose up",
+      "echo $(echo $(echo ')')) ; docker compose up",
+    ]) {
+      expect(splitIntoCommands(input)).toContainEqual(docker);
+      expect(shouldBlock(input)).toBe(true);
+    }
+  });
+
+  test("a command inside a substitution is seen past a quoted )", () => {
+    expect(splitIntoCommands("echo $(echo ')'; docker compose up)")).toContainEqual(["docker", "compose", "up"]);
+    expect(shouldBlock("cat <<EOF\n$(echo ')'; docker compose up)\nEOF")).toBe(true);
+  });
+
   test("handles escaped characters outside quotes", () => {
     expect(splitIntoCommands("echo a\\ b")).toEqual([["echo", "a b"]]);
   });
