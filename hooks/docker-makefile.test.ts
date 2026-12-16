@@ -151,7 +151,7 @@ describe("forms that hid the rest of the input", () => {
   });
 
   test("a # in a [[ … ]] regex opens no comment, one after it does", () => {
-    for (const input of ["[[ $l =~ ^[[:space:]]*(#|$) ]] && pkill -f x", "if [[ $l =~ ^(//|#) ]]; then pkill -f x; fi", '[[ "a ]] " =~ (#) ]] && pkill -f x']) {
+    for (const input of ["[[ $l =~ ^[[:space:]]*(#|$) ]] && pkill -f x", "if [[ $l =~ ^(//|#) ]]; then pkill -f x; fi", '[[ "a ]] " =~ (#) ]] && pkill -f x', "[[ $m =~ (fixes|closes)#[0-9]+ ]] && pkill -f x", "[[ -n $l &&\n$l =~ ^(#|;) ]] && pkill -f x"]) {
       expect(splitIntoCommands(input).map((c) => c.join(" ")).join("\n")).toMatch(/pkill -f x/);
     }
     expect(splitIntoCommands("[[ a ]] # pkill -f x")).toEqual([["[[", "a", "]]"]]);

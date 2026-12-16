@@ -494,7 +494,7 @@ class CommandSplitter {
   readonly redirects: Redirect[] = [];
   /** Where the `(( … ))` around the cursor closes: before it, `<<`, `<`, `>` and `#` are arithmetic. */
   private arithmeticEnd = 0;
-  /** Between a `[[` and its `]]` on one line, where a `#` can be regex text. */
+  /** Between a `[[` and its `]]`, where a `#` can be regex text. */
   private inTest = false;
   /** Open `${ … }` expansions, where a `#` is an operator and no comment. */
   private parameterDepth = 0;
@@ -547,7 +547,7 @@ class CommandSplitter {
 
   /**
    * `[[` in command position opens a test and `]]` closes it, both typed bare: a quoted one, or a glob like
-   * `[[:space:]]`, is another word. A newline closes it too, so an unclosed one reaches no further than its line.
+   * `[[:space:]]`, is another word. A test may run over several lines.
    */
   private trackTest(): void {
     const bare = (word: string) => this.token === word && this.input.startsWith(word, this.i - word.length);
@@ -615,8 +615,8 @@ class CommandSplitter {
   private comment(): boolean {
     if (this.ch !== "#" || this.hasToken || this.parameterDepth > 0 || this.i < this.arithmeticEnd) return false;
     if (this.i > 0 && !COMMENT_PRECEDERS.has(this.input[this.i - 1])) return false;
-    // In a test, `(#|$)` and `(//|#)` are regex text; a `#` after a blank is still a comment.
-    if (this.inTest && "(|".includes(this.input[this.i - 1])) return false;
+    // In a test, `(#|$)`, `(//|#)` and `)#` are regex text: only a `#` after a blank or a newline is a comment.
+    if (this.inTest && !BLANK_CHARS.has(this.input[this.i - 1]) && this.input[this.i - 1] !== "\n") return false;
     // zsh glob flags, `*(#qN)` and `(#i)x`: a letter right after `(#` is no comment.
     if (this.input[this.i - 1] === "(" && /[a-zA-Z]/.test(this.input[this.i + 1] ?? "")) return false;
     this.i = quoteEnd(this.input, this.i, "\n"); // the newline stays, it ends the command
@@ -747,7 +747,6 @@ class CommandSplitter {
     }
     const doubled = DOUBLED_OPERATORS.has(ch) && this.input[this.i + 1] === ch;
     this.endCommand(operatorSequencing(ch, doubled));
-    if (ch === "\n") this.inTest = false;
     if (doubled) this.i++;
     this.i++;
     return true;
