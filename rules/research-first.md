@@ -12,7 +12,7 @@ The AI model's training cutoff is mid-2025 or earlier. For any library versions,
 4. **Never assume any version or documentation is correct** — always load them explicitly via `/research` or `agw web docs` before referencing.
 5. Never hallucinate import paths, method signatures, or config options — if unsure, look it up
 
-Research runs via the `/research` skill → `agw research` (agent-workflows): one agent with the platform's web tools, returning a cited report with per-claim confidence.
+Research: the `/research` skill → `agw research`, a cited report with per-claim confidence.
 
 ## Searching and fetching
 
