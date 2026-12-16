@@ -43,7 +43,7 @@ TOOL_TIMEOUT=600
 UV_LOCK_WAIT="${DISK_SWEEP_UV_LOCK_TIMEOUT:-20}"
 
 # Cheap independent steps first, so a wedged Docker daemon cannot starve them of the job timeout.
-STEPS=(tmpdir bun-tmp node-cache pkg-caches lima-cache sim-runtimes simulators worktrees incremental seeds scratch docker colima-trim)
+STEPS=(tmpdir bun-tmp node-cache pkg-caches lima-cache sim-runtimes simulators worktrees idle-worktrees incremental seeds scratch docker colima-trim)
 
 # Free KB on the volume holding $1; 0 when df cannot say, so the arithmetic below never breaks.
 free_kb() {
@@ -498,6 +498,50 @@ step_worktrees() {
     return 1
   fi
   echo "worktrees: $total target/node_modules/.venv dir(s) of $closed closed Issue(s) removed, $(delta "$before" "$after")"
+}
+
+# A hand-made work worktree under ~/IuRoot/worktrees belongs to no Issue, so the worktrees step never reaches it, and each one
+# keeps its own node_modules/ (~300-900 MB). 2026-12-16: 12 GiB of them put ~/IuRoot over its disk-budget cap (Issue 7522).
+# Only those dirs and .venv/ go, both regenerable by an install, and only from a worktree that nothing changed in 14 days
+# (the dep dirs' own mtime counts: a fresh install is a change), no process holds (lsof) and no LaunchAgent names: a runtime
+# worktree runs for weeks without a write. Without a trustworthy open-file set nothing is removed.
+step_idle-worktrees() {
+  local root="$HOME/IuRoot/worktrees" agents="$HOME/Library/LaunchAgents"
+  [ -d "$root" ] || { skip idle-worktrees "no $root"; return 0; }
+  [ -x "$LSOF" ] || { skip idle-worktrees "$LSOF missing — cannot tell which worktrees are in use"; return 0; }
+  root=$(cd "$root" && pwd -P) || { echo "idle-worktrees: FAILED: cannot resolve $root"; return 1; }
+  local before after raw open list wt name dir total removed left idle=0
+  raw=$(open_files) || { echo "idle-worktrees: FAILED: lsof gave no open-file set — nothing removed"; return 1; }
+  open=$(open_names "$root" "$raw") || { echo "idle-worktrees: FAILED: could not reduce the open-file set — nothing removed"; return 1; }
+  before=$(free_kb "$HOME")
+  list=$(mktemp) || { echo "idle-worktrees: FAILED: mktemp"; return 1; }
+  for wt in "$root"/*; do
+    [ -d "$wt" ] && [ ! -L "$wt" ] || continue
+    name=${wt##*/}
+    case $'\n'"$open"$'\n' in *$'\n'"$name"$'\n'*) continue ;; esac
+    # A plist names the worktree or a path under it, under either spelling of the home path.
+    if grep -rqE -- "IuRoot/worktrees/${name//./\\.}([^A-Za-z0-9._-]|$)" "$agents" 2>/dev/null; then continue; fi
+    # Old dep dirs are pruned unprinted; anything else changed in 14 days, a recently installed dep dir included, is printed.
+    # An unreadable tree prints an error, so it is kept too. .git is not looked at: any `git status` rewrites its index.
+    [ -z "$(find "$wt" \( -type d \( -name node_modules -o -name .venv \) ! -mmin -20160 -prune \) -o -name .git -prune -o -mmin -20160 -print -quit 2>&1)" ] || continue
+    local found=0
+    while IFS= read -r -d '' dir; do
+      printf '%s\0' "$dir" >> "$list"
+      found=1
+    done < <(find "$wt" -type d \( -name node_modules -o -name .venv \) -prune -print0 2>/dev/null)
+    idle=$((idle + found))
+  done
+  total=$(count_listed "$list")
+  xargs -0 rm -rf -- < "$list" || true # judged by the re-test below, not by rm's exit
+  removed=$(count_gone "$list")
+  rm -f "$list"
+  after=$(free_kb "$HOME")
+  left=$((total - removed))
+  if [ "$left" -gt 0 ]; then
+    echo "idle-worktrees: FAILED: $removed of $total dep dirs of $idle idle worktree(s) removed ($left could not be), $(delta "$before" "$after")"
+    return 1
+  fi
+  echo "idle-worktrees: $total node_modules/.venv dir(s) of $idle IuRoot worktree(s) untouched 14 days removed, $(delta "$before" "$after")"
 }
 
 # A main checkout's target/ regrows past its disk-budget cap (2026-11-28: shutterflow's, 10 GiB of incremental cache beside 18 GiB of

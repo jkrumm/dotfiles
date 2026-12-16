@@ -3199,7 +3199,7 @@ log-rotate-test:
 disk-sweep-setup:
 	@mkdir -p "$(LAUNCHAGENTS)" "$(HOME)/Library/Logs"
 	@$(MAKE) --no-print-directory _render-plists PLISTS="com.jkrumm.disk-sweep" PLIST_DIR="$(DOTFILES_DIR)/scripts"
-	@echo "    ↳ daily at 04:40 → docker (5 GB cache cap, 48 h unused images, anonymous volumes), fstrim colima, stale tmp entries, package caches, Lima IPSWs, old simulator runtimes, closed Issues' worktree build dirs, stale cargo seeds, closed and idle ~/cache scratch, 14-day wave clones, sccache over cap; log: ~/Library/Logs/disk-sweep.log"
+	@echo "    ↳ daily at 04:40 → docker (5 GB cache cap, 48 h unused images, anonymous volumes), fstrim colima, stale tmp entries, package caches, Lima IPSWs, old simulator runtimes, closed Issues' worktree build dirs, deps of idle IuRoot worktrees, stale cargo seeds, closed and idle ~/cache scratch, 14-day wave clones, sccache over cap; log: ~/Library/Logs/disk-sweep.log"
 disk-sweep-teardown:
 	@PLIST="$(LAUNCHAGENTS)/com.jkrumm.disk-sweep.plist"; \
 	launchctl unload "$$PLIST" 2>/dev/null || true; \

@@ -319,6 +319,36 @@ check "worktrees: counts 4 dirs of 1 closed Issue" sh -c 'printf "%s" "$1" | gre
 out14=$(DISK_SWEEP_FACTORY="$TMP/no-factory" bash "$HERE/disk-sweep.sh" worktrees 2>&1); rc14=$?
 check "no factory CLI: skipped, exit 0, nothing removed" sh -c '[ "$1" -eq 0 ] && printf "%s" "$2" | grep -q "skipped" && [ -f "$3/factory-7002-1/node_modules/keep" ]' _ "$rc14" "$out14" "$W"
 
+# (g1) idle-worktrees: dep dirs of an IuRoot worktree go only when nothing changed in 14 days, nothing holds it and no
+# LaunchAgent names it.
+IW="$HOME/IuRoot/worktrees"; mkdir -p "$HOME/Library/LaunchAgents"
+for n in idle fresh reinstalled held runtime runtime.old; do
+  mkdir -p "$IW/$n/src" "$IW/$n/node_modules/pkg" "$IW/$n/py/.venv/lib"
+  echo x > "$IW/$n/src/main.ts"; echo x > "$IW/$n/node_modules/pkg/index.js"; echo x > "$IW/$n/py/.venv/lib/f"
+done
+echo "<string>$IW/runtime/src</string>" > "$HOME/Library/LaunchAgents/com.iu.runtime.plist"
+find "$IW" -depth -exec touch -h -t "$(date -v-20d +%Y%m%d%H%M)" {} +
+mkdir "$IW/idle/.git"; echo x > "$IW/idle/.git/index"; old 20 "$IW/idle"
+touch "$IW/fresh/src/main.ts" "$IW/reinstalled/node_modules"
+sleep 60 > "$IW/held/src/main.ts" &
+holder=$!
+old 20 "$IW/held/src/main.ts"
+printf '#!/bin/sh\nexec /usr/sbin/lsof -Fn -- "%s"\n' "$IW/held/src/main.ts" > "$FAKE/lsof-wt"; chmod +x "$FAKE/lsof-wt"
+out_iw=$(DISK_SWEEP_LSOF="$FAKE/lsof-wt" bash "$HERE/disk-sweep.sh" idle-worktrees 2>&1); rc_iw=$?
+kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null
+printf '%s\n' "$out_iw" | sed 's/^/    | /'
+check "idle-worktrees: exit 0" test "$rc_iw" -eq 0
+check "idle worktree: node_modules and .venv gone, source kept" sh -c '[ ! -e "$1/node_modules" ] && [ ! -e "$1/py/.venv" ] && [ -f "$1/src/main.ts" ]' _ "$IW/idle"
+check "a plist naming 'runtime' does not keep 'runtime.old'" test ! -e "$IW/runtime.old/node_modules"
+check "worktree with a fresh source file kept" test -d "$IW/fresh/node_modules"
+check "worktree with a fresh install kept" test -d "$IW/reinstalled/node_modules"
+check "worktree held open kept" test -d "$IW/held/node_modules"
+check "worktree a LaunchAgent names kept" test -d "$IW/runtime/node_modules"
+check "idle-worktrees: counts 4 dirs of 2 worktrees" sh -c 'printf "%s" "$1" | grep -qF "idle-worktrees: 4 node_modules/.venv dir(s) of 2 IuRoot worktree(s)"' _ "$out_iw"
+find "$IW" -depth -exec touch -h -t "$(date -v-20d +%Y%m%d%H%M)" {} +
+DISK_SWEEP_LSOF="$FAKE/lsof-dead" bash "$HERE/disk-sweep.sh" idle-worktrees >/dev/null 2>&1; rc_iw2=$?
+check "idle-worktrees: no open set: step fails, nothing removed" sh -c '[ "$1" -ne 0 ] && [ -d "$2/held/node_modules" ]' _ "$rc_iw2" "$IW"
+
 # (g2) incremental: a main checkout's idle cargo incremental cache goes, one changed within 2 hours stays, deps/ stays,
 # and a target/ beside no Cargo.toml is not a checkout and stays.
 IR="$HOME/SourceRoot/mainapp"; NC="$HOME/SourceRoot/nocargo"
