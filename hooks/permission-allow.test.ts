@@ -6,7 +6,7 @@ import { decide } from "./permission-allow";
 const HOOK = `${import.meta.dir}/permission-allow.ts`;
 const bash = (command: string) => decide({ tool_name: "Bash", tool_input: { command } }).behavior;
 
-describe("deny: rm on / or home", () => {
+describe("deny: rm on a critical path", () => {
   for (const cmd of [
     "rm -rf /",
     "rm -rf /*",
@@ -26,6 +26,24 @@ describe("deny: rm on / or home", () => {
     "rm -rf /.",
     "\\rm -rf /",
     "echo rm -rf /", // conservative: a mention is denied too
+    "rm -rf /Users",
+    "rm -rf /etc/",
+    "rm -rf /usr/*",
+    "rm -rf /tmp/*",
+    "rm -rf /Users/someone",
+    "rm -rf /Users/someone/*",
+    "rm -rf .",
+    "rm -rf ./",
+    "rm -rf ./*",
+    "rm -rf *",
+    "rm -rf ..",
+    "rm -rf ../..",
+    "cd build && rm -rf -- ..",
+    "rm -rf $PWD",
+    'rm -rf "$DIR"/*',
+    "rm -rf ${DIR}/",
+    'rm -rf "$OUT"*',
+    'rm -rf build "$OUT"/*', // the second target counts
   ]) {
     test(cmd, () => expect(bash(cmd)).toBe("deny"));
   }
@@ -38,9 +56,28 @@ describe("allow", () => {
     "rm -rf ./dist",
     "rm file.txt",
     "git status",
+    'rm -rf "$TMP"', // empty, a bare variable removes nothing
+    'rm -rf "$DIR/build"',
+    "rm -rf /tmp/x/*",
+    "rm -rf /Users/someone/x",
+    "rm -rf ../sibling/dist",
+    "rm -rf .cache",
+    "rm -f *.log",
+    "rm -rf build 2>/dev/null",
+    "rm -f /tmp/a.txt /tmp/b.txt",
+    "git rm -r .",
+    "docker rm -f name",
   ]) {
     test(cmd, () => expect(bash(cmd)).toBe("allow"));
   }
+
+  test("the deny names the target and the class", () => {
+    const decision = decide({ tool_name: "Bash", tool_input: { command: 'rm -rf "$DIR"/*' } });
+    expect(decision).toEqual({
+      behavior: "deny",
+      message: expect.stringContaining("rm on $DIR/* (a path that is only a variable)"),
+    });
+  });
 
   test("non-Bash tools", () => {
     expect(decide({ tool_name: "Write", tool_input: {} }).behavior).toBe("allow");
