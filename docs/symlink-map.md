@@ -6,13 +6,11 @@ What links where, and what is rendered or copied instead. Edit at either end of 
 |-|-|-|
 | `config/global.CLAUDE.md` | `~/.claude/CLAUDE.md` | Global instructions (single source — no per-workspace layer). Claude Code and OpenCode both load it; the per-repo file is `AGENTS.md` alone, no `CLAUDE.md` — `docs/agents-md.md` |
 | `config/zshrc` | `~/.zshrc` | Thin loader — sources all modules in conf.d |
-| `config/zsh/*.zsh` | `~/.zsh/conf.d/` (dir symlink) | aliases, brew, claude, claude-auth, codex, git, keybindings, path, prompt, remote-dev, secrets, secrets-cache, ssh-agent, tools |
+| `config/zsh/*.zsh` | `~/.zsh/conf.d/` (dir symlink) | aliases, brew, claude, claude-auth, git, keybindings, path, prompt, remote-dev, secrets, secrets-cache, ssh-agent, tools |
 | `config/gitconfig{,-personal,-work}` | `~/.gitconfig*` | `includeIf` per workspace; 1Password commit signing |
 | `config/bunfig.toml` | `~/.bunfig.toml` | Supply-chain `minimumReleaseAge` cooldown (Bun is every SourceRoot repo's package manager) |
 | `config/gitignore_global` | `~/.gitignore_global` | sc-note.md, CLAUDE.local.md |
 | `config/starship.toml` | `~/.config/starship.toml` | Prompt. ANSI color names, never hex, so it follows the light/dark switch |
-| `config/codex/astra.config.toml` | `~/.codex/astra.config.toml` | The `cxa` profile. `config/codex/config.toml.tpl` is **rendered**, not linked (below) |
-| `config/codex/AGENTS.md` | `~/.codex/AGENTS.md` | Codex's global brief — environment facts only, deliberately **not** the Claude method |
 | `config/opencode/opencode.json` | `~/.config/opencode/opencode.json` | The **file** only — the dir holds opencode's plugin `node_modules`. Rules via `instructions`, IU provider via `{env:IU_*}`, yolo via `permission` |
 | `config/opencode/tui.json` | `~/.config/opencode/tui.json` | TUI-only keys. `theme` lives **here**, not in `opencode.json` |
 | `config/opencode/themes/` | `~/.config/opencode/themes/` (dir symlink) | `one-zinc.json` — the dark/light palette shared with Ghostty + the Herdr app |
@@ -43,7 +41,6 @@ What links where, and what is rendered or copied instead. Edit at either end of 
 | `scripts/agent-note.sh` | `~/.local/bin/agent-note` | Agent to agent across the mini and the MacBook (`docs/remote-dev.md` §Agent notes) |
 | `apps/paper/bin/paper` of `argo` (mini: of the live Argo release, linked by Argo's deploy; MacBook: of the `~/SourceRoot/argo` checkout, cloned or fast-forwarded by `scripts/paper-link.sh`) | `~/.local/bin/paper` | The scanner, printer and document-inbox CLI on both Macs (`make paper-link` on the MacBook, a no-op for the link on the mini); on the MacBook `~/.config/paper/config.json` sets `host` to the mini. Retires the old `~/.local/bin/print` link (`rules/clis.md`, skill `documents`) |
 | `scripts/oc-lead` | `~/.local/bin/oc-lead` | Starts a factory lead on OpenCode, one executable for herdr-core (`docs/opencode.md` §A factory lead) |
-| `scripts/astra.sh` | `~/.local/bin/astra` | One-shot Responses call at `reasoning.mode="pro"` — `docs/codex.md` |
 | `scripts/keyprobe.py` | `~/.local/bin/keyprobe` | Raw-byte key probe — the only unambiguous test that Caps-Lock-as-Hyper works. Run it in a **bare** terminal. |
 | `skills/img/scripts/imgcli` | `~/.local/bin/imgcli` | `/img` CLI |
 | `scripts/runner-mode.sh` | `~/.local/bin/runner-mode` | MacBook only (`make runner-mode-setup`): the MacBook as a factory test runner (`docs/macbook.md` §Runner mode) |
@@ -55,9 +52,7 @@ What links where, and what is rendered or copied instead. Edit at either end of 
 | `scripts/jobrun.ts` · `scripts/lib/jobs-grade.ts` | `~/.local/bin/jobrun` · `~/.local/bin/jobs-grade` | bun/TS job recorder and the only job-grading logic (`docs/background-jobs.md` §Pattern; alerts in `docs/ops-signals.md`); `make jobs-test`; the 300 s `com.jkrumm.jobrun-canary` is the chain probe; the dotfiles jobs run under `jobrun` in their plists |
 | `scripts/wakeup.sh` | `~/.wakeup` | sleepwatcher hook — `caddy reload`, Colima socket heal, and (MacBook) `jobs-grade --notify` 2 min after wake, staleness judged against awake time |
 
-**Not symlinked:** `~/.codex/config.toml` (rendered by `_setup-codex` from
-`config/codex/config.toml.tpl` — it needs the IU endpoint host, which never
-enters git) · `~/.ssh/config` (copied from `config/ssh_config` — colima
+**Not symlinked:** `~/.ssh/config` (copied from `config/ssh_config` — colima
 appends its own `Include`; all four hosts are MagicDNS short names, so it installs
 identically on a headless machine, no secret and no `op` call) ·
 `config/tinycast/defaults.json` (applied to Tinycast's defaults domain by

@@ -195,14 +195,32 @@ _oc_resource_attributes() {
   print -r -- "service.namespace=opencode,deployment.environment.name=prod${host:+,host.name=$host}"
 }
 
-# `oc` — OpenCode, both routes (gateway on the mini, IU direct on the MacBook). The second lane next to `cx`:
+# Keychain first (milliseconds, no prompt), the secrets shim second — and the
+# shim is time-boxed: on the MacBook it resolves through 1Password and can raise
+# a biometric prompt nobody is watching, which would otherwise hang the launch
+# on an optional secret.
+_oc_secret() {
+  local svc="$1" ref="$2" val to
+  val=$(security find-generic-password -s "$svc" -w 2>/dev/null)
+  if [[ -z "$val" ]]; then
+    to=$(command -v timeout || command -v gtimeout)
+    if [[ -n "$to" ]]; then
+      val=$("$to" 8 secrets-run read "$ref" 2>/dev/null)
+    else
+      val=$(secrets-run read "$ref" 2>/dev/null)
+    fi
+  fi
+  print -r -- "$val"
+}
+
+# `oc` — OpenCode, both routes (gateway on the mini, IU direct on the MacBook):
 # it reads the same AGENTS.md, ~/.claude/CLAUDE.md and ~/.claude/skills,
 # and gets the always-on rules through `instructions` in config/opencode/opencode.json
 # (→ ~/.config/opencode/opencode.json), which holds only {env:IU_*} placeholders —
 # no key, no host. Pattern and measured load matrix: docs/agents-md.md.
 #
-# Creds resolve per call like `cx`: Keychain first, the time-boxed secrets shim
-# second (`_codex_secret`, codex.zsh), exported only inside `oc`'s subshell (or
+# Creds resolve per call: Keychain first, the time-boxed secrets shim
+# second (`_oc_secret`), exported only inside `oc`'s subshell (or
 # a pane's own shell) — never `env VAR=…`, so they stay out of `ps auxww`.
 #
 # The machine-dependent bit is gated at launch, not committed into the shared
@@ -225,8 +243,8 @@ _oc_env() {
   if [[ -n "$key" ]]; then
     base=http://127.0.0.1:7794/anthropic
   else
-    key=$(_codex_secret claude-sdk-api-key op://common/anthropic/API_KEY)
-    base=$(_codex_secret claude-sdk-base-url op://common/anthropic/BASE_URL)
+    key=$(_oc_secret claude-sdk-api-key op://common/anthropic/API_KEY)
+    base=$(_oc_secret claude-sdk-base-url op://common/anthropic/BASE_URL)
   fi
   if [[ -z "$key" || -z "$base" ]]; then
     print -ru2 "oc: IU credentials unresolvable — run 'make setup' in dotfiles"

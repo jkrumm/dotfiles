@@ -137,7 +137,6 @@ setup:
 	@$(MAKE) --no-print-directory _setup-op-token
 	@$(MAKE) --no-print-directory _setup-secrets
 	@$(MAKE) --no-print-directory _setup-sdk-keys
-	@$(MAKE) --no-print-directory _setup-codex
 	@$(MAKE) --no-print-directory _setup-ssh
 	@$(MAKE) --no-print-directory _setup-tinycast
 	@$(MAKE) --no-print-directory _setup-appearance-sync
@@ -569,57 +568,6 @@ _setup-sdk-keys:
 			echo "    ✗ Could not read op://common/anthropic/BASE_URL — skipping"; \
 		fi; \
 	fi
-
-.PHONY: _setup-codex
-_setup-codex:
-	@echo "  Codex CLI (IU unified endpoint)..."
-	@mkdir -p $(HOME)/.codex
-	@# Only the two config FILES are managed — ~/.codex also holds auth.json,
-	@# sessions/ and tmp/, which are machine-local runtime state.
-	@#
-	@# config.toml is RENDERED, not symlinked: it needs the endpoint host, which
-	@# is an internal IU URL that never enters git (rules/security.md). The
-	@# template ships the placeholder; the host comes from the same Keychain
-	@# entry `_setup-sdk-keys` just wrote (cache fallback for the mini).
-	@#
-	@# codex APPENDS to this file at runtime (`[projects."/path"] trust_level`),
-	@# so a plain re-render would silently drop every project it has learned to
-	@# trust — the Karabiner failure mode. Everything below the sentinel line is
-	@# therefore carried over verbatim; codex only ever appends, so its writes
-	@# land there. Mode 600 because codex sets that itself.
-	@BASE=$$(security find-generic-password -s claude-sdk-base-url -w 2>/dev/null || true); \
-	if [ -z "$$BASE" ]; then BASE=$$(secrets-run read op://common/anthropic/BASE_URL 2>/dev/null || true); fi; \
-	if [ -z "$$BASE" ]; then \
-		echo "    ✗ IU base URL unavailable — re-run 'make setup' once the SDK keys are cached"; \
-	else \
-		BASE=$${BASE%/}; ROOT=$${BASE%/anthropic}; \
-		DST="$(HOME)/.codex/config.toml"; \
-		SENT='# codex-local-state-below'; \
-		{ sed "s|@@IU_OPENAI_V1@@|$$ROOT/openai/v1|" \
-			"$(DOTFILES_DIR)/config/codex/config.toml.tpl"; \
-		  echo ""; echo "$$SENT"; \
-		  [ -f "$$DST" ] && awk -v s="$$SENT" 'f{print} $$0==s{f=1}' "$$DST" || true; \
-		} > "$$DST.new"; \
-		chmod 600 "$$DST.new"; \
-		if [ -f "$$DST" ] && ! grep -q 'codex-config-managed-by-dotfiles' "$$DST"; then \
-			cp "$$DST" "$$DST.bak"; echo "    · backed up existing config.toml → config.toml.bak"; \
-		fi; \
-		if cmp -s "$$DST.new" "$$DST" 2>/dev/null; then \
-			rm -f "$$DST.new"; echo "    · ~/.codex/config.toml (ok)"; \
-		else \
-			mv "$$DST.new" "$$DST"; echo "    ✓ ~/.codex/config.toml rendered"; \
-		fi; \
-	fi
-	@# The astra profile carries no host, so it stays a plain symlink.
-	@$(MAKE) --no-print-directory _link \
-		SRC="$(DOTFILES_DIR)/config/codex/astra.config.toml" \
-		DST="$(HOME)/.codex/astra.config.toml"
-	@# AGENTS.md is codex's CLAUDE.md equivalent and is read from CODEX_HOME on
-	@# every run. Deliberately thin: environment facts only, never the other
-	@# agent's method — see the file's own first section.
-	@$(MAKE) --no-print-directory _link \
-		SRC="$(DOTFILES_DIR)/config/codex/AGENTS.md" \
-		DST="$(HOME)/.codex/AGENTS.md"
 
 .PHONY: _setup-ssh
 _setup-ssh:
@@ -1457,7 +1405,7 @@ _setup-scripts:
 		SRC="$(DOTFILES_DIR)/scripts/keyprobe.py" \
 		DST="$(HOME)/.local/bin/keyprobe"
 	@# rd, ask-human: agent-control commands as real executables on PATH
-	@# (not only zsh functions), so ssh remote commands, OpenCode, Codex and
+	@# (not only zsh functions), so ssh remote commands, OpenCode and
 	@# agw workers resolve them.
 	@chmod +x $(DOTFILES_DIR)/scripts/remote-dev.sh $(DOTFILES_DIR)/scripts/ask-human.sh $(DOTFILES_DIR)/scripts/ask-human-local.sh $(DOTFILES_DIR)/scripts/agent-note.sh
 	@$(MAKE) --no-print-directory _link \
@@ -1523,12 +1471,14 @@ _setup-scripts:
 		rm -f "$(HOME)/.local/bin/warden"; \
 		echo "    ✓ removed retired warden wrapper"; \
 	fi
-	@# astra — the one-shot Responses call at reasoning.mode="pro", the one
-	@# setting no coding harness can send. Complements `cxa`, see config/codex/.
-	@chmod +x $(DOTFILES_DIR)/scripts/astra.sh
-	@$(MAKE) --no-print-directory _link \
-		SRC="$(DOTFILES_DIR)/scripts/astra.sh" \
-		DST="$(HOME)/.local/bin/astra"
+	@# Links this repo once wrote and no longer does (config/retired-links, one path per
+	@# line). Only symlinks are removed: a real file at the path, and everything else
+	@# in the same directory, stays.
+	@while IFS= read -r p; do \
+		case "$$p" in ''|'#'*) continue ;; esac; \
+		p="$(HOME)/$$p"; \
+		if [ -L "$$p" ]; then rm -f "$$p"; echo "    ✓ removed retired link $$p"; fi; \
+	done < "$(DOTFILES_DIR)/config/retired-links"
 	@# ask-human.sh's push half: one ntfy message (topic factory) per enqueued request.
 	@# Cache backend only — the queue is written on the mini; on the MacBook the
 	@# human is the one enqueuing and needs no nudge.
