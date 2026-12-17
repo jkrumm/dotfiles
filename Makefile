@@ -3061,9 +3061,12 @@ hooks-test:
 	@bun test $(DOTFILES_DIR)/hooks/
 
 CHECK_SERIAL += opencode-plugins-test
-.PHONY: opencode-plugins-test
+.PHONY: opencode-plugins-test opencode-guard-probe
 opencode-plugins-test: ## bun test for the OpenCode plugins (claude-hooks.js, claude-guards.js, sol-cache.js)
 	@bun test $(DOTFILES_DIR)/config/opencode/plugins/
+
+opencode-guard-probe: ## the installed OpenCode build must deny a known command through claude-guards (ARGS="--bin <build>")
+	@bun $(DOTFILES_DIR)/scripts/opencode-guard-probe.ts $(ARGS)
 
 .PHONY: secrets-backend-cache
 secrets-backend-cache:
@@ -4559,6 +4562,7 @@ help:
 	@echo "  make disk-budget-test   Lint config/mini/disk-budget.yaml (caps under the commit limit, docs/disk.md in sync) + the check's suite"
 	@echo "  make volume-gate-test   Hermetic suite for the external volume gate, unlock job and check"
 	@echo "  make cargo-target-seed-test Hermetic suite for cargo-target-seed (the touch rule, key, clone, build, prune)"
+	@echo "  make opencode-guard-probe  Run the OpenCode build (ARGS=\"--bin <build>\") against claude-guards: a known command must be denied"
 	@echo "  make smb-keepalive-test Hermetic suite for smb/smb-keepalive.sh (hung-stat remount path)"
 	@echo "  make jobrun-canary-setup     Dev-host only: load the 300s canary job (exits 1 unless config/jobrun-canary.json is healthy)"
 	@echo "  make basalt-reference-setup  Dev-host only: install basalt-reference's env.tpl and plist, not loaded (the basalt-server deploy loads it)"

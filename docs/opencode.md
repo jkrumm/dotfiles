@@ -99,7 +99,7 @@ lagged the npm releases and a `brew upgrade` once broke every agent run). `~/.lo
 links to agent-workflows' `scripts/opencode` shim (`make install-opencode` there), which execs the pinned
 npm build under `~/.local/share/agent-workflows/opencode-bin/current` — the same binary agw's server runs. `oc`,
 agent terminals in herdr-core and the shared per-user service
-(`opencode service restart` after a pin bump) therefore all run one version. A pin bump:
+(`opencode service restart` after a pin bump) therefore all run one version. A pin bump: first run `make opencode-guard-probe ARGS="--bin <new build>"` against the new build, before `current` moves; a non-zero exit stops the bump (a plugin that never loads removes every guard in silence). Then:
 bump `OPENCODE_VERSION` (`packages/opencode-host/src/server.ts`) in agent-workflows, then `make install-opencode` in its
 main checkout (never from a linked worktree) and `make deploy`.
 The first start on a new version shows a one-time release-notes dialog that swallows the terminal's
