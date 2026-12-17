@@ -155,6 +155,7 @@ setup:
 	@$(MAKE) --no-print-directory basalt-reference-setup
 	@$(MAKE) --no-print-directory mail-core-setup
 	@$(MAKE) --no-print-directory argo-cli-setup
+	@$(MAKE) --no-print-directory argo-door-setup
 	@$(MAKE) --no-print-directory log-rotate-setup
 	@$(MAKE) --no-print-directory brain-sync-setup
 	@$(MAKE) --no-print-directory disk-sweep-setup
@@ -1954,6 +1955,19 @@ ARGO_TOKEN=op://common/api/SECRET
 FIN_TOKEN=op://mini/finances-service/cli-token
 endef
 export ARGO_CLI_ENV
+
+# The inference gateway's door token for caller `argo` (Argo's streaming coach call; own caller so its usage is counted apart from
+# mail-core's). The value lives in `op://mini/argo/GATEWAY_DOOR_TOKEN` (`secrets-run put --generate`); this keeps the `argo` line of the
+# gateway's door-token file equal to it (scripts/door-token.sh). The gateway reads the file at start: agent-workflows `make deploy`.
+ARGO_DOOR_REF := op://mini/argo/GATEWAY_DOOR_TOKEN
+
+.PHONY: argo-door-setup
+argo-door-setup: ## Keep the gateway door-token file's `argo` line equal to op://mini/argo/GATEWAY_DOOR_TOKEN (mini only)
+	@BACKEND=$$(tr -d '[:space:]' < "$(HOME)/.config/secrets/backend" 2>/dev/null || echo ""); \
+	if [ "$$BACKEND" != "cache" ]; then \
+		echo "    · not the dev host (backend=$${BACKEND:-unset}) — argo door token skipped"; exit 0; fi; \
+	bash "$(DOTFILES_DIR)/scripts/door-token.sh" argo $(ARGO_DOOR_REF) || \
+		echo "    ! argo door token not written (see above): setup goes on, the coach call gets 401 until it is"
 
 .PHONY: argo-cli-setup
 argo-cli-setup: ## Write the token template the argo CLI reads when no token variable is set (mini only)
@@ -4573,6 +4587,7 @@ help:
 	@echo "  make mail-core-setup         Dev-host only: install mail-core's env.tpl and plist, not loaded (the argo deploy loads it)"
 	@echo "  make finances-setup          Dev-host only, once at the argo cutover: install and LOAD the four finances LaunchAgents"
 	@echo "  make argo-cli-setup          Dev-host only: write ~/.config/argo/cli.env.tpl, the token refs the argo CLI falls back to"
+	@echo "  make argo-door-setup         Dev-host only: keep the gateway door-token file's argo line equal to op://mini/argo/GATEWAY_DOOR_TOKEN"
 	@echo "  make hooks-test         bun test hooks/ — run after any hook edit"
 	@echo "  make worktree-audit     List stale git worktrees across SourceRoot + IuRoot (read-only)"
 	@echo "  make worktree-prune     Remove the ones that are clean and fully merged into origin's default branch"
