@@ -235,6 +235,7 @@ export function validate(services: Service[]): string[] {
 
 // `candidate` is a registry file under edit (a worktree's, not the checkout the roots find): it stands in for the host
 // file (no `repo`) or for the file of the repo directory named `repo`, so a change is validated against everyone else's rows.
+// A retired repo's candidate is not read either: the host file holds its rows, so its stale file is no second copy.
 export type Candidate = { file: string; repo?: string }
 
 export function loadAll(roots = defaultRoots(), hostFile = HOST_FILE, home = HOME, candidate?: Candidate): Loaded {
@@ -260,7 +261,7 @@ export function loadAll(roots = defaultRoots(), hostFile = HOST_FILE, home = HOM
       if (repo) add(repo.file, d.name, repo.text)
     }
   }
-  if (candidate?.repo) add(candidate.file, candidate.repo, readText(candidate.file))
+  if (candidate?.repo && !retired.has(candidate.repo)) add(candidate.file, candidate.repo, readText(candidate.file))
   out.errors.push(...validate(out.services))
   return out
 }

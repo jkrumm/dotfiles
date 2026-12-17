@@ -181,6 +181,15 @@ describe("registry parsing", () => {
       expect(fine.services.map((s) => s.name).sort()).toEqual(["mine", "owned", "web"])
     })
 
+    test("a retired repo's candidate is not read: its stale file is no second copy of the host file's rows", () => {
+      const dir = setup()
+      writeFileSync(join(dir, "host.yaml"), "retired: [myrepo]\nservices:\n  - { name: mine, repo: argo, kind: launchd, tier: core, label: com.jkrumm.mine, memory_mib: 1 }")
+      const file = candidate(dir, "{ name: mine, kind: launchd, tier: core, label: com.jkrumm.mine, memory_mib: 1 }")
+      const loaded = loadAll([join(dir, "src")], join(dir, "host.yaml"), dir, { repo: "myrepo", file })
+      expect(loaded.errors).toEqual([])
+      expect(loaded.services.map((s) => [s.name, s.repo])).toContainEqual(["mine", "argo"])
+    })
+
     test("a host-file candidate replaces the host file and meets the repos' rows", () => {
       const dir = setup()
       const file = candidate(dir, "{ name: owned, repo: dotfiles, kind: launchd, tier: core, label: com.jkrumm.web, memory_mib: 1 }")

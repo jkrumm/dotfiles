@@ -71,7 +71,7 @@ list (only the repo's own entries; `repo` may be omitted). A checkout on another
 registry that does not parse or validate FAILs the check.
 
 A repo that moved away and can no longer be edited (archived) keeps its old file in the checkout. The host file's top-level
-`retired:` list names its directory: that file is not read, and the rows move to the host file.
+`retired:` list names its directory: that file is not read (nor is it read as a `lint` candidate from that checkout or a worktree under it), and the rows move to the host file.
 
 **A clash fails in the adding repo, before the merge.** `bun ~/SourceRoot/dotfiles/scripts/mini-registry.ts lint` reads the
 repo's `mini-services.yaml` (`--file F`; `--repo R` names the directory it stands for, default the repo's own name even from
