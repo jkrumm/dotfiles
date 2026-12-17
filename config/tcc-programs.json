@@ -6,6 +6,7 @@
     "com.iu.tool-checkout-follow": { "class": "no-grant", "why": "/bin/bash running ~/.local/libexec/tool-checkout; works in ~/IuRoot and ~/.local/state only" },
     "com.iu.prometheus-vpn-watcher": { "class": "no-grant", "why": "uv python; touches the VPN client and ~/IuRoot only" },
     "com.jkrumm.modelpick-web": { "class": "no-grant", "why": "bun in a Cellar path; serves from ~/SourceRoot" },
+    "com.jkrumm.mactop": { "class": "no-grant", "why": "brew mactop in a Cellar path; reads the SoC sensors and serves 127.0.0.1:9101, touches no TCC-protected folder" },
     "com.jkrumm.orb.build": { "class": "no-grant", "why": "ad-hoc built orb binary on a versioned path (~/orb/releases/<sha>); its data root /Volumes/orb-data is an internal APFS volume (not removable), so no grant applies; measured 2026-11-21" },
     "com.jkrumm.orb.serve": { "class": "no-grant", "why": "ad-hoc built orb binary on a versioned path (~/orb/releases/<sha>); its data root /Volumes/orb-data is an internal APFS volume (not removable), so no grant applies; measured 2026-11-21" },
     "com.jkrumm.weatherorb.serve": { "class": "removable", "why": "ad-hoc built openmeteo-api; data/ and products/ are symlinks onto the external volume since 2026-11-14 (job unloaded, V1 frozen: no live probe until it is revived)" },
