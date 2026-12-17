@@ -14,7 +14,7 @@
  * only that marker (a two-word role, never a secret) and always exits 0 — a
  * secrets hint must never block a session.
  *
- * See ~/.claude/CLAUDE.md → "Headless secrets — the `secrets-run` shim".
+ * Detail: skill `secrets` and dotfiles AGENTS.md §Secrets.
  */
 
 import { readFileSync, existsSync } from "fs";
@@ -60,40 +60,15 @@ function contextFor(backend: string): string | null {
   switch (backend) {
     case "cache":
       return [
-        "[secrets] Backend: cache — this is the headless Mac mini. `op` is NOT interactively",
-        "signed in, so a direct `op read` / `op run` HANGS on the biometric prompt. Resolve",
-        "secrets via the `secrets-run` shim (reads the age-encrypted cache):",
-        "`secrets-run read op://vault/item/field`, `secrets-run run --env-file=<tpl> -- <cmd>`.",
-        "A personal (tkrumm) ref the cache lacks, in a vault of `dotfiles-private/headless.refs`, needs nobody: secrets-run reads it once",
-        "through the mini's 1Password service account and keeps it in the cache. A work-account ref the cache lacks, or one that read",
-        "names as not served or rate-limited: run `make -C ~/SourceRoot/dotfiles secrets-reseal-request` —",
-        "it fetches what it can the same way, raises ONE request per remaining missing-ref set naming the refs and accounts, and runs the incremental seal (one `op` read per new ref).",
-        "Never hand-write that ask. `make secrets-seed` (the full reseal) is interactive (biometric) — it can't be driven from a",
-        "non-interactive tool call; run `ask-human.sh ask '…' --cmd \"cd ~/SourceRoot/dotfiles && hc run --timeout 900 'make secrets-seed'\"` yourself (`hc run` puts op in a",
-        "MacBook core terminal, whose launcher holds the Full Disk Access that spares the owner the macOS app-data dialog) —",
-        "it pushes a native approval dialog to the MacBook right away (the default), the owner",
-        "clicks Run, and you get the result back. Never tell the owner a thing 'needs him' or to",
-        "drain `make human-queue`; only an unreachable MacBook or unanswered dialog queues it. Which refs the",
-        "mini may hold is `dotfiles-private/headless.refs`. See ~/.claude/CLAUDE.md → \"Headless secrets\".",
-        "Outbound access from this machine: `ssh homelab` / `ssh vps` are Tailscale SSH —",
-        "keyless, headless-safe, use them freely; GitHub goes over HTTPS via",
-        "`~/.gitconfig-headless`, whose credential helper is",
-        "`scripts/git-credential-secrets-cache` resolving `op://mini/github/token` from the",
-        "same cache (NOT the `gh` keyring token — that path was retired 2026-07-26 because",
-        "`gh auth git-credential get` exits 0 with an empty body on expiry); and `ssh iumac '<cmd>'` runs",
-        "any command on the MacBook (`ssh -t iumac`: a shell; dedicated key `~/.ssh/id_ed25519_iumac`, no SSH identity there).",
-        "A file on the MacBook is no request to the owner: `macbook-file ls|get|put` lists and fetches from",
-        "any folder and drops into its inbox, with no dialog. NEVER rely on the 1Password SSH agent for `ssh homelab`/`ssh vps` — it",
-        "hangs like `op` does; `Host iumac` pins `IdentityAgent none` so that leg is unaffected.",
-        "Work that needs the human (biometric `op`, Touch ID, a physical action) goes through",
-        "`ask-human.sh ask '…' --cmd '…'` (pushes the dialog), which shows the human the exact command first.",
-        "Full model: dotfiles-private/docs/access-model.md.",
+        "[secrets] Headless mini: `op` is not signed in, and a direct `op read` or `op run` hangs on a biometric prompt.",
+        "Use `secrets-run read op://vault/item/field` or `secrets-run run --env-file=<tpl> -- <cmd>` (skill `secrets`).",
+        "`ssh homelab` and `ssh vps` are keyless Tailscale SSH; never rely on the 1Password SSH agent, it hangs like `op`.",
+        "Work that needs the owner (biometric, a physical action): `ask-human ask '…' --need secret|hands|place`.",
       ].join(" ");
     case "op": {
       const lines = [
-        "[secrets] Backend: op — present-human machine (e.g. MacBook). `secrets-run` proxies to",
-        "live biometric `op`; a direct `op --account <acct>` also works (a Touch ID prompt may",
-        "appear). See ~/.claude/CLAUDE.md → \"Headless secrets\".",
+        "[secrets] Present-human machine: `secrets-run` proxies to live biometric `op` (a Touch ID prompt may appear),",
+        "and `op --account <acct>` works directly.",
       ];
       // Only this backend ever asks — the mini enqueues, this machine drains.
       // That split is a deliberate choice about where the typed-`yes` happens

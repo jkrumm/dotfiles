@@ -30,7 +30,7 @@ op_run run --env-file=.env.tpl -- bun test
 
 If invoking `op` directly, always pass `--account` explicitly — without it, `op` may pick the wrong account or prompt interactively.
 
-## Headless secrets — the secrets-run cache backend (Mac mini)
+## The secrets-run cache backend (headless Mac mini)
 
 The always-on **Mac mini is headless**: `op` is **not** interactively signed in, so a direct
 `op read` / `op run` there **hangs** on the biometric prompt. Secrets resolve instead from an
@@ -68,14 +68,14 @@ the tiering boundary: only **T0/T1** refs belong there; the seed **refuses `op:/
   lists the set. Do not hand-write an `ask-human` for a reseal.
 - **`make secrets-seed`** resolves every ref via biometric `op read` (present-human) and seals one
   age-encrypted cache. **It is interactive** — it can't be driven from a non-interactive tool call, it
-  will hang. Preferred route from the mini: `ask-human.sh ask "reseal the secrets cache" --cmd 'make
+  will hang. Preferred route from the mini: `ask-human ask "reseal the secrets cache" --cmd 'make
   secrets-seed' --wait` — async, survives the agent instead of blocking a session on a human appearing.
   Add `--push` instead of `--wait` to trigger it right away as a native dialog on the MacBook rather
   than waiting for a manual `make human-queue` drain there — still needs a human to click Run.
   If a human is demonstrably present right now, the `!` prefix (in a Claude session) or running it
   directly on the MacBook also works. Either way, first verify `dotfiles-private` on the MacBook is
-  current (pull it there, or `ssh iumac repo-pull dotfiles-private`) — a ref added on the mini and left unpushed is silently omitted from the seed. Full model: the "Headless secrets" section
-  of `dotfiles/config/global.CLAUDE.md` and `dotfiles-private/docs/runbook.md`.
+  current (pull it there, or `ssh iumac repo-pull dotfiles-private`) — a ref added on the mini and left unpushed is silently omitted from the seed. Full model: dotfiles AGENTS.md §Secrets
+  and `dotfiles-private/docs/runbook.md`.
 - **`make secrets-test`** (mini-only) / **`make secrets-lint`** (anywhere) validate the shim.
 - **`make secrets-freshness-check`** pushes the Uptime Kuma staleness heartbeat `up` — run after a reseed.
 
