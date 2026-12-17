@@ -34,15 +34,14 @@ Pick the first row that matches the repo or artifact. Rows are mutually exclusiv
 
 - `tanstack-*.md`, `react-best-practices.md` and `visx-charts.md` apply as written.
 - `web-platform.md` applies as written; for a native capability it does not cover (popover, anchor
-  positioning, scroll-driven animation, dates, sanitization) run the `modern-web-guidance` skill.
+  positioning, scroll-driven animation, dates, sanitization) look it up with `npx -y modern-web-guidance@latest search "<query>"`, then `retrieve "<id>"` for a hit.
 
 ## Web-platform guidance in every row
 
 - `web-platform.md` (IME-safe Enter, autofill, validation timing, top-layer motion, view transitions,
   reduced motion, colour scheme) is distilled from GoogleChrome/modern-web-guidance. It sits below
-  basalt: in a basalt 2.x or 3.x app the shipped rules and Base UI primitives win, and the
-  `modern-web-guidance` skill is not run (its "execute first" mandate would route around
-  `basalt/import-boundary`).
+  basalt: in a basalt 2.x or 3.x app the shipped rules and Base UI primitives win, and that corpus
+  is not looked up (its raw dialog and popover patterns would route around `basalt/import-boundary`).
 - Standalone HTML reports take `web-platform.md` for the platform facts and basalt's tokens for the look.
 
 ## Official agent guidance per library (checked 2026-11-15)

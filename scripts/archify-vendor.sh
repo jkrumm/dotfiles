@@ -1,19 +1,18 @@
 #!/usr/bin/env bash
 # Vendored archify: update from upstream, keep our changes as one patch.
 #
-#   archify-vendor.sh update [<tag>]   replace skills/archify and skills/archify-pr with upstream <tag> (default:
+#   archify-vendor.sh update [<tag>]   replace skills/archify with upstream <tag> (default:
 #                                      stable manifest), re-apply config/archify/basalt.patch, fail if it no longer applies
 #   archify-vendor.sh apply            re-apply the patch to an unpatched tree (and rebuild the validators)
 #   archify-vendor.sh save             rewrite the patch as (pristine upstream at .upstream-ref) -> (tree)
-#   archify-vendor.sh check            exit 1 unless archify is upstream plus the patch and archify-pr is upstream (hermetic)
-#   archify-vendor.sh test             check + render and export basalt diagrams, run archify-pr preflight on a scratch repo
+#   archify-vendor.sh check            exit 1 unless archify is upstream plus the patch (hermetic)
+#   archify-vendor.sh test             check + render and export basalt diagrams
 #
 # Docs: skills/AGENTS.md §archify.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SKILL="$ROOT/skills/archify"
-PR_SKILL="$ROOT/skills/archify-pr" # companion, vendored unpatched; its wrapper runs ../archify/bin/archify.mjs
 PATCH="$ROOT/config/archify/basalt.patch"
 REPO="https://github.com/tt-a1i/archify"
 MANIFEST="https://tt-a1i.github.io/archify/skill-updates/archify/stable.json"
@@ -78,9 +77,7 @@ case "$cmd" in
     sha="$(fetch_upstream "$tag" "$tmp")"
     rsync -a --delete "${EXCLUDES[@]}" "$tmp/src/archify/" "$SKILL/"
     write_ref "$sha" "$(tree_digest "$SKILL")"
-    rsync -a --delete "${EXCLUDES[@]}" "$tmp/src/archify-pr/" "$PR_SKILL/"
-    write_ref "$sha" "$(tree_digest "$PR_SKILL")" "$PR_SKILL"
-    echo "vendored archify and archify-pr $tag ($sha)"
+    echo "vendored archify $tag ($sha)"
     apply_patch
     echo "basalt.patch applied"
     ;;
@@ -114,11 +111,7 @@ case "$cmd" in
 $err"
     [ "$(tree_digest "$tmp/tree")" = "$want" ] \
       || die "skills/archify differs from upstream + basalt.patch (an edit outside the patch, or a stale patch): 'make archify-patch-save' records it, 'make archify-update' discards it"
-    [ "$(sed -n 1p "$PR_SKILL/.upstream-ref")" = "$(sed -n 1p "$SKILL/.upstream-ref")" ] \
-      || die "skills/archify-pr is not from the same upstream commit as skills/archify: 'make archify-update'"
-    [ "$(tree_digest "$PR_SKILL")" = "$(sed -n 2p "$PR_SKILL/.upstream-ref")" ] \
-      || die "skills/archify-pr differs from upstream (it carries no patch): 'make archify-update' discards the edit"
-    echo "archify: the vendored tree is upstream plus basalt.patch, archify-pr is upstream, exactly"
+    echo "archify: the vendored tree is upstream plus basalt.patch, exactly"
     ;;
   test)
     "${BASH_SOURCE[0]}" check
@@ -161,12 +154,7 @@ $err"
     jq '.meta.visual_preset = "classic"' "$(ls "$SKILL"/examples/*.architecture.json | head -1)" > "$tmp/c.json"
     node "$SKILL/bin/archify.mjs" deliver architecture "$tmp/c.json" "$tmp/c.html" --json >/dev/null || die "classic render failed"
     ! grep -q 'id="basalt-tokens"' "$tmp/c.html" || die "classic output carries the basalt tokens"
-    # archify-pr finds the core skill as its sibling: an empty HOME leaves no installed copy to fall back on
-    git -C "$tmp" init -q -b main repo
-    git -C "$tmp/repo" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m init
-    env -u ARCHIFY_BIN HOME="$tmp" node "$PR_SKILL/bin/archify-pr.mjs" pr preflight --repo-root "$tmp/repo" --base HEAD --json >/dev/null \
-      || die "archify-pr preflight does not run through skills/archify"
-    echo "archify: basalt preset renders (architecture, workflow, SVG export, story stage, compare); classic is untouched; archify-pr resolves the core"
+    echo "archify: basalt preset renders (architecture, workflow, SVG export, story stage, compare); classic is untouched"
     ;;
   *)
     sed -n '2,11p' "${BASH_SOURCE[0]}" >&2

@@ -6,7 +6,7 @@ source: GoogleChrome/modern-web-guidance@4dd9683 (2026-11-10)
 
 # Web Platform
 
-Distilled from the Chrome/Edge/Firefox/MDN guide corpus (208 guides); kept: what models still write wrong. The long tail (carousels, passkeys, WebGL, anchor positioning, popover, dates) is not here: run the `modern-web-guidance` skill.
+Distilled from the Chrome/Edge/Firefox/MDN guide corpus (208 guides); kept: what models still write wrong. The long tail (carousels, passkeys, WebGL, anchor positioning, popover, dates) is not here: look it up with `npx -y modern-web-guidance@latest search "<query>"`.
 Routing: `frontend-routing.md`. In a basalt-ui 2.x app the shipped `basalt-*` rules win; where a primitive exists (Base UI dialog, `useCommittedField`, `FormField`) use it, not these raw patterns.
 Support: Baseline Widely needs no fallback; anything newer needs the guide's fallback unless the repo's AGENTS.md states a browser policy.
 

@@ -8,7 +8,7 @@ For uses not covered here or in a skill, run the list command. Before writing a 
 
 | CLI | For | Lists everything | Skill |
 |-|-|-|-|
-| `agw` | web, research, review, checks, media, observability, vault | `agw schema --index` | research, review, check, prose, img, otel, podcast |
+| `agw` | web, research, review, checks, media, observability, vault | `agw schema --index` | research, review, prose, img, otel, podcast |
 | `factory` | issues, plans and the queue, signals, merge and deploy locks | `factory --help` | factory |
 | `hc` | terminals and agents in herdr-core: run, read, send, wait | `hc --help` | herdr |
 | `rd` | place work on the mini, read and steer its agents, repos | `rd --help` | remote-dev |
