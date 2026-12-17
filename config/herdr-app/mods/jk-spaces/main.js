@@ -37,6 +37,7 @@ function place(s, ps) {
 }
 // Dense on purpose: every space shows at once, no scrolling.
 const rowHeight = ({ tree }) => (tree ? 17 : 19);
+const ZED = "/opt/homebrew/bin/zed";
 const INDENT = 6; // rows sit a little right of their folder header
 const where = (s, ps) => JSON.stringify([s.machine ?? null, place(s, ps)]);
 const base = (path) => path.replace(/\/+$/, "").split("/").pop();
@@ -438,6 +439,11 @@ export default class Spaces extends View {
         else if (from === i) run("space.select", { id: w.id });
         cx.notify();
       })
+      .on_hover((hovered, cx) => {
+        if (hovered) this.hovered = w.id;
+        else if (this.hovered === w.id) this.hovered = null;
+        cx.notify();
+      })
       .on_mouse_down("right", () => this.menu(w))
       .child(
         h_flex()
@@ -446,8 +452,25 @@ export default class Spaces extends View {
           .when(Boolean(tree), el => el.pl(14).child(svg("mods/workspace-chrome/branch.svg").size(13).text_color(t.dim)))
           .when(!tree, el => el.child(div().id(`dot-${w.id}`).p(3).m(-3).flex_none().when(Boolean(status), (d) => d.tooltip(MEANING[status]))
             .child(div().size(7).rounded(4).when(live, (d) => d.bg(fill)).when(status === "idle", (d) => d.border_1().border_color(t.dim)))))
-          .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(w.name)),
+          .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(w.name))
+          .when(on || this.hovered === w.id, el => el.child(this.editButton(w, t))),
       );
+  }
+
+  // Opens the space's live folder in Zed on this computer; a remote space's folder over
+  // Zed's SSH remoting (the herdr machine name is also its ssh host alias).
+  editButton(w, t) {
+    return div().id(`zed-${w.id}`).p(2).flex_none().rounded(4).text_color(t.dim).tooltip("Open in Zed")
+      .hover(s => s.bg(t.hover).text_color(t.foreground))
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => {
+        cx.stop_propagation();
+        const dir = place(w, panes());
+        if (!dir) return;
+        const target = w.machine ? `ssh://${w.machine}${dir}` : dir;
+        exec(ZED, [target], { on: null }).catch(e => console.log(`jk-spaces: zed ${target}: ${e?.message ?? e}`));
+      })
+      .child(svg("mods/workspace-chrome/square-pen.svg").size(12).text_color(t.dim));
   }
 
   compact({ w, i }, t) {
