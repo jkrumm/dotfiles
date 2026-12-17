@@ -9,7 +9,6 @@ startup — `source ~/.zshrc` after editing.
 | `c` / `ch` | Max subscription | Opus, effort medium / high |
 | `cs` / `cf` | Max subscription (`cf` never picked: on the registry's `fable` account, which every other pick holds back as the last resort — `docs/claude-accounts.md` §Fable mode) | Sonnet high / Fable medium; the four fill the app's + menu |
 | `oc` | OpenCode — the local inference gateway on the mini (door token of caller `oc`), IU direct on the MacBook; OpenAI route (`iu/…`, `iu-responses/…`) + Anthropic route (`iu-anthropic/…`) | default per `docs/opencode.md` (`--variant max` / `none`); `-m <provider/model>` (e.g. an `iu-anthropic/…` id) |
-| `cx` / `cxa` | Codex on the IU endpoint (Responses API) | models per `docs/codex.md`; `astra '<q>'` = one `pro`-mode call — `docs/codex.md` |
 
 Model-choice rationale for every row: `brain/wiki/engineering/model-routing.md`.
 
@@ -42,6 +41,6 @@ refresh and no reliable revocation.
 
 
 **Keychain-cached by `make setup`:** `CLAUDE_SDK_API_KEY` + `CLAUDE_SDK_BASE_URL`
-(from `op://common/anthropic/{API_KEY,BASE_URL}`) — the IU creds behind `cx` and, on the MacBook, `oc` (the mini's `oc` uses the gateway door token instead). `ANTHROPIC_API_KEY` is intentionally
+(from `op://common/anthropic/{API_KEY,BASE_URL}`) — the IU creds behind `oc` on the MacBook (the mini's `oc` uses the gateway door token instead). `ANTHROPIC_API_KEY` is intentionally
 **never exported**: Claude Code falls back to the Max subscription when the key is
 absent, and exporting it bills API credits instead.

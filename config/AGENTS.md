@@ -62,12 +62,8 @@ services and a stopped dev server's door wakes it: `docs/mini-registry.md` §App
 `make door-check-run`) retries a red door once after 30 s; a door red twice fails the run and jobs-grade files it. A new door is one row. Public repo: `.test` doors only.
 
 
-## Codex, OpenCode, tailnet
+## OpenCode, tailnet
 
-- **Codex** (`cx`/`cxa`/`astra`) is the rare second opinion; Responses-only wire
-  protocol is why it is Codex and not a proxy. `codex --strict-config` validates
-  any edit to `config/codex/`; `codex exec` needs `</dev/null` in scripts.
-  Everything else: `docs/codex.md`.
 - **OpenCode** (`oc`) reads `AGENTS.md`, `~/.claude/CLAUDE.md` and every skill
   natively; always-on global rules come from `instructions` in
   `config/opencode/opencode.json` (a new always-on rule must be added there too).

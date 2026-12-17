@@ -92,7 +92,7 @@ inline.
 - **Development runs on the Max subscriptions only** — Herdr sessions, `rd work`,
   every implementation session; the one exception is a factory lead on OpenCode (`oc-lead`, the open model through the gateway). Near the limit: the picker switches account, else pause
   (`rd` refuses to spill); never IU API tokens. The agw inference gateway holds the IU and Claude API tokens for
-  `agw`, OpenCode, Hermes, `oc` and modelpick; Codex (`cx`/`cxa`/`astra`) keeps the IU key in its launcher; use the launchers, never hand-rolled Keychain creds. No headless `claude -p` anywhere
+  `agw`, OpenCode, Hermes, `oc` and modelpick. Use the launchers, never hand-rolled Keychain creds. No headless `claude -p` anywhere
   (`docs/agent-platform.md` lists the only exception); `hooks/iu-model-guard.ts` still
   blocks Opus/Fable on any metered endpoint.
 - Don't switch the orchestrator's model mid-session (cache invalidation).
@@ -154,8 +154,7 @@ Commit format and the amend rule: `rules/commit-conventions.md`.
 - Node manager is **fnm**. `gback` = `git reset --soft HEAD~1`. Worktrees are
   Claude Code's native feature. Docker via Makefile targets only (a hook enforces it).
 - Adding a service, job, compose file, database or door on the mini: skill `mini-service` (rule `rules/run-on-mini.md`).
-- Launchers (`c`/`ch`, `cs`/`cf`, `oc`, and the
-  Codex lane `cx`/`cxa`/`astra`): `AGENTS.md` §Claude Code launchers.
+- Launchers (`c`/`ch`, `cs`/`cf`, `oc`): `AGENTS.md` §Claude Code launchers.
 
 ## Waiting, and the host's shell
 

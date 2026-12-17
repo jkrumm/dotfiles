@@ -70,7 +70,7 @@ printf '%s\n' "$value" | secrets-run put op://vault/item/field    # or --generat
 `config/zsh/claude.zsh`. An open shell keeps what it loaded at startup: `source ~/.zshrc` after an edit.
 
 - `c` / `ch`: Opus on the Max subscription, effort medium / high. `cs`: Sonnet high. `cf`: Fable medium, on the account every other pick holds back. Bare `claude` picks the account with `claude-account pick`.
-- `oc`: OpenCode, through the inference gateway on the mini (IU direct on the MacBook). `cx` / `cxa`: Codex on the IU endpoint; `astra '<q>'` is one `pro`-mode call.
+- `oc`: OpenCode, through the inference gateway on the mini (IU direct on the MacBook).
 - The full table, `CLAUDE_ACCOUNT_PICKED`, the orchestrator principal and the token fallback: `config/zsh/AGENTS.md`. Model-choice rationale: `brain/wiki/engineering/model-routing.md`.
 
 ## Host topics
@@ -79,7 +79,7 @@ Each row holds the rule that applies before you read the file.
 
 | Working on | Rule | Read |
 |-|-|-|
-| Caddy, `.test` doors, tailnet ACL, Codex and OpenCode config | `config/Caddyfile` is the one app registry; `make caddy-dns-build` after any `brew upgrade caddy`, which reverts the DNS module silently | `config/AGENTS.md` |
+| Caddy, `.test` doors, tailnet ACL, OpenCode config | `config/Caddyfile` is the one app registry; `make caddy-dns-build` after any `brew upgrade caddy`, which reverts the DNS module silently | `config/AGENTS.md` |
 | A job, container or door on the mini | Register it in the same commit as its plist; `make mini-ps` and `make doctor` fail on a breach | `config/mini/AGENTS.md`, `rules/run-on-mini.md`, skill `mini-service` |
 | Colima | `make colima-*` only, never bare `colima stop` or `brew services restart colima` | `colima/AGENTS.md` |
 | Postgres | The mini's one bare Homebrew server, never Docker; `make pg-plan` / `make pg-apply` (`--config` for another server) | `config/postgres/AGENTS.md`, `docs/postgres.md` |

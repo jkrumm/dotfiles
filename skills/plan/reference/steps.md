@@ -16,7 +16,7 @@ The level, and when to move up, is the table in [SKILL.md](../SKILL.md#levels); 
 | **Lenses** | none: recommend `/lenses` with a one-line reason; run it only on his word |
 
 Models: **locate** with Explore (Haiku); **judge** with Sonnet subagents; **decide** yourself. A fact outside the repos is
-`/research` (agw, API credits). A plan page of Program size gets a pre-mortem by this session or a Sonnet subagent before he reads it, never a paid API critique (`astra`): the owner, 2026-12-07.
+`/research` (agw, API credits). A plan page of Program size gets a pre-mortem by this session or a Sonnet subagent before he reads it, never a paid API critique: the owner, 2026-12-07.
 
 ## 1. Dossier, before the first question
 

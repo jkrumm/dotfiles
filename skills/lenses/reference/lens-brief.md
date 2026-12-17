@@ -74,7 +74,7 @@ material back. Say in one short paragraph what it settles for your lens, what it
    - `agw web fetch <url> --max-chars 20000` for the raw text;
    - `agw web docs <library>` for library documentation, `agw web package crates <name>` (or `npm`) for current
      versions.
-   - Not `agw research`, not `astra`, not `cx`, no subagents.
+   - Not `agw research`, no subagents.
 3. **Mark every claim that carries a verdict:** *verified* (URL, read today), *measured* (the command and its output),
    *prior* (file and section of the prior material), *assumed* (why it is plausible, what would check it). An unmarked
    claim counts as assumed. Never cite a source you did not open.
