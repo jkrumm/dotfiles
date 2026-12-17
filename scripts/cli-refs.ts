@@ -66,6 +66,7 @@ export const CLIS: Record<string, Spec> = {
   "macbook-file": { verbs: true, deep: true },
   paper: { verbs: true, deep: true },
   argo: { verbs: true, deep: true }, // `<tag> <operation>`: `argo <tag> --help` lists the operations
+  rollhook: { verbs: true, deep: true, noHelp: ["serve", "token"], unknownVerbGap: "rollhook prints its whole usage on an unknown verb (filed on rollhook)" }, // serve and token are the server's, the launcher refuses them
   hl: { verbs: true, deep: false, passthrough: true },
   home: { verbs: true, deep: false, passthrough: true },
 }
