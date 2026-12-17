@@ -50,8 +50,8 @@ tree_digest() { # <dir>
   rm -rf "$tmp"
 }
 
-write_ref() { # <sha> <pristine digest> [skill dir]
-  printf '%s\n%s\n' "$1" "$2" > "${3:-$SKILL}/.upstream-ref"
+write_ref() { # <sha> <pristine digest>
+  printf '%s\n%s\n' "$1" "$2" > "$SKILL/.upstream-ref"
 }
 
 # patch paths are relative to the skill dir (a/…, b/…), applied from the repo root with --directory
