@@ -19,7 +19,17 @@ alias caddy-reload="caddy reload --config $(brew --prefix)/etc/Caddyfile"
 # mini runs the brew tailscaled whose CLI is already on PATH. Same resolution as
 # scripts/lib/tailscale-cli.sh, so a machine without the bundle gets no alias.
 [[ -x /Applications/Tailscale.app/Contents/MacOS/Tailscale ]] && alias tailscale="/Applications/Tailscale.app/Contents/MacOS/Tailscale"
-zed() { /opt/homebrew/bin/zed "${1:-.}" }                 # open dir (or cwd) in Zed
+# zed [path | repo | repo/branch | host:/abs/path]: a local path opens locally; anything
+# else is looked up on the mini (repos under ~/SourceRoot and ~/IuRoot, worktrees under
+# their worktrees/ dir) and opened over Zed's SSH remoting.
+zed() {
+  local arg="${1:-.}" host="${REMOTE_DEV_HOST:-mini}" dir
+  if [[ -e "$arg" ]]; then /opt/homebrew/bin/zed "$arg"; return; fi
+  if [[ "$arg" == *:/* ]]; then /opt/homebrew/bin/zed "ssh://${arg%%:*}${arg#*:}"; return; fi
+  dir=$(ssh "$host" "for d in ~/SourceRoot/${(q)arg} ~/IuRoot/${(q)arg} ~/SourceRoot/worktrees/${(q)arg} ~/IuRoot/worktrees/${(q)arg} ~/.herdr/worktrees/${(q)arg}; do [ -d \"\$d\" ] && { echo \"\$d\"; exit 0; }; done; exit 1") \
+    || { echo "zed: no '$arg' here or on $host (rd repos lists them)" >&2; return 1; }
+  /opt/homebrew/bin/zed "ssh://$host$dir"
+}
 
 # 1Password backup
 alias opbackup="~/SourceRoot/dotfiles/scripts/backup-1password.py"
