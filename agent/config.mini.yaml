@@ -1,5 +1,5 @@
 # host-agent on the mini only, merged over config.yaml by the wrapper (a second --config): the mactop scrape.
-# mactop (brew, com.jkrumm.mactop) serves Prometheus metrics on loopback; this keeps ten series (eight metrics) of its ~190 and sends them like the
+# mactop (brew, com.jkrumm.mactop) serves Prometheus metrics on loopback; this keeps fifteen series (nine metrics) of its ~190 and sends them like the
 # other host metrics (host.name=mini, service.name=host-agent). The MacBook never loads this file, so it has no scrape target
 # and logs no scrape error. Metric names and units: docs/host-agent.md §mactop.
 
@@ -13,11 +13,12 @@ receivers:
           static_configs:
             - targets: ["127.0.0.1:9101"]
           # Kept: system, CPU and GPU power; SoC CPU and GPU temperature; thermal state; memory pressure level; GPU usage;
-          # E-core and P-core usage. Dropped: per-core usage, ~170 SMC temperature sensors, DRAM bandwidth, Thunderbolt, fans,
+          # E-core and P-core usage; memory_gb (swap_used and swap_total, which host_metrics cannot read on macOS, plus the RAM types total, used,
+          # compressed). Dropped: per-core usage, ~170 SMC temperature sensors, DRAM bandwidth, Thunderbolt, fans,
           # the other power components. The label `component` is empty on every series but mactop_power_watts.
           metric_relabel_configs:
             - source_labels: [__name__, component]
-              regex: "mactop_power_watts;(system|cpu|gpu)|mactop_(soc_temp_celsius|gpu_temp_celsius|thermal_state|memory_pressure_level|gpu_usage_percent|ecore_usage_percent|pcore_usage_percent);"
+              regex: "mactop_power_watts;(system|cpu|gpu)|mactop_(soc_temp_celsius|gpu_temp_celsius|thermal_state|memory_pressure_level|gpu_usage_percent|ecore_usage_percent|pcore_usage_percent|memory_gb);"
               action: keep
 
 processors:

@@ -37,9 +37,9 @@ the ClickStack alerts below covered the mini; the heartbeat keeps running beside
 - **Run from the main checkout.** The plist points at `agent/` in the checkout that ran `make agent-setup`; the doctor fails a program inside
   `/.claude/worktrees/`.
 
-## mactop: power, temperature, thermal state and memory pressure (the mini only)
+## mactop: power, temperature, thermal state, memory pressure and swap (the mini only)
 
-`host_metrics` knows nothing of Apple Silicon's power rails, SoC temperatures, thermal state or memory pressure, and "memory used 75 %" says
+`host_metrics` knows nothing of Apple Silicon's power rails, SoC temperatures, thermal state or memory pressure, reads no swap on macOS (below), and "memory used 75 %" says
 little on a Mac: pressure and swap say whether it is short. [mactop](https://github.com/metaspartan/mactop) (brew, v2.1.7) reads them without sudo
 (IOReport, SMC, `NSProcessInfo`, `kern.memorystatus_vm_pressure_level`), so it follows new chips and we carry no IOReport code.
 
@@ -53,7 +53,7 @@ runs from a plain process with stdin on `/dev/null` and serves about 190 series 
 | LaunchAgent | `com.jkrumm.mactop` (`agent/com.jkrumm.mactop.plist.template`), KeepAlive, `ThrottleInterval` 10 s, log `~/Library/Logs/mactop.err`; loaded by `make agent-setup` on the mini only |
 | Endpoint | `127.0.0.1:9101`, registered as `ports` in `config/mini/services.yaml`; sampling interval 10 s |
 | Scrape | `prometheus/mactop` in `agent/config.mini.yaml`, every 30 s; the wrapper merges that file over `config.yaml` on the `cache` backend, so the MacBook's agent has no target and logs no scrape error |
-| Series kept | ten series from the eight metrics below (power has three components); `metric_relabel_configs` drops the rest (per-core usage, about 170 SMC sensors, DRAM bandwidth, Thunderbolt, fans, the other power components), and a `filter` processor drops the receiver's own `up` and `scrape_*` series, which relabeling cannot reach |
+| Series kept | fifteen series from the nine metrics below (power has three components, `mactop_memory_gb` five types); `metric_relabel_configs` drops the rest (per-core usage, about 170 SMC sensors, DRAM bandwidth, Thunderbolt, fans, the other power components), and a `filter` processor drops the receiver's own `up` and `scrape_*` series, which relabeling cannot reach |
 | Resource | `host.name=mini`, `service.name=host-agent`, `service.namespace=infra`, `deployment.environment.name=prod` like the other host metrics; the scrape's `service.instance.id`, `server.*` and `url.scheme` are deleted |
 
 | Metric | Unit and values | Attribute |
@@ -66,6 +66,9 @@ runs from a plain process with stdin on `/dev/null` and serves about 190 series 
 | `mactop_gpu_usage_percent` | percent, 0 to 100 | |
 | `mactop_ecore_usage_percent` | percent, 0 to 100, efficiency cores | |
 | `mactop_pcore_usage_percent` | percent, 0 to 100, performance cores | |
+| `mactop_memory_gb` | GiB (2.387 against `sysctl vm.swapusage` 2444.38M used, 2026-12-17): swap is `swap_used` and `swap_total`; RAM is `total`, `used`, `compressed` | `type` |
+
+**Swap on macOS comes from `mactop_memory_gb`, not from `host_metrics`.** The `paging` scraper's non-Linux path reads `mem.VirtualMemory()`, whose swap fields macOS leaves at 0 (upstream `pagefile_others.go`, v0.165.0): on the mini `system.paging.usage` is 0 for `used`, `free` and `cached`, and `system.paging.utilization` is NaN (0/0) while `sysctl vm.swapusage` reads 3.8 GiB used (2026-12-17). So a mini or MacBook has no usable `system.paging.*` utilization or usage; read the mini's swap as `mactop_memory_gb{type="swap_used"}` over `{type="swap_total"}` (the swap file's current size, which macOS grows and shrinks) or over `{type="total"}` (RAM). The MacBook runs no mactop and has no swap series. `system.paging.operations` and page faults come from `mem.SwapMemory()` and are unaffected.
 
 The names arrive as mactop writes them: the receiver adds no unit and no suffix. Two traps. The first sample after mactop (re)starts is 0 for every
 series until its first interval ends (10 s), so a restart leaves one row of zeros; read a level, not a single point. And the mini under load reads
@@ -138,7 +141,7 @@ The former Beszel rules, kept as a record of what each one mapped to:
 | Beszel load average 10 | `system.cpu.load_average.{1m,5m,15m}`, alert `Infra load5 per core >= 8` (above) | the alert is per core; Beszel's 10 was absolute |
 | `check_disk` (93 % used, 20 GiB free) | `system.filesystem.utilization` and `system.filesystem.usage` | `check_disk` reads `df` of `$HOME`, same volume; the free-GiB floor is `usage` with `state=free`, a threshold to write in vps |
 | `check_memory`: kernel memory pressure level (normal, warn, critical) | `mactop_memory_pressure_level` (1, 2, 4; §mactop) | the heartbeat still grades it and is the dead-man signal; no ClickStack alert reads the series yet |
-| `check_memory`: swap in use as a share of RAM | `system.paging.usage` (`state=used`) divided by the RAM total (`system.memory.usage`, all states summed) | `system.paging.utilization` is the share of the swap file's *current* size, which macOS grows and shrinks: the heartbeat deliberately judges against RAM, so a ClickStack alert must too |
+| `check_memory`: swap in use as a share of RAM | `mactop_memory_gb{type="swap_used"}` divided by `{type="total"}` (RAM; §mactop: `system.paging.usage` is 0 on macOS) | `system.paging.utilization` is the share of the swap file's *current* size, which macOS grows and shrinks: the heartbeat deliberately judges against RAM, so a ClickStack alert must too |
 | `check_swapouts`: swapout rate per 300 s | **not carried**: `system.paging.operations` (`direction=page_out`) counts every page-out, file-backed ones included, not the swapfile swapouts the heartbeat reads from `sysctl vm.swapusage`/`vm_stat` | the rate that paged on 2026-09-27 stays in the heartbeat |
 | `check_external_volume`, `check_ext_mirror` | `system.filesystem.*` for the `/Volumes/<name>` mount (present only while mounted) | the lock, mirror freshness and the 36 h rule stay in the heartbeat |
 | Beszel network | `system.network.io`, `.errors`, `.dropped` (`en*`) | tunnel interfaces (Tailscale, VPN) are not scraped |
