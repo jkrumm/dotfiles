@@ -26,6 +26,9 @@ describe("deny: rm on a critical path", () => {
     "rm -rf /.",
     "\\rm -rf /",
     "echo rm -rf /", // conservative: a mention is denied too
+    "rm -rf //",
+    "git;rm -rf /",
+    "git&&rm -rf ~",
     "rm -rf /Users",
     "rm -rf /etc/",
     "rm -rf /usr/*",
@@ -66,6 +69,8 @@ describe("allow", () => {
     "rm -rf build 2>/dev/null",
     "rm -f /tmp/a.txt /tmp/b.txt",
     "git rm -r .",
+    "git -C repo rm -r .",
+    "docker run --rm img ls /",
     "docker rm -f name",
   ]) {
     test(cmd, () => expect(bash(cmd)).toBe("allow"));

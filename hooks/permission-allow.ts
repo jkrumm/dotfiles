@@ -26,12 +26,11 @@ interface HookInput {
 }
 
 /**
- * Every `rm` call in a command, with its arguments up to the next separator.
- * Read on the command with quotes and backslashes removed, so `bash -c "rm -rf ~"`,
- * `rm -rf "$DIR"/*` and `\rm -rf /` read like the plain form; `rm` may follow a
- * path (`/bin/rm`) as well as a separator. `git rm` is git's own verb and passes.
+ * A command is read in segments, split where the shell starts a new command.
+ * Quotes and backslashes are removed first, so `bash -c "rm -rf ~"`,
+ * `rm -rf "$DIR"/*` and `\rm -rf /` read like the plain form.
  */
-const RM_CALL = /(?<!\bgit\s*)(?:^|[\s;&|(\/`])rm\s+([^;&|)`\n]*)/g;
+const SEGMENT = /[;&|()`\n]+/;
 
 /** What may follow a critical base and still mean the whole of it: `/`, `/*`, `/.`, `*`. */
 const WHOLE = String.raw`(?:\/|\/\*|\/\.|\*)`;
@@ -43,19 +42,28 @@ const WHOLE = String.raw`(?:\/|\/\*|\/\.|\*)`;
  * `/` or `/*` does not: empty, it is the root.
  */
 const CRITICAL: Array<[RegExp, string]> = [
-  [/^\/(?:\*|\.)?$/, "the root directory"],
+  [/^\/+(?:\*|\.)?$/, "the root directory"],
   [new RegExp(`^(?:~|\\$HOME|\\$\\{HOME\\})${WHOLE}?$`), "the home directory"],
-  [new RegExp(`^\\/(?:Users|home)\\/[^\\/*]+${WHOLE}?$`), "a home directory"],
-  [new RegExp(`^\\/[^\\/*]+${WHOLE}?$`), "a top-level directory"],
+  [new RegExp(`^\\/+(?:Users|home)\\/[^\\/*]+${WHOLE}?$`), "a home directory"],
+  [new RegExp(`^\\/+[^\\/*]+${WHOLE}?$`), "a top-level directory"],
   [/^(?:\.{1,2}(?:\/\.\.)*(?:\/|\/\*|\/\.)?|\*)$/, "the working directory or a parent"],
   [new RegExp(`^(?:\\$PWD|\\$\\{PWD\\})${WHOLE}?$`), "the working directory"],
   [new RegExp(`^(?:\\$\\w+|\\$\\{\\w+\\})${WHOLE}$`), "a path that is only a variable"],
 ];
 
+/**
+ * The first critical target of an `rm` in the command. `rm` is a word of its own
+ * or the end of a path (`/bin/rm`), so a mention (`echo rm -rf /`) counts too.
+ * A segment that names `git` before it is git's own verb (`git -C repo rm -r .`)
+ * and passes.
+ */
 function criticalTarget(command: string): { target: string; what: string } | undefined {
-  for (const call of command.replace(/['"\\]/g, "").matchAll(RM_CALL)) {
-    for (const target of (call[1] ?? "").split(/\s+/)) {
-      if (!target || target.startsWith("-")) continue;
+  for (const segment of command.replace(/['"\\]/g, "").split(SEGMENT)) {
+    const words = segment.trim().split(/\s+/);
+    const at = words.findIndex((word) => word === "rm" || word.endsWith("/rm"));
+    if (at < 0 || words.slice(0, at).includes("git")) continue;
+    for (const target of words.slice(at + 1)) {
+      if (target.startsWith("-")) continue;
       const hit = CRITICAL.find(([pattern]) => pattern.test(target));
       if (hit) return { target, what: hit[1] };
     }
