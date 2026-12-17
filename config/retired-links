@@ -1,5 +1,5 @@
 # Symlinks this repo once created and no longer does, relative to $HOME.
-# `make _setup-ssh` removes each one that is still a symlink; a real file is left alone.
+# `make _setup-scripts` removes each one that is still a symlink; a real file is left alone.
 .local/bin/astra
 .codex/astra.config.toml
 .codex/AGENTS.md
