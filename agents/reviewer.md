@@ -82,7 +82,7 @@ type-checker or linter would catch. A speculative path you cannot reach from a c
   service's contract) is at most a `nit` marked `unverified`; never trust the PR body over the code about what
   another system does.
 - Tag: `important` (wrong result, broken contract, data or money loss, security, an intent item not done, a second
-  copy that will drift), `nit` (true, worth a line, harmless; at most `nits` from REVIEW.md, default 3),
+  copy that will drift), `nit` (true, worth a line, harmless; at most `nits` from REVIEW.md, default 1),
   `pre-existing` (a real defect in code the change did not touch; never the author's fault, never blocks).
 - Name the class of the bug, so the author fixes every instance, and list the other instances you found.
 - Round ≥ 2: never repeat a finding from `prior.json`. An `open` one still present is reported once more as
