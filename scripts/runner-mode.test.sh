@@ -75,6 +75,7 @@ world; rm_ off >/dev/null
 eq "off until 06:00: the expiry is the next 06:00" 1058400 "$(cat "$HOME/.config/runner-mode/off-until")"
 eq "off until 06:00: still off during the day" '"off"' "$(field .mode)"
 NOW=1058400; eq "off until 06:00: auto at 06:00 the next morning" '"auto"' "$(field .mode)"; NOW=1000000
+world; NOW=1044000; rm_ off >/dev/null; eq "off at 02:00: the expiry is 06:00 that morning" 1058400 "$(cat "$HOME/.config/runner-mode/off-until")"; NOW=1000000
 world; rm_ off forever >/dev/null; NOW=$((1058400 + 864000)); eq "off forever: still off ten days on" '"off"' "$(field .mode)"; NOW=1000000
 world; rm_ off >/dev/null; rm_ on >/dev/null; eq "on clears the expiry" no "$([ -e "$HOME/.config/runner-mode/off-until" ] && echo yes || echo no)"
 rm_ off nope >/dev/null 2>&1; eq "off takes only forever" 1 "$?"

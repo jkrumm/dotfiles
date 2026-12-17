@@ -41,6 +41,12 @@ VM_BOUND="${RUNNER_MODE_BOUND:-15}" # one colima or docker question
 
 die() { echo "runner-mode: $*" >&2; exit 1; }
 now() { echo "${RUNNER_MODE_NOW:-$(date +%s)}"; }
+next_six() { # the next 06:00 local time: today's while it is still before 06:00, else tomorrow's
+  local n today
+  n=$(now)
+  today=$(date -r "$n" -v6H -v0M -v0S +%s) || return 1
+  if [ "$today" -gt "$n" ]; then echo "$today"; else date -r "$n" -v+1d -v6H -v0M -v0S +%s; fi
+}
 iso() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 log() { echo "$(iso) $*"; }
 # bounded <seconds> <cmd...> — a hung VM or daemon must not stall the loop that releases caffeinate. The command's process group
@@ -410,16 +416,16 @@ watch() {
 
 case "${1:-}" in
   on | auto)
-    [ $# -eq 1 ] || die "usage: runner-mode on|off|auto|off forever"
+    [ $# -eq 1 ] || die "usage: runner-mode $1"
     rm -f "$CONFIG/off-until"
     write_file "$CONFIG/mode" "$1"
     echo "runner-mode: $1"
     ;;
   off)
     if [ $# -eq 1 ]; then
-      expiry=$(date -r "$(now)" -v+1d -v6H -v0M -v0S +%s) || die "cannot compute the 06:00 expiry"
-      write_file "$CONFIG/mode" off
+      expiry=$(next_six) || die "cannot compute the 06:00 expiry"
       write_file "$CONFIG/off-until" "$expiry"
+      write_file "$CONFIG/mode" off
       echo "runner-mode: off until $(date -r "$expiry" '+%Y-%m-%d %H:%M')"
     elif [ $# -eq 2 ] && [ "$2" = forever ]; then
       rm -f "$CONFIG/off-until"

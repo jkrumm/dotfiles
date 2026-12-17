@@ -80,7 +80,7 @@ The MacBook as a test runner for the software factory: while eligible it stays a
 
 | Command | Effect |
 |-|-|
-| `runner-mode on` / `off` / `auto` / `off forever` | The mode (default `auto`: at home, on mains power, and used within the last 12 h). `off` ends at 06:00 the next morning; `off forever` stays until changed; `on` and `auto` have no expiry |
+| `runner-mode on` / `off` / `auto` / `off forever` | The mode (default `auto`: at home, on mains power, and used within the last 12 h). `off` ends at the next 06:00 local time; `off forever` stays until changed; `on` and `auto` have no expiry |
 | `runner-mode home set` / `clear` | Remember the current network as home: the default gateway's MAC address, since macOS redacts the SSID. A full-tunnel VPN hides the gateway, so `auto` then reads as away |
 | `runner-mode status [--json]` | What it offers and why not |
 
