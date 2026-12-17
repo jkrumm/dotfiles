@@ -345,7 +345,7 @@ process (agent-workflows' `scripts/launch-gateway.sh`). agw, its OpenCode server
 (`127.0.0.1:7794`) with its own door token from `~/.agent-workflows/data/door-tokens`
 (mode 0600, a caller per line, never in a repo or a log). `~/.config/agw/iu.env` is no
 longer read. Claude Code (subscription logins)
-never passes through it. The Codex lane (`cx`, `cxa`, `astra`) is the other holder of the personal IU key: its launcher (`config/zsh/codex.zsh`) resolves it for codex. Money flow and pool picking: agent-workflows `docs/gateway.md`;
+never passes through it. Money flow and pool picking: agent-workflows `docs/gateway.md`;
 the registry the pools come from: `docs/claude-accounts.md` §Platform.
 
 ## Watchers

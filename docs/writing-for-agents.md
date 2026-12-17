@@ -113,8 +113,7 @@ The three marked "our choice" are defaults to test, not findings.
   `MARKER-WEB-3K` of the untouched `web/` out of it; a second Edit in `server/` added no second `hook_additional_context` entry to
   the transcript. Claude Code caps a hook's `additionalContext` at 10,000 characters (longer text becomes a file path and a
   2,000-character preview), so the hook delivers at most about 9,500 bytes a call, nearest first, and names the rest with
-  "Read it". OpenCode and Codex do not run it; the matrix in `docs/agents-md.md` records OpenCode as loading a nested file lazily and Codex
-  as reading AGENTS.md from the working directory upward only, so for them the root file's pointer is the only route (not re-measured for edits).
+  "Read it". OpenCode does not run it; the matrix in `docs/agents-md.md` records OpenCode as loading a nested file lazily, so for it the root file's pointer is the only route (not re-measured for edits).
 - **A rule with `paths:` has no such gap (2026-11-16, 2.1.326).** A scratch rule `paths: ["**/*.probe"]` with a marker was in
   the model's context after an Edit without a Read, after a Write that created a matching file, and after a Read; the
   tool result showed `Loaded .claude/rules/probe.md` each time. `rules/browser.md` and `rules/run-on-mini.md` load when the

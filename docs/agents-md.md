@@ -1,8 +1,8 @@
 # AGENTS.md as the shared instruction file
 
-One instruction file per directory that Claude Code, OpenCode and Codex all read,
+One instruction file per directory that Claude Code and OpenCode both read,
 without losing anything Claude Code has today. Proven 2026-09-23 on Claude Code
-2.1.280, OpenCode 1.18.30, Codex 0.155.1 with a canary repo (a unique marker per
+2.1.280, OpenCode 1.18.30 with a canary repo (a unique marker per
 file, each agent asked which markers are in its context), plus an interactive
 `/memory` check in a core terminal.
 
@@ -54,7 +54,7 @@ uses a cold dir, and its fixtures carry their own CLAUDE.md. Shims stay deleted;
 the risk is the flag flipping, which `devhost-health-check.sh`
 `check_agents_md_flag` reports as WARN. A new lane with its own config dir must
 either copy `cachedGrowthBookFeatures` or keep a `CLAUDE.md` → `@AGENTS.md` shim
-for its repos. OpenCode and Codex read AGENTS.md natively and never depended on
+for its repos. OpenCode reads AGENTS.md natively and never depended on
 this.
 
 Hooks: `InstructionsLoaded` does not fire for directly-read AGENTS.md. None is in
@@ -70,15 +70,15 @@ personal prompts belong in the untracked `settings.local.json`. Swept
 
 ## Measured matrix
 
-| Source | Claude (all lanes) | OpenCode | Codex |
-|-|-|-|-|
-| root AGENTS.md | yes | yes | yes |
-| `@imports` inside AGENTS.md | no (not needed — none in use) | **no** | **no** |
-| nested `sub/AGENTS.md` | yes (2.1.296, no CLAUDE.md anywhere) | yes, lazily | from cwd upward only |
-| `.claude/rules/*.md` | yes (`paths:` honoured) | only via `instructions` glob — loaded always, `paths:` ignored | no |
-| `.claude/skills/` + `~/.claude/skills/` | yes | yes, natively (symlinks fine) | no — `.agents/skills` symlink would work, deliberately not done |
-| global | `~/.claude/CLAUDE.md` | `~/.claude/CLAUDE.md` (fallback when no `~/.config/opencode/AGENTS.md`) | `~/.codex/AGENTS.md` |
-| subagents | `general-purpose`/`implementer` see it; `Explore` skips project instructions (as with CLAUDE.md today) | — | — |
+| Source | Claude (all lanes) | OpenCode |
+|-|-|-|
+| root AGENTS.md | yes | yes |
+| `@imports` inside AGENTS.md | no (not needed — none in use) | **no** |
+| nested `sub/AGENTS.md` | yes (2.1.296, no CLAUDE.md anywhere) | yes, lazily |
+| `.claude/rules/*.md` | yes (`paths:` honoured) | only via `instructions` glob — loaded always, `paths:` ignored |
+| `.claude/skills/` + `~/.claude/skills/` | yes | yes, natively (symlinks fine) |
+| global | `~/.claude/CLAUDE.md` | `~/.claude/CLAUDE.md` (fallback when no `~/.config/opencode/AGENTS.md`) |
+| subagents | `general-purpose`/`implementer` see it; `Explore` skips project instructions (as with CLAUDE.md today) | — |
 
 ## OpenCode global config (the rules half)
 
@@ -139,7 +139,7 @@ for repos that are public (`rules/security.md`).
 
 1. Content lives in `AGENTS.md`, root and nested. Never add a `CLAUDE.md` or
    `CLAUDE.local.md` to a repo.
-2. No `@path` imports (OpenCode/Codex ignore them). A design-system file gets a
+2. No `@path` imports (OpenCode ignores them). A design-system file gets a
    plain pointer in AGENTS.md ("read `DESIGN.md` before UI work").
 3. Wording: say "agents", not "Claude", where the fact is tool-neutral. Skill
    names (`/check`, `/commit`) stay — OpenCode loads the same skills.

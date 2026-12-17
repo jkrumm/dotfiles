@@ -13,7 +13,7 @@ Creds resolve per call. `_oc_env` (claude.zsh) reads the `oc=` line of
 `~/.agent-workflows/data/door-tokens` first: present (the mini) → that token and
 `http://127.0.0.1:7794/anthropic` as base — the local inference gateway, same
 paths as IU, which spends Claude credit first and records every request; absent
-(the MacBook has no such file) → the Keychain IU creds like `cx`, IU direct, the
+(the MacBook has no such file) → the Keychain IU creds, IU direct, the
 only working path there until a tailnet door exists. The token is read with zsh
 builtins, never on an argv. Matrix: `docs/agents-md.md`.
 

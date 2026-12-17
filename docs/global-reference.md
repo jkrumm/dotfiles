@@ -174,8 +174,7 @@ New and ported apps use 3.x: `bun add basalt-ui`, then `./node_modules/.bin/basa
 
 ## Launchers
 
-One table: `config/zsh/AGENTS.md` (and `docs/codex.md` for the
-non-Anthropic lane: `cx`, `cxa`, `astra`). Rationale:
+One table: `config/zsh/AGENTS.md`. Rationale:
 `brain/wiki/engineering/model-routing.md`.
 
 ## Shared browser
