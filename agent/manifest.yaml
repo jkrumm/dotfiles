@@ -1,6 +1,7 @@
 # Slim OpenTelemetry Collector for host monitoring, built with ocb. A copy of vps/agent/manifest.yaml (vps Issue 2055):
-# change the two together. Every module is pinned to one release; bump them with HOST_AGENT_VERSION and OCB_VERSION in the
-# Makefile. Footprint measured 2026-11-17: 45 MB binary, 40 MB RSS idle (docs/host-agent.md).
+# change the two together. The one difference: prometheusreceiver and filterprocessor, which only the mini uses (they scrape mactop,
+# docs/host-agent.md §mactop); the vps copy leaves them out. Every module is pinned to one release; bump them with HOST_AGENT_VERSION
+# and OCB_VERSION in the Makefile. Footprint measured 2026-11-17, before those two: 45 MB binary, 40 MB RSS idle (docs/host-agent.md).
 dist:
   name: host-agent
   description: Host, container and reachability metrics agent
@@ -14,11 +15,13 @@ receivers:
   - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/httpcheckreceiver v0.165.0
   - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/icmpcheckreceiver v0.165.0
   - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/filelogreceiver v0.165.0
+  - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/prometheusreceiver v0.165.0
 
 processors:
   - gomod: go.opentelemetry.io/collector/processor/batchprocessor v0.165.0
   - gomod: go.opentelemetry.io/collector/processor/memorylimiterprocessor v0.165.0
   - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/processor/resourceprocessor v0.165.0
+  - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/processor/filterprocessor v0.165.0
 
 exporters:
   - gomod: go.opentelemetry.io/collector/exporter/otlphttpexporter v0.165.0

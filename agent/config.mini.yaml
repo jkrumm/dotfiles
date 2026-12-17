@@ -1,0 +1,42 @@
+# host-agent on the mini only, merged over config.yaml by the wrapper (a second --config): the mactop scrape.
+# mactop (brew, com.jkrumm.mactop) serves Prometheus metrics on loopback; this keeps ten series (eight metrics) of its ~190 and sends them like the
+# other host metrics (host.name=mini, service.name=host-agent). The MacBook never loads this file, so it has no scrape target
+# and logs no scrape error. Metric names and units: docs/host-agent.md §mactop.
+
+receivers:
+  prometheus/mactop:
+    config:
+      scrape_configs:
+        - job_name: mactop
+          scrape_interval: 30s
+          scrape_timeout: 10s
+          static_configs:
+            - targets: ["127.0.0.1:9101"]
+          # Kept: system, CPU and GPU power; SoC CPU and GPU temperature; thermal state; memory pressure level; GPU usage;
+          # E-core and P-core usage. Dropped: per-core usage, ~170 SMC temperature sensors, DRAM bandwidth, Thunderbolt, fans,
+          # the other power components. The label `component` is empty on every series but mactop_power_watts.
+          metric_relabel_configs:
+            - source_labels: [__name__, component]
+              regex: "mactop_power_watts;(system|cpu|gpu)|mactop_(soc_temp_celsius|gpu_temp_celsius|thermal_state|memory_pressure_level|gpu_usage_percent|ecore_usage_percent|pcore_usage_percent);"
+              action: keep
+
+processors:
+  # The receiver's own series (up, scrape_duration_seconds, scrape_samples_*, scrape_series_added) bypass metric_relabel_configs.
+  filter/mactop:
+    metrics:
+      metric:
+        - 'IsMatch(name, "^(up|scrape_.*)$")'
+  # The scrape's own resource attributes (job, instance, address) say nothing the host resource does not.
+  resource/mactop:
+    attributes:
+      - { key: service.instance.id, action: delete }
+      - { key: server.address, action: delete }
+      - { key: server.port, action: delete }
+      - { key: url.scheme, action: delete }
+
+service:
+  pipelines:
+    metrics/mactop:
+      receivers: [prometheus/mactop]
+      processors: [memory_limiter, filter/mactop, resource/host, resource/mactop, batch]
+      exporters: [otlp_http/clickstack]

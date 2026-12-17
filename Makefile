@@ -4446,6 +4446,15 @@ agent-setup:
 	else \
 		echo "  ✗ com.jkrumm.host-agent not loaded — check ~/Library/Logs/host-agent.err"; exit 1; \
 	fi
+	@if [ "$$(tr -d '[:space:]' < "$(HOME)/.config/secrets/backend" 2>/dev/null)" = "cache" ]; then \
+		command -v mactop >/dev/null 2>&1 || { echo "  ✗ mactop not found — brew install mactop"; exit 1; }; \
+		$(MAKE) --no-print-directory _render-plists PLISTS="com.jkrumm.mactop" PLIST_DIR="$(DOTFILES_DIR)/agent" || exit 1; \
+		if launchctl list 2>/dev/null | awk '$$3=="com.jkrumm.mactop"{f=1} END{exit !f}'; then \
+			echo "    ✓ com.jkrumm.mactop loaded (the mini's power, temperature and pressure source)"; \
+		else \
+			echo "  ✗ com.jkrumm.mactop not loaded — check ~/Library/Logs/mactop.err"; exit 1; \
+		fi; \
+	fi
 	@$(MAKE) --no-print-directory agent-status
 
 # Read-only: the doctor's host-agent section.
@@ -4456,7 +4465,10 @@ agent-uninstall:
 	@PLIST="$(LAUNCHAGENTS)/com.jkrumm.host-agent.plist"; \
 	launchctl unload "$$PLIST" 2>/dev/null || true; \
 	rm -f "$$PLIST"; \
-	echo "  ✓ host-agent unloaded + plist removed"; \
+	MPLIST="$(LAUNCHAGENTS)/com.jkrumm.mactop.plist"; \
+	launchctl unload "$$MPLIST" 2>/dev/null || true; \
+	rm -f "$$MPLIST"; \
+	echo "  ✓ host-agent (and on the mini mactop) unloaded + plist removed"; \
 	echo "    · binary, queue and env file left untouched (~/.local/bin/host-agent, ~/.local/state/host-agent, $(HOST_AGENT_ENV))"
 
 # ----------------------------------------------------------------------------
@@ -4725,7 +4737,7 @@ help:
 	@echo "  make drift-check-setup          Dev-host only: seed the drift stamps, retire the old drift agent (drift now rides the heartbeat daily)"
 	@echo "  make drift-check-teardown       Unload + remove the retired drift agent"
 	@echo "  make drift-findings            The factory's mini-drift probe: FACTORY-FINDING lines for aged brew-upgrade and collie drift"
-	@echo "  make agent-setup                Both machines: build the pinned host-agent collector, install + load it (host metrics + loopback OTLP → ClickStack)"
+	@echo "  make agent-setup                Both machines: build the pinned host-agent collector, install + load it (host metrics + loopback OTLP → ClickStack; the mini also loads mactop)"
 	@echo "  make agent-status               host-agent health (LaunchAgent, receiver, export errors, queue)"
 	@echo "  make agent-uninstall            Unload + remove the host-agent LaunchAgent (leaves binary, queue, env file alone)"
 	@echo "  make lock-at-boot-setup         Dev-host only: lock the screen right after the unattended auto-login"

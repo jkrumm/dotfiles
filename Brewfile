@@ -97,6 +97,8 @@ brew "libheif"
 brew "libraw"
 # Web based real-time log viewer
 brew "logdy"
+# Apple Silicon Monitor Top written in Go Lang (Mac mini only: com.jkrumm.mactop serves its power, temperature and pressure metrics to host-agent)
+brew "mactop"
 # Modern and intuitive terminal-based text editor
 brew "micro"
 # Libraries for security-enabled client and server applications

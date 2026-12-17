@@ -8,7 +8,7 @@ the ClickStack alerts below covered the mini; the heartbeat keeps running beside
 | | |
 |-|-|
 | LaunchAgent | `com.jkrumm.host-agent`, KeepAlive, `ThrottleInterval` 10 s |
-| Files | `agent/` (`manifest.yaml`, `config.yaml`, `host-agent-wrapper.sh`, the plist template), `scripts/host-agent-install.sh` |
+| Files | `agent/` (`manifest.yaml`, `config.yaml`, `config.mini.yaml`, `host-agent-wrapper.sh`, the plist templates), `scripts/host-agent-install.sh` |
 | Binary | `~/.local/bin/host-agent`, built here, pinned by `HOST_AGENT_VERSION` and `OCB_VERSION` in the Makefile |
 | Receiver | OTLP on **127.0.0.1:4416** (gRPC) and **127.0.0.1:4417** (HTTP), registered as `ports` in `config/mini/services.yaml`; the on-demand dev ClickStack publishes 4318 and 4319 |
 | Exporter | `otlp_http` to the authed ClickStack endpoint (`op://mini/agent-workflows/OTEL_EXPORTER_OTLP_ENDPOINT`, key `op://vps/argo/HYPERDX_API_KEY_PROD` as the `authorization` header), `sending_queue` on disk under `~/.local/state/host-agent/queue`, retries never give up (every 5xx but 501 counts as retryable, see the patch below) |
@@ -25,8 +25,8 @@ the ClickStack alerts below covered the mini; the heartbeat keeps running beside
   xarts, iSCPreboot and Hardware, two CoreSimulator images, and the two `smbfs` HomeLab shares (an unreachable share would stall the scrape).
   The rule is a mount-point include (`^/System/Volumes/Data$`, `^/Volumes/[^/]+$`) plus `apfs` and `hfs`.
 - **Not scraped on purpose.** `system.network.connections` (one `lsof` run per scrape), the per-process scraper (one series per process),
-  `icmp_check` (linewatch probes the line and exports through this agent), Docker (the mini's services are launchd-native), temperature
-  (Linux only).
+  `icmp_check` (linewatch probes the line and exports through this agent), Docker (the mini's services are launchd-native), `host_metrics`
+  temperature (Linux only; the mini's comes from mactop, below).
 - **OTLP in.** An app sends traces, metrics and logs to `127.0.0.1:4417` with no key. The agent adds `host.name`, adds
   `deployment.environment.name` when the app set none, and leaves the app's own `service.name` alone. Only the agent holds the key. Each app
   moves to it in its own later change: linewatch and `basalt-reference` (its plist sets `OTEL_EXPORTER_OTLP_ENDPOINT`) have.
@@ -36,6 +36,44 @@ the ClickStack alerts below covered the mini; the heartbeat keeps running beside
   data, never sources it, so a value is written bare, without quotes.
 - **Run from the main checkout.** The plist points at `agent/` in the checkout that ran `make agent-setup`; the doctor fails a program inside
   `/.claude/worktrees/`.
+
+## mactop: power, temperature, thermal state and memory pressure (the mini only)
+
+`host_metrics` knows nothing of Apple Silicon's power rails, SoC temperatures, thermal state or memory pressure, and "memory used 75 %" says
+little on a Mac: pressure and swap say whether it is short. [mactop](https://github.com/metaspartan/mactop) (brew, v2.1.7) reads them without sudo
+(IOReport, SMC, `NSProcessInfo`, `kern.memorystatus_vm_pressure_level`), so it follows new chips and we carry no IOReport code.
+
+**Does it serve Prometheus without a terminal? Yes, with `--headless`.** Tried on the mini 2026-12-17: `mactop -p 127.0.0.1:9101` alone exits with
+`failed to initialize gotui: open /dev/tty: device not configured`; `mactop -p 127.0.0.1:9101 --headless --format json --interval 10000 --count 0`
+runs from a plain process with stdin on `/dev/null` and serves about 190 series on `/metrics`. The JSON samples it prints in that mode go to `/dev/null`
+(the plist's `StandardOutPath`). So the collector scrapes it; no `jobrun` script is needed.
+
+| | |
+|-|-|
+| LaunchAgent | `com.jkrumm.mactop` (`agent/com.jkrumm.mactop.plist.template`), KeepAlive, `ThrottleInterval` 10 s, log `~/Library/Logs/mactop.err`; loaded by `make agent-setup` on the mini only |
+| Endpoint | `127.0.0.1:9101`, registered as `ports` in `config/mini/services.yaml`; sampling interval 10 s |
+| Scrape | `prometheus/mactop` in `agent/config.mini.yaml`, every 30 s; the wrapper merges that file over `config.yaml` on the `cache` backend, so the MacBook's agent has no target and logs no scrape error |
+| Series kept | ten series from the eight metrics below (power has three components); `metric_relabel_configs` drops the rest (per-core usage, about 170 SMC sensors, DRAM bandwidth, Thunderbolt, fans, the other power components), and a `filter` processor drops the receiver's own `up` and `scrape_*` series, which relabeling cannot reach |
+| Resource | `host.name=mini`, `service.name=host-agent`, `service.namespace=infra`, `deployment.environment.name=prod` like the other host metrics; the scrape's `service.instance.id`, `server.*` and `url.scheme` are deleted |
+
+| Metric | Unit and values | Attribute |
+|-|-|-|
+| `mactop_power_watts` | watts | `component`: `system` (the whole machine), `cpu`, `gpu` |
+| `mactop_soc_temp_celsius` | degrees Celsius, SoC (CPU) | |
+| `mactop_gpu_temp_celsius` | degrees Celsius, GPU | |
+| `mactop_thermal_state` | 0 nominal, 1 fair, 2 serious, 3 critical (`NSProcessInfo.thermalState`) | |
+| `mactop_memory_pressure_level` | 1 normal, 2 warning, 4 critical (`kern.memorystatus_vm_pressure_level`) | |
+| `mactop_gpu_usage_percent` | percent, 0 to 100 | |
+| `mactop_ecore_usage_percent` | percent, 0 to 100, efficiency cores | |
+| `mactop_pcore_usage_percent` | percent, 0 to 100, performance cores | |
+
+The names arrive as mactop writes them: the receiver adds no unit and no suffix. Two traps. The first sample after mactop (re)starts is 0 for every
+series until its first interval ends (10 s), so a restart leaves one row of zeros; read a level, not a single point. And the mini under load reads
+SoC temperatures near 90 °C and pressure level 2 for long stretches (2026-12-17, a build running): compare with `mactop_power_watts` before a threshold.
+
+**Cost.** mactop: 18 MiB footprint, about 1 % of one core. The collector links `prometheusreceiver` and `filterprocessor`: the binary grows from 45 to 118 MB
+and a 100 s run with the scrape held 59 MiB (the earlier 28 to 30 MiB had none); the registry budget is 90 MiB, `memory_limiter` stays at 96 MiB. The MacBook
+builds the same manifest, so it carries the larger binary and an unused receiver. The doctor's host-agent section checks mactop's endpoint and the scrape log on the mini.
 
 ## Retry patch
 
@@ -74,7 +112,7 @@ Measured on the mini, 2026-11-17, agent 0.165.0, after one hour of continuous ru
 | Rows to ClickStack | about 350,000 a day: roughly 91 series every 30 s and 61 every 60 s, derived from the series counts ClickStack reports per metric (it has no row-count query for metrics), network being 60 of the 91 |
 | Queue on disk | 1.6 MiB after the 10-minute blackout |
 
-The registry budget is 45 MiB (1.5 times the footprint, `rules/run-on-mini.md`); `memory_limiter` caps the process at 96 MiB. The 2.4 %
+These numbers are the 2026-11-17 measurement, before the mactop scrape; the registry budget is now 90 MiB (§mactop Cost). The rule is 1.5 times the footprint (`rules/run-on-mini.md`); `memory_limiter` caps the process at 96 MiB. The 2.4 %
 CPU is not split by component; the network scraper runs `netstat` on every tick, which is the first suspect. If the mini's CPU matters, the
 first lever is the fast interval (30 s to 60 s should about halve it, unmeasured).
 
@@ -99,12 +137,12 @@ The former Beszel rules, kept as a record of what each one mapped to:
 | Beszel CPU 80 % for 10 min | `system.cpu.utilization` | no ClickStack CPU alert exists: this rule is gone with Beszel until one is added |
 | Beszel load average 10 | `system.cpu.load_average.{1m,5m,15m}`, alert `Infra load5 per core >= 8` (above) | the alert is per core; Beszel's 10 was absolute |
 | `check_disk` (93 % used, 20 GiB free) | `system.filesystem.utilization` and `system.filesystem.usage` | `check_disk` reads `df` of `$HOME`, same volume; the free-GiB floor is `usage` with `state=free`, a threshold to write in vps |
-| `check_memory`: kernel memory pressure level (normal, warn, critical) | **not carried** | `host_metrics` has no macOS pressure level; it stays in the heartbeat |
+| `check_memory`: kernel memory pressure level (normal, warn, critical) | `mactop_memory_pressure_level` (1, 2, 4; §mactop) | the heartbeat still grades it and is the dead-man signal; no ClickStack alert reads the series yet |
 | `check_memory`: swap in use as a share of RAM | `system.paging.usage` (`state=used`) divided by the RAM total (`system.memory.usage`, all states summed) | `system.paging.utilization` is the share of the swap file's *current* size, which macOS grows and shrinks: the heartbeat deliberately judges against RAM, so a ClickStack alert must too |
 | `check_swapouts`: swapout rate per 300 s | **not carried**: `system.paging.operations` (`direction=page_out`) counts every page-out, file-backed ones included, not the swapfile swapouts the heartbeat reads from `sysctl vm.swapusage`/`vm_stat` | the rate that paged on 2026-09-27 stays in the heartbeat |
 | `check_external_volume`, `check_ext_mirror` | `system.filesystem.*` for the `/Volumes/<name>` mount (present only while mounted) | the lock, mirror freshness and the 36 h rule stay in the heartbeat |
 | Beszel network | `system.network.io`, `.errors`, `.dropped` (`en*`) | tunnel interfaces (Tailscale, VPN) are not scraped |
-| Beszel temperature | **not carried** | not a Beszel alert either (`watchdog` thermal, homelab); `hardware` is Linux only |
+| Beszel temperature | `mactop_soc_temp_celsius`, `mactop_gpu_temp_celsius`, `mactop_thermal_state` (§mactop) | not a Beszel alert either (`watchdog` thermal, homelab); no ClickStack alert reads them yet |
 
 The heartbeat is not replaced: it grades services, accounts, jobs and the registry, which no host metric carries, and it is the dead-man
 signal when the network is gone (the agent only reports over the network).
