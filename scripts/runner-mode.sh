@@ -4,7 +4,7 @@
 # MacBook only; installed by `make runner-mode-setup`, run as the KeepAlive agent
 # com.jkrumm.runner-mode (`watch`, one tick every 10 s). The model and the status contract: docs/macbook.md §Runner mode.
 #
-#   runner-mode on|off|auto             store the mode (default auto)
+#   runner-mode on|off|auto|off forever  store the mode (default auto; off ends at 06:00 unless forever)
 #   runner-mode home set|clear          remember / forget the home network (the default gateway's MAC)
 #   runner-mode status [--json] [--probe]
 #   runner-mode watch                   the agent's loop
@@ -64,9 +64,16 @@ age_of() { # <file holding an epoch> — seconds since, empty when there is none
 # --- inputs ------------------------------------------------------------------
 
 mode() {
-  local m
+  local m expiry
   m=$(read_file "$CONFIG/mode")
-  case "$m" in on | off) echo "$m" ;; *) echo auto ;; esac
+  case "$m" in
+    on) echo on ;;
+    off)
+      expiry=$(read_file "$CONFIG/off-until")
+      if [[ "$expiry" =~ ^[0-9]+$ ]] && [ "$(now)" -ge "$expiry" ]; then echo auto; else echo off; fi
+      ;;
+    *) echo auto ;;
+  esac
 }
 
 power() {
@@ -402,10 +409,25 @@ watch() {
 }
 
 case "${1:-}" in
-  on | off | auto)
-    [ $# -eq 1 ] || die "usage: runner-mode on|off|auto"
+  on | auto)
+    [ $# -eq 1 ] || die "usage: runner-mode on|off|auto|off forever"
+    rm -f "$CONFIG/off-until"
     write_file "$CONFIG/mode" "$1"
     echo "runner-mode: $1"
+    ;;
+  off)
+    if [ $# -eq 1 ]; then
+      expiry=$(date -r "$(now)" -v+1d -v6H -v0M -v0S +%s) || die "cannot compute the 06:00 expiry"
+      write_file "$CONFIG/mode" off
+      write_file "$CONFIG/off-until" "$expiry"
+      echo "runner-mode: off until $(date -r "$expiry" '+%Y-%m-%d %H:%M')"
+    elif [ $# -eq 2 ] && [ "$2" = forever ]; then
+      rm -f "$CONFIG/off-until"
+      write_file "$CONFIG/mode" off
+      echo "runner-mode: off (forever)"
+    else
+      die "usage: runner-mode on|off|auto|off forever"
+    fi
     ;;
   home)
     case "${2:-}" in
@@ -423,5 +445,5 @@ case "${1:-}" in
     ;;
   status) shift; status "$@" ;;
   watch) watch ;;
-  *) die "usage: runner-mode on|off|auto | home set|clear | status [--json] [--probe] | watch" ;;
+  *) die "usage: runner-mode on|off|auto|off forever | home set|clear | status [--json] [--probe] | watch" ;;
 esac

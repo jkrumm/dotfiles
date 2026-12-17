@@ -40,6 +40,7 @@ stub ntfy-mac 'echo "notify $*" >>"$CALLS"'
 stub osascript 'echo "osascript $*" >>"$CALLS"'
 
 export HOME="$TMP/home"
+export TZ=UTC # the expiry is 06:00 local time; the epochs below are UTC
 NOW=1000000
 rm_() { PATH="$STUB:$PATH" RUNNER_MODE_NOW="$NOW" /bin/bash "$HERE/runner-mode.sh" "$@"; }
 tick() { RUNNER_MODE_MAX_TICKS=1 rm_ watch >"$TMP/tick.log" 2>&1; settle; }
@@ -68,6 +69,15 @@ rm_ off >/dev/null; eq "off stored" '"off"' "$(field .mode)"
 eq "off: reason mode-off" '["mode-off"]' "$(field .reasons)"
 rm_ home clear >/dev/null; eq "home clear" null "$(field .home)"
 rm_ nonsense >/dev/null 2>&1; eq "an unknown verb fails" 1 "$?"
+
+echo "off until 06:00, off forever"
+world; rm_ off >/dev/null
+eq "off until 06:00: the expiry is the next 06:00" 1058400 "$(cat "$HOME/.config/runner-mode/off-until")"
+eq "off until 06:00: still off during the day" '"off"' "$(field .mode)"
+NOW=1058400; eq "off until 06:00: auto at 06:00 the next morning" '"auto"' "$(field .mode)"; NOW=1000000
+world; rm_ off forever >/dev/null; NOW=$((1058400 + 864000)); eq "off forever: still off ten days on" '"off"' "$(field .mode)"; NOW=1000000
+world; rm_ off >/dev/null; rm_ on >/dev/null; eq "on clears the expiry" no "$([ -e "$HOME/.config/runner-mode/off-until" ] && echo yes || echo no)"
+rm_ off nope >/dev/null 2>&1; eq "off takes only forever" 1 "$?"
 
 echo "auto, home, ac"
 world; rm_ home set >/dev/null; tick
