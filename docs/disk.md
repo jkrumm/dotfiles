@@ -17,8 +17,8 @@ Caps are ceilings set above what each path measures today. `system_gib` (34) is 
 | `~/ShutterflowLab` | shutterflow | 25 | data | shutterflow: make lab-clean |
 | `~/SourceRoot/basalt-ui` | basalt-ui | 22 | build | sweep: worktrees (build dirs of a closed Issue; its source stays); each live lead holds ~1.3 GiB beside the main checkout's ~4 GiB; the main checkout's .evidence and .design-parity are the owner repo's to prune |
 | `~/SourceRoot/argo` | argo | 14 | build | sweep: worktrees; the cap is the main checkout (~6 GiB: screenshots ~3.5, node_modules ~1.6) plus the worktrees, whose cloned node_modules cost ~1.7 GiB once, not per lead |
-| `~/SourceRoot/iris` | iris | 6 | build | sweep: worktrees |
-| `~/SourceRoot/free-planning-poker` | free-planning-poker | 24 | build | sweep: worktrees (node_modules, target and .venv of a closed Issue; its source copy stays); each live lead holds ~1.9 GiB of node_modules beside the main checkout's ~4.6 GiB |
+| `~/SourceRoot/iris` | iris | 12 | build | sweep: worktrees (build dirs of a closed Issue); each live Apple lead holds ~1-4 GiB (apple/.dd.noindex, Packages/*/.build) beside the main checkout's ~0.7 GiB |
+| `~/SourceRoot/free-planning-poker` | free-planning-poker | 18 | build | sweep: worktrees (node_modules, target and .venv of a closed Issue; its source copy stays); each live lead holds ~1.9 GiB of node_modules beside the main checkout's ~4.6 GiB |
 | `~/SourceRoot/software-factory` | software-factory | 10 | build | sweep: worktrees (target, node_modules and .venv of a closed Issue's worktree); each live lead holds ~0.6 GiB of node_modules beside the main checkout's ~0.6 GiB |
 | `~/.iris` | iris | 6 | build | the owner: release-hooks worktrees under release-src (one per hook); no sweep step yet |
 | `~/.colima` | dotfiles | 60 | cache | sweep: docker, colima-trim; named volumes are data |
