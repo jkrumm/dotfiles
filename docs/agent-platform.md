@@ -147,4 +147,4 @@ Background-job failures (`jobs-grade --report`) are filed as signals on the owne
 - DeepSeek flash rates conflict (the retired service's registry 0.15/0.6 vs modelpick 0.50/1.50
   per MTok) — re-probe before cost claims.
 - the newest GPT ids, DeepSeek Pro, kimi, minimax on the OpenAI leg were declared in
-  `config/opencode/opencode.json` until its trim (`docs/opencode.md`); never probed, and `agw routes` lists them — the registry refuses them until verified.
+  `config/opencode/opencode.json` until the trim (commit `chore(opencode): declare only the model rows the config uses`); never probed, and `agw routes` lists them — the registry refuses them until verified.
