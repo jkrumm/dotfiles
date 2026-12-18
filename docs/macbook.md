@@ -239,6 +239,10 @@ Sync Favorites to iCloud carries them to another Mac):
 | homelab-ssd, homelab-hdd | Amazon S3 | `op://homelab/s3-admin` (`ENDPOINT`, `REGION`, key pair); Advanced → path-style URLs on; bucket `ssd` / `hdd` |
 | SSD, HDD, EXT | local | the keepalive's mounts in `/Volumes` (§HomeLab Samba) |
 
+Full Disk Access: the app is in `~/Applications`, which the System Settings picker does not
+start in: press ⇧⌘G in it and enter `~/Applications/ForkLift.app`. The theme is One Zinc
+(`config/forklift/themes.json`, the same palette as `docs/theme.md`; `make forklift-setup` writes it
+while ForkLift is closed), picked once in Settings → Themes for light and dark.
 Settings: General → Terminal Application Ghostty; the editor Zed. A tool (Settings → Tools, Show in
 Toolbar) runs `~/.local/bin/forklift-zed "$SOURCE_HOSTNAME" $SOURCE_SELECTION_PATHS`: a local
 selection opens in Zed, one on the mini's SFTP connection opens through Zed's SSH remoting.

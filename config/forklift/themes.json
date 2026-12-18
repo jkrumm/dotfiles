@@ -1,0 +1,110 @@
+[
+  {
+    "id": "0E5C2B1A-7D3F-4C1E-9B2A-0F1A2B3C4D01",
+    "name": "One Zinc Dark",
+    "darkStyle": true,
+    "editable": true,
+    "baseColor": {
+      "red": 0.121569,
+      "green": 0.121569,
+      "blue": 0.137255,
+      "alpha": 1
+    },
+    "sidebarColor": {
+      "red": 0.117647,
+      "green": 0.121569,
+      "blue": 0.145098,
+      "alpha": 1
+    },
+    "sidebarSelectionColor": {
+      "red": 0.203922,
+      "green": 0.203922,
+      "blue": 0.239216,
+      "alpha": 1
+    },
+    "highlightColor": {
+      "red": 0.505882,
+      "green": 0.631373,
+      "blue": 0.756863,
+      "alpha": 1
+    },
+    "textColor": {
+      "red": 0.831373,
+      "green": 0.831373,
+      "blue": 0.847059,
+      "alpha": 1
+    },
+    "secondaryTextColor": {
+      "red": 0.631373,
+      "green": 0.631373,
+      "blue": 0.666667,
+      "alpha": 1
+    },
+    "sidebarTextColor": {
+      "red": 0.831373,
+      "green": 0.831373,
+      "blue": 0.847059,
+      "alpha": 1
+    },
+    "sidebarItemColor": {
+      "red": 0.631373,
+      "green": 0.631373,
+      "blue": 0.666667,
+      "alpha": 1
+    }
+  },
+  {
+    "id": "0E5C2B1A-7D3F-4C1E-9B2A-0F1A2B3C4D02",
+    "name": "One Zinc Light",
+    "darkStyle": false,
+    "editable": true,
+    "baseColor": {
+      "red": 0.94902,
+      "green": 0.94902,
+      "blue": 0.960784,
+      "alpha": 1
+    },
+    "sidebarColor": {
+      "red": 0.956863,
+      "green": 0.952941,
+      "blue": 0.945098,
+      "alpha": 1
+    },
+    "sidebarSelectionColor": {
+      "red": 0.886275,
+      "green": 0.905882,
+      "blue": 0.921569,
+      "alpha": 1
+    },
+    "highlightColor": {
+      "red": 0.317647,
+      "green": 0.458824,
+      "blue": 0.6,
+      "alpha": 1
+    },
+    "textColor": {
+      "red": 0.14902,
+      "green": 0.14902,
+      "blue": 0.160784,
+      "alpha": 1
+    },
+    "secondaryTextColor": {
+      "red": 0.419608,
+      "green": 0.419608,
+      "blue": 0.45098,
+      "alpha": 1
+    },
+    "sidebarTextColor": {
+      "red": 0.14902,
+      "green": 0.14902,
+      "blue": 0.160784,
+      "alpha": 1
+    },
+    "sidebarItemColor": {
+      "red": 0.419608,
+      "green": 0.419608,
+      "blue": 0.45098,
+      "alpha": 1
+    }
+  }
+]

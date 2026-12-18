@@ -2,6 +2,8 @@
 # ForkLift as the MacBook's file viewer (docs/macbook.md §ForkLift).
 #   forklift-setup.sh        ForkLift answers "Reveal in Finder" and folder opens
 #   forklift-setup.sh --off  hand both back to Finder
+# It also installs the One Zinc themes (config/forklift/themes.json, ForkLift's own `themes`
+# preference, which holds every custom theme: make one in the repo file, not the app).
 # Idempotent; a no-op on the mini and on a Mac without ForkLift. Apps read the
 # setting at launch, so a running app picks it up after a restart (or a re-login).
 set -euo pipefail
@@ -59,3 +61,18 @@ if [ ! -d "$APP" ]; then
 fi
 point_at "$FORKLIFT"
 echo "    ✓ ForkLift is the file viewer (Reveal in Finder, folder opens)"
+
+# A running ForkLift keeps its own copy of the preference, so write only while it is closed.
+themes=$(/usr/bin/python3 -I -c 'import json, sys
+sys.stdout.write(json.dumps(json.load(open(sys.argv[1])), separators=(",", ":")).encode().hex())' \
+  "$(cd "$(dirname "$0")/.." && pwd)/config/forklift/themes.json")
+current=$(defaults export "$FORKLIFT" - 2>/dev/null | /usr/bin/python3 -I -c 'import plistlib, sys
+sys.stdout.write(plistlib.loads(sys.stdin.buffer.read()).get("themes", b"").hex())' 2>/dev/null || true)
+if [ "$current" = "$themes" ]; then
+  echo "    ✓ ForkLift themes: One Zinc"
+elif pgrep -xq ForkLift; then
+  echo "    ↳ ForkLift themes: quit ForkLift and re-run make forklift-setup"
+else
+  defaults write "$FORKLIFT" themes -data "$themes"
+  echo "    ✓ ForkLift themes: One Zinc installed (pick them in Settings → Themes)"
+fi
