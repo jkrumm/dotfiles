@@ -576,4 +576,17 @@ old 10 "$HOME/.npm/_npx/old-install/f" "$HOME/.npm/_npx/old-install"
 out8=$(PATH=/usr/bin:/bin /bin/bash "$HERE/disk-sweep.sh" pkg-caches 2>&1); rc8=$?
 check "pkg-caches: npx install over 7 days old removed, fresh one kept, exit 0" sh -c '[ "$1" -eq 0 ] && [ ! -e "$2/.npm/_npx/old-install" ] && [ -e "$2/.npm/_npx/fresh-install/f" ] && printf "%s" "$3" | grep -q "npx installs trimmed"' _ "$rc8" "$HOME" "$out8"
 
+# claude-spills: only a tool-results file over a day old goes; transcripts, fresh spills and other dirs stay.
+CL="$TMP/claude"; P="$CL/projects/-proj/sess"
+mkdir -p "$P/tool-results" "$P/subagents" "$CL/projects/-proj/memory"
+echo x > "$P/tool-results/old.txt"; echo x > "$P/tool-results/fresh.txt"
+echo x > "$P/subagents/old-agent.jsonl"; echo x > "$CL/projects/-proj/old-transcript.jsonl"; echo x > "$CL/projects/-proj/memory/old.md"
+old 3 "$P/tool-results/old.txt" "$P/subagents/old-agent.jsonl" "$CL/projects/-proj/old-transcript.jsonl" "$CL/projects/-proj/memory/old.md"
+out_cs=$(DISK_SWEEP_CLAUDE_DIR="$CL" bash "$HERE/disk-sweep.sh" claude-spills 2>&1); rc_cs=$?
+check "claude-spills: exit 0, one removed" sh -c '[ "$1" -eq 0 ] && printf "%s" "$2" | grep -q "^claude-spills: 1 tool-result spill"' _ "$rc_cs" "$out_cs"
+check "claude-spills: the old spill is gone, the fresh one stays" sh -c '[ ! -e "$1/old.txt" ] && [ -e "$1/fresh.txt" ]' _ "$P/tool-results"
+check "claude-spills: old transcripts, subagent logs and memory stay" sh -c '[ -e "$1/subagents/old-agent.jsonl" ] && [ -e "$2/old-transcript.jsonl" ] && [ -e "$2/memory/old.md" ]' _ "$P" "$CL/projects/-proj"
+out_cs2=$(DISK_SWEEP_CLAUDE_DIR="$TMP/none" bash "$HERE/disk-sweep.sh" claude-spills 2>&1); rc_cs2=$?
+check "claude-spills: no projects dir is a skip, exit 0" sh -c '[ "$1" -eq 0 ] && printf "%s" "$2" | grep -q "claude-spills: skipped"' _ "$rc_cs2" "$out_cs2"
+
 exit "$fail"

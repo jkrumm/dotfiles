@@ -27,7 +27,7 @@
 # what is safe to remove (tmpdir with no lsof answer removes nothing). Every external tool runs
 # under with_timeout. Overrides (also what the test suite uses): DISK_SWEEP_TMPDIR,
 # DISK_SWEEP_LSOF, DISK_SWEEP_PGREP, DISK_SWEEP_BUILDCACHE_MAX, DISK_SWEEP_NPM_MAX_GB, DISK_SWEEP_GO_MAX_MB, DISK_SWEEP_GOMODCACHE,
-# DISK_SWEEP_BUN_GRACE_MIN, DISK_SWEEP_UV_LOCK_TIMEOUT, DISK_SWEEP_FACTORY, DISK_SWEEP_SCCACHE_MAX_GB, DISK_SWEEP_SCCACHE_DIR, DISK_SWEEP_SHARED_TMP, DISK_SWEEP_IMAGE_MAX_AGE, DISK_SWEEP_SEED_BIN. `make disk-sweep-run` runs every step once, docker included.
+# DISK_SWEEP_BUN_GRACE_MIN, DISK_SWEEP_UV_LOCK_TIMEOUT, DISK_SWEEP_FACTORY, DISK_SWEEP_SCCACHE_MAX_GB, DISK_SWEEP_SCCACHE_DIR, DISK_SWEEP_SHARED_TMP, DISK_SWEEP_IMAGE_MAX_AGE, DISK_SWEEP_SEED_BIN, DISK_SWEEP_CLAUDE_DIR. `make disk-sweep-run` runs every step once, docker included.
 
 set -euo pipefail
 
@@ -44,7 +44,7 @@ TOOL_TIMEOUT=600
 UV_LOCK_WAIT="${DISK_SWEEP_UV_LOCK_TIMEOUT:-20}"
 
 # Cheap independent steps first, so a wedged Docker daemon cannot starve them of the job timeout.
-STEPS=(tmpdir bun-tmp node-cache pkg-caches lima-cache sim-runtimes simulators worktrees idle-worktrees incremental seeds scratch docker colima-trim)
+STEPS=(tmpdir bun-tmp node-cache claude-spills pkg-caches lima-cache sim-runtimes simulators worktrees idle-worktrees incremental seeds scratch docker colima-trim)
 
 # Free KB on the volume holding $1; 0 when df cannot say, so the arithmetic below never breaks.
 free_kb() {
@@ -308,6 +308,35 @@ step_node-cache() {
     return 1
   fi
   echo "node-cache: $removed file(s) not written for 3 days removed from $dir, $(delta "$before" "$after")"
+}
+
+# Claude Code spills a tool result over its size cap to <project>/<session>/tool-results/ (up to 64 MiB a file, kept for
+# cleanupPeriodDays = 7 days). One runaway command produced 6.9 GiB of them in a day (2026-12-17), 60 % of ~/.claude. The
+# transcript already holds the model's view of the result, so a spill over a day old is dead weight: removed here, the
+# transcripts and everything else under projects/ stay for Claude Code's own 7-day sweep. DISK_SWEEP_CLAUDE_DIR overrides ~/.claude.
+step_claude-spills() {
+  local root=${DISK_SWEEP_CLAUDE_DIR:-$HOME/.claude}/projects
+  local before after list find_err total removed
+  [ -d "$root" ] || { skip claude-spills "no projects dir at $root"; return 0; }
+  before=$(free_kb "$HOME")
+  list=$(mktemp) || { echo "claude-spills: FAILED: mktemp"; return 1; }
+  find_err=$(mktemp) || { rm -f "$list"; echo "claude-spills: FAILED: mktemp"; return 1; }
+  # Exactly <project>/<session>/tool-results/<file>; a partial find is judged before anything is removed.
+  find "$root" -mindepth 4 -maxdepth 4 -type f -path '*/tool-results/*' -mmin +1440 -print0 > "$list" 2> "$find_err" || true
+  if grep -qv ': No such file or directory$' "$find_err"; then
+    rm -f "$list" "$find_err"; echo "claude-spills: FAILED: find over $root — nothing removed"; return 1
+  fi
+  rm -f "$find_err"
+  total=$(count_listed "$list")
+  xargs -0 rm -f -- < "$list" || true # judged by the re-test below, not by rm's exit
+  removed=$(count_gone "$list")
+  rm -f "$list"
+  after=$(free_kb "$HOME")
+  if [ "$removed" -lt "$total" ]; then
+    echo "claude-spills: FAILED: $removed of $total tool-result spills over a day old removed from $root ($((total - removed)) could not be), $(delta "$before" "$after")"
+    return 1
+  fi
+  echo "claude-spills: $removed tool-result spill(s) over a day old removed from $root, $(delta "$before" "$after")"
 }
 
 # Size in KB, or non-zero when du could not measure all of it — a cap check must not read that as 0.

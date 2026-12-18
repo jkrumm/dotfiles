@@ -33,7 +33,7 @@ rows:
   - { path: ~/.colima, owner: dotfiles, cap_gib: 60, class: cache, enforced_by: "sweep: docker, colima-trim; named volumes are data" }
   - { path: ~/Library, owner: dotfiles, cap_gib: 70, class: cache, enforced_by: "sweep: sim-runtimes, simulators, lima-cache; app state" }
   - { path: ~/.cache, owner: dotfiles, cap_gib: 14, class: cache, enforced_by: "sweep: pkg-caches, scratch" }
-  - { path: ~/.claude, owner: dotfiles, cap_gib: 8, class: history, enforced_by: "Claude Code: cleanupPeriodDays 7" }
+  - { path: ~/.claude, owner: dotfiles, cap_gib: 8, class: history, enforced_by: "Claude Code: cleanupPeriodDays 7; sweep: claude-spills" }
   - { path: ~/.hermes, owner: hermes-agent, cap_gib: 10, class: data, enforced_by: "the app" }
   - { path: ~/.local/share/factory, owner: software-factory, cap_gib: 7, class: history, enforced_by: "the factory (archive, spikes)" }
   - { path: ~/.local/share/teamchat, owner: dotfiles, cap_gib: 9, class: history, enforced_by: "the owner: retired Teamchat backups (2026-11-24), delete when nothing needs them" }

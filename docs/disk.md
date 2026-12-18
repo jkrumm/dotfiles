@@ -24,7 +24,7 @@ Caps are ceilings set above what each path measures today. `system_gib` (34) is 
 | `~/.colima` | dotfiles | 60 | cache | sweep: docker, colima-trim; named volumes are data |
 | `~/Library` | dotfiles | 70 | cache | sweep: sim-runtimes, simulators, lima-cache; app state |
 | `~/.cache` | dotfiles | 14 | cache | sweep: pkg-caches, scratch |
-| `~/.claude` | dotfiles | 8 | history | Claude Code: cleanupPeriodDays 7 |
+| `~/.claude` | dotfiles | 8 | history | Claude Code: cleanupPeriodDays 7; sweep: claude-spills |
 | `~/.hermes` | hermes-agent | 10 | data | the app |
 | `~/.local/share/factory` | software-factory | 7 | history | the factory (archive, spikes) |
 | `~/.local/share/teamchat` | dotfiles | 9 | history | the owner: retired Teamchat backups (2026-11-24), delete when nothing needs them |
@@ -74,6 +74,7 @@ So `du -sh` on a build or private row reads higher than the budget does. A clone
 
 | Step | Removes |
 |-|-|
+| `claude-spills` | `tool-results/` spills in `~/.claude/projects` over a day old (up to 64 MiB a file; one runaway command wrote 6.9 GiB in a day, 2026-12-17); transcripts and the rest stay for Claude Code's own sweep |
 | `tmpdir`, `node-cache` | top-level entries over 3 days in `$TMPDIR` and this user's `/private/tmp` that nothing holds open; stale node compile cache |
 | `bun-tmp` | bun's abandoned extraction dirs in `$TMPDIR` (`.<hex>-<n>.<name>`) over an hour old that nothing holds open. bun 1.4.2 leaves one per warm install of a local tarball (Issue 3993: ~67 GiB in 29 h) |
 | `pkg-caches` | uv prune (forced when a `uv run` holds the lock), `brew cleanup -s`, npm over 3 GB, npx installs (`~/.npm/_npx`) over 7 days old, the Go module cache (`~/go/pkg/mod`) over 512 MB, bun cache entries no tree clones (§The bun cache) |
@@ -85,7 +86,7 @@ So `du -sh` on a build or private row reads higher than the budget does. A clone
 | `docker` | build cache over 5 GB, dangling and unused images over 48 h, anonymous volumes. Named volumes are only listed |
 | `colima-trim` | `fstrim` returns pruned blocks to the host (20+ GiB regrow within hours) |
 
-Claude Code prunes its own transcripts (`cleanupPeriodDays` 7, `config/settings.template.json`).
+Claude Code prunes its own transcripts (`cleanupPeriodDays` 7, `config/settings.template.json`); the `claude-spills` step bounds the one part that grows in bursts. The 8 GiB cap holds a normal week (~1.5-2 GiB a day of transcripts, subagent logs and spills with the spills gone about 4-5 GiB).
 
 ## The bun cache
 
