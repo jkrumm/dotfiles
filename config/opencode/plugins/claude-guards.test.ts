@@ -166,22 +166,19 @@ describe("claude-guards plugin", () => {
   });
 
   test("nested-agents is not run here", async () => {
+    // A nested AGENTS.md makes the hook answer with context: run, it would deny this write.
+    Bun.spawnSync(["git", "init", "-q", project]);
+    mkdirSync(join(project, "sub"));
+    writeFileSync(join(project, "sub", "AGENTS.md"), "# sub\n");
     install(
       JSON.stringify({
         hooks: {
-          PreToolUse: [
-            {
-              matcher: "Bash|Write",
-              hooks: [{ type: "command", command: "~/.claude/hooks/nested-agents.ts" }],
-            },
-          ],
+          PreToolUse: [{ matcher: "Write", hooks: [{ type: "command", command: "~/.claude/hooks/nested-agents.ts" }] }],
         },
       }),
       null,
     );
-    // the hook does not exist under this HOME: a run would exit 127 and block
-    await expect(shell("ls")).resolves.toBeDefined();
-    await expect(before("write", { path: "a.md", content: "x" })).resolves.toBeDefined();
+    await expect(before("write", { path: "sub/a.md", content: "x" })).resolves.toBeDefined();
   });
 });
 
