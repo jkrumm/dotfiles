@@ -39,10 +39,8 @@ A run's memos are Records: `brain/Records/Lenses/<domain>-<yyyy-mm>/` (a Records
 
 ## Seam form
 
-First run, software-factory, 2026-11-26 (`~/SourceRoot/brain/Records/Lenses/software-factory-2026-11/`): 19 lenses in five
-waves (5, 5, 4, 2 challengers, 3 further), about 95 minutes of wall-clock, each wave done in 15 to 20 minutes, memos
-of 2,500 to 2,900 words. About 160 proposals became a plan of 37 rows, six spikes and nine owner decisions. Nine
-figures and eleven sentences of the confirmed concept were refuted and corrected.
+First run (software-factory, 2026-11-26): 19 lenses in five waves, about 95 minutes of wall-clock. About 160 proposals
+became a plan of 37 rows, six spikes and nine owner decisions.
 
 1. **A confirmed concept first.** The lenses hold each area against one model the owner has confirmed (his pictures,
    his thesis). Put its text in the run folder. Without it every lens invents its own yardstick.
@@ -65,7 +63,7 @@ figures and eleven sentences of the confirmed concept were refuted and corrected
    one line for a terminal that left `working`.
 7. **As each memo lands:** read it in full, check two of its cited lines against the code, publish it to the owner
    if the project has a place for that (a factory Report in one collection), tell him its verdicts in a few lines.
-   He reads findings one by one; do not hold them for the plan.
+   The Reports are the record, not his reading: he opened 0 of 67 in three collections in December 2026.
 8. **Two challengers, after the areas.** *Simplicity* counts the proposals by kind, names the smallest set that
    carries the concept, what to cut or shrink, which proposals are one change, and the first week. *Contradictions*
    settles figures that disagree and proposals that collide, lists the concept's sentences to correct, folds every
@@ -76,6 +74,9 @@ figures and eleven sentences of the confirmed concept were refuted and corrected
     table (as it is, tendency, what it opens), the rows by stage, spikes with a pass mark and the build each
     authorises, what is deferred and what brings it back, what is left afterwards. Challenge it yourself before he
     sees it (a pre-mortem on the Max seats, never a paid API critique). Then correct the concept in place. File nothing before he has read the plan.
+11. **Runs open at once get one overview.** Before the plan page, read every other run's plan that has no go, name
+    one owner per file two plans change, and `agent-note` the list to its session. The last run to finish publishes
+    one Report over all: state per run, what each changes, his inputs in minutes, where the plans meet.
 
 ### Rules of the seam form
 
