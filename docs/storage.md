@@ -220,6 +220,7 @@ copy to or from the shares the mini has a self-healing SMB mount, `~/HomeLab/SSD
 `com.jkrumm.smb-keepalive` (`docs/macbook.md` §HomeLab Samba; password from the cache, can delete: use it
 for copies, not as a scratch disk; absent while the HomeLab is down). The MacBook's `hl` resolves `s3-admin`
 (full access) through live `op`. Humans use
+ForkLift on the MacBook (its own S3 and SFTP connections, `docs/macbook.md` §ForkLift),
 Finder SMB, kept alive by the same agent (`SSD` and `HDD` automount), or
 Cyberduck (manual install — not in the Brewfile); `hl mount <bucket>` (MacBook) is the S3 Finder mount via `rclone
 nfsmount`, verified 2026-10-20 — the first run from a Terminal needs macOS's

@@ -171,6 +171,7 @@ setup:
 	@$(MAKE) --no-print-directory macwhisper-export-setup
 	@$(MAKE) --no-print-directory shared-chrome-setup
 	@$(MAKE) --no-print-directory smb-keepalive-setup
+	@$(MAKE) --no-print-directory forklift-setup
 	@$(MAKE) --no-print-directory fseventsd-watch-setup
 	@$(MAKE) --no-print-directory hc-events-setup
 	@$(MAKE) --no-print-directory hc-resume-setup
@@ -1233,6 +1234,17 @@ db-tunnel-teardown:
 	launchctl unload "$$PLIST" 2>/dev/null || true; \
 	rm -f "$$PLIST"; \
 	echo "  ✓ db-tunnel torn down (unloaded + plist removed)"
+
+# ForkLift (MacBook): the file viewer instead of Finder, and forklift-zed on PATH for its
+# "Open in Zed" tool. A no-op on the mini. `forklift-off` hands both back to Finder.
+# Favorites and settings are UI-only (docs/macbook.md §ForkLift).
+.PHONY: forklift-setup forklift-off
+forklift-setup: ## MacBook: ForkLift answers Reveal in Finder and folder opens; forklift-zed on PATH
+	@chmod +x "$(DOTFILES_DIR)/scripts/forklift-setup.sh" "$(DOTFILES_DIR)/scripts/forklift-zed"
+	@$(MAKE) --no-print-directory _link SRC="$(DOTFILES_DIR)/scripts/forklift-zed" DST="$(HOME)/.local/bin/forklift-zed"
+	@"$(DOTFILES_DIR)/scripts/forklift-setup.sh"
+forklift-off: ## MacBook: Finder is the file viewer again (ForkLift stays installed)
+	@"$(DOTFILES_DIR)/scripts/forklift-setup.sh" --off
 
 # HomeLab Samba on both Macs: a 60 s + on-network-change LaunchAgent that
 # remounts a stale share (macOS never reconnects SMB after sleep/roam), and a

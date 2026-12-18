@@ -1,0 +1,18 @@
+#!/bin/bash
+# Open ForkLift's selection in Zed: a local path directly, a path on an SFTP connection
+# through Zed's own SSH remoting (it reads ~/.ssh/config, so the host is the alias).
+# ForkLift tool body:  ~/.local/bin/forklift-zed "$SOURCE_HOSTNAME" $SOURCE_SELECTION_PATHS
+# With nothing selected it opens the current folder: pass "$SOURCE_PATH" after the host.
+set -euo pipefail
+ZED=/opt/homebrew/bin/zed
+
+host=${1:-}
+shift || true
+[ $# -gt 0 ] || exit 0
+
+local_paths=()
+for p in "$@"; do
+  if [ -z "$host" ] || [ -e "$p" ]; then local_paths+=("$p")
+  else "$ZED" "ssh://$host$p"; fi
+done
+[ ${#local_paths[@]} -eq 0 ] || "$ZED" "${local_paths[@]}"

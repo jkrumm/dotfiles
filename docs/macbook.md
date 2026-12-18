@@ -5,7 +5,7 @@ tags:
   - engineering
   - macbook
 timestamp: 2026-09-07
-description: The subsystems that exist only on the MacBook — opbackup + secrets auto-reseed, the battery charge limiter, the database tunnel, the HomeLab SMB keepalive, and the tailnet-facing sshd on :2222 — moved out of CLAUDE.md because they cost every mini agent context for no benefit (agents load CLAUDE.md on the mini, where none of this runs).
+description: The subsystems that exist only on the MacBook — opbackup + secrets auto-reseed, the battery charge limiter, the database tunnel, the HomeLab SMB keepalive, ForkLift as the file viewer, and the tailnet-facing sshd on :2222 — moved out of CLAUDE.md because they cost every mini agent context for no benefit (agents load CLAUDE.md on the mini, where none of this runs).
 ---
 
 # MacBook-only subsystems
@@ -219,6 +219,33 @@ delete on the HomeLab shares, unlike the `hl` S3 key — the ref's comment in
 nothing: the run logs "skipped" and exits 0. Teardown (the rollback): `make
 smb-keepalive-teardown` unloads the agent, removes the plist, the jobrun state and the
 `nsmb.conf` link; mounts stay until unmounted (`diskutil unmount force ~/HomeLab/<share>`).
+
+## ForkLift — `make forklift-setup`
+
+ForkLift 4 is the file manager on the MacBook. It replaces Finder for browsing and has its own SFTP and S3
+connections, so it does not depend on the SMB mounts being up. The cask installs to `~/Applications`
+(the account is not an admin) and the app updates itself. `make forklift-setup`, run by `make setup`,
+makes ForkLift the file viewer (`NSFileViewer` plus the one `public.folder` handler, so Reveal in Finder
+and folder opens land there; apps read it at launch) and links `forklift-zed`. `make forklift-off` hands
+both back to Finder. The Desktop, the Dock's Finder and Trash icons, and Open/Save dialogs stay Finder.
+
+Favorites and settings live in ForkLift's database in its group container, with passwords in the
+Keychain; neither has a supported file format, so they are set in the UI once (Settings → General →
+Sync Favorites to iCloud carries them to another Mac):
+
+| Favorite | Kind | Values |
+|-|-|-|
+| mini | SFTP | host `mini`, user and key from the `Host mini` block of `~/.ssh/config` |
+| homelab-ssd, homelab-hdd | Amazon S3 | `op://homelab/s3-admin` (`ENDPOINT`, `REGION`, key pair); Advanced → path-style URLs on; bucket `ssd` / `hdd` |
+| SSD, HDD, EXT | local | the keepalive's mounts in `/Volumes` (§HomeLab Samba) |
+
+Settings: General → Terminal Application Ghostty; the editor Zed. A tool (Settings → Tools, Show in
+Toolbar) runs `~/.local/bin/forklift-zed "$SOURCE_HOSTNAME" $SOURCE_SELECTION_PATHS`: a local
+selection opens in Zed, one on the mini's SFTP connection opens through Zed's SSH remoting.
+
+`hl` stays the agents' and scripts' path to the buckets. `hl mount` overlaps with the S3 favorites and
+stays for apps that need a filesystem path. ForkLift's Sync is not used for the brain vault: it syncs by
+git (`docs/brain-access.md`), and a second copier would fight it.
 
 ## The reverse reach — mini → iumac on :2222
 

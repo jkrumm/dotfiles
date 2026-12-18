@@ -148,6 +148,8 @@ brew "xcodegen"
 brew "mole"
 # Shell extension to navigate your filesystem faster
 brew "zoxide"
+# Terminal file manager with previews (Ghostty images); `y` in config/zsh/aliases.zsh cds on exit
+brew "yazi"
 # Incredibly fast JavaScript runtime, bundler, transpiler and package manager - all in one.
 brew "oven-sh/bun/bun"
 # Worktree Plus - Enhanced worktree management with automated setup and hooks
@@ -179,6 +181,10 @@ cask "ghostty"
 cask "hermes-desktop"
 # Horizontal and vertical rulers
 cask "free-ruler"
+# Finder replacement with its own SFTP and S3 connections (MacBook only; docs/macbook.md §ForkLift).
+# ~/Applications: the MacBook account is not an admin, so the cask cannot write /Applications.
+# The app updates itself (Sparkle), so `brew upgrade` leaves it alone.
+cask "forklift", args: { appdir: "~/Applications" } if (File.read(File.expand_path("~/.config/secrets/backend")).strip == "op" rescue false)
 # Keep your computer awake
 cask "jiggler"
 # Music streaming service
