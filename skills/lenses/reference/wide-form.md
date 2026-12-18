@@ -77,7 +77,8 @@ this page with what held.
 - **Stay out of the memos.** Read Digests and return values; the views script serves the rest to agents. Reading 80
   memos into the main session ends it.
 - **Models.** Workflow agents take `model: 'opus'` for research, repair, dossiers, writing and review, and Haiku for
-  audits.- **Nothing heavy on a shared host:** agents research and write; builds, benchmarks and downloads become experiments
+  audits.
+- **Nothing heavy on a shared host:** agents research and write; builds, benchmarks and downloads become experiments
   in a memo.
 - **The audit is narrow on purpose.** In the pilot a style-minded audit sent all eight memos to repair; with hard
   rules only, about a third.
