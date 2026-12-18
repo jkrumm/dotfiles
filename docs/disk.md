@@ -86,7 +86,7 @@ So `du -sh` on a build or private row reads higher than the budget does. A clone
 | `docker` | build cache over 5 GB, dangling and unused images over 48 h, anonymous volumes. Named volumes are only listed |
 | `colima-trim` | `fstrim` returns pruned blocks to the host (20+ GiB regrow within hours) |
 
-Claude Code prunes its own transcripts (`cleanupPeriodDays` 7, `config/settings.template.json`); the `claude-spills` step bounds the one part that grows in bursts. A spill is the only full copy of an oversized tool output (the transcript keeps a preview), so a session resumed after a day cannot re-read it: a deliberate trade. Measured 2026-12-18: 10.4 GiB written in the last 7 days, 6.9 GiB of it spills from one burst; the rest, about 3.5 GiB, is what the 8 GiB cap holds.
+Claude Code prunes its own transcripts (`cleanupPeriodDays` 7, `config/settings.template.json`); the `claude-spills` step bounds the one part that grows in bursts. A spill is the only full copy of an oversized tool output (the transcript keeps a preview), so any re-read of a spill more than a day after it was written (a resumed session, or one still open) finds it gone: a deliberate trade. Measured 2026-12-18: 10.4 GiB written in the last 7 days, 6.9 GiB of it spills from one burst; the rest, about 3.5 GiB, is what the 8 GiB cap holds.
 
 ## The bun cache
 
