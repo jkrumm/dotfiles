@@ -37,13 +37,13 @@ A nested `AGENTS.md` loads only when you Read a file in its directory, not on an
 
 ## Machines & remote dev
 
-Agents run on the mini and outlive the MacBook. The stack is Tailscale (reach), herdr-core (persistence, the Herdr app is its UI) and Caddy (service exposure); no layer substitutes for another. Detail: `docs/remote-dev.md`, `docs/herdr-core.md`, skill `/remote-dev`.
+Agents run on the mini and outlive the MacBook. The stack is Tailscale (reach), herdr-core (persistence, the Herdr app is its UI) and Caddy (service exposure); no layer substitutes for another. Detail: `docs/remote-dev.md`, `docs/herdr-core.md`, skill `/herdr`.
 
 - Never run `ssh mini 'claude …'` and never start a core from ssh. The Max credential lives in the login keychain, which ssh cannot reach: claude comes up `Not logged in`, falls back to API billing, and still looks healthy. `rd work` spawns through the launchd core to avoid this.
 - The core is updated only by `make herdr-core-update`: an agent may run it in a quiet window, never with `FORCE=1`, and never on the core its own session runs in (a MacBook session updates the mini with `hc run --on mini`). A core restart keeps terminals; a reboot or `kill -9` loses them. `hooks/herdr-core-guard.ts` denies every other restart, stop or update.
 - Choose the Claude account on the command (`CLAUDE_CONFIG_DIR`, unset means `iu`), never by inheritance: a core's env is every terminal's env and `hc run` forwards nothing.
 - Commands take a repo name, never a path; the host resolves it.
-- An agent reaches an agent on the other machine with `agent-note <mini|macbook>:<terminal> "<text>"` (reply the same way), never by asking the owner to carry it: skill `/remote-dev`, `docs/remote-dev.md` §Agent notes. `ask-human` works from a MacBook session too.
+- An agent reaches an agent on the other machine with `agent-note <mini|macbook>:<terminal> "<text>"` (reply the same way), never by asking the owner to carry it: skill `/herdr`, `docs/remote-dev.md` §Agent notes. `ask-human` works from a MacBook session too.
 - A file on the MacBook (list or fetch any path, drop into its `~/Inbox/mini` or a named folder) is `macbook-file ls|get|put`, never an `ask-human` request: `docs/remote-dev.md` §Files.
 - `ssh iumac '<cmd>'` runs any command on the MacBook; `ssh -t iumac` opens a shell.
 - Work that needs a present human (biometric `op`, Touch ID, a physical action, an ACL push): `ask-human ask "…" [--cmd … | --need secret|hands|place]`, which pushes a dialog to the MacBook. Detail: `docs/remote-dev.md` §human-queue.

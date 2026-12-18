@@ -1,7 +1,7 @@
 ---
 name: herdr
-allowed-tools: Bash(hc --help *)
-description: "Run and steer terminals and agents through herdr-core (hc) and show them in the Herdr desktop app (`herdr-app`): hc run/read/send/wait/attach/kill, machines (mini), templates, labels, events, the OpenRPC API, and placing a terminal in a given space and tab. Use when the user names Herdr, hc, the app, a space or tab, or asks to run a program or agent in a persistent terminal, read or message another agent, or arrange what the window shows. Not for starting agent work in general: that is `@implementer` and the factory Issue (lane policy below)."
+allowed-tools: Bash(hc --help *), Bash(rd --help *)
+description: "Run and steer terminals and agents through herdr-core (hc) and the Herdr app, and operate the Mac mini dev host: hc run/read/send/wait, rd work/agents/read, agent-note, macbook-file, placing a terminal in a space and tab, the Kuma heartbeat, headless-Mac failure modes. Use when the user names Herdr, hc, rd, the mini, remote dev or the dev host, a space or tab, or asks did my agent survive, how to reach a dev server on the mini, or to run a program in a persistent terminal or message another agent. Not for starting agent work: that is `@implementer` and the factory Issue."
 ---
 
 # Herdr — herdr-core (hc) + the Herdr app
@@ -29,7 +29,7 @@ name or `machine/tN`.
   the spawner, `--outlive-parent` when it must survive it): no tab, and the jk layout replaces the agents mod, so it shows
   nowhere in the app. Find workers in `rd agents` (a `parent` field in the JSON listing; finished ones fold into
   `hidden_finished`). Don't add labels to a background worker.
-- **Messaging another agent is `agent-note`, not `hc send`.** `agent-note <mini|macbook>:<terminal> "<text>"` works from either machine (`agent-note ls` lists the terminals that take notes): one marked, length-capped, rate-limited message, delivered when the receiver is idle, the reply by the same command. A raw `hc send` into an agent skips the marker and the limits; use it only for a terminal that is yours. `docs/remote-dev.md` §Agent notes.
+- **Messaging another agent is `agent-note`, not `hc send`.** `agent-note <mini|macbook>:<terminal> "<text>"` sends one marked, rate-limited note when the receiver is idle, and the reply comes back the same way (`agent-note ls` lists who takes notes). A raw `hc send` into an agent skips the marker and the limits: use it only for a terminal that is yours. `docs/remote-dev.md` §Agent notes.
 - **Lane policy wins over the manual.** The manual says to delegate through `hc run … claude`. Here only `@implementer`
   and the factory Issue start agents (`docs/agent-platform.md`). Run a non-agent program (tests, a watcher, a dev server)
   in a terminal, an agent only when the user asks for one.
@@ -82,6 +82,14 @@ Core cannot resume a Claude conversation. A SessionStart hook labels its own ter
 `jk.claude.config`; empty config = `iu`), and `com.jkrumm.hc-resume` (mini) types `claude --resume <id>` under the
 right account into the kept shell after a restart. Model and effort are not restored. Terminals born before a core
 cutover keep the old core's TCC identity until they end (`docs/tcc.md`).
+
+## The mini as dev host
+
+Before work on the mini as the dev host, read [reference/remote-dev.md](reference/remote-dev.md): reaching it from the MacBook, `rd work|agents|read|say`, a dev server's door, files and commands between the Macs, `ask-human`, the maintenance round, and the failure table (lid close, `Not logged in`, a core that is not running).
+
+Verbs of rd, live from the CLI:
+
+!`rd --help 2>&1 | grep -E '^    rd [a-z]+' || echo "rd is not on this machine"`
 
 ## The look
 

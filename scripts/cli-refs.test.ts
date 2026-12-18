@@ -428,7 +428,7 @@ describe("injected commands", () => {
 
 // The skills the live block was added to (Issue 1636): it sits in the first 25 lines and ends so it cannot fail the skill.
 describe("this repo's skills", () => {
-  const SKILLS = ["herdr", "remote-dev", "otel", "home", "browse", "secrets", "img", "podcast", "mini-service", "research"]
+  const SKILLS = ["herdr", "otel", "home", "browse", "secrets", "img", "podcast", "mini-service", "research"]
   for (const name of SKILLS) {
     test(`${name} injects its CLI's list in its first 25 lines`, () => {
       const text = require("node:fs").readFileSync(join(import.meta.dir, "..", "skills", name, "SKILL.md"), "utf8") as string

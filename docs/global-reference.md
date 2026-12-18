@@ -43,7 +43,7 @@ Everything routed through agw exists only on the mini.
 | Workflow fan-out | `/lenses` (expert lenses on one undertaking, only on an explicit ask. Seam form for a system that exists: 8 to 20 lenses, one session per lens in a Herdr tab, two challengers, one plan. Wide form for a new concept: 40 to 90 Workflow agents, source audit, gap rounds, synthesis handover; tens of millions of tokens) |
 | inline — git | `/commit` (`--split`/`--amend`) |
 | inline — build | `/upgrade-deps` · `/archify` |
-| inline — ops | `/secrets` · `/cloudflare` · `/remote-dev` · `/herdr` (hc + the Herdr app) · `/router` (`routerctl`) |
+| inline — ops | `/secrets` · `/cloudflare` · `/herdr` (hc, the Herdr app, the mini as dev host) · `/router` (`routerctl`) |
 | inline — writing | `/brain` · `/distill` |
 
 Per-repo: `dotfiles` → `/iu-endpoint`; `hermes-agent` → `/hermes-validate`,

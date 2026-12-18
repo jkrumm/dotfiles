@@ -5,7 +5,7 @@ servers. The IU MacBook (`iumac`) is the thin client — editing, the Herdr app,
 1Password. Agents run on the mini and outlive the MacBook.
 
 Inventory of machines, repos, agents and doors: `docs/architecture.md`.
-Day-to-day commands: the `/remote-dev` skill.
+Day-to-day commands: the `/herdr` skill (`reference/remote-dev.md` beside it).
 
 ## The mental model
 

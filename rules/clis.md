@@ -11,9 +11,9 @@ For uses not covered here or in a skill, run the list command. Before writing a 
 | `agw` | web, research, review, checks, media, observability, vault | `agw schema --index` | research, review, prose, img, otel, podcast |
 | `factory` | issues, plans and the queue, signals, merge and deploy locks | `factory --help` | factory |
 | `hc` | terminals and agents in herdr-core: run, read, send, wait | `hc --help` | herdr |
-| `rd` | place work on the mini, read and steer its agents, repos | `rd --help` | remote-dev |
-| `macbook-file` | list, fetch, drop MacBook files | `macbook-file --help` | remote-dev |
-| `agent-note` | message agents across machines | `agent-note --help` | remote-dev |
+| `rd` | place work on the mini, read and steer its agents, repos | `rd --help` | herdr |
+| `macbook-file` | list, fetch, drop MacBook files | `macbook-file --help` | herdr |
+| `agent-note` | message agents across machines | `agent-note --help` | herdr |
 | `claude-account` | Claude Max account pick, quota, mode, expiry | `claude-account --help` | none |
 | `secrets-run` | read secrets on the mini | `secrets-run --help` | secrets |
 | `argo` | Argo's API: finance, mail and calendar, documents, tasks, health data | `argo --help` | fin, mail, documents |

@@ -1,9 +1,3 @@
----
-name: remote-dev
-allowed-tools: Bash(rd --help *)
-description: Operate the Mac mini remote dev host — connecting from the MacBook through the Herdr app (or `ssh -t mini hc`), running, waiting on and reaping Claude Code agents (rd work) in herdr-core terminals, the core under launchd and its resume/reap/events jobs, the Uptime Kuma readiness heartbeat, and the failure modes specific to a headless always-on Mac. Use when the user mentions herdr-core, hc, the Herdr app, the mini, "remote dev", "dev host", detaching or reattaching agents, "did my agent survive", sessions dying on lid-close, or asks how to reach a dev server running on the mini.
----
-
 # Remote dev — the mini as dev host
 
 **Orientation first.** The SessionStart hook says which machine you're on:
@@ -13,9 +7,7 @@ can't reach the keychain) lives in `dotfiles/docs/remote-dev.md` and
 `dotfiles/AGENTS.md` §Machines & remote dev and `docs/remote-dev.md` — this file is the command
 reference and the troubleshooting table, not the rationale.
 
-Verbs of rd, live from the CLI (if you see the command and not its output, run it). hc has its own list in the `herdr` skill:
-
-!`rd --help 2>&1 || echo "rd is not on this machine"`
+Verbs of rd: the live list is in SKILL.md; the flags of one verb come from `rd <verb> --help`.
 
 ## Put work on the mini (no terminal)
 
@@ -32,17 +24,10 @@ Lanes start agent work: a factory Issue (which repo, plans, edges and factory fr
 
 The factory starts and babysits its agents; an orchestrator does not poll: it ends its turn after `factory issue defer <id> --attempt <n> --after issue_<m>` (or `--until`), and the factory wakes it when the Issues it waits for have closed. To look at one agent by hand: `rd read <agent>`, or `hc wait <t>` (returns when it stops working). A wake can mean `blocked` (an approval/question UI): read it before answering.
 
-### Scripting hc directly (stack rules on top of the `herdr` skill)
+### Scripting hc directly (on top of SKILL.md)
 
-The global `herdr` skill is the reference: hc run/read/send/wait/labels/machines, placing a terminal in a space and tab, the
-API. Read that skill's manual before a flag. What it does not know about this stack:
+SKILL.md is the reference: hc run/read/send/wait/labels/machines, placing a terminal in a space and tab, the API. Read the manual (`hc --skill`) before a flag. What it does not say about this stack:
 
-- **The account is chosen on the command** (`env CLAUDE_CONFIG_DIR=… claude`, none = `iu`), never inherited: a core's env is
-  every terminal's. rd and the factory do it for you.
-- **launchd owns the core** (on the mini the `com.jkrumm.herdr-core` starter detaches into upstream's launchd job; the MacBook's
-  app starts its own). Updates are `make herdr-core-update` only (Rules, below); never start a core from ssh (a stray: no keychain).
-- **Never `ssh mini 'claude …'`** (below). Reach a terminal through rd or the app.
-- **Placement is labels** (`herdr.space`, `herdr.tab`), set by rd/the factory; the app adopts them. A worker is an unlabelled child.
 - Address agents by name or terminal id, never by what the owner has focused. A non-empty input line in a terminal is the owner's
   unsent draft: never press Enter on it or re-send it through `hc send`; name it in the report, or relay the authorized next step in
   your own words. Pass the owner's brief verbatim when steering.

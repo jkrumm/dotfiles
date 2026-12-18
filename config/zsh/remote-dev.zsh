@@ -7,7 +7,7 @@
 # WITHOUT a terminal into it. A script on PATH (~/.local/bin/rd, linked by
 # `make setup`), so ssh remote commands and non-zsh callers resolve it too.
 # It routes itself: on the mini it runs locally, from the MacBook it is one ssh
-# hop. Full contract in scripts/remote-dev.sh and the /remote-dev skill.
+# hop. Full contract in scripts/remote-dev.sh and the /herdr skill (reference/remote-dev.md).
 
 # Shorthands for the three read-mostly verbs. Deliberately NOT defined for
 # read/say — `bg` and `read` are zsh builtins and `say` is /usr/bin/say, and
