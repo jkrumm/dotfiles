@@ -26,7 +26,7 @@
 # run. A step also reports FAILED when it removes less than it set out to, or when it cannot tell
 # what is safe to remove (tmpdir with no lsof answer removes nothing). Every external tool runs
 # under with_timeout. Overrides (also what the test suite uses): DISK_SWEEP_TMPDIR,
-# DISK_SWEEP_LSOF, DISK_SWEEP_PGREP, DISK_SWEEP_BUILDCACHE_MAX, DISK_SWEEP_NPM_MAX_GB,
+# DISK_SWEEP_LSOF, DISK_SWEEP_PGREP, DISK_SWEEP_BUILDCACHE_MAX, DISK_SWEEP_NPM_MAX_GB, DISK_SWEEP_GO_MAX_MB, DISK_SWEEP_GOMODCACHE,
 # DISK_SWEEP_BUN_GRACE_MIN, DISK_SWEEP_UV_LOCK_TIMEOUT, DISK_SWEEP_FACTORY, DISK_SWEEP_SCCACHE_MAX_GB, DISK_SWEEP_SCCACHE_DIR, DISK_SWEEP_SHARED_TMP, DISK_SWEEP_IMAGE_MAX_AGE, DISK_SWEEP_SEED_BIN. `make disk-sweep-run` runs every step once, docker included.
 
 set -euo pipefail
@@ -36,6 +36,7 @@ SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 BUILDCACHE_MAX="${DISK_SWEEP_BUILDCACHE_MAX:-5GB}"
 IMAGE_MAX_AGE="${DISK_SWEEP_IMAGE_MAX_AGE:-48h}"
 NPM_MAX_GB="${DISK_SWEEP_NPM_MAX_GB:-3}"
+GO_MAX_MB="${DISK_SWEEP_GO_MAX_MB:-512}"
 SCCACHE_MAX_GB="${DISK_SWEEP_SCCACHE_MAX_GB:-5}"
 LSOF="${DISK_SWEEP_LSOF:-/usr/sbin/lsof}"
 PGREP="${DISK_SWEEP_PGREP:-pgrep}"
@@ -379,6 +380,21 @@ step_pkg-caches() {
       parts+="npx installs trimmed ($(( (npx_before - npx_after) / 1024 )) MB), "
     else
       parts+="npx trim FAILED, "; rc=1
+    fi
+  fi
+
+  # Go's module cache (xcaddy's `make caddy-dns-build` fills it) is download-only and regenerable. Its files and dirs are
+  # read-only, so rm needs the write bit first; no `go` on launchd's PATH is needed.
+  local go_dir="${DISK_SWEEP_GOMODCACHE:-${GOPATH:-$HOME/go}/pkg/mod}"
+  if [ -d "$go_dir" ]; then
+    if ! kb=$(dir_kb "$go_dir"); then
+      parts+="go modcache FAILED: cannot measure $go_dir, "; rc=1
+    elif [ "$kb" -le $((GO_MAX_MB * 1024)) ]; then
+      parts+="go modcache $((kb / 1024)) MB under cap, "
+    elif chmod -R u+w "$go_dir" && rm -rf -- "$go_dir"; then
+      parts+="go modcache removed ($((kb / 1024)) MB), "
+    else
+      parts+="go modcache removal FAILED, "; rc=1
     fi
   fi
 

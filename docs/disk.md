@@ -32,6 +32,7 @@ Caps are ceilings set above what each path measures today. `system_gib` (34) is 
 | `~/.local/state/basalt-upgrade-rehearsal` | basalt-ui | 8 | build | the owner: rehearsal trees and tarballs from the upgrade; no sweep step |
 | `~/.npm` | dotfiles | 5 | cache | sweep: pkg-caches (_cacache over 3 GB; _npx installs over 7 days old) |
 | `~/.bun` | dotfiles | 6 | cache | sweep: pkg-caches (bun cache entries no tree clones); counts unshared bytes only, the rest belongs to the rows of the trees that clone it |
+| `~/go` | dotfiles | 1 | cache | sweep: pkg-caches (module cache over 512 MB, refilled by make caddy-dns-build; the cap leaves no room for a kept cache); bin/ is a few MB |
 | `~/tmp` | dotfiles | 6 | cache | the owner's scratch |
 | `~/IuRoot` | dotfiles | 46 | data | sweep: idle-worktrees (node_modules, .venv under worktrees/); the owner: .archive, clones |
 | `/opt/homebrew` | dotfiles | 30 | data | sweep: pkg-caches; Postgres data ~15 |
@@ -40,7 +41,7 @@ Caps are ceilings set above what each path measures today. `system_gib` (34) is 
 | `/Applications` | dotfiles | 18 | data | the owner |
 | `/Library` | dotfiles | 10 | data | macOS |
 
-Caps 680.0 + system 34.0 = 714.0 GiB; the limit is 80 % of 894 GiB = 715.2 GiB.
+Caps 681.0 + system 34.0 = 715.0 GiB; the limit is 80 % of 894 GiB = 715.2 GiB.
 <!-- /disk-budget:table -->
 
 Classes: `data` is state to keep, `cache` regenerates, `build` is build output and worktrees, `history` is logs, backups and transcripts. The external SSD is not on this volume and has no row: `docs/external-ssd.md`, `docs/storage.md`.
@@ -75,7 +76,7 @@ So `du -sh` on a build or private row reads higher than the budget does. A clone
 |-|-|
 | `tmpdir`, `node-cache` | top-level entries over 3 days in `$TMPDIR` and this user's `/private/tmp` that nothing holds open; stale node compile cache |
 | `bun-tmp` | bun's abandoned extraction dirs in `$TMPDIR` (`.<hex>-<n>.<name>`) over an hour old that nothing holds open. bun 1.4.2 leaves one per warm install of a local tarball (Issue 3993: ~67 GiB in 29 h) |
-| `pkg-caches` | uv prune (forced when a `uv run` holds the lock), `brew cleanup -s`, npm over 3 GB, npx installs (`~/.npm/_npx`) over 7 days old, bun cache entries no tree clones (§The bun cache) |
+| `pkg-caches` | uv prune (forced when a `uv run` holds the lock), `brew cleanup -s`, npm over 3 GB, npx installs (`~/.npm/_npx`) over 7 days old, the Go module cache (`~/go/pkg/mod`) over 512 MB, bun cache entries no tree clones (§The bun cache) |
 | `lima-cache`, `sim-runtimes`, `simulators` | Lima IPSWs a day old; all but the newest simulator runtime per platform, and the devices they orphaned |
 | `worktrees` | `target/`, `node_modules/` and `.venv/` of a closed Issue's factory worktree (source stays) |
 | `idle-worktrees` | `node_modules/` and `.venv/` of a `~/IuRoot/worktrees/*` worktree where nothing changed in 14 days, no process holds a file and no LaunchAgent or LaunchDaemon plist names it (source stays; reinstall with the repo's install command) |

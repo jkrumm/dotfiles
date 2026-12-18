@@ -212,6 +212,12 @@ mkdir -p "$HOME/.npm/_cacache"; echo x > "$HOME/.npm/_cacache/blob"
 out7=$(PATH=/usr/bin:/bin DISK_SWEEP_NPM_MAX_GB=0 /bin/bash "$HERE/disk-sweep.sh" pkg-caches 2>&1); rc7=$?
 check "pkg-caches: npm cache removed, exit 0" sh -c '[ "$1" -eq 0 ] && [ ! -e "$2/.npm/_cacache" ] && printf "%s" "$3" | grep -q "npm cache removed"' _ "$rc7" "$HOME" "$out7"
 check "pkg-caches: absent tools stay silent" sh -c '! printf "%s" "$1" | grep -qE "uv|brew|bun"' _ "$out7"
+# (d2) Go module cache: read-only files and dirs, removed over the cap, kept under it.
+GM="$TMP/gomod"; mkdir -p "$GM/github.com/x/y@v1"; echo x > "$GM/github.com/x/y@v1/f"; chmod -R a-w "$GM"
+out7b=$(PATH=/usr/bin:/bin DISK_SWEEP_GOMODCACHE="$GM" /bin/bash "$HERE/disk-sweep.sh" pkg-caches 2>&1); rc7b=$?
+check "pkg-caches: go modcache under cap kept, exit 0" sh -c '[ "$1" -eq 0 ] && [ -e "$2/github.com/x/y@v1/f" ] && printf "%s" "$3" | grep -q "go modcache .* MB under cap"' _ "$rc7b" "$GM" "$out7b"
+out7c=$(PATH=/usr/bin:/bin DISK_SWEEP_GO_MAX_MB=0 DISK_SWEEP_GOMODCACHE="$GM" /bin/bash "$HERE/disk-sweep.sh" pkg-caches 2>&1); rc7c=$?
+check "pkg-caches: read-only go modcache over cap removed, exit 0" sh -c '[ "$1" -eq 0 ] && [ ! -e "$2" ] && printf "%s" "$3" | grep -q "go modcache removed"' _ "$rc7c" "$GM" "$out7c"
 # (e) bun cache: only entries no tree clones are removed. A fresh one (its install may not have cloned it yet) stays.
 BB="$TMP/bunbin"; mkdir -p "$BB"; ln -s "$(command -v bun)" "$BB/bun"
 BC="$HOME/.bun/install/cache"
