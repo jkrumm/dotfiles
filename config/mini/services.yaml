@@ -62,8 +62,6 @@ services:
   - { name: macwhisper-export, repo: dotfiles, kind: launchd, tier: core, label: com.jkrumm.macwhisper-export, memory_mib: 100, note: "every 10 minutes; MacWhisper meetings from the MacBook into the vault's Records/Meetings, skipped while it is unreachable" }
   - { name: hermes-backup, repo: hermes-agent, kind: launchd, tier: core, label: com.jkrumm.hermes-backup, memory_mib: 50 }
   - { name: hermes-liveness, repo: hermes-agent, kind: launchd, tier: core, label: com.jkrumm.hermes-liveness, memory_mib: 50 }
-  - { name: hermes-serve, repo: hermes-agent, kind: launchd, tier: core, label: com.jkrumm.hermes-serve, door: hermes-api, memory_mib: 290 }
-  - { name: hermes-serve-liveness, repo: hermes-agent, kind: launchd, tier: core, label: com.jkrumm.hermes-serve-liveness, memory_mib: 50 }
   - { name: iris, repo: iris, kind: launchd, tier: core, label: com.jkrumm.iris, door: iris, memory_mib: 90 }
   - { name: iris-backup, repo: iris, kind: launchd, tier: core, label: com.jkrumm.iris-backup, memory_mib: 50, note: "03:10 daily; scripts/db-backup.ts VACUUM INTO of iris.db, 14 dailies, rsync to the backups share" }
   - { name: iris-deploy, repo: iris, kind: launchd, tier: core, label: com.jkrumm.iris-deploy, memory_mib: 50 }
