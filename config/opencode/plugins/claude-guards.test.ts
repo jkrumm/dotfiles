@@ -84,6 +84,14 @@ describe("claude-guards plugin", () => {
       await expect(shell("gh pr merge 12 -R someone/repo --admin")).rejects.toThrow(/bypasses a required review/);
     });
 
+    test("protect-branches denies a force push in a PR-required repo", async () => {
+      // the hook judges only repos that require a PR (origin in its fallback list)
+      const repo = join(home, "software-factory");
+      Bun.spawnSync(["git", "init", "-q", repo]);
+      Bun.spawnSync(["git", "-C", repo, "remote", "add", "origin", "https://example.com/acme/software-factory.git"]);
+      await expect(shell("git push --force origin feature", { workdir: repo })).rejects.toThrow(/git push --force is blocked/);
+    });
+
     test("herdr-core-guard", async () => {
       await expect(shell("hc server restart")).rejects.toThrow(/restarts, stops or starts the core/);
     });
@@ -157,25 +165,22 @@ describe("claude-guards plugin", () => {
     await expect(before("bash", { command: "hc server restart" })).resolves.toBeDefined();
   });
 
-  test("protect-branches and nested-agents are not run here", async () => {
+  test("nested-agents is not run here", async () => {
     install(
       JSON.stringify({
         hooks: {
           PreToolUse: [
             {
               matcher: "Bash|Write",
-              hooks: [
-                { type: "command", command: "~/.claude/hooks/protect-branches.ts" },
-                { type: "command", command: "~/.claude/hooks/nested-agents.ts" },
-              ],
+              hooks: [{ type: "command", command: "~/.claude/hooks/nested-agents.ts" }],
             },
           ],
         },
       }),
       null,
     );
-    // neither hook exists under this HOME: a run would exit 127 and block
-    await expect(shell("git push origin master")).resolves.toBeDefined();
+    // the hook does not exist under this HOME: a run would exit 127 and block
+    await expect(shell("ls")).resolves.toBeDefined();
     await expect(before("write", { path: "a.md", content: "x" })).resolves.toBeDefined();
   });
 });
@@ -225,12 +230,13 @@ describe("the guard list follows the settings template", () => {
   // The plugin runs whatever the Bash and Write|Edit matchers name. This fails when the
   // template gains a hook there, so a new one is a decision: a guard OpenCode now runs
   // (add it below, with its test above), or a hook to SKIP in claude-guards.js.
-  const NOT_GUARDS = ["protect-branches.ts", "nested-agents.ts"];
+  const NOT_GUARDS = ["nested-agents.ts"];
   const GUARDS = [
     "broad-kill-guard.ts",
     "docker-makefile.ts",
     "herdr-core-guard.ts",
     "launchd-env-guard.ts",
+    "protect-branches.ts",
     "review-bypass-guard.ts",
     "test-slot.ts",
   ];

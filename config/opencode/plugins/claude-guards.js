@@ -8,10 +8,10 @@
 //
 // Which hooks: the PreToolUse groups of the live ~/.claude/settings.json (merged from
 // config/settings.template.json) whose matcher covers Bash, Write or Edit, so a guard
-// added there reaches OpenCode without a second edit. SKIP names the two that are not
-// guards: protect-branches (plugins/protect-branches.js runs it) and nested-agents
-// (it only injects context). claude-guards.test.ts fails when the template gains a
-// hook this file neither runs nor skips on purpose.
+// added there reaches OpenCode without a second edit (protect-branches is one of them).
+// SKIP names the one that is not a guard: nested-agents (it only injects context).
+// claude-guards.test.ts fails when the template gains a hook this file neither runs nor
+// skips on purpose.
 //
 // Fail closed: only a clean exit with empty stdout, or with a JSON verdict this file
 // understands, lets a call through. A crash, a timeout, a non-zero exit, unparsable
@@ -29,7 +29,7 @@ import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 
 const DEFAULT_TIMEOUT_S = 10;
-const SKIP = ["protect-branches.ts", "nested-agents.ts"];
+const SKIP = ["nested-agents.ts"];
 
 // OpenCode tool -> the Claude Code tool name a hook matcher is written against.
 const CLAUDE_TOOL = { shell: "Bash", write: "Write", edit: "Edit", patch: "Edit" };

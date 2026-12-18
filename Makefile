@@ -323,11 +323,9 @@ _setup-config:
 	@$(MAKE) --no-print-directory _link \
 		SRC="$(DOTFILES_DIR)/config/opencode/themes" \
 		DST="$(HOME)/.config/opencode/themes"
-	@# plugins/: link our FILE only.
+	@# plugins/: link our FILE only. protect-branches.js is retired (claude-guards runs its hook): drop its link.
 	@mkdir -p $(HOME)/.config/opencode/plugins
-	@$(MAKE) --no-print-directory _link \
-		SRC="$(DOTFILES_DIR)/config/opencode/plugins/protect-branches.js" \
-		DST="$(HOME)/.config/opencode/plugins/protect-branches.js"
+	@if [ -L "$(HOME)/.config/opencode/plugins/protect-branches.js" ]; then rm -f "$(HOME)/.config/opencode/plugins/protect-branches.js"; echo "    · removed retired plugin link protect-branches.js"; fi
 	@$(MAKE) --no-print-directory _link \
 		SRC="$(DOTFILES_DIR)/config/opencode/plugins/claude-hooks.js" \
 		DST="$(HOME)/.config/opencode/plugins/claude-hooks.js"
@@ -2151,7 +2149,6 @@ status:
 	@$(MAKE) --no-print-directory _check DST="$(HOME)/.config/opencode/opencode.json"
 	@$(MAKE) --no-print-directory _check DST="$(HOME)/.config/opencode/tui.json"
 	@$(MAKE) --no-print-directory _check DST="$(HOME)/.config/opencode/themes"
-	@$(MAKE) --no-print-directory _check DST="$(HOME)/.config/opencode/plugins/protect-branches.js"
 	@$(MAKE) --no-print-directory _check DST="$(HOME)/.config/opencode/plugins/claude-hooks.js"
 	@$(MAKE) --no-print-directory _check DST="$(HOME)/.config/opencode/plugins/claude-guards.js"
 	@$(MAKE) --no-print-directory _check DST="$(HOME)/.config/opencode/plugins/sol-cache.js"
