@@ -67,7 +67,7 @@ a repo that wants one ships it in its own `.claude/rules/`.
 
 `claude-hooks.js` runs a project's `command` hooks around OpenCode's `edit`, `write` and `patch` (the patch tool, `{patchText}` input; one run per touched file, tool name `Edit` or `Write`; a deleted file is skipped after the call). Each runs with `CLAUDE_PROJECT_DIR` set, the project as cwd and the event JSON on stdin (`hook_event_name`, `tool_name`, `tool_input.file_path` made absolute, `cwd`, `session_id`), the shape Claude Code sends. A PostToolUse hook that exits 2 has its stderr appended to the tool result as a text part, so the model reads it in the same turn. A PreToolUse hook that exits 2 denies the call: `execute.before` can block, a throw is the tool's error. The JSON forms (`permissionDecision: "deny"`, `decision: "block"`) work too; any other exit is a silent non-blocking error, as in Claude Code. The matcher is Claude Code's, anchored (`Edit|Write|MultiEdit`); `timeout` defaults to 60 s. A project with no `.claude/settings.json` or no hooks costs one `stat` per tool call; the file is re-read only when its mtime moves. A broken `settings.json` means no hooks, never a blocked edit.
 
-**The plugin API, as it is on 2.0.32 (verified live, not from the docs).** A plugin file default-exports `{ id, setup(ctx) }`; the v1 shape (a named export returning `"tool.execute.before"` hooks) fails with `Plugin must export a default definition` and nothing else says so (the service log, `~/.local/share/opencode/log`, has it). Tool hooks are `ctx.tool.hook("execute.before" | "execute.after", cb)`; the event carries `tool`, `sessionID`, `id`, `input` and, after, `status` and a mutable `result.content` (text parts). The shared service holds one plugin instance per project: `ctx.location.directory` is that project. Tool names and inputs differ from v1: `write` takes `{path, content}`, `edit` `{path, oldString, newString}`, the shell tool is `shell` (not `bash`), and `path` is relative to the project. `claude-guards.js` uses the v2 shape (`claude-guards.test.ts` loads it through a stand-in context). Session hooks are `ctx.session.hook("context", cb)` (also `compaction`, `generate`): the event carries `model` (`.id`), `system` (an array of `{type: "text", text}`) and `messages` (`{role, content: [{type: "text", text}]}`), changes apply to that request only, and `sol-cache.js` is the one user. An `execute.before` hook may replace `event.input` (`claude-guards.js` does, for `test-slot`). The service resolves a plugin path once: a plugin file that did not exist when it first looked stays "Cannot find module" (service log) until `opencode service restart`, so restart it after a deploy that adds or renames a plugin (safe when `opencode api GET /api/session/active` is empty).
+**The plugin API, as it is on 2.0.32 (verified live, not from the docs).** A plugin file default-exports `{ id, setup(ctx) }`; the v1 shape (a named export returning `"tool.execute.before"` hooks) fails with `Plugin must export a default definition` and nothing else says so (the service log, `~/.local/share/opencode/log`, has it). Tool hooks are `ctx.tool.hook("execute.before" | "execute.after", cb)`; the event carries `tool`, `sessionID`, `id`, `input` and, after, `status` and a mutable `result.content` (text parts). The shared service holds one plugin instance per project: `ctx.location.directory` is that project. Tool names and inputs differ from v1: `write` takes `{path, content}`, `edit` `{path, oldString, newString}`, the shell tool is `shell` (not `bash`), and `path` is relative to the project. `claude-guards.js` uses the v2 shape (`claude-guards.test.ts` loads it through a stand-in context). Session hooks are `ctx.session.hook("context", cb)` (also `compaction`, `generate`): the event carries `model` (`.id`), `system` (an array of `{type: "text", text}`) and `messages` (`{role, content: [{type: "text", text}]}`), changes apply to that request only. An `execute.before` hook may replace `event.input` (`claude-guards.js` does, for `test-slot`). The service resolves a plugin path once: a plugin file that did not exist when it first looked stays "Cannot find module" (service log) until `opencode service restart`, so restart it after a deploy that adds or renames a plugin (safe when `opencode api GET /api/session/active` is empty).
 
 **OpenCode under `rd` (retired 2026-10-24):** `rd` no longer starts OpenCode — Herdr work is Max-only. The old terminal setup evaluated `_oc_env` (claude.zsh) first so `IU_*`
 is in its shell without touching argv. Default model is the `model` key in `config/opencode/opencode.json`.
@@ -149,29 +149,12 @@ opencode links for exactly this; run it when `oc` looks unconfigured.
 
 **v2 schema (2026-10-14).** `opencode.json` uses the v2 keys (`providers` with `package`/`settings`, model `cost.cache.read`, variants as an array, `agents.title`). The `providers` block is hand-maintained against `agw routes` and holds only the rows the config uses. `iu-anthropic` (Haiku 5.5, native `/anthropic` leg) appends `/v1` to the `IU_ANTHROPIC_BASE` that `_oc_env` exports.
 
-## Prompt cache (gpt-6.2-sol, 2026-12-03)
+## Prompt cache history (gpt-6.2-sol)
 
-OpenCode 2.0.32 sends its system prompt (~59K characters, ~15K tokens: the harness prompt, the Code Mode catalog, the `instructions` rules, AGENTS.md) as the Responses `instructions` field. **The upstream never caches that field for `gpt-6.2-sol`.** Measured on the gateway (`/openai/v1/responses`, one captured OpenCode body replayed with `curl`, salted per variant so nothing was warm):
-
-| Body variant, gpt-6.2-sol | Turn 1 cached / write | Turn 2 cached |
-|-|-|-|
-| as OpenCode sends it (`instructions` + 11 tools, 17.3K tokens) | 0 / 2,426 | 2,426 (the tool block only) |
-| same, with `store: true`, or without `prompt_cache_key` | tool block only | 2,426 |
-| no tools, 14.9K-token `instructions` | 0 / 0 | 0 |
-| system text as a `developer` or `system` input item, no `instructions` | 0 / 17,282 | 17,282 |
-
-The two bodies OpenCode sent for Sol and Terra were byte-identical apart from the `# Your Model` name lines (same keys and order, `store: false`, `include: [reasoning.encrypted_content]`, `prompt_cache_key` = the session id, same 11 tools, 59,187 vs 59,191 characters of `instructions`); `gpt-6.1-terra` caches all 17,271 tokens on turn 2. The other ids (`gpt-6.1-sol`, `gpt-6-sol`, `gpt-5.6-terra`, `gpt-6-luna`) cache `instructions` in full, so this is the 6.2 Sol deployment, not our provider block: `prompt_cache_key`, `store` and the provider settings change nothing, and Chat Completions is no way out (the upstream refuses function tools with a reasoning effort there). Its ledger rows also carry a plain model id (`gpt-6.2-sol`) where the others carry `global.openai.<id>`, a different backend.
-
-Before the fix, `lead-4451-1` and the probe both billed the whole system prompt on every message. `plugins/sol-cache.js` (linked by `make setup`) is the workaround: for the ids in its `MODELS` set the `context` hook empties `system` and puts the same text, joined as OpenCode joins it, in a leading system message, which the route sends as a `developer` input item. The hook's changes are per request and not stored in the session. After it, one `oc-lead` session through the gateway, two shell-tool turns each (ledger rows, `input_tokens` is the uncached part):
-
-| Message | Uncached input | Cache read |
-|-|-|-|
-| turn 1, first message | 17,278 | 0 |
-| turn 1, after the tool result | 33 | 17,275 |
-| turn 2, first message | 30 | 17,305 |
-| turn 2, after the tool result | 33 | 17,332 |
-
-Re-check when the upstream changes: replay a captured body with and without `instructions` as above; when `cached_tokens` on turn 2 covers the instructions, delete the id from `MODELS`. Compaction and `session.generate` requests keep `instructions` (rare, short sessions). A new plugin file needs `opencode service restart` for the shared service (§plugin API); `--standalone` leads load it at start.
+2026-12-03: OpenCode 2.0.32 sent the system prompt as the Responses `instructions` field, which the upstream never cached for `gpt-6.2-sol` (about 17K tokens billed uncached every turn). A workaround plugin moved it into a leading developer message until the upstream fix.
+2.3.2 (18 November, upstream changelog): OpenCode sends the system prompt as a leading developer message on every Responses route, cached from the second step on.
+2026-12-18: measured on the installed build, v2.6.3, with no workaround plugin: the second turn of one session read 18,389 tokens from cache (threshold 10,000).
+2026-12-18: `plugins/sol-cache.js` deleted; the 2026-12-03 measurement table is in this file's git history.
 
 ## A factory lead
 
