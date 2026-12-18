@@ -3,10 +3,10 @@
 ## settings.json merge
 
 The template wins on structural keys (hooks, statusLine,
-plugins, env) and on `permissions.deny` + `permissions.defaultMode`
+plugins, env) and on `permissions` as a whole: `deny` and `defaultMode`
 (`bypassPermissions`, so resumed and `rd work` terminals come back
-in bypass, not manual); `permissions.allow` and
-`model`/`effortLevel`/`alwaysThinkingEnabled` are preserved from the live file.
+in bypass, not manual), with no allow list (allow rules do nothing under bypass, so a live one is dropped).
+Only `model`, `effortLevel` and `alwaysThinkingEnabled` are preserved from the live file.
 
 `env` also pins `GIT_CONFIG_COUNT`/`GIT_CONFIG_KEY_0`/`GIT_CONFIG_VALUE_0` to `core.fsmonitor=false`: environment config outranks every file, so a repo's or global `core.fsmonitor=true` cannot start a git fsmonitor daemon from a Claude session. A `-c` on a git command line still outranks the pin (`docs/host-waste.md` §fsmonitor).
 

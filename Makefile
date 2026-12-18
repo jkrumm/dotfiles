@@ -1623,11 +1623,11 @@ _render-settings:
 		echo "    ✓ $(SETTINGS_DIR)/settings.json created from template"; \
 	else \
 		jq --slurpfile existing "$(SETTINGS_DIR)/settings.json" \
-			'del(._NOTE) * {permissions: (($$existing[0].permissions // .permissions) * {deny: .permissions.deny, defaultMode: .permissions.defaultMode})} * ($$existing[0] | {model, effortLevel, alwaysThinkingEnabled} | with_entries(select(.value != null)))' \
+			'del(._NOTE) * ($$existing[0] | {model, effortLevel, alwaysThinkingEnabled} | with_entries(select(.value != null)))' \
 			"$(DOTFILES_DIR)/config/settings.template.json" > "$$tmp" \
 		&& mv "$$tmp" "$(SETTINGS_DIR)/settings.json" \
 		|| { rm -f "$$tmp"; exit 1; }; \
-		echo "    ✓ $(SETTINGS_DIR)/settings.json merged (template applied, allow + model/effort preserved, deny + defaultMode from template)"; \
+		echo "    ✓ $(SETTINGS_DIR)/settings.json merged (template applied, model/effort preserved, permissions from the template)"; \
 	fi
 	@# The factory hooks come from the factory checkout, not the template. Every entry carrying a `factory hook` command
 	@# is subtracted from every event first — an event hooks.json no longer keeps leaves nothing behind — then the current

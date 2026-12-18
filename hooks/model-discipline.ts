@@ -3,9 +3,8 @@
 /**
  * PreToolUse hook: enforce the model-discipline rule the prose could not.
  *
- * `global.CLAUDE.md` and `output-styles/Direct.md` say workers run on Sonnet,
- * "never `fork` from Fable/Opus", and raising a worker above Sonnet is a
- * judgment call for novel-hard logic. Round 2 of the estate audit (finding 11)
+ * `global.CLAUDE.md` says a worker is raised above its agent file's model only for
+ * novel-hard logic. Round 2 of the estate audit (finding 11)
  * probed this from a live Fable orchestrator: `Agent` with no `model` correctly
  * landed on Sonnet (the `CLAUDE_CODE_SUBAGENT_MODEL` pin holds), but `Agent` with
  * `model: "fable"` landed on Fable — the pin is overridable by construction, and

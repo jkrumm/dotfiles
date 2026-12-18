@@ -50,12 +50,14 @@ render() { make -s -C "$ROOT" _render-settings SETTINGS_DIR="$1" DOTFILES_DIR="$
 #    (including a factory event, Notification, that hooks.json no longer has).
 echo "render: fresh dir, merge over a stale settings.json, a re-render"
 mkdir -p "$TMP/fresh" "$TMP/stale"
-jq '{model: "opus", hooks: ({Stop: [{hooks: [{type: "command", command: "echo stale"}]}], Notification: [{matcher: "permission_prompt|idle_prompt", hooks: [{type: "command", command: "[ -n \"$FACTORY_SESSION\" ] && factory hook notification; exit 0"}]}]} * .hooks)}' "$HOOKS_JSON" >"$TMP/stale/settings.json"
+jq '{model: "opus", permissions: {allow: ["Bash(rm *)"], deny: ["Stale"], defaultMode: "default"}, hooks: ({Stop: [{hooks: [{type: "command", command: "echo stale"}]}], Notification: [{matcher: "permission_prompt|idle_prompt", hooks: [{type: "command", command: "[ -n \"$FACTORY_SESSION\" ] && factory hook notification; exit 0"}]}]} * .hooks)}' "$HOOKS_JSON" >"$TMP/stale/settings.json"
 for d in fresh stale; do
   render "$TMP/$d" >/dev/null && ok "$d: _render-settings ran" || bad "$d: _render-settings failed"
 done
 render "$TMP/stale" >/dev/null && ok "stale: second render ran" || bad "stale: second render failed"
 is "stale: the merge kept the live model" "$(jq -r .model "$TMP/stale/settings.json")" "opus"
+PERM_FILTER='[.permissions.defaultMode, (.permissions.deny|length), (.permissions.allow // [] | length)]|join(" ")'
+is "stale: permissions come from the template, the live allow list is dropped" "$(jq -r "$PERM_FILTER" "$TMP/stale/settings.json")" "$(jq -r "$PERM_FILTER" "$ROOT/config/settings.template.json")"
 is "stale: template hooks replace the stale ones" "$(jq -r '[.hooks.Stop[].hooks[].command] | map(select(. == "echo stale")) | length' "$TMP/stale/settings.json")" "0"
 is "stale: a factory event hooks.json dropped leaves no factory entry behind" "$(jq -r '[.hooks.Notification[]?.hooks[]?.command | select(contains("factory hook"))] | length' "$TMP/stale/settings.json")" "0"
 for d in fresh stale; do
