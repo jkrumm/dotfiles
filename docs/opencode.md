@@ -19,17 +19,16 @@ builtins, never on an argv. Matrix: `docs/agents-md.md`.
 
 Three providers: `iu` = `@ai-sdk/openai-compatible` (Chat Completions) on
 `{env:IU_OPENAI_BASE}` (`oc` derives it from the Anthropic base, `/anthropic` →
-`/openai/v1`); `iu-responses` = `@ai-sdk/openai` (the **Responses** wire) on the
+`/openai/v1`), declared with no rows (`oc-lead` reads its headers); `iu-responses` = `@ai-sdk/openai` (the **Responses** wire) on the
 same base, carrying every GPT id — they are Responses-only for agent loops
 (reasoning items must survive tool calls), so `-m iu-responses/<gpt id>` (ids: `agw routes`), not
 `iu/…`; and `iu-anthropic` = the Anthropic route for Claude ids (`claude-haiku-5-5`, its only model). Names and the
 wire split follow agent-workflows' route table (`wire` per route). **This file's rows are
 hand-written and can drift from it** — `agw routes` owns ids, limits and rates; re-check there
-before editing a row. `iu` declares the rest of the
-roster: the default model is the `model` key in `config/opencode/opencode.json`
+before editing a row. The file declares only the rows the config uses: the `model` key, `agents.title.model`, and the rows `config/opencode/lead-tiers.json` and `scripts/opencode-agents.py` (`OPEN_SEAT`) name. `agw routes` lists the rest; an ad-hoc `oc -m <provider/id>` for another id needs its row added first. The default model is the `model` key in `config/opencode/opencode.json`
 (GPT-6.2 Sol on `iu-responses` at low since 2026-12-02, Argo's combined-index pick: above Terra medium at a leaner index;
-DeepSeek flash spent several times the tokens for less intelligence), with the DeepSeek, GLM, Gemini, Kimi and MiniMax ids still declared on `iu`;
-`iu-responses` holds the GPT ids (`agw routes` lists them) — context windows, prices and `reasoningEffort` variants
+DeepSeek flash spent several times the tokens for less intelligence);
+`iu-responses` holds the GPT rows it declares (`agw routes` lists the ids) — context windows, prices and `reasoningEffort` variants
 come from **modelpick** (`GET /api/efficiency` on `:7727`, shown on Argo `/models`;
 `metric_snapshot` for the frontier ids), so re-check there before editing a row.
 `agents.title.model` (a cheap `iu-responses` id, set in `config/opencode/opencode.json`; v1's `small_model` still loads) is for title/summary generation. On `iu`,
@@ -148,7 +147,7 @@ symlink was gone, `opencode.jsonc` held only `$schema`, and opencode started
 happily with no model, no provider, no rules. `make status` lists all three
 opencode links for exactly this; run it when `oc` looks unconfigured.
 
-**v2 schema (2026-10-14).** `opencode.json` uses the v2 keys (`providers` with `package`/`settings`, model `cost.cache.read`, variants as an array, `agents.title`). The `providers` block is hand-maintained against `agw routes`. `iu-anthropic` (Haiku 5.5, native `/anthropic` leg) appends `/v1` to the `IU_ANTHROPIC_BASE` that `_oc_env` exports.
+**v2 schema (2026-10-14).** `opencode.json` uses the v2 keys (`providers` with `package`/`settings`, model `cost.cache.read`, variants as an array, `agents.title`). The `providers` block is hand-maintained against `agw routes` and holds only the rows the config uses. `iu-anthropic` (Haiku 5.5, native `/anthropic` leg) appends `/v1` to the `IU_ANTHROPIC_BASE` that `_oc_env` exports.
 
 ## Prompt cache (gpt-6.2-sol, 2026-12-03)
 
