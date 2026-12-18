@@ -66,8 +66,8 @@ services and a stopped dev server's door wakes it: `docs/mini-registry.md` §App
 
 ## OpenCode, tailnet
 
-- **OpenCode** (`oc`) reads `AGENTS.md`, `~/.claude/CLAUDE.md` and every skill
-  natively; always-on global rules come from `instructions` in
+- **OpenCode** (`oc`) reads `AGENTS.md`, `~/.claude/CLAUDE.md` (natively on build 2.6.3, measured
+  once on 2026-12-18) and every skill natively; always-on global rules come from `instructions` in
   `config/opencode/opencode.json` (a new always-on rule must be added there too).
   Headless `run` ends on any `ask` permission; `theme` lives in `tui.json`; a
   missing `opencode.json` is a silent failure — `make status` lists the links.

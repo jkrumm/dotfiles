@@ -3,7 +3,7 @@
 `oc` = OpenCode (the local inference gateway on the mini, IU direct on the MacBook), re-added 2026-09-23 after
 the 2026-09-04 subtraction because AGENTS.md made it a zero-maintenance reader
 of the same instructions. It loads `<repo>/AGENTS.md` (nested lazily),
-`~/.claude/CLAUDE.md` and every skill natively; the always-on rules come from
+`~/.claude/CLAUDE.md` (natively on build 2.6.3: measured once in the first request on 2026-12-18) and every skill natively; the always-on rules come from
 `instructions` in `config/opencode/opencode.json` — list only global rules
 without `paths:`; the per-repo `.claude/rules/*.md` glob is a known tradeoff
 (OpenCode ignores `paths:`, so a repo's lazy rules load on every turn there).

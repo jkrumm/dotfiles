@@ -24,7 +24,7 @@ gitignored for that reason).
 What belongs in the root file, what goes to a nested one, and the byte budgets: `rules/writing-for-agents.md`; the
 measurements behind them: `docs/writing-for-agents.md`.
 
-Global: `~/.claude/CLAUDE.md` stays as is — Claude and OpenCode both load it.
+Global: `~/.claude/CLAUDE.md` stays as is — Claude and OpenCode both load it (OpenCode natively on build 2.6.3, measured once on 2026-12-18).
 OpenCode gets the rules through `instructions` globs in its global config.
 
 ## History — why the shim existed, why it is gone
@@ -77,7 +77,7 @@ personal prompts belong in the untracked `settings.local.json`. Swept
 | nested `sub/AGENTS.md` | yes (2.1.296, no CLAUDE.md anywhere) | yes, lazily |
 | `.claude/rules/*.md` | yes (`paths:` honoured) | only via `instructions` glob — loaded always, `paths:` ignored |
 | `.claude/skills/` + `~/.claude/skills/` | yes | yes, natively (symlinks fine) |
-| global | `~/.claude/CLAUDE.md` | `~/.claude/CLAUDE.md` (fallback when no `~/.config/opencode/AGENTS.md`) |
+| global | `~/.claude/CLAUDE.md` | `~/.claude/CLAUDE.md` (natively on build 2.6.3: measured once on 2026-12-18) |
 | subagents | `general-purpose`/`implementer` see it; `Explore` skips project instructions (as with CLAUDE.md today) | — |
 
 ## OpenCode global config (the rules half)
