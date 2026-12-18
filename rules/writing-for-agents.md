@@ -31,7 +31,8 @@ Bytes from `wc -c`; four bytes are about one token.
 
 | Text | Budget | Loaded |
 |-|-|-|
-| Root `AGENTS.md`, global `CLAUDE.md` | 12,000 each | every turn, every subagent |
+| Root `AGENTS.md` | 12,000 | every turn, every subagent |
+| Global `CLAUDE.md` | 5,000 | every turn, every subagent |
 | Always-on rule | 2,000 | every turn |
 | Skill description | 600 characters, the main use first | every turn |
 | Nested `AGENTS.md`, rule with `paths:`, skill body | 8,000, then split by branch | on reach |

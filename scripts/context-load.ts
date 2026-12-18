@@ -16,7 +16,7 @@ import { join, relative } from "node:path"
 export const BUDGET = {
   agentsMdRoot: 12_000,
   agentsMdNested: 8_000,
-  globalClaudeMd: 12_000,
+  globalClaudeMd: 5_000,
   alwaysRule: 2_000,
   skillDescription: 600,
   pathsRule: 8_000,

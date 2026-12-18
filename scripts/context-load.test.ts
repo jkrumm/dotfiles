@@ -38,6 +38,14 @@ describe("--check", () => {
     expect(over.err).toContain("rules/big.md: 2001 bytes over 2000")
   })
 
+  test("a global CLAUDE.md of 5,001 bytes fails, 5,000 passes", () => {
+    const at = run(["--check", "--root", fixture({ ...BASE, "config/global.CLAUDE.md": "x".repeat(BUDGET.globalClaudeMd) })])
+    expect(at.code).toBe(0)
+    const over = run(["--check", "--root", fixture({ ...BASE, "config/global.CLAUDE.md": "x".repeat(BUDGET.globalClaudeMd + 1) })])
+    expect(over.code).toBe(1)
+    expect(over.err).toContain("config/global.CLAUDE.md: 5001 bytes over 5000")
+  })
+
   test("a skill description of 601 characters fails, 600 passes", () => {
     const at = run(["--check", "--root", fixture({ ...BASE, "skills/s/SKILL.md": skill("d".repeat(BUDGET.skillDescription)) })])
     expect(at.code).toBe(0)

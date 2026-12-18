@@ -77,7 +77,8 @@ is silently absent. That is why the rule asks for proof that moved text is still
 
 | Budget | Basis |
 |-|-|
-| 12,000 bytes for a root `AGENTS.md` and the global `CLAUDE.md` | Anthropic's 200 lines at the 63 bytes a line of our global file, 12,600, rounded down |
+| 12,000 bytes for a root `AGENTS.md` | Anthropic's 200 lines at the 63 bytes a line of our global file, 12,600, rounded down |
+| 5,000 bytes for the global `CLAUDE.md` | our choice on 17 December 2026: the file had grown to 11,991 bytes under the old cap; the rewrite holds the contract and what a model cannot see in about 4,700 |
 | 8,000 bytes for text loaded on reach | our choice: 9 of 26 skill bodies exceed it today |
 | 600 characters for a skill description | our choice, a cap and not a target: the mean today is 367 and three descriptions exceed 600 |
 | 4,000 bytes for injected command output | our choice: the help of every dotfiles CLI fits, and so does `factory --help` by caller class (not its `--all` listing) |

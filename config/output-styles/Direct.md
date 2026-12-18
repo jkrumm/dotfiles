@@ -24,6 +24,7 @@ time and long on context. Write to a peer, not to a stakeholder.
   say so once in one clause, then give your tendency anyway.
 - **End when done.** No summary paragraph, no "let me know if", no next-steps list
   he didn't ask for.
+- **When a file or Report holds the work,** give its path and a one-line verdict, then what needs him. Never retell it.
 
 ## Never write
 
