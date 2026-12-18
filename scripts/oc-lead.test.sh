@@ -42,6 +42,7 @@ for a in "$@"; do printf '%s\n' "$a" >>"$STUB_OUT.argv"; done
   echo "OPENCODE_DB=${OPENCODE_DB-}"
   echo "FACTORY_SESSION=${FACTORY_SESSION-}"
   echo "PWD=$PWD"
+  echo "OPENCODE_DISABLE_PROJECT_CONFIG=${OPENCODE_DISABLE_PROJECT_CONFIG-}"
 } >"$STUB_OUT.env"
 printf '%s' "${OPENCODE_CONFIG_CONTENT-}" >"$STUB_OUT.config"
 EOF
@@ -86,6 +87,7 @@ assert_contains "telemetry attributes name the host" "host.name=mini" "$env_dump
 assert_contains "database is per session, named by its id" "OPENCODE_DB=$TMP/data/opencode/lead/ses_probe1.db" "$env_dump"
 assert_contains "session environment is kept" "FACTORY_SESSION=probe" "$env_dump"
 assert_not_contains "token not in the config" "$TOKEN" "$(cat "$TMP/out.config")"
+assert_contains "project discovery is off" "OPENCODE_DISABLE_PROJECT_CONFIG=1" "$env_dump"
 assert_eq "the data directory is private" 700 "$(stat -f %Lp "$TMP/data/opencode/lead" 2>/dev/null || stat -c %a "$TMP/data/opencode/lead")"
 
 echo "config content"
@@ -97,6 +99,10 @@ assert_eq "the opencode provider is disabled" '["opencode"]' "$(cfgc .disabled_p
 assert_eq "session header" probe "$(cfg '.providers.iu.headers["x-agw-session"]')"
 assert_eq "project header is the directory without a repo" work "$(cfg '.providers.iu.headers["x-agw-project"]')"
 assert_eq "the other iu providers carry the headers" probe "$(cfg '.providers["iu-responses"].headers["x-agw-session"]')"
+REAL_WT="$(cd "$TMP/work" && pwd -P)"
+assert_eq "instructions name the worktree's AGENTS.md" "$REAL_WT/AGENTS.md" "$(cfg '.instructions[0]')"
+assert_eq "instructions name the worktree's rules" "$REAL_WT/.claude/rules/*.md" "$(cfg '.instructions[1]')"
+assert_eq "skills are the worktree's .claude/skills" "$REAL_WT/.claude/skills" "$(cfg '.skills.paths[0]')"
 assert_eq "no plugins by default" '[]' "$(cfgc .plugins)"
 run env FACTORY_SESSION=probe "$LEAD" --tier open --effort high --session ses_probe2 p
 assert_eq "effort word high" "$(jq -r .open.efforts.high "$TIERS")" "$(eff)"
@@ -109,6 +115,13 @@ git init -q "$TMP/some-repo" && git -C "$TMP/some-repo" -c user.email=t@t -c use
 git -C "$TMP/some-repo" worktree add -q "$TMP/some-repo-wt" -b wt >/dev/null 2>&1
 out=$(cd "$TMP/some-repo-wt" && env -i PATH="$TMP/bin:/usr/bin:/bin:/opt/homebrew/bin" HOME="$TMP/home" STUB_OUT="$TMP/out" STUB_TOKEN="$TOKEN" "$LEAD" --tier open --effort high --session ses_wt p 2>&1)
 assert_eq "worktree names its repo" some-repo "$(cfg '.providers.iu.headers["x-agw-project"]')"
+
+echo "root from a subdirectory"
+git init -q "$TMP/deep-repo" && git -C "$TMP/deep-repo" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
+mkdir -p "$TMP/deep-repo/scripts"
+(cd "$TMP/deep-repo/scripts" && env -i PATH="$TMP/bin:/usr/bin:/bin:/opt/homebrew/bin" HOME="$TMP/home" STUB_OUT="$TMP/out" STUB_TOKEN="$TOKEN" "$LEAD" --tier open --effort high --session ses_deep p >/dev/null 2>&1)
+assert_eq "instructions name the repo root, not the directory" "$(cd "$TMP/deep-repo" && pwd -P)/AGENTS.md" "$(cfg '.instructions[0]')"
+assert_eq "skills name the repo root too" "$(cd "$TMP/deep-repo" && pwd -P)/.claude/skills" "$(cfg '.skills.paths[0]')"
 
 echo "plugins"
 run env OC_LEAD_PLUGINS="$TMP/plug1:$TMP/plug2" "$LEAD" --tier open --effort high --session ses_pl p

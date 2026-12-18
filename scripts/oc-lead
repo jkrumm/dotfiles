@@ -14,6 +14,9 @@
 #   - x-agw-session (FACTORY_SESSION) and x-agw-project (the repo) on every request of the three iu providers
 #   - disabled_providers: opencode, so an id the config lacks fails instead of reaching OpenCode's free route
 #   - plugins: each directory of OC_LEAD_PLUGINS (colon-separated)
+#   - instructions and skills: the worktree's AGENTS.md, .claude/rules/*.md and .claude/skills, by absolute path. The
+#     export below turns OpenCode's project discovery off, so the parent checkout's AGENTS.md (a factory worktree sits
+#     under it) is not loaded beside the worktree's own
 # Its own database file per session, named by the id: no "database is locked" between concurrent leads, and a
 # resume finds its history by the same id.
 #
@@ -87,6 +90,9 @@ if common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null); 
 fi
 [[ -n "$repo" ]] || repo=$(basename "$PWD")
 
+# The worktree's root, so a launch from a subdirectory names the same files as one from the root.
+root=$(git rev-parse --show-toplevel 2>/dev/null) || root="$PWD"
+
 # The gateway's header filter: printable ASCII, 1 to 200 characters, no space at either end.
 headers='{}'
 for pair in "x-agw-session=${FACTORY_SESSION:-}" "x-agw-project=$repo"; do
@@ -95,9 +101,11 @@ for pair in "x-agw-session=${FACTORY_SESSION:-}" "x-agw-project=$repo"; do
   headers=$(jq -c --arg k "${pair%%=*}" --arg v "$value" '. + {($k): $v}' <<<"$headers")
 done
 
-config=$(jq -cn --arg model "$model" --arg reasoning "$reasoning" --argjson headers "$headers" --argjson plugins "$plugins" '
+config=$(jq -cn --arg model "$model" --arg reasoning "$reasoning" --arg root "$root" --argjson headers "$headers" --argjson plugins "$plugins" '
   ($model | split("/")) as $m
   | { model: $model, disabled_providers: ["opencode"], plugins: $plugins,
+      instructions: [($root + "/AGENTS.md"), ($root + "/.claude/rules/*.md")],
+      skills: {paths: [($root + "/.claude/skills")]},
       providers: (
         {iu: {}, "iu-responses": {}, "iu-anthropic": {}}
         | map_values({headers: $headers})
@@ -111,5 +119,7 @@ chmod 700 "$dbdir"
 export IU_KEY="$key" IU_ANTHROPIC_BASE="$base" IU_OPENAI_BASE="${base%/anthropic}/openai/v1"
 export OTEL_RESOURCE_ATTRIBUTES="service.namespace=opencode,deployment.environment.name=prod${host:+,host.name=$host}"
 export OPENCODE_DB="$dbdir/$session.db" OPENCODE_CONFIG_CONTENT="$config"
+# Project discovery off: the worktree's files are named in the config above, so each is read once.
+export OPENCODE_DISABLE_PROJECT_CONFIG=1
 
 exec opencode --standalone --auto --session "$session" --prompt "$prompt"

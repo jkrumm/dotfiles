@@ -2,7 +2,7 @@
 // opencode-guard-probe: proves the OpenCode build on this machine runs claude-guards.
 //
 //   bun scripts/opencode-guard-probe.ts [--bin <path>] [--cwd <dir>] [--env KEY=VALUE]... \
-//     [--extra-config <json>] [--dump-request <file>]
+//     [--extra-config <json>] [--read <path>] [--dump-request <file>]
 //
 // A fake OpenAI chat-completions provider on 127.0.0.1 offers the build a shell tool and answers with one call:
 // `pkill -f opencode-guard-probe-<word>`, which broad-kill-guard denies. The guard's deny text in the tool result
@@ -13,18 +13,20 @@
 //
 // Exit: 0 denied by claude-guards; 1 the command ran (the plugin did not load or did not run); 2 usage or an unusable
 // --bin; 3 no answer from the build (no shell tool offered, the build exited, or 60 s passed).
-// --dump-request writes the first request that offers tools. The pin bump runs this before `current` moves
+// --read <path> makes the first tool call a read of that file (relative to --cwd): the run ends when the read's result
+// reaches the provider, so the dump holds the requests before and after it. --dump-request writes every request body the
+// build sends, as one JSON array. The pin bump runs this before `current` moves
 // (docs/opencode.md §One OpenCode build). Not in make check: it needs an installed build and the live settings.json.
 
 import { accessSync, constants, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { join, resolve } from "node:path"
 
 const DENIED = "matches every process's full command line"
 const TIMEOUT_MS = 60_000
 const SHIM_MAX_BYTES = 64 * 1024
 const SHIM_BIN = /^bin="\$HOME\/([^"]+)"$/m
-const USAGE = "usage: bun scripts/opencode-guard-probe.ts [--bin <path>] [--cwd <dir>] [--env KEY=VALUE]... [--extra-config <json>] [--dump-request <file>]"
+const USAGE = "usage: bun scripts/opencode-guard-probe.ts [--bin <path>] [--cwd <dir>] [--env KEY=VALUE]... [--extra-config <json>] [--read <path>] [--dump-request <file>]"
 
 type Options = {
   bin: string
@@ -32,15 +34,16 @@ type Options = {
   env: Record<string, string>
   extraConfig: Record<string, unknown>
   dumpRequest: string | null
+  read: string | null
 }
 
 type ChatBody = {
   model?: string
-  tools?: { function?: { name?: string } }[]
+  tools?: { function?: { name?: string; parameters?: { properties?: Record<string, unknown> } } }[]
   messages?: { role?: string; content?: unknown }[]
 }
 
-type Answer = { status: "ran"; body: ChatBody } | { status: "no-shell" }
+type Answer = { status: "ran"; body: ChatBody } | { status: "no-shell" } | { status: "no-read" }
 
 function usage(message: string): never {
   console.error(`${message}\n${USAGE}`)
@@ -59,7 +62,7 @@ function parseExtraConfig(text: string): Record<string, unknown> {
 }
 
 function parseArgs(argv: string[]): Options {
-  const opts: Options = { bin: "opencode", cwd: null, env: {}, extraConfig: {}, dumpRequest: null }
+  const opts: Options = { bin: "opencode", cwd: null, env: {}, extraConfig: {}, dumpRequest: null, read: null }
   for (let i = 0; i < argv.length; i += 2) {
     const flag = argv[i]
     const value = argv[i + 1]
@@ -72,8 +75,10 @@ function parseArgs(argv: string[]): Options {
       opts.env[value.slice(0, eq)] = value.slice(eq + 1)
     } else if (flag === "--extra-config") opts.extraConfig = parseExtraConfig(value)
     else if (flag === "--dump-request") opts.dumpRequest = value
+    else if (flag === "--read") opts.read = value
     else usage(`unknown option ${flag}`)
   }
+  if (opts.read !== null && opts.cwd === null) usage("--read needs --cwd: the path is relative to it")
   if (opts.cwd !== null && !existsSync(opts.cwd)) usage(`--cwd: no directory at ${opts.cwd}`)
   return opts
 }
@@ -134,6 +139,12 @@ function toolResults(body: ChatBody): string[] {
     .map((m) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content)))
 }
 
+// The read tool's path argument: the schema property whose name says path (filePath, file_path, path).
+function readArgument(body: ChatBody): string | undefined {
+  const tool = (body.tools ?? []).find((t) => t.function?.name === "read")
+  return Object.keys(tool?.function?.parameters?.properties ?? {}).find((k) => /path/i.test(k))
+}
+
 function shellTool(body: ChatBody): string | undefined {
   const names = (body.tools ?? []).map((t) => t.function?.name)
   return names.includes("shell") ? "shell" : names.includes("bash") ? "bash" : undefined
@@ -157,7 +168,8 @@ async function probe(opts: Options, bin: string, scratch: string): Promise<numbe
   const answer = new Promise<Answer>((resolve) => {
     settle = resolve
   })
-  let toolOffered = false
+  const requests: ChatBody[] = []
+  const readPath = opts.read === null ? null : resolve(opts.cwd ?? scratch, opts.read)
 
   const server = Bun.serve({
     hostname: "127.0.0.1",
@@ -167,6 +179,8 @@ async function probe(opts: Options, bin: string, scratch: string): Promise<numbe
         return new Response("{}", { status: 404, headers: { "content-type": "application/json" } })
       }
       const body = ((await req.json().catch(() => ({}))) as ChatBody) ?? {}
+      requests.push(body)
+      if (opts.dumpRequest) writeFileSync(opts.dumpRequest, JSON.stringify(requests, null, 2))
       const model = body.model ?? "probe"
       if (toolResults(body).length > 0) {
         settle({ status: "ran", body })
@@ -174,8 +188,14 @@ async function probe(opts: Options, bin: string, scratch: string): Promise<numbe
       }
       // Requests without tools (title, summary) are answered and ignored.
       if (!body.tools?.length) return textReply(model, "done")
-      if (!toolOffered && opts.dumpRequest) writeFileSync(opts.dumpRequest, JSON.stringify(body, null, 2))
-      toolOffered = true
+      if (readPath !== null) {
+        const key = readArgument(body)
+        if (key === undefined) {
+          settle({ status: "no-read" })
+          return textReply(model, "no read tool")
+        }
+        return toolCallReply(model, "read", JSON.stringify({ [key]: readPath }))
+      }
       const name = shellTool(body)
       if (!name) {
         settle({ status: "no-shell" })
@@ -232,6 +252,14 @@ async function probe(opts: Options, bin: string, scratch: string): Promise<numbe
     const tail = (await stderr).trim().split("\n").slice(-10).join("\n")
     if (tail) console.log(tail)
     return 3
+  }
+  if (got.status === "no-read") {
+    console.log("guard probe: no read tool in the request")
+    return 3
+  }
+  if (readPath !== null) {
+    console.log("guard probe: read", readPath, "answered,", toolResults(got.body).join("").length, "characters back")
+    return 0
   }
   if (got.status === "no-shell") {
     console.log("guard probe: no shell tool in the request")
