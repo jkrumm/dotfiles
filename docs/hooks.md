@@ -22,7 +22,7 @@ persistent change.
 
 The hook receives a JSON payload on stdin describing the event and its context.
 
-The seven Bash guards (protect-branches, docker-makefile, broad-kill-guard, review-bypass-guard, herdr-core-guard, launchd-env-guard, test-slot) carry `"onFailure": "block"`: a crash or timeout in any of them stops every shell of every session, the REPL tool's included, until it is fixed with the Edit tool. The Write|Edit|MultiEdit guard stays fail open on purpose, so the Edit and Write tools still work when a guard is broken and remain the repair path. Revert: delete the seven keys with the Edit tool.
+The seven Bash guards (protect-branches, docker-makefile, broad-kill-guard, review-bypass-guard, herdr-core-guard, launchd-env-guard, test-slot) carry `"onFailure": "block"`: a crash or timeout that escapes a guard stops every shell of every session, the REPL tool's included, until it is fixed with the Edit tool. `test-slot.ts` catches its own errors and exits 0, so it still fails open by design. The Write|Edit|MultiEdit guard stays fail open on purpose, so the Edit and Write tools still work when a guard is broken and remain the repair path. Revert: delete the seven keys with the Edit tool.
 
 The template registers eleven more of this repo's hooks alongside it — symlinked
 live from `dotfiles/hooks/`, so an edit takes effect on the next tool call (a *new* hook needs one `make setup` to link it and merge its template entry into `settings.json`):
