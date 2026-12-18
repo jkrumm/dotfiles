@@ -31,6 +31,16 @@ zed() {
   /opt/homebrew/bin/zed "ssh://$host$dir"
 }
 
+# y: yazi, and the shell follows the directory it quits in (q; Q quits without moving)
+y() {
+  local tmp cwd
+  tmp="$(mktemp -t yazi-cwd.XXXXXX)"
+  command yazi "$@" --cwd-file="$tmp"
+  IFS= read -r -d '' cwd < "$tmp"
+  [[ "$cwd" != "$PWD" && -d "$cwd" ]] && builtin cd -- "$cwd"
+  command rm -f -- "$tmp"
+}
+
 # 1Password backup
 alias opbackup="~/SourceRoot/dotfiles/scripts/backup-1password.py"
 
