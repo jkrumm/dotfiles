@@ -1,6 +1,6 @@
 ---
 description: Agent workers get no turn limit or wall-clock ceiling — only an idle watchdog
-paths: ["**/*.ts", "**/*.py", "**/*.sh", "**/Makefile"]
+paths: ["**/packages/runtime/**", "**/packages/opencode-host/**", "**/packages/limits/**", "**/packages/host/src/workflows/**", "**/packages/accounts/src/spawn.ts", "**/apps/server/src/adapters/agw/**", "**/apps/server/src/domains/leads/**", "**/scripts/remote-dev*.sh"]
 ---
 
 # Agent Limits: None

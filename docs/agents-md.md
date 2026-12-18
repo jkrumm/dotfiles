@@ -91,11 +91,8 @@ every turn.
   "$schema": "https://opencode.ai/config.json",
   "instructions": [
     ".claude/rules/*.md",
-    "~/.claude/rules/agent-limits.md", "~/.claude/rules/attribution.md",
-    "~/.claude/rules/code-style.md", "~/.claude/rules/commit-conventions.md",
-    "~/.claude/rules/dependency-hygiene.md",
-    "~/.claude/rules/formatting.md", "~/.claude/rules/research-first.md",
-    "~/.claude/rules/security.md", "~/.claude/rules/typescript.md"
+    "~/.claude/rules/attribution.md", "~/.claude/rules/clis.md",
+    "~/.claude/rules/research-first.md", "~/.claude/rules/security.md"
   ]
 }
 ```

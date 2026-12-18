@@ -1,5 +1,6 @@
 ---
 description: Code quality principles — readability, simplicity, KISS
+paths: ["**/*.ts", "**/*.tsx", "**/*.js", "**/*.jsx", "**/*.mjs", "**/*.py", "**/*.rs", "**/*.sh", "**/*.swift"]
 ---
 
 # Code Style
