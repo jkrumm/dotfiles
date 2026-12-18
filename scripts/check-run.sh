@@ -1,7 +1,9 @@
 #!/bin/bash
-# The two lanes of `make check`: the serial suites one at a time with their output live, the slow suites all at once
-# in the background, replayed whole at the end. The first red suite ends the run and stops what is still running
-# (measured 2026-11-30: a slow suite went red early and the run went on for minutes before it said so).
+# The two lanes of `make check`: the serial suites CHECK_JOBS (default 4) at a time, each one's output printed whole
+# when it finishes, the slow suites all at once in the background, replayed whole at the end. The first red suite ends
+# the run and stops what is still running (measured 2026-11-30: a slow suite went red early and the run went on for
+# minutes before it said so). The alone suites, if any, run one at a time after the serial pool has drained: they fail
+# beside another suite.
 # CHECK_KEEP_GOING (set by `make -k`) runs every suite and lists every failure.
 #
 # Order only, never the set: the serial suites that were red on the last run here go first (a lead re-runs check after a
@@ -12,13 +14,21 @@
 # on its last green finish in the repo's common git dir, shared by every worktree (CHECK_RED_FILE, CHECK_TIMES_FILE
 # and CHECK_CHANGED_FILES, a newline list, override them for the suite).
 #
-# usage: check-run.sh <make> "<serial targets>" "<slow targets>"
+# usage: check-run.sh <make> "<serial targets>" "<slow targets>" ["<alone targets>"]
 set -u
 
 MAKE_BIN="$1"
 read -r -a serial <<<"$2"
 read -r -a slow <<<"$3"
+read -r -a alone <<<"${4:-}"
 keep="${CHECK_KEEP_GOING:-}"
+jobs="${CHECK_JOBS:-4}"
+case "$jobs" in
+  '' | *[!0-9]* | 0)
+    echo "check-run: CHECK_JOBS must be an integer of 1 or more, got '$jobs'" >&2
+    exit 2
+    ;;
+esac
 # Not for the suites: a nested `make check` (the suite of this script) decides its own.
 unset CHECK_KEEP_GOING
 
@@ -68,10 +78,15 @@ if [ "${#serial[@]}" -gt 0 ]; then
   [ -z "$r0$r1" ] || echo "  · first:$r0$r1 (red on the last run or named like a changed file)"
 fi
 
+# What is started, in order: the ranked serial suites, then the alone ones.
+all=(${serial[@]+"${serial[@]}"} ${alone[@]+"${alone[@]}"})
+nmain=${#serial[@]}
+total=${#all[@]}
+
 dir=$(mktemp -d "${TMPDIR:-/tmp}/check-run.XXXXXX") || exit 1
 slow_pids=()
-serial_pid=""
-serial_started=0
+run_names=()
+run_pids=()
 failed=""
 
 # A pid and everything below it, by parent pid: a suite's fake servers may sit in process groups of their own.
@@ -85,7 +100,7 @@ tree() {
 # is reparented.
 stop_running() {
   local pid pids="" alive
-  for pid in ${serial_pid:+"$serial_pid"} ${slow_pids[@]+"${slow_pids[@]}"}; do
+  for pid in ${run_pids[@]+"${run_pids[@]}"} ${slow_pids[@]+"${slow_pids[@]}"}; do
     kill -0 "$pid" 2>/dev/null && pids="$pids $(tree "$pid" | tr '\n' ' ')"
   done
   [ -n "$pids" ] || return 0
@@ -114,9 +129,23 @@ for t in ${slow[@]+"${slow[@]}"}; do
   slow_pids+=($!)
 done
 
+# A serial suite writes its output, its seconds and then its exit code (the file that says it is done) into $dir.
+start_suite() {
+  local t="$1"
+  (
+    began=$(date +%s)
+    "$MAKE_BIN" --no-print-directory "$t" >"$dir/s.$t.log" 2>&1
+    rc=$?
+    echo $(($(date +%s) - began)) >"$dir/s.$t.secs"
+    echo "$rc" >"$dir/s.$t.tmp"
+    mv "$dir/s.$t.tmp" "$dir/s.$t.rc"
+  ) &
+  run_names+=("$t")
+  run_pids+=($!)
+}
+
 seen=" "
 next=0
-serial_name=""
 while :; do
   open=0
   for t in ${slow[@]+"${slow[@]}"}; do
@@ -128,29 +157,44 @@ while :; do
       open=1
     fi
   done
-  if [ -n "$serial_pid" ] && ! kill -0 "$serial_pid" 2>/dev/null; then
-    if wait "$serial_pid"; then
-      printf '%s %s\n' "$serial_name" "$(($(date +%s) - serial_started))" >>"$dir/times"
-    else
-      failed="$failed $serial_name"
-    fi
-    serial_pid=""
+  # A finished serial suite prints whole, in the order it was noticed finishing, so two never interleave.
+  if [ "${#run_names[@]}" -gt 0 ]; then
+    left_names=()
+    left_pids=()
+    for i in "${!run_names[@]}"; do
+      t="${run_names[$i]}"
+      if [ ! -f "$dir/s.$t.rc" ]; then
+        left_names+=("$t")
+        left_pids+=("${run_pids[$i]}")
+        continue
+      fi
+      wait "${run_pids[$i]}" 2>/dev/null
+      echo "== $t"
+      cat "$dir/s.$t.log"
+      if [ "$(cat "$dir/s.$t.rc")" = 0 ]; then
+        printf '%s %s\n' "$t" "$(cat "$dir/s.$t.secs")" >>"$dir/times"
+      else
+        failed="$failed $t"
+      fi
+    done
+    run_names=(${left_names[@]+"${left_names[@]}"})
+    run_pids=(${left_pids[@]+"${left_pids[@]}"})
   fi
   [ -n "$failed" ] && [ -z "$keep" ] && break
-  if [ -z "$serial_pid" ] && [ "$next" -lt "${#serial[@]}" ]; then
-    serial_name="${serial[$next]}"
-    serial_started=$(date +%s)
+  while [ "${#run_names[@]}" -lt "$jobs" ] && [ "$next" -lt "$total" ]; do
+    # An alone suite starts only on an empty pool, and nothing starts beside it.
+    [ "$next" -lt "$nmain" ] || [ "${#run_names[@]}" -eq 0 ] || break
+    start_suite "${all[$next]}"
     next=$((next + 1))
-    "$MAKE_BIN" --no-print-directory "$serial_name" &
-    serial_pid=$!
-  fi
-  [ -z "$serial_pid" ] && [ "$open" = 0 ] && break
+    [ "$next" -le "$nmain" ] || break
+  done
+  [ "${#run_names[@]}" -eq 0 ] && [ "$open" = 0 ] && break
   sleep 0.2
 done
 
 stopped=""
 if [ -n "$failed" ] && [ -z "$keep" ]; then
-  [ -z "$serial_pid" ] || stopped=" $serial_name"
+  stopped="${run_names[*]:+ ${run_names[*]}}"
   for t in ${slow[@]+"${slow[@]}"}; do
     case "$seen" in *" $t "*) ;; *) stopped="$stopped $t" ;; esac
   done
@@ -181,7 +225,7 @@ if [ -n "$times_file" ] && [ -s "$dir/times" ]; then
 fi
 
 # Only a run of the serial lane speaks for it: make check-slow leaves the record alone.
-if [ -n "$red_file" ] && [ "${#serial[@]}" -gt 0 ]; then
+if [ -n "$red_file" ] && [ "$total" -gt 0 ]; then
   if [ -n "$failed" ]; then
     printf '%s\n' $failed >"$red_file" 2>/dev/null || true
   else
@@ -193,7 +237,7 @@ fi
 echo "  ✗ check failed:$failed"
 if [ -z "$keep" ]; then
   [ -z "$stopped" ] || echo "    stopped unfinished:$stopped"
-  [ "$next" -ge "${#serial[@]}" ] || echo "    not run: ${serial[*]:$next}"
+  [ "$next" -ge "$total" ] || echo "    not run: ${all[*]:$next}"
   echo "    every failure at once: make -k check"
 fi
 exit 1

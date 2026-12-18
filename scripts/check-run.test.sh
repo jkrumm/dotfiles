@@ -5,7 +5,7 @@ set -u
 RUNNER="$(cd "$(dirname "$0")" && pwd)/check-run.sh"
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/check-run-test.XXXXXX")
 trap 'rm -rf "$TMP"' EXIT
-unset MAKEFLAGS MFLAGS MAKELEVEL CHECK_KEEP_GOING
+unset MAKEFLAGS MFLAGS MAKELEVEL CHECK_KEEP_GOING CHECK_JOBS
 export CHECK_RED_FILE="$TMP/last-red" CHECK_TIMES_FILE="$TMP/suite-seconds" CHECK_CHANGED_FILES=""
 
 pass=0
@@ -24,12 +24,20 @@ red: ; @echo ran-red; exit 3
 late-red: ; @while [ ! -f hang.pid ]; do sleep 0.1; done; echo ran-late-red; exit 3
 hang: ; @sh -c 'sleep 60 & echo $$! >hang.tmp; mv hang.tmp hang.pid; wait'
 after-hang: ; @while [ ! -f hang.pid ]; do sleep 0.1; done; echo ran-after-hang
+# peer-N touches its marker, then finishes only once all four markers exist: it needs the others running with it.
+peer-1 peer-2 peer-3 peer-4: ; @touch $@.mark; n=0; while [ ! -f peer-1.mark ] || [ ! -f peer-2.mark ] || [ ! -f peer-3.mark ] || [ ! -f peer-4.mark ]; do n=$$((n+1)); [ $$n -lt 100 ] || exit 4; sleep 0.1; done; echo ran-$@
+chat-a: ; @for i in 1 2 3 4 5 6; do echo a-$$i; sleep 0.1; done
+chat-b: ; @for i in 1 2 3 4 5 6; do echo b-$$i; sleep 0.1; done
+# s1..s5 log their start and hold until four have started.
+s1 s2 s3 s4 s5: ; @echo $@ >>started.log; n=0; while [ $$(wc -l <started.log) -lt 4 ] && [ $$n -lt 50 ]; do n=$$((n+1)); sleep 0.1; done; sleep 0.3
+pool-a pool-b: ; @sleep 0.4; touch $@.done
+alone-x: ; @[ -f pool-a.done ] && [ -f pool-b.done ] && echo ran-alone-after-pool
 EOF
 
 run() {
-  rm -f "$TMP"/hang.pid "$TMP"/green-b.ran
+  rm -f "$TMP"/hang.pid "$TMP"/green-b.ran "$TMP"/peer-*.mark "$TMP"/started.log "$TMP"/pool-*.done
   [ -n "${KEEP_TIMES:-}" ] || rm -f "$TMP/suite-seconds"
-  OUT=$(cd "$TMP" && CHECK_KEEP_GOING="${KEEP:-}" /bin/bash "$RUNNER" make "$1" "$2" 2>&1)
+  OUT=$(cd "$TMP" && CHECK_KEEP_GOING="${KEEP:-}" CHECK_JOBS="${JOBS:-1}" /bin/bash "$RUNNER" make "$1" "$2" "${3:-}" 2>&1)
   RC=$?
 }
 gone() {
@@ -116,6 +124,37 @@ case "$OUT" in *ran-green-a*ran-green-b*) ok "a changed-file match still beats t
 printf 'green-a 90\ngreen-b 2\n' >"$TMP/suite-seconds"
 CHECK_TIMES_FILE="$TMP/no-such-dir/seconds" run "green-a" ""
 rc_is "an unwritable times file never fails the run" 0
+
+echo "serial suites run CHECK_JOBS at a time"
+JOBS=4 run "peer-1 peer-2 peer-3 peer-4" ""
+rc_is "four suites that wait for each other finish together" 0
+has "all four ran" "ran-peer-4"
+JOBS=4 run "chat-a chat-b" ""
+rc_is "exits 0" 0
+order=$(printf '%s\n' "$OUT" | sed -n -E 's/^([ab])-[0-9]$/\1/p' | uniq | tr -d '\n')
+case "$order" in ab | ba) ok "the output of two suites does not interleave" ;; *) bad "interleaved: $order" ;; esac
+has "each suite's log has a header" "== chat-a"
+printf 's1 50\ns2 60\ns3 70\ns4 80\ns5 1\n' >"$TMP/suite-seconds"
+KEEP_TIMES=1 JOBS=4 run "s1 s2 s3 s4 s5" ""
+rc_is "exits 0" 0
+[ "$(head -n 4 "$TMP/started.log" | sort | tr '\n' ' ')" = "s1 s2 s3 s5 " ] && ok "the first four started are the first four of the ranked order" || bad "started: $(tr '\n' ' ' <"$TMP/started.log")"
+[ "$(sed -n 5p "$TMP/started.log")" = "s4" ] && ok "the slowest starts when a place frees" || bad "fifth: $(sed -n 5p "$TMP/started.log")"
+JOBS=2 run "late-red hang green-a" ""
+rc_is "a red suite beside others exits 1" 1
+has "names the suite" "✗ check failed: late-red"
+has "names the running one it stopped" "stopped unfinished: hang"
+has "says what never started" "not run: green-a"
+lacks "the suite that never started did not run" "ran-green-a"
+gone "the running suite's grandchild is gone"
+JOBS=4 run "pool-a pool-b" "" "alone-x"
+rc_is "an alone suite beside a drained pool exits 0" 0
+has "it starts only after the pool drained" "ran-alone-after-pool"
+JOBS=0 run "green-a" ""
+rc_is "CHECK_JOBS=0 exits 2" 2
+has "says why" "CHECK_JOBS must be an integer"
+JOBS=two run "green-a" ""
+rc_is "a non-integer CHECK_JOBS exits 2" 2
+lacks "and nothing ran" "ran-green-a"
 
 echo "TERM stops the suites"
 rm -f "$TMP/hang.pid"
