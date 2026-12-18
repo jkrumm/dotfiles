@@ -28,8 +28,7 @@ about 9 million tokens in an hour of wall time and wrote about 115 rows; one ser
    the package itself, what the package makes servers emit against the snapshot, the collector and ClickStack, and the
    CLIs compared (lens 8). Write the matrix slice by lens down; a cell nobody examined is not a clean cell.
 4. **Discover.** One agent per slice with the brief in [reference/brief.md](reference/brief.md) and the lenses in
-   [reference/lenses.md](reference/lenses.md). An audit is judgment: raise the model above the worker default and put
-   the reason into the call's description, which the model hook requires (`[opus: <reason>]`). The agents run in the
+   [reference/lenses.md](reference/lenses.md). An audit is judgment: raise the model above the worker default. The agents run in the
    background and each writes one report; its reply is a summary, the report is the output.
 5. **Read every finding a second time.** The row drafter is the second reader: it gets the finding's key and source,
    opens each cited line at HEAD and tries to disprove it (an upstream guard, a fix already on master, an open row, a
