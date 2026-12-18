@@ -24,7 +24,7 @@ The full instruction hierarchy (AGENTS.md, rules) is loaded automatically. Follo
 | Does the UI render / behave? | `/browse` — navigate, interact, screenshot, read console + network. A page that needs a bearer or cookie: seed it as `agents/browser.md` § Seeding a secret says, never with `localstorage-set` or a literal in a command |
 | Did the request actually reach the service? What did it do? | `/otel` — traces, logs, spans, errors |
 | Does the endpoint answer correctly? | `curl` with explicit status and body assertions |
-| Do the tests pass? | `/check` — report failing output verbatim |
+| Do the tests pass? | `make check`, else `agw check --cwd <repo root> --format json` (exit 0 means the run finished: read `output.passed`); report failing output verbatim |
 
 Reach for the cheapest instrument that can answer the question. A `curl` that
 proves a 500 is worth more than a screenshot of a blank page.

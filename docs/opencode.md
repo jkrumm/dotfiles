@@ -105,8 +105,7 @@ The first start on a new version shows a one-time release-notes dialog that swal
 initial prompt — press Enter once, then `rd say` it again.
 
 **No MCP server is wired in** (the last, `chrome-devtools`, went with Issue 1615: the browser path is the `browser` agent and its CLI
-tools). OpenCode reaches everything like Claude Code does: the `agw` CLI. External skills load natively from `~/.claude/skills`, so `/check`,
-`/review` and friends resolve to real tools on the mini.
+tools). OpenCode reaches everything like Claude Code does: the `agw` CLI. External skills load natively from `~/.claude/skills`, so `/review` and friends resolve to real tools on the mini.
 
 **Yolo is the default here, deliberately** — `permission: "allow"` (normalized by v2 into an allow-all `permissions` rule), so `oc`
 never stops to ask. It is also what makes the lane usable headlessly: `run`

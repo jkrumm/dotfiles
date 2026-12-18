@@ -139,7 +139,7 @@ for repos that are public (`rules/security.md`).
 2. No `@path` imports (OpenCode ignores them). A design-system file gets a
    plain pointer in AGENTS.md ("read `DESIGN.md` before UI work").
 3. Wording: say "agents", not "Claude", where the fact is tool-neutral. Skill
-   names (`/check`, `/commit`) stay — OpenCode loads the same skills.
+   names (`/review`, `/commit`) stay — OpenCode loads the same skills.
 4. Exceptions: `modelpick/fixtures/bench/house-rules/CLAUDE.md` is a benchmark
    fixture — don't touch. `basalt-ui/packages/basalt-ui/AGENTS.md` ships in the
    NPM package; maintainer-only content must not land in it.

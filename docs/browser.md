@@ -225,6 +225,6 @@ launchd, older than 30 min) are ended by `com.jkrumm.browser-reap` every 30 min
 never the owner's Chrome or a persistent profile. Which browser a suite, a check or a page read gets (headless shell by
 default, installed Chrome only with `// chrome: <reason>`), every browser on the mini and its cost: `rules/browser.md`,
 `docs/browser.md`. Claude Code
-reaches the platform through `agw` (`/check`, `/review`, `/prose`,
-`/excalidraw-diagram`, `/brain` lookups, `/otel` — mini-only). HyperDX is deliberately *not* registered — `/otel`
+reaches the platform through `agw` (`/review`, `/prose`,
+`/brain` lookups, `/otel` — mini-only). HyperDX is deliberately *not* registered — `/otel`
 speaks its endpoint through `agw hdx`. Keep project MCPs minimal.

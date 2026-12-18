@@ -8,7 +8,7 @@ detail it points at. Repo descriptions live only in `docs/architecture.md`
 
 | Tier | Mechanism | Use when |
 |-|-|-|
-| 1 | Parallel `/check` calls (agw) in **one turn** | Independent verifiable *reads and checks* (`check`); `/review` runs in-session (host commands plus a foreground reviewer agent), not as a parallel call. Independent *changes* are factory Issues |
+| 1 | Parallel `agw check` calls in **one turn** | Independent verifiable *reads and checks*; `/review` runs in-session (host commands plus a foreground reviewer agent), not as a parallel call. Independent *changes* are factory Issues |
 | 2 | Background `Agent` (`run_in_background: true`) | Long work to detach from and resume (`SendMessage`); keep it thin |
 | 3–4 | Foreground `Agent` on a stronger model · agent teams | Novel hard logic only; rarely worth it |
 
@@ -17,7 +17,7 @@ detail it points at. Repo descriptions live only in `docs/architecture.md`
 
 ## Async-job contract
 
-- `/check`, `/research` and `/otel` are not jobs you poll (`/review` is host commands plus an in-session agent, no run to wait on): the agw verbs
+- `agw check`, `/research` and `/otel` are not jobs you poll (`/review` is host commands plus an in-session agent, no run to wait on): the agw verbs
   behind them block up to `AGW_WAIT_BUDGET_S` (default 110 s), then exit 10
   naming the run; resume with `agw run wait <runId>` until the exit is not 10.
 
@@ -37,12 +37,12 @@ Everything routed through agw exists only on the mini.
 
 | Mode | Skills |
 |-|-|
-| agw CLI (sync, exit-10 resume `agw run wait <runId>`; every command: `agw schema --index`) | `/research` · `/otel` · `/check` · `/review` (reviewer agent in-session) · `/prose` (rewrite in-session) · `/podcast` · `/img` · `/excalidraw-diagram` · `/brain` lookups |
+| agw CLI (sync, exit-10 resume `agw run wait <runId>`; every command: `agw schema --index`) | `/research` · `/otel` · `/review` (reviewer agent in-session) · `/prose` (rewrite in-session) · `/podcast` · `/img` · `/brain` lookups |
 | CLI + MCP · subagent | `/browse` (`browser` agent, haiku: playwright-cli on the shared Chrome, chrome-devtools CLI for traces, Lighthouse and CSS; see *Shared browser*) · `/analyze` (fallow in a native subagent) |
 | Codebase improvement cycle | `/maturation-cycle` (a whole codebase: baseline, audits by area, target, plan rows, review; only on an explicit ask; millions of tokens) |
 | Workflow fan-out | `/lenses` (expert lenses on one undertaking, only on an explicit ask. Seam form for a system that exists: 8 to 20 lenses, one session per lens in a Herdr tab, two challengers, one plan. Wide form for a new concept: 40 to 90 Workflow agents, source audit, gap rounds, synthesis handover; tens of millions of tokens) |
 | inline — git | `/commit` (`--split`/`--amend`) |
-| inline — build | `/upgrade-deps` · `/archify` · `/archify-pr` |
+| inline — build | `/upgrade-deps` · `/archify` |
 | inline — ops | `/secrets` · `/cloudflare` · `/remote-dev` · `/herdr` (hc + the Herdr app) · `/router` (`routerctl`) |
 | inline — writing | `/brain` · `/distill` |
 

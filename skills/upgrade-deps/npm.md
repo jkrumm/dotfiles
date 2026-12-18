@@ -4,7 +4,7 @@ Six phases, run from the project root. Never `cd` into a subfolder: the lockfile
 Supply-chain reasoning for every step: `rules/dependency-hygiene.md`.
 
 Keep git, `npm-check-updates` (ncu), the install and the talking to the owner in the main thread. Route the heavy work out:
-major-version research goes to `/research`, validation to `/check`, so only a structured result returns.
+major-version research goes to `/research`, validation to `agw check`, so only a structured result returns.
 
 ## Pre-flight
 
@@ -49,7 +49,7 @@ npx npm-check-updates -u <package> [--packageManager bun] && [npm|bun] install
 
 ## Phase 5: validate
 
-Run `/check` (format, lint, typecheck, build). Never run `dev`, `start`, `serve` or any command that starts a server: the owner
+Run `agw check --cwd <repo root> --format json` (format, lint, typecheck, build; exit 0 means the run finished, so read `output.passed`). Never run `dev`, `start`, `serve` or any command that starts a server: the owner
 validates running apps. On a failure, report which step failed with its error, suggest a fix and do not commit.
 
 ## Phase 6: commit

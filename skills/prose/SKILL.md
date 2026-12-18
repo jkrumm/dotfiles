@@ -9,7 +9,7 @@ Three steps: `agw prose` lints and reviews the draft and returns a **writer brie
 
 ## When
 
-**Mini-only** — `agw` is on the mini's PATH, not the MacBook's. Same as `/check`, `/review`.
+**Mini-only** — `agw` is on the mini's PATH, not the MacBook's. Same as `agw check` and `/review`.
 
 After drafting against `~/SourceRoot/brain/voice.md`: articles, vault pages, docs/README, landing and UI copy, briefings. Not chat replies, code comments, commit messages, or anything you have not drafted yet — it polishes, it does not write from facts.
 
