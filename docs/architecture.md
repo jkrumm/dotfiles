@@ -150,11 +150,11 @@ row and `scripts/lib/brew-service.sh` resolves whichever exists.
 | `com.jkrumm.hermes-liveness` | 300s | Kuma push monitor |
 
 **The launchd row above is not the whole of Hermes.** `ai.hermes.gateway` also
-runs an in-process cron layer — 4 live jobs (morning briefing, evening report,
-brain drift audit, project narratives; the agents-overview digest was paused
-2026-09-08) registered with `hermes cron`, invisible to launchd and to
-`architecture-check.sh` because they never leave the gateway process. Registry:
-`hermes-agent/docs/scheduled-jobs.md`; model: [[agent-platform]]
+runs an in-process cron layer — one live job (the usage weekly report; the
+agents-overview digest was paused 2026-09-08) registered with `hermes cron`,
+invisible to launchd and to `architecture-check.sh` because it never leaves the
+gateway process. Registry: `hermes-agent/docs/scheduled-jobs.md`; model:
+[[agent-platform]]
 (superseded on the dispatch mechanics — see its own banner).
 
 ### modelpick

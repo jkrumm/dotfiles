@@ -47,7 +47,7 @@ Before-the-rewrite design: [[agent-platform-history]].
  ntfy alerts → a human reads and acts     ▼
                                        factory Issue · @implementer
 
- AGENT-WORKFLOWS (`agw`): check · review · research · narrative · decide · prose
+ AGENT-WORKFLOWS (`agw`): check · review · research · decide · prose
                          diagram · brain · llm · web · shop · podcast
            model ids live ONLY in `agw routes`
 
@@ -59,7 +59,7 @@ Before-the-rewrite design: [[agent-platform-history]].
 
 | Component | Does | Never does |
 |-|-|-|
-| **agent-workflows (`agw`)** | `check`, `review`, `research`, `narrative`, `decide`, `prose`, `diagram`, `brain`, `llm read`, `web`, `shop` and `podcast`; `agw schema --index` lists its doors | choose work for itself, merge |
+| **agent-workflows (`agw`)** | `check`, `review`, `research`, `decide`, `prose`, `diagram`, `brain`, `llm read`, `web`, `shop` and `podcast`; `agw schema --index` lists its doors | choose work for itself, merge |
 | **Hermes** | answers, narrates, starts visible Claude Code sessions with `rd work` when asked | dispatch on its own, land PRs, author skills unattended |
 | **Herdr app + `rd`** | the owner's cockpit: his own `rd work` tabs and the factory's agents, side by side | run unattended work |
 | **Argo** | the status surface | hold state of its own |
