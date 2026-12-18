@@ -2,8 +2,8 @@
 # ForkLift as the MacBook's file viewer (docs/macbook.md §ForkLift).
 #   forklift-setup.sh        ForkLift answers "Reveal in Finder" and folder opens
 #   forklift-setup.sh --off  hand both back to Finder
-# It also installs the One Zinc themes (config/forklift/themes.json, ForkLift's own `themes`
-# preference, which holds every custom theme: make one in the repo file, not the app).
+# It also writes ForkLift's own settings from config/forklift/ (One Zinc themes, Zed, Ghostty);
+# `themes` holds every custom theme, so make one in the repo file, not the app.
 # Idempotent; a no-op on the mini and on a Mac without ForkLift. Apps read the
 # setting at launch, so a running app picks it up after a restart (or a re-login).
 set -euo pipefail
@@ -62,17 +62,47 @@ fi
 point_at "$FORKLIFT"
 echo "    ✓ ForkLift is the file viewer (Reveal in Finder, folder opens)"
 
-# A running ForkLift keeps its own copy of the preference, so write only while it is closed.
-themes=$(/usr/bin/python3 -I -c 'import json, sys
-sys.stdout.write(json.dumps(json.load(open(sys.argv[1])), separators=(",", ":")).encode().hex())' \
-  "$(cd "$(dirname "$0")/.." && pwd)/config/forklift/themes.json")
-current=$(defaults export "$FORKLIFT" - 2>/dev/null | /usr/bin/python3 -I -c 'import plistlib, sys
-sys.stdout.write(plistlib.loads(sys.stdin.buffer.read()).get("themes", b"").hex())' 2>/dev/null || true)
-if [ "$current" = "$themes" ]; then
-  echo "    ✓ ForkLift themes: One Zinc"
+# Preferences ForkLift keeps in its own domain; a running ForkLift keeps its own copy, so
+# they are written only while it is closed. Favorites and tools live in its database instead.
+#   themes, editors   JSON blobs from config/forklift/ (ForkLift stores them as data)
+#   theme             the One Zinc Dark id from themes.json (ForkLift has one theme, not a light/dark pair)
+#   TerminalApplication 5 = Ghostty in its Settings → General picker
+config="$(cd "$(dirname "$0")/.." && pwd)/config/forklift"
+plan=$(/usr/bin/python3 -I -c '
+import json, plistlib, subprocess, sys
+cfg = sys.argv[1]
+blob = lambda f: json.dumps(json.load(open(f"{cfg}/{f}")), separators=(",", ":")).encode()
+want = {
+    "themes": blob("themes.json"),
+    "editors": blob("editors.json"),
+    "theme": json.load(open(f"{cfg}/themes.json"))[0]["id"],
+    "TerminalApplication": 5,
+}
+out = subprocess.run(["defaults", "export", sys.argv[2], "-"], capture_output=True).stdout
+have = plistlib.loads(out) if out else {}
+for key, value in want.items():
+    current = have.get(key)
+    if isinstance(value, bytes) and isinstance(current, bytes):
+        try:
+            current = json.dumps(json.loads(current), separators=(",", ":")).encode()
+        except ValueError:
+            pass
+    if current == value:
+        continue
+    if isinstance(value, bytes):
+        print(key, "-data", value.hex())
+    elif isinstance(value, int):
+        print(key, "-int", value)
+    else:
+        print(key, "-string", value)
+' "$config" "$FORKLIFT")
+if [ -z "$plan" ]; then
+  echo "    ✓ ForkLift settings: One Zinc, Zed, Ghostty"
 elif pgrep -xq ForkLift; then
-  echo "    ↳ ForkLift themes: quit ForkLift and re-run make forklift-setup"
+  echo "    ↳ ForkLift settings: quit ForkLift and re-run make forklift-setup"
 else
-  defaults write "$FORKLIFT" themes -data "$themes"
-  echo "    ✓ ForkLift themes: One Zinc installed (pick them in Settings → Themes)"
+  while read -r key type value; do
+    defaults write "$FORKLIFT" "$key" "$type" "$value"
+  done <<<"$plan"
+  echo "    ✓ ForkLift settings written: One Zinc, Zed, Ghostty"
 fi

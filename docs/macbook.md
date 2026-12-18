@@ -229,23 +229,28 @@ makes ForkLift the file viewer (`NSFileViewer` plus the one `public.folder` hand
 and folder opens land there; apps read it at launch) and links `forklift-zed`. `make forklift-off` hands
 both back to Finder. The Desktop, the Dock's Finder and Trash icons, and Open/Save dialogs stay Finder.
 
-Favorites and settings live in ForkLift's database in its group container, with passwords in the
-Keychain; neither has a supported file format, so they are set in the UI once (Settings → General →
-Sync Favorites to iCloud carries them to another Mac):
+Favorites (and tools) live in ForkLift's database in its group container, Core Data mirrored to
+iCloud, with passwords in the Keychain; there is no supported file format, so they are made in the
+app once (Favoriten → Neuer Favorit… saves the connect form) and Sync Favorites to iCloud carries them:
 
 | Favorite | Kind | Values |
 |-|-|-|
-| mini | SFTP | host `mini`, user and key from the `Host mini` block of `~/.ssh/config` |
-| homelab-ssd, homelab-hdd | Amazon S3 | `op://homelab/s3-admin` (`ENDPOINT`, `REGION`, key pair); Advanced → path-style URLs on; bucket `ssd` / `hdd` |
-| SSD, HDD, EXT | local | the keepalive's mounts in `/Volumes` (§HomeLab Samba) |
+| mini | SFTP | server `mini`, user `jkrumm`, private key `~/.ssh/id_ed25519_mini`, path `/Users/jkrumm` |
+| HomeLab SSD, HomeLab HDD | Amazon S3 | `op://homelab/s3-admin`: `ENDPOINT` without `https://` as the server, the key pair as access and private key; path `/ssd` / `/hdd` |
+
+The SMB shares need no favorite: mounted ones are listed under Shares by themselves.
 
 Full Disk Access: the app is in `~/Applications`, which the System Settings picker does not
-start in: press ⇧⌘G in it and enter `~/Applications/ForkLift.app`. The theme is One Zinc
-(`config/forklift/themes.json`, the same palette as `docs/theme.md`; `make forklift-setup` writes it
-while ForkLift is closed), picked once in Settings → Themes for light and dark.
-Settings: General → Terminal Application Ghostty; the editor Zed. A tool (Settings → Tools, Show in
-Toolbar) runs `~/.local/bin/forklift-zed "$SOURCE_HOSTNAME" $SOURCE_SELECTION_PATHS`: a local
-selection opens in Zed, one on the mini's SFTP connection opens through Zed's SSH remoting.
+start in: press ⇧⌘G in it and enter `~/Applications/ForkLift.app`.
+
+What lives where: `make forklift-setup` writes ForkLift's preferences from `config/forklift/` while
+the app is closed: the One Zinc themes (`themes.json`, the palette of `docs/theme.md`; the `theme`
+key takes one id, so it stays One Zinc Dark), Zed as the default editor (`editors.json`) and Ghostty
+as the terminal (`TerminalApplication` 5). Favorites and tools are rows in the database, synced by
+iCloud (Settings → General → Sync Favorites), never written from here: the mini SFTP favorite
+(`publicKeyPath` set, no password) and the "Open in Zed" tool, which runs
+`~/.local/bin/forklift-zed "$SOURCE_HOSTNAME" $SOURCE_SELECTION_PATHS` for local and remote
+selections (a local one opens in Zed, one on the mini over Zed's SSH remoting).
 
 `hl` stays the agents' and scripts' path to the buckets. `hl mount` overlaps with the S3 favorites and
 stays for apps that need a filesystem path. ForkLift's Sync is not used for the brain vault: it syncs by
