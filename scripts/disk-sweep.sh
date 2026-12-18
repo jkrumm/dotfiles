@@ -312,7 +312,8 @@ step_node-cache() {
 
 # Claude Code spills a tool result over its size cap to <project>/<session>/tool-results/ (up to 64 MiB a file, kept for
 # cleanupPeriodDays = 7 days). One runaway command produced 6.9 GiB of them in a day (2026-12-17), 60 % of ~/.claude. The
-# transcript already holds the model's view of the result, so a spill over a day old is dead weight: removed here, the
+# spill is the only full copy of that output (the transcript keeps a preview), but nothing reads one after its session
+# moved on, so a deliberate trade: a session resumed after a day and re-reading the path gets ENOENT. Removed here, the
 # transcripts and everything else under projects/ stay for Claude Code's own 7-day sweep. DISK_SWEEP_CLAUDE_DIR overrides ~/.claude.
 step_claude-spills() {
   local root=${DISK_SWEEP_CLAUDE_DIR:-$HOME/.claude}/projects
