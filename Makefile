@@ -868,7 +868,7 @@ _setup-git-headless:
 # suite's output printed whole when it finishes, CHECK_SLOW all at once, replayed at the end, so wall time is the longer
 # lane, not their sum (measured 2026-11-30 on an idle host, one suite at a time: serial ~340 s, slow lane ~185 s).
 # CHECK_ALONE lists a suite that fails beside another and cannot be made hermetic: it runs one at a time once the
-# serial pool has drained. The first red suite ends the run and stops the rest; `make -k check`
+# serial pool has drained and CHECK_SLOW has finished. The first red suite ends the run and stops the rest; `make -k check`
 # runs every suite and lists all the failures. A suite joins CHECK_SLOW when it runs past ~30 s; every one is hermetic
 # (its own mktemp dir), which is what makes the parallel lane and the early stop safe. A later section adds its suite
 # with `CHECK_SERIAL += <target>`.

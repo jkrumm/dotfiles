@@ -32,6 +32,8 @@ chat-b: ; @for i in 1 2 3 4 5 6; do echo b-$$i; sleep 0.1; done
 s1 s2 s3 s4 s5: ; @echo $@ >>started.log; n=0; while [ $$(wc -l <started.log) -lt 4 ] && [ $$n -lt 50 ]; do n=$$((n+1)); sleep 0.1; done; sleep 0.3
 pool-a pool-b: ; @sleep 0.4; touch $@.done
 alone-x: ; @[ -f pool-a.done ] && [ -f pool-b.done ] && echo ran-alone-after-pool
+pool-slow: ; @sleep 1; touch pool-slow.done
+alone-y: ; @[ -f pool-slow.done ] && echo ran-alone-after-slow
 EOF
 
 run() {
@@ -149,6 +151,9 @@ gone "the running suite's grandchild is gone"
 JOBS=4 run "pool-a pool-b" "" "alone-x"
 rc_is "an alone suite beside a drained pool exits 0" 0
 has "it starts only after the pool drained" "ran-alone-after-pool"
+JOBS=4 run "green-a" "pool-slow" "alone-y"
+rc_is "an alone suite beside a running slow lane exits 0" 0
+has "it starts only after the slow lane finished" "ran-alone-after-slow"
 JOBS=0 run "green-a" ""
 rc_is "CHECK_JOBS=0 exits 2" 2
 has "says why" "CHECK_JOBS must be an integer"

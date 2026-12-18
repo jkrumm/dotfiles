@@ -2,8 +2,8 @@
 # The two lanes of `make check`: the serial suites CHECK_JOBS (default 4) at a time, each one's output printed whole
 # when it finishes, the slow suites all at once in the background, replayed whole at the end. The first red suite ends
 # the run and stops what is still running (measured 2026-11-30: a slow suite went red early and the run went on for
-# minutes before it said so). The alone suites, if any, run one at a time after the serial pool has drained: they fail
-# beside another suite.
+# minutes before it said so). The alone suites, if any, run one at a time after the serial pool has drained and the slow
+# lane has finished: they fail beside another suite.
 # CHECK_KEEP_GOING (set by `make -k`) runs every suite and lists every failure.
 #
 # Order only, never the set: the serial suites that were red on the last run here go first (a lead re-runs check after a
@@ -182,8 +182,8 @@ while :; do
   fi
   [ -n "$failed" ] && [ -z "$keep" ] && break
   while [ "${#run_names[@]}" -lt "$jobs" ] && [ "$next" -lt "$total" ]; do
-    # An alone suite starts only on an empty pool, and nothing starts beside it.
-    [ "$next" -lt "$nmain" ] || [ "${#run_names[@]}" -eq 0 ] || break
+    # An alone suite starts only on an empty pool and a finished slow lane, and nothing starts beside it.
+    [ "$next" -lt "$nmain" ] || { [ "${#run_names[@]}" -eq 0 ] && [ "$open" = 0 ]; } || break
     start_suite "${all[$next]}"
     next=$((next + 1))
     [ "$next" -le "$nmain" ] || break
