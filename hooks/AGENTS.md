@@ -1,6 +1,6 @@
 # hooks
 
-Hooks are symlinked live into `~/.claude/hooks/`, so a change applies on the next tool call with no install step. Run `make hooks-test` (`bun test hooks/`) after any edit. The map of every hook: `docs/hooks.md`.
+Hooks are symlinked live into `~/.claude/hooks/`, so a change applies on the next tool call with no install step. Run `make hooks-test` (`bun test hooks/`) after any edit, and pass it before you push: the seven Bash guards fail closed, so a broken one stops every shell until it is repaired with the Edit tool. The map of every hook: `docs/hooks.md`.
 
 The Bash and Write|Edit guards also run under OpenCode (`config/opencode/plugins/claude-guards.js`, `docs/opencode.md` §Parity): they must keep reading the Claude Code payload on stdin and answering with `hookSpecificOutput` (`permissionDecision: "deny"` or `updatedInput`), and a hook that crashes blocks the call there.
 
