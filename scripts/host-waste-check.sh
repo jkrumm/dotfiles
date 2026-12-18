@@ -9,10 +9,11 @@
 #   host-waste-check.sh fix-mediaanalysisd   disable the Photos analysis agents (no sudo; `make photos-analysis-off`)
 #   host-waste-check.sh stop-mediaanalysisd   SIGSTOP the running analysis daemons (the `com.jkrumm.photos-analysis-stop` job, every 5 minutes)
 #   host-waste-check.sh cpu [SECS]     the host-service daemons' CPU over SECS (default 300) as cores, the table `make host-cpu` prints
+#   host-waste-check.sh fsmonitor       git fsmonitor daemons older than 6 h, with each one's socket and parent chain (docs/host-waste.md §fsmonitor)
 #
 # Exit 0 = fine, 2 = WARN (the line says what and how to fix). Nothing here fails: `make doctor` shows a WARN and stays green.
 #
-# Overrides (tests): PS_BIN LAUNCHCTL_BIN TAILSCALE_BIN TOP_BIN KILL_BIN HOST_WASTE_SLEEP_BIN TAILSCALED_WINDOW ORPHAN_SLEEP_MAX TAILSCALED_CPU_MAX SSHD_SESSIONS_MAX.
+# Overrides (tests): PS_BIN LAUNCHCTL_BIN TAILSCALE_BIN TOP_BIN KILL_BIN LSOF_BIN HOST_WASTE_SLEEP_BIN TAILSCALED_WINDOW ORPHAN_SLEEP_MAX TAILSCALED_CPU_MAX SSHD_SESSIONS_MAX FSMONITOR_MAX_AGE.
 # bash 3.2 (macOS /bin/bash).
 set -uo pipefail
 
@@ -27,6 +28,8 @@ TAILSCALED_WINDOW="${TAILSCALED_WINDOW:-10}"
 SLEEP_BIN="${HOST_WASTE_SLEEP_BIN:-/bin/sleep}"
 SSHD_SESSIONS_MAX="${SSHD_SESSIONS_MAX:-20}"     # sshd-session processes (a login is two)
 AGENT=com.apple.mediaanalysisd
+FSMONITOR_MAX_AGE="${FSMONITOR_MAX_AGE:-21600}"   # seconds: 6 h
+LSOF_BIN="${LSOF_BIN:-/usr/sbin/lsof}"
 # Issue 4595: photoanalysisd (the coordinator) read 17 % of a core at load 41 and nothing on the host uses what it produces.
 # Disabled first, so the mediaanalysisd line stays the last word of the output.
 OTHER_AGENTS="com.apple.photoanalysisd"
@@ -174,6 +177,50 @@ check_bun_clone() {
   echo "bun cache, TMPDIR and SourceRoot share one volume and clone between them"
 }
 
+# A git fsmonitor daemon should end with the session that started it. One still up hours later is a leak: config/settings.template.json
+# pins core.fsmonitor off for Claude sessions, and this names what is left (docs/host-waste.md §fsmonitor).
+check_fsmonitor() {
+  local ps_out daemons pid hours sock chain report="" n=0
+  ps_out=$("$PS_BIN" -Ao pid=,ppid=,etime=,args=)
+  # etime reads [[dd-]hh:]mm:ss; the daemon is the git process, not the sh wrapper it runs under
+  daemons=$(printf '%s\n' "$ps_out" | awk -v max="$FSMONITOR_MAX_AGE" '
+    function secs(t,   d, a, n, i, s) {
+      d = 0
+      if (index(t, "-")) { split(t, a, "-"); d = a[1]; t = a[2] }
+      n = split(t, a, ":"); s = 0
+      for (i = 1; i <= n; i++) s = s * 60 + a[i]
+      return d * 86400 + s
+    }
+    {
+      args = $0; sub(/^[ \t]*[^ \t]+[ \t]+[^ \t]+[ \t]+[^ \t]+[ \t]+/, "", args)
+      split(args, w, " "); name = w[1]; sub(/.*\//, "", name)
+      if (name == "git" && args ~ /fsmonitor--daemon run( |$)/ && secs($3) > max) printf "%s %d\n", $1, secs($3) / 3600
+    }')
+  while read -r pid hours; do
+    [ -n "$pid" ] || continue
+    n=$((n + 1))
+    sock=$("$LSOF_BIN" -a -p "$pid" -U -Fn 2>/dev/null | awk '/fsmonitor--daemon\.ipc$/ { print substr($0, 2); exit }')
+    chain=$(printf '%s\n' "$ps_out" | awk -v start="$pid" '
+      {
+        a = $0; sub(/^[ \t]*[^ \t]+[ \t]+[^ \t]+[ \t]+[^ \t]+[ \t]+/, "", a)
+        up[$1] = $2; arg[$1] = substr(a, 1, 90)
+      }
+      END {
+        cur = up[start]; out = ""
+        for (depth = 0; depth < 20 && (cur in arg); depth++) {
+          out = out (out == "" ? "" : " <- ") cur " " arg[cur]
+          if (cur == 1) break
+          cur = up[cur]
+        }
+        print out
+      }')
+    report="$report${report:+; }pid $pid, up $hours h, socket ${sock:-none found}, parents: $chain"
+  done <<<"$daemons"
+  if [ "$n" -eq 0 ]; then echo "0 fsmonitor daemons older than $((FSMONITOR_MAX_AGE / 3600)) h"; return 0; fi
+  echo "$n fsmonitor daemons older than $((FSMONITOR_MAX_AGE / 3600)) h: $report (stop one: git -C <repo> fsmonitor--daemon stop; docs/host-waste.md §fsmonitor)"
+  return 2
+}
+
 case "${1:-}" in
   bun-clone) check_bun_clone ;;
   stop-mediaanalysisd) stop_mediaanalysisd ;;
@@ -183,5 +230,6 @@ case "${1:-}" in
   mediaanalysisd) check_mediaanalysisd ;;
   sshd-sessions) check_sshd_sessions ;;
   fix-mediaanalysisd) fix_mediaanalysisd ;;
-  *) echo "usage: host-waste-check.sh orphan-sleeps|tailscaled|mediaanalysisd|sshd-sessions|bun-clone|fix-mediaanalysisd|cpu [SECS]" >&2; exit 64 ;;
+  fsmonitor) check_fsmonitor ;;
+  *) echo "usage: host-waste-check.sh orphan-sleeps|tailscaled|mediaanalysisd|sshd-sessions|bun-clone|fsmonitor|fix-mediaanalysisd|cpu [SECS]" >&2; exit 64 ;;
 esac

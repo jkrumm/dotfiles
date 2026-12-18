@@ -8,6 +8,8 @@ plugins, env) and on `permissions.deny` + `permissions.defaultMode`
 in bypass, not manual); `permissions.allow` and
 `model`/`effortLevel`/`alwaysThinkingEnabled` are preserved from the live file.
 
+`env` also pins `GIT_CONFIG_COUNT`/`GIT_CONFIG_KEY_0`/`GIT_CONFIG_VALUE_0` to `core.fsmonitor=false`: environment config outranks every file, so a repo's or global `core.fsmonitor=true` cannot start a git fsmonitor daemon from a Claude session. A `-c` on a git command line still outranks the pin (`docs/host-waste.md` §fsmonitor).
+
 **Code Mode is on for every session** (`env.CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1`, an experimental Claude Code
 feature). Each tool call from a script still passes the PreToolUse hooks under its usual tool name; the script itself
 is the `REPL` tool.

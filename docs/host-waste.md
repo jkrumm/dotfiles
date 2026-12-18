@@ -2,7 +2,7 @@
 
 Issue 1376. A read-only audit on 2026-11-15 found about 2 cores of `system` CPU over 24 h (37 to 40 % kernel time) outside the factory's leads. Each
 consumer below was measured the same way (CPU seconds from `ps` over a window, process counts from `ps`), traced to a cause, and either fixed or
-left with a reason. `make host-waste-check` (also a section of `make doctor`) shows four of them as yellow WARN lines; none can fail the doctor.
+left with a reason. `make host-waste-check` (also a section of `make doctor`) runs six checks, each at most a yellow WARN line; none can fail the doctor.
 
 | Consumer | Before | After | Cause | Verdict |
 |-|-|-|-|-|
@@ -13,6 +13,7 @@ left with a reason. `make host-waste-check` (also a section of `make doctor`) sh
 | CoreSimulator services | 6 processes, 76 MB, 0 CPU | unchanged | launchd starts them on demand for an `xcodebuild`; no simulator is booted | stays |
 | `bun run start` in modelpick | 1 process, 0 CPU | unchanged | `com.jkrumm.modelpick-web`, a registered service | stays |
 | XprotectService, syspolicyd, kernel_task | 5 and 2 CPU-min/h for the first two | unchanged | exec churn, see below | stays |
+| git fsmonitor daemons | 11 `fsmonitor--daemon run` processes older than 6 h, 11 h to 38 h old (2026-12-17) | unchanged: the pin below stops only what passes no `-c` | a Claude session's git wrapper; the socket sits in Claude Code's `bash-edit-diff` temp directory, not in a repo | WARN line, §fsmonitor |
 
 ## Orphaned sleeps
 
@@ -64,6 +65,19 @@ the tailnet, one of them the Herdr app's `herdr-core connect`; `netstat` shows a
 its login until the TCP timeout; setting `ClientAliveInterval 60` and `ClientAliveCountMax 3` in `/etc/ssh/sshd_config.d/` would end those, but
 needs the owner's sudo and no dead session exists to justify it. The doctor line WARNs above 20 `[postauth]` processes, which is where that
 becomes a pile.
+
+## fsmonitor
+
+Git's filesystem watcher, `git fsmonitor--daemon run`, should end with the session that started it. A daemon's socket (`fsmonitor--daemon.ipc`) says what it watches: `<repo>/.git/` for a repo's own daemon, or a temporary directory. On 2026-12-17 `make host-waste-check` found 11 daemons over 6 h old, all with sockets in Claude Code's `bash-edit-diff` temp directory (the directory name is the evidence; no repo config is involved). None names a repo under `~/SourceRoot`, so none was stopped.
+
+Measured that day:
+
+- A `-c` on a git command line outranks the environment pin. With `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=false`, `git -c core.fsmonitor= config --get core.fsmonitor` prints an empty value and `git -c core.fsmonitor=true` prints `true`. The three env keys in `config/settings.template.json` therefore cover repo and global config and inherited environments, not a git call that passes `-c` itself. Whether a `-c core.fsmonitor=` starts a daemon is not measured.
+- Parent chain of the 13 h daemon: `git fsmonitor--daemon run` ← `/bin/sh -c exec …` (the wrapper) ← `claude --dangerously-skip-permissions …` ← `zsh -l` ← `zsh -l` ← `herdr-core hold` ← `herdr-core --hc` ← launchd.
+
+Read it with `bash scripts/host-waste-check.sh fsmonitor` (WARN, exit 2, one pid, age, socket and parent chain per daemon). Stop one only when its socket is `<repo>/.git/fsmonitor--daemon.ipc` under `~/SourceRoot`: `git -C <repo> fsmonitor--daemon stop`. A temporary-directory daemon has no repo to address; it ends with its session or when its owner stops it.
+
+Revert the pin: delete the three env keys in `config/settings.template.json` and the `fsmonitor = false` line in `config/gitconfig`. The check stays.
 
 ## Exec churn: XprotectService, syspolicyd, kernel_task
 

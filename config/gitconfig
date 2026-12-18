@@ -1,5 +1,6 @@
 [core]
     autocrlf = input
+    fsmonitor = false
 	excludesfile = ~/.gitignore_global
 
 [user]

@@ -629,7 +629,7 @@ section_storage() {
 section_host_waste() {
   hdr "Host waste (make host-waste-check)"
   local c out rc
-  for c in orphan-sleeps tailscaled mediaanalysisd sshd-sessions bun-clone; do
+  for c in orphan-sleeps tailscaled mediaanalysisd sshd-sessions bun-clone fsmonitor; do
     rc=0; out=$(bash "$DOTFILES_DIR/scripts/host-waste-check.sh" "$c" 2>&1) || rc=$?
     case "$rc" in
       0) ok "waste $c" "$out" ;;

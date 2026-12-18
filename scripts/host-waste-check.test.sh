@@ -25,6 +25,7 @@ case "\$2" in
   pid=,cputime=,comm=)
     n=\$(cat "$TMP/cpu.n" 2>/dev/null || echo 0); echo \$((n + 1)) > "$TMP/cpu.n"
     if [ "\$n" -eq 0 ]; then cat "\$d/pcpu-1.txt"; else cat "\$d/pcpu-2.txt"; fi ;;
+  pid=,ppid=,etime=,args=) cat "\$d/fsmonitor.txt" ;;
   args=) cat "\$d/args.txt" ;;
 esac
 STUB
@@ -51,8 +52,9 @@ n=\$(cat "$TMP/top.n" 2>/dev/null || echo 0); echo \$((n + 1)) > "$TMP/top.n"
 echo "PID    TIME"
 if [ "\$n" -eq 0 ]; then echo "0      1:00:00"; else echo "0      1:00:40"; fi
 STUB
+printf '#!/bin/sh\necho p1\necho fcwd\necho n/tmp/fake/basalt-ui/.git/fsmonitor--daemon.ipc\n' > "$TMP/lsof"
 rm -f "$TMP/top.n"
-chmod +x "$TMP"/sleep "$TMP"/ps "$TMP"/tailscale "$TMP"/launchctl "$TMP"/kill "$TMP"/top
+chmod +x "$TMP"/sleep "$TMP"/ps "$TMP"/tailscale "$TMP"/launchctl "$TMP"/kill "$TMP"/top "$TMP"/lsof
 
 mkdir "$TMP/calm" "$TMP/busy"
 # calm: no orphans, tailscaled 1 CPU s in the 10 s window (10 %), 1 MiB moved, agent disabled and stopped, 4 sshd processes
@@ -76,7 +78,7 @@ printf 'Ss    /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions
 
 run() { local scenario=$1; shift; rm -f "$TMP/ps.n" "$TMP/ts.n" "$TMP/disabled.arg" "$TMP/disabled.all"
   out=$(env STUB_SCENARIO="$scenario" PS_BIN="$TMP/ps" LAUNCHCTL_BIN="$TMP/launchctl" TAILSCALE_BIN="$TMP/tailscale" \
-    HOST_WASTE_SLEEP_BIN="$TMP/sleep" TAILSCALED_WINDOW=10 bash "$HERE/host-waste-check.sh" "$@" 2>&1); rc=$?; }
+    HOST_WASTE_SLEEP_BIN="$TMP/sleep" LSOF_BIN="$TMP/lsof" TAILSCALED_WINDOW=10 bash "$HERE/host-waste-check.sh" "$@" 2>&1); rc=$?; }
 
 echo "orphan-sleeps"
 run calm orphan-sleeps
@@ -169,6 +171,22 @@ check "...and photoanalysisd, the coordinator, first" bash -c "head -1 '$TMP/dis
 check "...exit 0 and names the undo" has "undo: launchctl enable"
 out=$(env STUB_DISABLE_RC=1 LAUNCHCTL_BIN="$TMP/launchctl" bash "$HERE/host-waste-check.sh" fix-mediaanalysisd 2>&1); rc=$?
 check "a refused disable is a failure (1)" rc_is 1
+
+echo "fsmonitor"
+printf '    1     0 10-00:00:00 /sbin/launchd\n  100     1 05:00:00 /opt/homebrew/bin/git -c core.fsmonitor=true fsmonitor--daemon run\n' > "$TMP/calm/fsmonitor.txt"
+printf '    1     0 10-00:00:00 /sbin/launchd\n 23336     1 2-00:00:00 /bin/zsh -l\n 7173 23336 13:47:34 /bin/sh -c exec 3<&0; "$@" fsmonitor--daemon run\n 7175  7173 13:47:34 /opt/homebrew/bin/git -c core.fsmonitor= fsmonitor--daemon run\n 7180     1 13:47:34 /opt/homebrew/bin/git -c core.fsmonitor=true fsmonitor--daemon run --detach --ipc-threads=8\n' > "$TMP/busy/fsmonitor.txt"
+run calm fsmonitor
+check "a daemon 5 h old is under the 6 h limit: exit 0" rc_is 0
+check "...and the line says none" has "0 fsmonitor daemons older than 6 h"
+run busy fsmonitor
+check "a daemon 13 h old WARNs (2)" rc_is 2
+check "...counts each git daemon once, not its sh wrapper" has "2 fsmonitor daemons older than 6 h"
+check "...names the pid" has "pid 7175"
+check "...matches a detached daemon (run --detach --ipc-threads=8)" has "pid 7180"
+check "...names the socket, which lies in the repo .git" has "basalt-ui/.git/fsmonitor--daemon.ipc"
+check "...walks the parents up to launchd" has "/bin/zsh -l <- 1 /sbin/launchd"
+out=$(env STUB_SCENARIO=busy PS_BIN="$TMP/ps" LSOF_BIN="$TMP/lsof" FSMONITOR_MAX_AGE=999999 bash "$HERE/host-waste-check.sh" fsmonitor 2>&1); rc=$?
+check "a limit above the daemon's age: exit 0" rc_is 0
 
 echo "usage"
 run calm bogus

@@ -3387,8 +3387,8 @@ spotlight-test:
 # The dev host's steady background waste (issue 1376, docs/host-waste.md): orphaned sleeps, tailscaled CPU, Photos analysis,
 # sshd sessions. `make doctor` shows each as a WARN line; nothing fails. `photos-analysis-off` is the one standing fix and runs in `make setup`.
 .PHONY: host-waste-check host-waste-test photos-analysis-off host-cpu
-host-waste-check: ## The dev host's waste checks, one line each (orphaned sleeps, tailscaled CPU, Photos analysis, sshd sessions); a WARN never fails
-	@for c in orphan-sleeps tailscaled mediaanalysisd sshd-sessions bun-clone; do bash $(DOTFILES_DIR)/scripts/host-waste-check.sh $$c || true; done
+host-waste-check: ## The dev host's waste checks, one line each (orphaned sleeps, tailscaled CPU, Photos analysis, sshd sessions, git fsmonitor daemons); a WARN never fails
+	@for c in orphan-sleeps tailscaled mediaanalysisd sshd-sessions bun-clone fsmonitor; do bash $(DOTFILES_DIR)/scripts/host-waste-check.sh $$c || true; done
 host-waste-test:
 	@shellcheck -S warning $(DOTFILES_DIR)/scripts/host-waste-check.sh $(DOTFILES_DIR)/scripts/host-waste-check.test.sh
 	@/bin/bash $(DOTFILES_DIR)/scripts/host-waste-check.test.sh
@@ -4675,7 +4675,7 @@ help:
 	@echo "  make claude-accounts-e2e        Real per-account claude -p + ingest + break tests (a few Haiku tokens; ARGS=--subagent)"
 	@echo "  make shared-chrome-status        The shared headless Chrome behind /browse: up/down, supervisor, contexts (shared-chrome-setup, shared-chrome-teardown)"
 	@echo "  make browser-reap-setup         Load the 30-min reaper for orphaned Playwright/puppeteer Chrome trees (browser-reap-run ARGS=--dry-run, browser-reap-teardown)"
-	@echo "  make host-waste-check          Host waste checks, one line each (orphaned sleeps, tailscaled CPU, Photos analysis, sshd); photos-analysis-off keeps mediaanalysisd off"
+	@echo "  make host-waste-check          Host waste checks, one line each (orphaned sleeps, tailscaled CPU, Photos analysis, sshd, fsmonitor); photos-analysis-off keeps mediaanalysisd off"
 	@echo "  make host-waste-test           Hermetic suite for host-waste-check.sh (ps, launchctl, tailscale stubs)"
 	@echo "  make photos-analysis-off       Dev host: disable Photos analysis (mediaanalysisd, photoanalysisd); make setup runs it"
 	@echo "  make host-cpu SECS=300         The host daemons' CPU in cores over a window (Photos analysis, Spotlight, XProtect, tailscaled, rclone, kernel_task)"
