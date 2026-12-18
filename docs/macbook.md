@@ -231,7 +231,10 @@ both back to Finder. The Desktop, the Dock's Finder and Trash icons, and Open/Sa
 
 Favorites (and tools) live in ForkLift's database in its group container, Core Data mirrored to
 iCloud, with passwords in the Keychain; there is no supported file format, so they are made in the
-app once (Favoriten → Neuer Favorit… saves the connect form) and Sync Favorites to iCloud carries them:
+app once. Make each from a new window's connect form: a form saved as a favorite stays bound to it, and
+the next favorite saved from it gets the same id, which the sidebar then shows as one row. iCloud sync of
+favorites stays off (`cloudSync`, written by `make forklift-setup`): synced rows came back after a local
+delete. A broken database is reset by quitting ForkLift and moving `Favorites.sqlite*` out of its group container:
 
 | Favorite | Kind | Values |
 |-|-|-|

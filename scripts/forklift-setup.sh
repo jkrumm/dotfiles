@@ -67,6 +67,7 @@ echo "    ✓ ForkLift is the file viewer (Reveal in Finder, folder opens)"
 #   themes, editors   JSON blobs from config/forklift/ (ForkLift stores them as data)
 #   theme             the One Zinc Dark id from themes.json (ForkLift has one theme, not a light/dark pair)
 #   TerminalApplication 5 = Ghostty in its Settings → General picker
+#   cloudSync         off: favorites stay local (one Mac); iCloud kept rows the UI could not delete
 config="$(cd "$(dirname "$0")/.." && pwd)/config/forklift"
 plan=$(/usr/bin/python3 -I -c '
 import json, plistlib, subprocess, sys
@@ -77,6 +78,7 @@ want = {
     "editors": blob("editors.json"),
     "theme": json.load(open(f"{cfg}/themes.json"))[0]["id"],
     "TerminalApplication": 5,
+    "cloudSync": False,
 }
 out = subprocess.run(["defaults", "export", sys.argv[2], "-"], capture_output=True).stdout
 have = plistlib.loads(out) if out else {}
@@ -91,6 +93,8 @@ for key, value in want.items():
         continue
     if isinstance(value, bytes):
         print(key, "-data", value.hex())
+    elif isinstance(value, bool):
+        print(key, "-bool", "true" if value else "false")
     elif isinstance(value, int):
         print(key, "-int", value)
     else:
