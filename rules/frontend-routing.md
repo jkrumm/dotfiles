@@ -1,6 +1,6 @@
 ---
 description: Which frontend guidance applies where — basalt-ui 3.x and 2.x consumers, basalt-ui 1.x apps, standalone HTML reports and one-off visualizations, non-basalt React apps
-paths: ["**/*.tsx", "**/*.jsx", "**/*.html", "**/*.css"]
+paths: ["**/*.tsx", "**/*.jsx", "**/*.html", "**/*.css", "**/*.astro"]
 ---
 
 # Frontend Routing
@@ -9,8 +9,9 @@ Pick the first row that matches the repo or artifact. Rows are mutually exclusiv
 
 ## basalt-ui 3.x or 2.x (package.json depends on `basalt-ui` ^3 or ^2)
 
-- Authority: the shipped `.claude/rules/basalt-*.md`, the `basalt-design`, `basalt-charts` and
-  `basalt-app` skills, the `basalt-design-reviewer` subagent and its `AGENTS.md` block.
+- Authority: the repo's `AGENTS.md` basalt block and the files it names, in the order its Precedence
+  line gives. A page that sells (a path under `marketing` in `.basalt/manifest.json`) takes the product's
+  `DESIGN.md` and the owner's verdicts first. No skill is named here.
 - These supersede `/dataviz`, `/frontend-design`, `visx-charts.md` and the memoization advice
   in `react-best-practices.md`. Charts are TanStack Charts (`@tanstack/charts`).
 - The React Compiler is on only where the repo's build config loads `babel-plugin-react-compiler`; there: no manual `useMemo`, `useCallback` or `memo` for performance.
@@ -26,7 +27,7 @@ Pick the first row that matches the repo or artifact. Rows are mutually exclusiv
 - Colours and type come from basalt's tokens, not `/dataviz`'s placeholder palette:
   - `bunx basalt-ui tokens:css` emits the CSS variables: `--basalt-*` on 3.x (latest), `--vx-*` on 2.x. Read the prefix off the installed version's output.
   - `bunx basalt-ui fonts:css` emits the font faces.
-- Keep basalt's restraint: no decorative gradients, no "bold aesthetic".
+- Restraint is the posture of app screens, dashboards and reports: no decorative gradients, no "bold aesthetic". A page that sells takes the product's `DESIGN.md` and the owner's verdicts first and is not held to it.
 - Every number carries a unit and context.
 - Every micro-visual encodes a target or a limit.
 
