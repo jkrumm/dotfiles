@@ -15,6 +15,7 @@ ZDIR="$HERE/../config/zsh"
 AUTH="$ZDIR/claude-auth.zsh"
 LAUNCH="$ZDIR/claude.zsh"
 RD="$HERE/remote-dev.sh"
+MCPDIR="$(cd "$HERE/../config/mcp" && pwd -P)"
 
 pass=0
 fail=0
@@ -38,7 +39,7 @@ if [[ ${1-} == auth ]]; then
   if [[ ${STUB_LOGGED_IN:-1} == 1 ]]; then echo '{"loggedIn": true}'; else echo '{"loggedIn": false}'; fi
   exit 0
 fi
-echo "RAN cfg=${CLAUDE_CONFIG_DIR-unset} picked=${CLAUDE_ACCOUNT_PICKED-unset} tok=${CLAUDE_CODE_OAUTH_TOKEN:+set} reason=${CLAUDE_ACCOUNT_REASON-unset} ftok=${FACTORY_TOKEN-unset} args=$*"
+echo "RAN cfg=${CLAUDE_CONFIG_DIR-unset} picked=${CLAUDE_ACCOUNT_PICKED-unset} tok=${CLAUDE_CODE_OAUTH_TOKEN:+set} reason=${CLAUDE_ACCOUNT_REASON-unset} mcpallow=${CLAUDE_MCP_ALLOW-unset} ftok=${FACTORY_TOKEN-unset} args=$*"
 EOF
 cat > "$TMP/bin/claude-account" <<'EOF'
 #!/usr/bin/env bash
@@ -158,6 +159,29 @@ for l in c ch cs cf; do
   reset; out=$(zrun interactive "$l")
   assert_contains "$l passes --strict-mcp-config" "--dangerously-skip-permissions --strict-mcp-config" "$out"
 done
+echo "--mcp admits a named server from config/mcp/, nothing else"
+for l in c ch cs cf; do
+  reset; out=$(zrun interactive "$l")
+  assert_not_contains "$l without --mcp: no --mcp-config" "--mcp-config" "$out"
+  assert_contains "$l without --mcp: no CLAUDE_MCP_ALLOW" "mcpallow=unset" "$out"
+done
+reset; out=$(zrun interactive 'c --mcp onepagelove')
+assert_contains "--mcp onepagelove: --mcp-config beside --strict-mcp-config" "--strict-mcp-config --mcp-config $MCPDIR/onepagelove.json" "$out"
+assert_eq "--mcp onepagelove: one --mcp-config" 1 "$(grep -o -e '--mcp-config' <<<"$out" | wc -l | tr -d ' ')"
+assert_contains "--mcp onepagelove: CLAUDE_MCP_ALLOW reaches the child" "mcpallow=onepagelove" "$out"
+reset; out=$(zrun interactive 'cf --mcp onepagelove,paper')
+assert_contains "--mcp a,b: one --mcp-config per name" "--mcp-config $MCPDIR/onepagelove.json --mcp-config $MCPDIR/paper.json" "$out"
+assert_contains "--mcp a,b: CLAUDE_MCP_ALLOW lists both" "mcpallow=onepagelove,paper" "$out"
+reset; out=$(zrun interactive 'cs --mcp=paper'); assert_contains "--mcp=name works" "--mcp-config $MCPDIR/paper.json" "$out"
+reset; out=$(CLAUDE_MCP_ALLOW=stale zrun interactive 'c'); assert_contains "a parent's CLAUDE_MCP_ALLOW never leaks" "mcpallow=unset" "$out"
+reset; out=$(zrun interactive 'c --mcp nope; echo rc=$?')
+assert_contains "--mcp nope exits 2" "rc=2" "$out"
+assert_contains "--mcp nope lists onepagelove" "onepagelove" "$out"
+assert_contains "--mcp nope lists paper" "paper" "$out"
+assert_not_contains "--mcp nope starts nothing" "RAN" "$out"
+assert_eq "--mcp nope: no pick" 0 "$(picks)"
+reset; out=$(zrun interactive 'c --mcp ../mcp/paper; echo rc=$?')
+assert_contains "a path is no name" "rc=2" "$out"
 echo "per-model default effort (config/claude-effort.json)"
 reset; out=$(zrun interactive 'cs')
 assert_contains "cs: Sonnet runs at high" "--effort high" "$out"

@@ -10,6 +10,8 @@ startup — `source ~/.zshrc` after editing.
 | `cs` / `cf` | Max subscription (`cf` never picked: on the registry's `fable` account, which every other pick holds back as the last resort — `docs/claude-accounts.md` §Fable mode) | Sonnet high / Fable medium; the four fill the app's + menu |
 | `oc` | OpenCode — the local inference gateway on the mini (door token of caller `oc`), IU direct on the MacBook; OpenAI route (`iu-responses/…`, the rows the config declares) + Anthropic route (`iu-anthropic/…`) | default per `docs/opencode.md` (`--variant max` / `none`); `-m <provider/model>` (a declared row; another id needs its row in `config/opencode/opencode.json` first) |
 
+`c`/`ch`/`cs`/`cf` take `--mcp <name>[,<name>]`, one file each in `config/mcp/`, beside `--strict-mcp-config`; an unknown name exits 2 (`docs/browser.md` §Strict MCP).
+
 Model-choice rationale for every row: `brain/wiki/engineering/model-routing.md`.
 
 `CLAUDE_ACCOUNT_PICKED=<id>` marks "account already chosen" (set by `c`/`ch`/`cs`/`cf` and `rd`, inherited by children;

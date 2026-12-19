@@ -120,6 +120,14 @@ _claude_enter_account() {
 # No MCP server from a repo's .mcp.json or a project setting: none is allowed in a coding session (docs/browser.md
 # §Strict MCP). The plugin tool (easel), tool search, hooks and /resume are untouched by it.
 _CLAUDE_MCP_ARGS=(--strict-mcp-config)
+# The one way a session admits a server: `--mcp <name>[,<name>]` names a file in config/mcp/ (one server each). A name
+# without a file stops the launch, so a session cannot admit a URL the repo does not list.
+_CLAUDE_MCP_DIR=${${(%):-%x}:A:h:h}/mcp
+
+_claude_mcp_names() {
+  local -a files=($_CLAUDE_MCP_DIR/*.json(N:t:r))
+  print -r -- ${(j:, :)files}
+}
 
 # Launch claude on the right account: $1 = model default ("" for none), rest = user args.
 # The account is chosen once here and never changes for the session's life; the subshell keeps
@@ -129,14 +137,25 @@ _claude_launch() {
   _claude_theme_auto
 
   local -a args=() plugin_args=()
-  local account="" git_root pdir
+  local account="" git_root pdir mcp="" name
+  local -a mcp_args=() mcp_names=()
   while (( $# )); do
     case $1 in
       --account) (( $# >= 2 )) || { print -u2 "c: --account needs one of: $(jq -r '.accounts | keys_unsorted | join(", ")' "$_CLAUDE_ACCOUNTS_REGISTRY" 2>/dev/null || print '<id>')"; return 1 }; account=$2; shift 2 ;;
       --account=*) account=${1#--account=}; shift ;;
+      --mcp) (( $# >= 2 )) || { print -u2 "c: --mcp needs one or more of: $(_claude_mcp_names)"; return 2 }; mcp=$2; shift 2 ;;
+      --mcp=*) mcp=${1#--mcp=}; shift ;;
       *) args+=("$1"); shift ;;
     esac
   done
+
+  if [[ -n $mcp ]]; then
+    mcp_names=(${(s:,:)mcp})
+    for name in "${mcp_names[@]}"; do
+      [[ $name =~ ^[a-z0-9-]+$ && -f $_CLAUDE_MCP_DIR/$name.json ]] || { print -u2 "c: unknown --mcp '$name', one of: $(_claude_mcp_names)"; return 2 }
+      mcp_args+=(--mcp-config "$_CLAUDE_MCP_DIR/$name.json")
+    done
+  fi
 
   git_root=$(git rev-parse --show-toplevel 2>/dev/null)
   if [[ -n "$git_root" ]]; then
@@ -153,7 +172,8 @@ _claude_launch() {
   parts=("${(@f)out}"); line=$parts[1]; id=$parts[2]; reason=$parts[3]
   (
     _claude_enter_account "$line" "$id" "$reason"
-    ENABLE_TOOL_SEARCH=true ANTHROPIC_API_KEY="" ANTHROPIC_BASE_URL="" claude --dangerously-skip-permissions "${_CLAUDE_MCP_ARGS[@]}" "${plugin_args[@]}" "${args[@]}"
+    if (( ${#mcp_names} )); then export CLAUDE_MCP_ALLOW=${(j:,:)mcp_names}; else unset CLAUDE_MCP_ALLOW; fi
+    ENABLE_TOOL_SEARCH=true ANTHROPIC_API_KEY="" ANTHROPIC_BASE_URL="" claude --dangerously-skip-permissions "${_CLAUDE_MCP_ARGS[@]}" "${mcp_args[@]}" "${plugin_args[@]}" "${args[@]}"
   )
 }
 

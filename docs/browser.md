@@ -188,7 +188,8 @@ Proved 2026-11-16 on Claude Code 2.1.325, interactive sessions in `hc run` termi
 - It leaves alone the plugin tool (`mcp__easel__chart` stays connected), tool search (`select:WebSearch` loads a deferred tool), hooks (SessionStart `session_env` logged, Stop hook ran) and `/browse` (the browser agent returned a page title).
 - It is accepted with `--resume <id>`: the session came back with its history, no marker, easel still connected.
 - `c`/`ch`/`cs`/`cf` (`_CLAUDE_MCP_ARGS` in `config/zsh/claude.zsh`), `rd work`/factory spawns (`CLAUDE_MCP_ARGS` in `scripts/remote-dev.sh`) and the post-restart resume (`MCP_FLAGS` in `scripts/hc-resume.ts`) pass it; each has a test. A bare `claude` typed by hand does not.
-- Not covered: a server named in `--mcp-config` or a `--plugin-dir` plugin that ships its own server (none of ours does); re-prove if a launcher adds either.
+- **A named server** is admitted by `--mcp <name>[,<name>]` only: `c`/`ch`/`cs`/`cf` add `--mcp-config config/mcp/<name>.json` once per name beside `--strict-mcp-config` and export `CLAUDE_MCP_ALLOW=<names>`. The names are the files in `config/mcp/`: `onepagelove` (Streamable HTTP, no authentication) and `paper` (hosted, OAuth sign-in at the first tool call, free plan 100 calls a week). An unknown name exits 2 and lists them; a URL on the command line is not accepted. `rd work` and the resume path do not take `--mcp` yet.
+- Not covered: the live proof above has **not** been repeated for `--mcp-config` (a marker server, interactive session in an `hc run` terminal, as of 2026-11-16): the first session that names a server is that proof. A `--plugin-dir` plugin that ships its own server is also unproved (none of ours does).
 
 ## Open work
 
@@ -209,7 +210,7 @@ The `--strict-mcp-config` guard in dotfiles is §Strict MCP; the factory lead la
 
 ## MCP servers (moved from the root AGENTS.md)
 
-**MCP servers**: none registered at user scope, none inline in an agent, none in OpenCode's `opencode.json`. The `browser` subagent
+**MCP servers**: none at user scope; named per session (`--mcp <name>`, `config/mcp/`, §Strict MCP). None inline in an agent, none in OpenCode's `opencode.json`. The `browser` subagent
 (`/browse`) drives the **shared headless Chrome** (`shared-chrome ensure`, `127.0.0.1:9223`, on demand, one isolated context per agent, idle 15 min,
 `docs/global-reference.md` §Shared browser) with `playwright-cli`, plus the `chrome-devtools` CLI (pinned in the
 Makefile, `docs/browser.md` §chrome-devtools CLI) for traces, Lighthouse and CSS; a
