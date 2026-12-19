@@ -128,6 +128,64 @@ describe("the rewrite", () => {
   });
 });
 
+describe("package scripts whose body is only Bun's static commands", () => {
+  const packageWith = (scripts: Record<string, string>, sub = "") => {
+    const root = mkdtempSync(`${tmpdir()}/slot-bun-`);
+    mkdirSync(`${root}/${sub}`, { recursive: true });
+    writeFileSync(`${root}/${sub}/package.json`, JSON.stringify({ scripts }));
+    return root;
+  };
+
+  test("bare Bun static commands are left alone", () => {
+    left("bun check --no-script");
+    left("bun lint --no-script");
+    left("bun fmt --no-script --check");
+  });
+
+  test("a script whose body is only those commands is left alone", () => {
+    const dir = packageWith({ typecheck: "bun check --no-script", "type-check": "bun lint --no-script" });
+    left("bun run typecheck", { cwd: dir });
+    left("bun typecheck", { cwd: dir });
+    left("npm run typecheck", { cwd: dir });
+    left("bun run type-check", { cwd: dir });
+  });
+
+  test("several of them joined by && or ; are left alone", () => {
+    const dir = packageWith({ typecheck: "bun check --no-script && bun lint --no-script", pre: "bun fmt --no-script --check; bun check --no-script" });
+    left("bun run typecheck", { cwd: dir });
+    left("bun run pre", { cwd: dir });
+  });
+
+  test("any other command in the body keeps the queue", () => {
+    const dir = packageWith({
+      typecheck: "bun check --no-script && astro check",
+      "check-types": "tsc --noEmit",
+      "check-pipe": "bun check --no-script | tee out.log",
+      "check-redirect": "bun check --no-script > deps.log",
+      "check-background": "bun check --no-script &",
+      "check-trailing": "bun check --no-script;",
+    });
+    for (const script of ["typecheck", "check-types", "check-pipe", "check-redirect", "check-background", "check-trailing"]) {
+      expect(run(`bun run ${script}`, { cwd: dir })?.command).toContain("factory slot run");
+    }
+  });
+
+  test("a workspace run, a missing script, and a directory without package.json keep the queue", () => {
+    const dir = packageWith({ typecheck: "bun check --no-script" });
+    expect(run("bun --filter web typecheck", { cwd: dir })?.command).toContain("factory slot run");
+    expect(run("bun run --filter '*' typecheck", { cwd: dir })?.command).toContain("factory slot run");
+    expect(run("npm run -w web typecheck", { cwd: dir })?.command).toContain("factory slot run");
+    expect(run("bun run typecheck:types", { cwd: dir })?.command).toContain("factory slot run");
+    expect(run("bun run typecheck", { cwd: mkdtempSync(`${tmpdir()}/slot-nopkg-`) })?.command).toContain("factory slot run");
+  });
+
+  test("--cwd names the package the script runs in", () => {
+    const dir = packageWith({ typecheck: "bun check --no-script" }, "apps/api");
+    left("bun run --cwd apps/api typecheck", { cwd: dir });
+    expect(run("bun run --cwd apps/web typecheck", { cwd: dir })?.command).toContain("factory slot run");
+  });
+});
+
 describe("whole-project static checks", () => {
   const dir = mkdtempSync(`${tmpdir()}/slot-static-`);
   writeFileSync(`${dir}/Makefile`, "check-fast:\n\tfactory slot run -- bun test\n");

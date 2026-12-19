@@ -13,7 +13,7 @@
  * docker-makefile.ts) is rewritten, not denied. So is a whole-project static check (2026-12-03: load
  * 50 to 296 from typechecks beside the slots): `tsc`/`tsgo` and a `typecheck`, `type-check`, `tsc`,
  * `check-*`, `pre`, `pre:static` or `lint-everything` package script, none of them naming a source file or watching,
- * and `make typecheck`/`static`. They book as "<repo> static". The rewrite:
+ * and `make typecheck`/`static`. A package script whose body is only Bun's own static commands (`bun check --no-script`, `bun lint`, `bun fmt`, joined by `&&` or `;`) is left alone; a workspace run and any other body still queue. They book as "<repo> static". The rewrite:
  *
  *     factory slot run [--quick] --name <repo> -- env FACTORY_SLOT_ACTIVE=1 VITEST_MAX_WORKERS=<n> … sh -c '<command>'
  *
@@ -377,10 +377,54 @@ function needsSlot(body: string, dir: string, env: Record<string, string | undef
   for (const simple of splitIntoCommands(body)) {
     const run = testRun(simple);
     if (!run) continue;
+    if (run.raw && isBunStaticScript(simple, dir, env)) continue;
     const target = runDir(simple, dir, env);
     if (run.raw || !existsSync(target) || !projectHasSlot(target)) return { dir: target, runner: run.runner };
   }
   return null;
+}
+
+/** Package manager flags that move the run into another directory (the value is the next word). */
+const PACKAGE_DIR_FLAGS = new Set(["--cwd", "--dir", "-C", "--prefix"]);
+/** Package manager flags that run the script in several packages: a workspace run keeps the queue. */
+const WORKSPACE_FLAGS = new Set(["--filter", "-F", "--workspace"]);
+/** One of Bun's own static commands, with flags only after it: `bun check --no-script`, `bun fmt --no-script --check`. */
+const BUN_STATIC_COMMAND = /^bun (check|lint|fmt)(\s+--?[\w-]+)*$/;
+
+/** Every `&&`, `;` or newline part is one of Bun's static commands: no pipe, redirect, background or other command. */
+function onlyBunStaticCommands(body: string): boolean {
+  return body.split(/&&|;|\n/).every((part) => BUN_STATIC_COMMAND.test(part.trim()));
+}
+
+/** The `scripts` entry of the package.json in `dir`, or null when there is none to read. */
+function packageScriptBody(dir: string, script: string): string | null {
+  try {
+    const manifest: { scripts?: Record<string, unknown> } = JSON.parse(readFileSync(`${dir}/package.json`, "utf8"));
+    const body = manifest.scripts?.[script];
+    return typeof body === "string" ? body : null;
+  } catch {
+    return null; // no package.json, or one that is not JSON: nothing says the script is cheap
+  }
+}
+
+/**
+ * Is this package-script run a script whose body is only Bun's static commands (`"typecheck": "bun check --no-script"`)?
+ * Such a run costs less than the slot's admission, so it stays outside. A workspace run, any other body, or a script
+ * the package does not have keeps the queue.
+ */
+function isBunStaticScript(simple: string[], dir: string, env: Record<string, string | undefined>): boolean {
+  const tokens = unwrapWrappers(simple);
+  const manager = basename(tokens[0] ?? "");
+  if (!["bun", "npm", "pnpm", "yarn"].includes(manager)) return false;
+  const args = tokens.slice(1);
+  const call = packageScript(manager, args);
+  if (!call || !STATIC_SCRIPT.test(call.script)) return false;
+  if (args.some((a) => WORKSPACE_FLAGS.has(a) || (manager === "npm" && a === "-w"))) return false;
+  const flag = args.findIndex((a) => PACKAGE_DIR_FLAGS.has(a));
+  if (flag !== -1 && !args[flag + 1]) return false;
+  const packageDir = flag === -1 ? dir : resolveDir(args[flag + 1] ?? "", dir, env);
+  const body = packageScriptBody(packageDir, call.script);
+  return body !== null && onlyBunStaticCommands(body);
 }
 
 function slotWrap(body: string, { dir, runner, quick, cores }: { dir: string; runner: string; quick: boolean; cores: number }): string {
