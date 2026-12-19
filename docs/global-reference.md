@@ -44,7 +44,7 @@ Everything routed through agw exists only on the mini.
 | inline — git | `/commit` (`--split`/`--amend`) |
 | inline — build | `/upgrade-deps` · `/archify` |
 | inline — ops | `/secrets` · `/cloudflare` · `/herdr` (hc, the Herdr app, the mini as dev host) · `/router` (`routerctl`) |
-| inline — writing | `/brain` · `/distill` |
+| inline — writing | `/brain` |
 
 Per-repo: `dotfiles` → `/iu-endpoint`; `hermes-agent` → `/hermes-validate`,
 `/hermes-update`; `homelab` → `/audit`, `/docs`, `/upgrade-stack`; `vps` →
