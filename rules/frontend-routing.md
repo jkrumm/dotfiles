@@ -11,7 +11,8 @@ Pick the first row that matches the repo or artifact. Rows are mutually exclusiv
 
 - Authority: the repo's `AGENTS.md` basalt block and the files it names, in the order its Precedence
   line gives. A page that sells (a path under `marketing` in `.basalt/manifest.json`) takes the product's
-  `DESIGN.md` and the owner's verdicts first. No skill is named here.
+  `DESIGN.md` and the owner's verdicts first. The block also governs restraint on app screens and
+  dashboards. No skill is named here.
 - These supersede `/dataviz`, `/frontend-design`, `visx-charts.md` and the memoization advice
   in `react-best-practices.md`. Charts are TanStack Charts (`@tanstack/charts`).
 - The React Compiler is on only where the repo's build config loads `babel-plugin-react-compiler`; there: no manual `useMemo`, `useCallback` or `memo` for performance.
