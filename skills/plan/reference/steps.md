@@ -29,7 +29,7 @@ Start the reads as the skill loads; he can talk while they run.
    `factory read follow-ups --repo <r>` or `factory plan show <project>`. Before slicing, `factory plan show` the home
    candidates and every plan the packet's rows name. Everything below is your own read; the production lamp is
    `factory read project-page <r>`.
-2. **The kind.** Derive it; never ask it. From `project.yaml`, the packet and the class table of the `repo-standards` skill ("The class decides"), the one place that defines the classes. Each kind's dossier additions, checks and traps are in [kinds.md](kinds.md).
+2. **The kind.** Derive it; never ask it. From `project.yaml`, the packet, the ask (for the three text kinds) and the class table of the `repo-standards` skill ("The class decides"), the one place that defines the classes. Each kind's dossier additions, checks and traps are in [kinds.md](kinds.md).
 3. **The repo.** `AGENTS.md`, `DESIGN.md`, decision records and concept docs that touch the direction (Explore locates,
    you read the few that decide), library pins, consumers, code paths.
 4. **His words.** Vault pages and Issue notes on this subject; earlier `plan.md` decisions; `roadmap.md` Later and Declined.
