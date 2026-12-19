@@ -68,7 +68,7 @@ Run `factory project check` before pushing a change to the file; it must print n
 One Bun, 1.5.0 (checked 2026-12-19).
 
 - **Pin.** `"packageManager": "bun@1.5.0"`; `@types/bun` (or `bun-types`) exact at the same version. CI reads it: `oven-sh/setup-bun` with `bun-version-file: package.json`, as basalt-server's check does (`.bun-version` only without a package.json). Never `latest`, `1` or `1.4`. A Dockerfile base `oven/bun:<pin>` only where CI builds and runs that image: a rollback-only Dockerfile proves nothing, so the ship note says so.
-- **Fresh release.** Bun's release-age hold refuses a young release, so `[install] minimumReleaseAgeExcludes` in bunfig.toml lists `@types/bun`, `bun-types` and each `basalt-*` (linewatch).
+- **Fresh release.** Bun's release-age hold refuses a young release. `@types/bun` and `bun-types` are third-party: exempt them on the one command, never in bunfig.toml: `bun add -d -E @types/bun@<pin> --minimum-release-age-excludes=@types/bun,bun-types`; the lockfile then installs without the flag. bunfig.toml's `[install] minimumReleaseAgeExcludes` lists only our own `basalt-*`, every one the repo uses: the key replaces the global list.
 - **Static checks** take `--no-script`; without it Bun runs the package script of that name, and a `lint` script calling `bun lint` never ends before 1.5. `bun check --no-script` (tsconfig.json), `bun lint --no-script --type-aware --deny-warnings` (native oxlint; .oxlintrc.json), `bun fmt --no-script --check` (replaces oxfmt; oxfmt.config.ts). The configs stay.
 - **Order.** Installs and static checks run first, outside `factory slot run`; the slot holds tests, builds and browsers. `make check` installs first: a bare `bun check` without node_modules fails TS2688 and TS6053.
 
