@@ -204,6 +204,7 @@ sec_mcp() {
   is "a path is not a name: exit 2" "$rc" "2"
   spawn work myrepo --mcp
   is "--mcp without a value: exit 2" "$rc" "2"
+  has "--mcp without a value: says what it takes" "$out" "needs one or more names of the files in config/mcp/"
   spawn work myrepo --mcp "paper,"
   is "a trailing comma is not a name list: exit 2" "$rc" "2"
   spawn work myrepo --mcp "$(printf 'paper\nX=1')"

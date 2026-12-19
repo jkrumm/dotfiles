@@ -557,8 +557,8 @@ parse_kind_flags() {
       --role=*) ROLE=${1#--role=}; [[ -n $ROLE ]] || die "--role needs a value (lead|implementer|verifier|reviewer|Explore; factory role list)"; shift; FLAGS_USED=$((FLAGS_USED+1)) ;;
       --tab)    [[ -n ${2:-} ]] || usage_die "--tab needs a label"; TAB=$2; shift 2; FLAGS_USED=$((FLAGS_USED+2)) ;;
       --tab=*)  TAB=${1#--tab=}; [[ -n $TAB ]] || usage_die "--tab needs a label"; shift; FLAGS_USED=$((FLAGS_USED+1)) ;;
-      --mcp)    [[ -n ${2:-} ]] || usage_die "--mcp needs one or more of: $(mcp_available)"; MCP_NAMES=$2; shift 2; FLAGS_USED=$((FLAGS_USED+2)) ;;
-      --mcp=*)  MCP_NAMES=${1#--mcp=}; [[ -n $MCP_NAMES ]] || usage_die "--mcp needs one or more of: $(mcp_available)"; shift; FLAGS_USED=$((FLAGS_USED+1)) ;;
+      --mcp)    [[ -n ${2:-} ]] || usage_die "--mcp needs one or more names of the files in config/mcp/"; MCP_NAMES=$2; shift 2; FLAGS_USED=$((FLAGS_USED+2)) ;;
+      --mcp=*)  MCP_NAMES=${1#--mcp=}; [[ -n $MCP_NAMES ]] || usage_die "--mcp needs one or more names of the files in config/mcp/"; shift; FLAGS_USED=$((FLAGS_USED+1)) ;;
       *)        break ;;
     esac
   done
