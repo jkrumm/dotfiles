@@ -387,13 +387,28 @@ function needsSlot(body: string, dir: string, env: Record<string, string | undef
 /** Package manager flags that move the run into another directory (the value is the next word). */
 const PACKAGE_DIR_FLAGS = new Set(["--cwd", "--dir", "-C", "--prefix"]);
 /** Package manager flags that run the script in several packages: a workspace run keeps the queue. */
-const WORKSPACE_FLAGS = new Set(["--filter", "-F", "--workspace"]);
+const WORKSPACE_FLAGS = new Set(["--filter", "-F", "--workspace", "--workspaces", "-ws", "-r", "--recursive"]);
 /** One of Bun's own static commands, with flags only after it: `bun check --no-script`, `bun fmt --no-script --check`. */
 const BUN_STATIC_COMMAND = /^bun (check|lint|fmt)(\s+--?[\w-]+)*$/;
 
 /** Every `&&`, `;` or newline part is one of Bun's static commands: no pipe, redirect, background or other command. */
 function onlyBunStaticCommands(body: string): boolean {
   return body.split(/&&|;|\n/).every((part) => BUN_STATIC_COMMAND.test(part.trim()));
+}
+
+/** The flag a word names: `--cwd` for `--cwd=apps/api`, the word itself otherwise. */
+const flagName = (word: string): string => word.split("=")[0];
+
+/**
+ * The directory the package manager run executes in: the one `--cwd dir` or `--cwd=dir` names, else the segment's.
+ * Null when the value cannot be read here (a shell variable, or a flag with no value).
+ */
+function packageDirOf(args: string[], dir: string, env: Record<string, string | undefined>): string | null {
+  const at = args.findIndex((a) => PACKAGE_DIR_FLAGS.has(flagName(a)));
+  if (at === -1) return dir;
+  const value = args[at].includes("=") ? args[at].slice(args[at].indexOf("=") + 1) : args[at + 1];
+  if (!value || /[$`]/.test(value)) return null;
+  return resolveDir(value, dir, env);
 }
 
 /** The `scripts` entry of the package.json in `dir`, or null when there is none to read. */
@@ -419,10 +434,9 @@ function isBunStaticScript(simple: string[], dir: string, env: Record<string, st
   const args = tokens.slice(1);
   const call = packageScript(manager, args);
   if (!call || !STATIC_SCRIPT.test(call.script)) return false;
-  if (args.some((a) => WORKSPACE_FLAGS.has(a) || (manager === "npm" && a === "-w"))) return false;
-  const flag = args.findIndex((a) => PACKAGE_DIR_FLAGS.has(a));
-  if (flag !== -1 && !args[flag + 1]) return false;
-  const packageDir = flag === -1 ? dir : resolveDir(args[flag + 1] ?? "", dir, env);
+  if (args.some((a) => WORKSPACE_FLAGS.has(flagName(a)) || (manager === "npm" && a === "-w"))) return false;
+  const packageDir = packageDirOf(args, dir, env);
+  if (packageDir === null) return false;
   const body = packageScriptBody(packageDir, call.script);
   return body !== null && onlyBunStaticCommands(body);
 }

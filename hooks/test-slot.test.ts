@@ -179,6 +179,22 @@ describe("package scripts whose body is only Bun's static commands", () => {
     expect(run("bun run typecheck", { cwd: mkdtempSync(`${tmpdir()}/slot-nopkg-`) })?.command).toContain("factory slot run");
   });
 
+  test("the = form of a workspace or directory flag is read the same way", () => {
+    const dir = packageWith({ typecheck: "bun check --no-script" });
+    mkdirSync(`${dir}/apps/api`, { recursive: true });
+    writeFileSync(`${dir}/apps/api/package.json`, JSON.stringify({ scripts: { typecheck: "bun check --no-script" } }));
+    expect(run("bun run --filter=web typecheck", { cwd: dir })?.command).toContain("factory slot run");
+    expect(run("npm run typecheck --workspace=web", { cwd: dir })?.command).toContain("factory slot run");
+    expect(run("pnpm -r typecheck", { cwd: dir })?.command).toContain("factory slot run");
+    expect(run("bun run --cwd=apps/web typecheck", { cwd: dir })?.command).toContain("factory slot run");
+    left("bun run --cwd=apps/api typecheck", { cwd: dir });
+  });
+
+  test("a --cwd value the hook cannot read keeps the queue", () => {
+    const dir = packageWith({ typecheck: "bun check --no-script" }, "apps/api");
+    expect(run('bun run --cwd "$PKG" typecheck', { cwd: dir })?.command).toContain("factory slot run");
+  });
+
   test("--cwd names the package the script runs in", () => {
     const dir = packageWith({ typecheck: "bun check --no-script" }, "apps/api");
     left("bun run --cwd apps/api typecheck", { cwd: dir });
