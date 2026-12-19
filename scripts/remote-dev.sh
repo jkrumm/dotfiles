@@ -60,7 +60,9 @@ PICK_ENV=()
 # --mcp <name>[,<name>]: MCP servers this agent admits (config/mcp/ files, the launchers' rule). MCP_BAD names the first unknown one.
 MCP_NAMES=""
 MCP_BAD=""
-MCP_DIR=${CLAUDE_MCP_DIR:-$HOME/SourceRoot/dotfiles/config/mcp}
+MCP_DIR=""
+MCP_KNOWN=""
+MCP_LOADED=""
 
 role_usage_error() { printf '\033[31merror:\033[0m %s\n' "$*" >&2; exit 2; }
 
@@ -328,24 +330,30 @@ hc_name_tab() { # <tab id> <name>
 # claude's argv as a JSON array: ["claude", flags…, "<prompt>"] (the prompt is the last argument; nothing is typed later).
 # Model and effort come from rd_spawn_flags (SPAWN_MODEL / SPAWN_EFFORT).
 CLAUDE_MCP_ARGS=(--strict-mcp-config) # no repo .mcp.json server in any session (docs/browser.md §Strict MCP)
-# The names a launcher admits: one file each in config/mcp/, the same set `c` takes with --mcp.
-mcp_available() {
-  local f out=""
-  for f in "$MCP_DIR"/*.json; do
-    [[ -f $f ]] || continue
-    f=${f##*/}
-    out+="${out:+, }${f%.json}"
-  done
-  printf '%s' "$out"
+# claude runs on the dev host, so the admitted names and their directory are the host's, asked there once (host_run:
+# one ssh hop from the MacBook). Only a spawn with --mcp asks.
+mcp_load() { # sets MCP_DIR (the host's config/mcp) and MCP_KNOWN (its names, one a line); a host that cannot answer is fatal
+  local out
+  [[ -n $MCP_LOADED ]] && return 0
+  out=$(host_run 'd="$HOME/SourceRoot/dotfiles/config/mcp"; printf "%s\n" "$d"; for f in "$d"/*.json; do [ -f "$f" ] && { f=${f##*/}; printf "%s\n" "${f%.json}"; }; done') \
+    || die "cannot read config/mcp on $HOST"
+  MCP_DIR=${out%%$'\n'*}
+  MCP_KNOWN=$(sed 1d <<<"$out")
+  MCP_LOADED=1
 }
-# Every name in MCP_NAMES is a file in MCP_DIR; the first that is not is left in MCP_BAD.
+mcp_available() { # the admitted names, ", "-separated, for a usage message
+  tr '\n' ' ' <<<"$MCP_KNOWN" | sed 's/ *$//; s/ /, /g'
+}
+# MCP_NAMES is a comma list of admitted names; the first that is not one goes to MCP_BAD.
 mcp_check() {
   local -a names=()
   local n
   [[ -n $MCP_NAMES ]] || return 0
+  mcp_load
+  [[ $MCP_NAMES =~ ^[a-z0-9-]+(,[a-z0-9-]+)*$ ]] || { MCP_BAD=$MCP_NAMES; return 1; }
   IFS=, read -ra names <<<"$MCP_NAMES"
   for n in "${names[@]}"; do
-    [[ $n =~ ^[a-z0-9-]+$ && -f $MCP_DIR/$n.json ]] || { MCP_BAD=$n; return 1; }
+    grep -qxF -- "$n" <<<"$MCP_KNOWN" || { MCP_BAD=$n; return 1; }
   done
 }
 claude_argv() { # <skip-permissions 1|0> [prompt]

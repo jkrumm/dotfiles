@@ -204,6 +204,11 @@ sec_mcp() {
   is "a path is not a name: exit 2" "$rc" "2"
   spawn work myrepo --mcp
   is "--mcp without a value: exit 2" "$rc" "2"
+  spawn work myrepo --mcp "paper,"
+  is "a trailing comma is not a name list: exit 2" "$rc" "2"
+  spawn work myrepo --mcp "$(printf 'paper\nX=1')"
+  is "a newline in the names is refused: exit 2" "$rc" "2"
+  is "a refused name list started nothing" "$start" ""
 }
 
 sec_startedby() {
