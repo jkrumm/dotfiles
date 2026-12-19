@@ -109,7 +109,14 @@ chmod +x "$T/bin/cat"
 start=$SECONDS; st=$(PATH="$T/bin:$PATH" gate state); took=$((SECONDS - start))
 eq "a frozen sentinel read is unreadable" unreadable "$st"
 [ "$took" -lt 10 ] && ok "the frozen read was cut at the bound (${took}s)" || bad "the read was not bounded (${took}s)"
-rm "$T/bin/cat"
+# A loaded host: every poll `sleep` takes a whole second. A bound counted in iterations would take 10 x as long.
+printf '#!/bin/bash\nexec /bin/sleep 1\n' > "$T/bin/sleep"
+chmod +x "$T/bin/sleep"
+printf '#!/bin/bash\nexec /bin/sleep 30\n' > "$T/bin/cat"
+start=$SECONDS; st=$(PATH="$T/bin:$PATH" gate state); took=$((SECONDS - start))
+eq "a frozen read on a loaded host is still unreadable" unreadable "$st"
+[ "$took" -lt 6 ] && ok "the bound is wall clock, not poll iterations (${took}s)" || bad "slow polls stretched the bound (${took}s)"
+rm "$T/bin/cat" "$T/bin/sleep"
 
 # --- a slow read is tried again, a stalled one says why ---
 mkvol

@@ -89,6 +89,11 @@ counts the listed ones. Steps for a new program:
 4. Proof is the job's own log: no `skipped: volume unreadable` after its next run. A probe from a core terminal proves nothing: `Herdr Core.app`
    holds Full Disk Access (docs/tcc.md).
 
+`jobrun` is a bun script, so macOS judges every job that runs through it as the bun binary, whose path carries the version
+(`Cellar/bun/<version>`). **The grant is lost on every Bun upgrade:** the next job that opens the volume raises the prompt again,
+and until it is answered the heartbeat WARNs `unreadable` and the mirror job skips (`docs/tcc.md`; upgrade order:
+`skills/upgrade-deps/machine.md` §Bun).
+
 Listed today: `com.jkrumm.devhost-health` (the check reads the sentinel) and weatherorb's `serve`, `watchdog`, `worker-ingest` and
 `worker-round` (their `data/`, `products/` and `var/` entries are symlinks onto the volume). weatherorb's jobs are unloaded (V1 frozen),
 so no grant could be probed for them; the first run after a revival raises the prompt. The heartbeat's grant is probed by its first run

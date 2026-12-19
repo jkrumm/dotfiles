@@ -91,22 +91,24 @@ volume_gate_state() {
   done
 }
 
-# vg_read_once <file>: 0 read, 1 the read failed, 2 no answer within VG_READ_TIMEOUT. Sets VG_STALL_INFO on a stall:
+# vg_read_once <file>: 0 read, 1 the read failed, 2 no answer within VG_READ_TIMEOUT. The bound is wall clock, never a count
+# of poll iterations: on a loaded host each `sleep 0.1` takes far longer, and a counted bound stretched the check past the
+# heartbeat's 40 s component limit, which grades a FAIL where this check only ever WARNs. Sets VG_STALL_INFO on a stall:
 # the 1-minute load and the reader's process state (U = uninterruptible I/O wait), the two facts that tell a busy host from a
 # prompt nobody answers. The stalled reader is killed and not waited for: in uninterruptible I/O wait it ignores the kill, and
 # a `wait` on it would hang this gate with it.
 vg_read_once() {
-  local file="$1" pid waited=0 max=$((VG_READ_TIMEOUT * 10))
+  local file="$1" pid deadline=$((SECONDS + VG_READ_TIMEOUT))
   VG_STALL_INFO=""
   ( exec cat "$file" >/dev/null 2>&1 ) &
   pid=$!
   while kill -0 "$pid" 2>/dev/null; do
-    if [ "$waited" -ge "$max" ]; then
+    if [ "$SECONDS" -gt "$deadline" ]; then
       VG_STALL_INFO="load $(/usr/sbin/sysctl -n vm.loadavg 2>/dev/null | tr -d '{}' | awk '{print $1}'), reader state $(ps -o state= -p "$pid" 2>/dev/null | tr -d ' ')"
       kill -KILL "$pid" 2>/dev/null
       return 2
     fi
-    sleep 0.1; waited=$((waited + 1))
+    sleep 0.1
   done
   wait "$pid" && return 0
   return 1
