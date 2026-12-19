@@ -40,7 +40,9 @@ server:
     shared_buffers: 512MB
     effective_cache_size: 8GB
     work_mem: 16MB
-    maintenance_work_mem: 512MB
+    # Each autovacuum worker (three by default) may take this much, so 512 MB let a vacuum pass hold 1.5 GiB of the
+    # tenant class; a reload applies the change, no restart.
+    maintenance_work_mem: 128MB
     # The nightly dump holds one REPEATABLE READ transaction over every table
     # of a database; agent_workflows has one schema per tenant.
     max_locks_per_transaction: "1024"
