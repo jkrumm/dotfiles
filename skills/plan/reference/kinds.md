@@ -2,14 +2,17 @@
 
 Reference for [SKILL.md](../SKILL.md) step 1. **The sitting derives the kind and never asks it:** from `project.yaml`, the
 packet (`factory plan context --repo <r>`) and the class table of the `repo-standards` skill ("The class decides"),
-which defines the classes. A repo can be two kinds. The kind sets what the dossier adds, which checks the rows name,
+which defines the classes. A repo can be two kinds. Three text kinds, article, page that sells and identity, are read from the ask, not from the repo; a row can be a repo kind and one of them. The kind sets what the dossier adds, which checks the rows name,
 which questions are his, and which traps to look for.
 
 | Kind | How you know | Dossier adds | Checks rows name | Questions that dominate | Traps |
 |-|-|-|-|-|-|
-| **Product** | deploy targets with users; telemetry | users and numbers, analytics, DESIGN.md, the look's references | e2e or ui-test by name, `make verify` on the target | destination, looks (exhibits), cuts | worth: is this the best next thing; looks decided after ship |
+| **Product** | deploy targets with users; telemetry | users and numbers, analytics, DESIGN.md, the look's references | e2e or ui-test by name, `make verify` on the target | destination, looks (exhibits), cuts | worth: is this the best next thing |
 | **Library** | a published package with consumers | consumers and their pins, open asks from consumers, release lag, CI red rate | the library's CI suites by name, the pack test, a consumer check | a public break, a major, the release window | rows bundle four to six features and go red on CI; opus planned in |
 | **Service or infra** | `deploy.mode: make` to a host, no published package | host facts, secrets refs, `make doctor`, restart blast radius | `make check`, `make verify` on the host | hands (logins, a host step), downtime for others | an Errand discovered mid-chain |
 | **Brain or config** | `deploy.mode: none`, a vault or dotfiles-private | vault lint, write classes, who else writes there | vault-lint, the repo's lint | authority, retention, privacy | rows filed in the wrong repo; memos that pollute the vault |
 | **Factory** | software-factory, agent-workflows | the lens memos, `docs/plan.yaml` rows open, the core freeze | `make check-fast`, named unit tests, `make e2e E2E_FILES=...` | none of the core's shape is his unless it changes what reaches him | changing filing or admission while he is away |
 | **Work repo** | no `project.yaml` or `work: true` | his words only | the repo's own gate | all of it: colleagues | names of the repo outside it |
+| **Article** | the ask is a post, a launch post or an article under his name | his dictation first, about ten minutes of voice kept verbatim, and the article row of `brain/voice.md` | the `agw prose` gate, no `[NEED` left, each figure renders | his points, answered back numbered in his words before anything is built | an invented incident, number or quote; a title that asks a question |
+| **Page that sells** | a landing page, a launch page, a product's first screen | the product's shelf row (shots at 1440 and 390), his words verbatim, DESIGN.md Identity and the product's verdicts | the site-copy lint, shots at 1440 and 390 in both schemes, every claim listed beside the line it comes from | three to five references he picks, one of three first screens, up to two tours | a row that asks the lead to choose a look; word counts treated as refusals |
+| **Identity** | a product has no Identity section in DESIGN.md, or the ask is a mark, a typeface or a name | his picks on the numbered sheet of references, and the angle check's four fields: instead of, their words, taken, checked | a lab route with a switcher per axis | the mark, one display face, a signature object or texture, a background | a rule written from one note |

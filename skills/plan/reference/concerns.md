@@ -22,7 +22,7 @@ holds asked as facts (O) · hands done in the sitting (O) · looks as exhibits (
 **Slicing.** the light checklist per row (S) · paths named (R) · a check with an independent expected value (S) · ten
 files at most (S) · choices settled with whose (S) · `not` names the row (S) · spikes first with result tables (S) ·
 expand-contract and cutover by template (S) · no row that outputs a plan (S) · hot files merged or edged (S) · vertical
-slices (S) · cut to the merge price (R/S) · result tables instead of correction rows (S).
+slices (S) · cut to the merge price (R/S) · result tables instead of correction rows (S) · the row's text: a short subject as title, an outcome someone can see in one sentence (S) · his words as the reason, verbatim (S) · the outcome and its check instead of line-by-line edits, facts under 3,000 characters (S) · a row that changes a picked page's first screen attaches a before and after to the note table of its round (S).
 
 **Seats.** a seat per row by checklist (S) · light with moveUp for sweeps (S) · opus with a reason, one in ten at most (S)
 · an OpenCode rung only for an arena (S) · the reviewer cost of pull-request repos (R) · this week's quota by account (R).
