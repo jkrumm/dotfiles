@@ -339,7 +339,10 @@ collie or without a seeded cache never fails the script.
   minutes. `/health` never queries the database, so `ok` alone missed a day when every DB-backed route
   timed out (2026-11-14): `ok` with `routeP95Ms` > 2000 and `routeSamples` ≥ 20 (below 20 the nearest-rank p95 is the one slowest answer, so a cold request after a deploy would page; the factory's own
   `routes_slow` line; `FACTORY_ROUTE_P95_MAX_MS` / `FACTORY_ROUTE_MIN_SAMPLES`) is down (`factory routes
-  slow: p95 … ms`); either field absent or non-numeric (older server) is unknown, so up.
+  slow: p95 … ms`) once it holds for `FACTORY_ROUTE_SLOW_RUNS` (3) runs in a row, about 15 minutes; a shorter slow
+  spell pushes up with `run N of 3 before down` (a busy host, not a broken factory: 35 of 36 DOWNs over the month to
+  2026-12-19 were one window); the streak sits in `factory-routes-slow` in the state dir and a fast run ends it. Either
+  field absent or non-numeric (older server) is unknown, so up.
   `ok` → up (`tick …, queue moved …`); no answer, a 503, no `heartbeat` or `ok:
   false` → down with the factory's `reason` (else the curl failure); the DOWN push is
   delivered and the script still exits 0. The factory deploys by bootout+bootstrap, so a

@@ -1419,10 +1419,33 @@ FACTORY_PROBE_TRIES="${FACTORY_PROBE_TRIES:-3}"
 FACTORY_PROBE_PAUSE="${FACTORY_PROBE_PAUSE:-4}"
 FACTORY_ROUTE_P95_MAX_MS="${FACTORY_ROUTE_P95_MAX_MS:-2000}"
 FACTORY_ROUTE_MIN_SAMPLES="${FACTORY_ROUTE_MIN_SAMPLES:-20}"
+# Slow routes page only after this many runs in a row (3 x 300 s = 15 min). One slow window is a busy host (load 40 on
+# 12 cores while many leads build), not a broken factory: 35 of 36 DOWNs from 2026-11-18 to 2026-12-19 were single
+# windows that cleared on the next run, and only one episode reached three. The day every route timed out
+# (2026-11-14) still pages after 15 minutes.
+FACTORY_ROUTE_SLOW_RUNS="${FACTORY_ROUTE_SLOW_RUNS:-3}"
+FACTORY_ROUTE_SLOW_FILE="$STATE_DIR/factory-routes-slow"
 # Whether this run got any answer at all, for factory_watchdog: a file, because the probe runs in a subshell.
 FACTORY_PROBE_FILE="$STATE_DIR/factory-probe"
 # shellcheck source=lib/factory-watchdog.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/factory-watchdog.sh"
+
+# Counts this run in the slow-routes streak and prints its length. "In a row" as the watchdog reads it: a run closer
+# than FACTORY_SILENT_MIN_SECS to the last counted one is the same run, one later than FACTORY_SILENT_MAX_SECS starts over.
+_factory_slow_runs() {
+  local now n=0 at=0 age
+  now=$("$DATE_BIN" +%s)
+  read -r n at < "$FACTORY_ROUTE_SLOW_FILE" 2>/dev/null || true
+  [[ "$n" =~ ^[0-9]+$ && "$at" =~ ^[0-9]+$ ]] || { n=0; at=0; }
+  age=$(( now - at ))
+  if (( n > 0 && age >= 0 && age < FACTORY_SILENT_MIN_SECS )); then
+    echo "$n"
+    return 0
+  fi
+  if (( n > 0 && age >= 0 && age <= FACTORY_SILENT_MAX_SECS )); then n=$(( n + 1 )); else n=1; fi
+  _factory_put "$FACTORY_ROUTE_SLOW_FILE" "$n $now" || true
+  echo "$n"
+}
 
 factory_health_detail() {
   # A 503 still carries a body; only a transport failure leaves it empty.
@@ -1446,9 +1469,17 @@ factory_health_detail() {
         if [[ "$("$JQ_BIN" -r --argjson max "$FACTORY_ROUTE_P95_MAX_MS" --argjson min "$FACTORY_ROUTE_MIN_SAMPLES" \
           '(.heartbeat.routeP95Ms) as $p | (.heartbeat.routeSamples) as $n
            | (($p | type) == "number" and ($n | type) == "number" and $p > $max and $n >= $min)' <<<"$body" 2>/dev/null)" == "true" ]]; then
-          "$JQ_BIN" -r '"factory routes slow: p95 \(.heartbeat.routeP95Ms) ms over \(.heartbeat.routeSamples) requests in 5 min"' <<<"$body"
-          return 1
+          local slow runs
+          slow=$("$JQ_BIN" -r '"factory routes slow: p95 \(.heartbeat.routeP95Ms) ms over \(.heartbeat.routeSamples) requests in 5 min"' <<<"$body")
+          runs=$(_factory_slow_runs)
+          if (( runs >= FACTORY_ROUTE_SLOW_RUNS )); then
+            echo "$slow, $runs runs in a row"
+            return 1
+          fi
+          echo "$slow, run $runs of $FACTORY_ROUTE_SLOW_RUNS before down"
+          return 0
         fi
+        rm -f "$FACTORY_ROUTE_SLOW_FILE" 2>/dev/null || true
         "$JQ_BIN" -r '"tick \(.heartbeat.tickAt // "?"), queue moved \(.heartbeat.queueMovedAt // "?")"' <<<"$body" 2>/dev/null \
           || echo "heartbeat ok"
         return 0

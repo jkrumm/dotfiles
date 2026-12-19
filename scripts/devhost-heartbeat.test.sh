@@ -386,15 +386,40 @@ kill -KILL "$server" 2>/dev/null; wait "$server" 2>/dev/null
 rm -f "$marks" "$TMP/state/factory-"*
 
 echo "factory monitor: slow routes push down, unknown or thin evidence does not"
-factory_run STUB_FACTORY_ROUTES=',"routeP95Ms":3000,"routeSamples":25'
+factory_run FACTORY_ROUTE_SLOW_RUNS=1 STUB_FACTORY_ROUTES=',"routeP95Ms":3000,"routeSamples":25'
 assert_contains "p95 3000 over 25 samples: down" "status=down" "$factory_push"
 assert_contains "down names the p95" "p95 3000 ms" "$factory_push"
 factory_run STUB_FACTORY_ROUTES=',"routeP95Ms":2000,"routeSamples":50'
 assert_contains "p95 exactly at the line: up" "status=up" "$factory_push"
-factory_run STUB_FACTORY_ROUTES=',"routeP95Ms":9000,"routeSamples":19'
+factory_run FACTORY_ROUTE_SLOW_RUNS=1 STUB_FACTORY_ROUTES=',"routeP95Ms":9000,"routeSamples":19'
 assert_contains "slow but 19 samples: up" "status=up" "$factory_push"
-factory_run STUB_FACTORY_ROUTES=',"routeP95Ms":3000,"routeSamples":20'
+factory_run FACTORY_ROUTE_SLOW_RUNS=1 STUB_FACTORY_ROUTES=',"routeP95Ms":3000,"routeSamples":20'
 assert_contains "p95 over the line with exactly 20: down" "status=down" "$factory_push"
+rm -f "$TMP/state/factory-routes-slow"
+
+echo "factory monitor: slow routes page only after three runs in a row"
+slow_run() { factory_run DEVHOST_FACTORY_SILENT_MIN_SECS=0 STUB_FACTORY_ROUTES=',"routeP95Ms":5000,"routeSamples":900'; }
+slow_run
+assert_contains "first slow run: up" "status=up" "$factory_push"
+assert_contains "first slow run says how far from down" "run 1 of 3 before down" "$factory_push"
+slow_run
+assert_contains "second slow run: up" "status=up" "$factory_push"
+slow_run
+assert_contains "third slow run in a row: down" "status=down" "$factory_push"
+assert_contains "down names the streak" "3 runs in a row" "$factory_push"
+factory_run STUB_FACTORY_ROUTES=',"routeP95Ms":400,"routeSamples":80'
+assert_contains "a fast run: up" "status=up" "$factory_push"
+[[ -f "$TMP/state/factory-routes-slow" ]] && bad "a fast run ends the streak" || ok "a fast run ends the streak"
+slow_run; slow_run
+assert_contains "after a fast run the count starts over" "run 2 of 3" "$factory_push"
+rm -f "$TMP/state/factory-routes-slow"
+factory_run STUB_FACTORY_ROUTES=',"routeP95Ms":5000,"routeSamples":900'; factory_run STUB_FACTORY_ROUTES=',"routeP95Ms":5000,"routeSamples":900'
+factory_run STUB_FACTORY_ROUTES=',"routeP95Ms":5000,"routeSamples":900'
+assert_contains "runs seconds apart count once" "run 1 of 3" "$factory_push"
+echo "1 $(( $(date +%s) - 1000 ))" > "$TMP/state/factory-routes-slow"
+slow_run; slow_run
+assert_contains "a streak older than 15 minutes starts over" "run 2 of 3" "$factory_push"
+rm -f "$TMP/state/factory-routes-slow"
 factory_run STUB_FACTORY_ROUTES=',"routeP95Ms":9000'
 assert_contains "samples absent: unknown, up" "status=up" "$factory_push"
 factory_run STUB_FACTORY_ROUTES=',"routeP95Ms":null,"routeSamples":0'
