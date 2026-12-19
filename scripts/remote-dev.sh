@@ -57,6 +57,10 @@ ROLE_EFFORT=""     # resolved effort, empty when the lookup failed open
 ROLE_TIMEOUT_S=2
 SPAWN_MODEL=""; SPAWN_EFFORT=""; SPAWN_EFFORT_FLAG=""
 PICK_ENV=()
+# --mcp <name>[,<name>]: MCP servers this agent admits (config/mcp/ files, the launchers' rule). MCP_BAD names the first unknown one.
+MCP_NAMES=""
+MCP_BAD=""
+MCP_DIR=${CLAUDE_MCP_DIR:-$HOME/SourceRoot/dotfiles/config/mcp}
 
 role_usage_error() { printf '\033[31merror:\033[0m %s\n' "$*" >&2; exit 2; }
 
@@ -324,10 +328,36 @@ hc_name_tab() { # <tab id> <name>
 # claude's argv as a JSON array: ["claude", flags…, "<prompt>"] (the prompt is the last argument; nothing is typed later).
 # Model and effort come from rd_spawn_flags (SPAWN_MODEL / SPAWN_EFFORT).
 CLAUDE_MCP_ARGS=(--strict-mcp-config) # no repo .mcp.json server in any session (docs/browser.md §Strict MCP)
+# The names a launcher admits: one file each in config/mcp/, the same set `c` takes with --mcp.
+mcp_available() {
+  local f out=""
+  for f in "$MCP_DIR"/*.json; do
+    [[ -f $f ]] || continue
+    f=${f##*/}
+    out+="${out:+, }${f%.json}"
+  done
+  printf '%s' "$out"
+}
+# Every name in MCP_NAMES is a file in MCP_DIR; the first that is not is left in MCP_BAD.
+mcp_check() {
+  local -a names=()
+  local n
+  [[ -n $MCP_NAMES ]] || return 0
+  IFS=, read -ra names <<<"$MCP_NAMES"
+  for n in "${names[@]}"; do
+    [[ $n =~ ^[a-z0-9-]+$ && -f $MCP_DIR/$n.json ]] || { MCP_BAD=$n; return 1; }
+  done
+}
 claude_argv() { # <skip-permissions 1|0> [prompt]
   local -a a=(claude)
   (( $1 )) && a+=(--dangerously-skip-permissions)
   a+=("${CLAUDE_MCP_ARGS[@]}")
+  if [[ -n $MCP_NAMES ]]; then
+    local -a names
+    local n
+    IFS=, read -ra names <<<"$MCP_NAMES"
+    for n in "${names[@]}"; do a+=(--mcp-config "$MCP_DIR/$n.json"); done
+  fi
   [[ -n $SPAWN_MODEL ]] && a+=(--model "$SPAWN_MODEL")
   [[ -n $SPAWN_EFFORT ]] && a+=(--effort "$SPAWN_EFFORT")
   [[ -n ${2:-} ]] && a+=("$2")
@@ -343,6 +373,7 @@ spawn_env() { # <agent> <role> <usage lane>
     [[ -n $2 ]] && printf 'FACTORY_ROLE=%s\n' "$2"
     [[ -n $3 ]] && printf 'USAGE_LANE=%s\n' "$3"
     [[ -n ${RD_STARTED_BY:-} ]] && printf 'RD_STARTED_BY=%s\n' "$RD_STARTED_BY" # hooks/hermes-notify.ts speaks only for a Hermes start
+    [[ -n ${MCP_NAMES:-} ]] && printf 'CLAUDE_MCP_ALLOW=%s\n' "$MCP_NAMES"
     (( ${#PICK_ENV[@]} )) && printf '%s\n' "${PICK_ENV[@]}"
   } | jq -Rn '[inputs | select(length > 0) | capture("^(?<k>[^=]+)=(?<v>.*)$") | {(.k): .v}] | add // {}'
 }
@@ -518,6 +549,8 @@ parse_kind_flags() {
       --role=*) ROLE=${1#--role=}; [[ -n $ROLE ]] || die "--role needs a value (lead|implementer|verifier|reviewer|Explore; factory role list)"; shift; FLAGS_USED=$((FLAGS_USED+1)) ;;
       --tab)    [[ -n ${2:-} ]] || usage_die "--tab needs a label"; TAB=$2; shift 2; FLAGS_USED=$((FLAGS_USED+2)) ;;
       --tab=*)  TAB=${1#--tab=}; [[ -n $TAB ]] || usage_die "--tab needs a label"; shift; FLAGS_USED=$((FLAGS_USED+1)) ;;
+      --mcp)    [[ -n ${2:-} ]] || usage_die "--mcp needs one or more of: $(mcp_available)"; MCP_NAMES=$2; shift 2; FLAGS_USED=$((FLAGS_USED+2)) ;;
+      --mcp=*)  MCP_NAMES=${1#--mcp=}; [[ -n $MCP_NAMES ]] || usage_die "--mcp needs one or more of: $(mcp_available)"; shift; FLAGS_USED=$((FLAGS_USED+1)) ;;
       *)        break ;;
     esac
   done
@@ -584,6 +617,7 @@ cmd_work() {
   # Spelled out, not [a-z]: a collating locale lets a range match capitals.
   [[ $TAB != *[!abcdefghijklmnopqrstuvwxyz0123456789-]* ]] \
     || usage_die "--tab label '$TAB': only lowercase letters, digits and dashes"
+  mcp_check || usage_die "unknown --mcp '$MCP_BAD', one of: $(mcp_available)"
   # Refused, never cut: two labels cut to one name would report each other as already running.
   [[ -z $TAB ]] || (( ${#name} + 1 + ${#TAB} <= 32 )) \
     || usage_die "--tab label '$TAB': '$name-$TAB' is over the 32 characters of an agent name — shorten the label"
@@ -915,7 +949,7 @@ usage() {
   Usage: rd <verb> [args]        rd <verb> --help   one verb in full
 
   Verbs:
-    rd work <repo> [--kind K] [--role R] [--tab L] [<prompt…>]
+    rd work <repo> [--kind K] [--role R] [--tab L] [--mcp N] [<prompt…>]
         labelled tab + claude for that repo (idempotent: already running is reported, not duplicated; --tab: a second
         agent for work that does not edit the checkout)
     rd agents
@@ -958,7 +992,7 @@ EOF
 usage_verb() {
   case "${1:-}" in
     work) cat <<'EOF'
-rd work <repo> [--kind K] [--role R] [--tab L] [<prompt…>]
+rd work <repo> [--kind K] [--role R] [--tab L] [--mcp N] [<prompt…>]
 
   <repo>       a repo name under ~/SourceRoot or ~/IuRoot on the host (never a path; `rd repos <filter>` finds it)
   --kind K     the agent kind; only `claude` exists (opencode is rejected: Herdr agents run on the Max subscriptions only)
@@ -967,6 +1001,8 @@ rd work <repo> [--kind K] [--role R] [--tab L] [<prompt…>]
   --tab L      a further agent in its own tab, named <repo>-<L> (over 32 characters exits 2), beside any that already runs.
                For work that does not edit the checkout (a planning sitting): two editing agents in one tree still race.
                L is lowercase letters, digits and dashes, else exit 2. Idempotent on that name, not on the repo.
+  --mcp N      a named MCP server admitted beside --strict-mcp-config: N is one name or a,b (files in config/mcp/); an unknown
+               name exits 2 and lists them. The names ride in the spawn env (CLAUDE_MCP_ALLOW) and the terminal's label.
   <prompt…>    claude's first message; the first word after the repo starts it, so a prompt may itself contain --kind
   --kind, --role and --tab are read only before the repo and right after it.
 

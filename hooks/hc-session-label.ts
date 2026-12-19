@@ -3,9 +3,9 @@
 /**
  * Claude session -> herdr-core terminal labels, so `scripts/hc-resume.ts` can restore the session.
  *
- * SessionStart: `hc label $HC_TERMINAL_ID jk.claude.session=<id> jk.claude.config=<CLAUDE_CONFIG_DIR>`
+ * SessionStart: `hc label $HC_TERMINAL_ID jk.claude.session=<id> jk.claude.config=<CLAUDE_CONFIG_DIR> jk.claude.mcp=<CLAUDE_MCP_ALLOW>`
  * (`jk.claude.config=` removes the label for the `iu` account, so a reused terminal never keeps the
- * previous account), and `jk.notes=accept`: the terminal takes notes from other agents (`agent-note`, docs/remote-dev.md
+ * previous account; `jk.claude.mcp=` removes the MCP names the same way, a session without `--mcp` has none), and `jk.notes=accept`: the terminal takes notes from other agents (`agent-note`, docs/remote-dev.md
  * §Agent notes; `agent-note accept --off` withdraws it until the next session start). SessionEnd: `jk.claude.session=`
  * and `jk.notes=` — a session the user quit is never resumed and takes no more notes;
  * a lost program fires no SessionEnd, which is the case resume is for.
@@ -38,6 +38,7 @@ export function labelArgs(
     "label", terminal,
     `jk.claude.session=${input.session_id}`,
     `jk.claude.config=${env.CLAUDE_CONFIG_DIR ?? ""}`,
+    `jk.claude.mcp=${env.CLAUDE_MCP_ALLOW ?? ""}`,
     "jk.notes=accept",
   ]
 }

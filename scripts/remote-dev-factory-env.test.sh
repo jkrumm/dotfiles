@@ -16,7 +16,8 @@ has() { grep -qF -- "$3" <<<"$2" && ok "$1" || bad "$1 — '$3' not in: $2"; }
 # the real host's marker, read before HOME is pointed at the scratch dir (dev host = cache)
 dev_backend=$(cat "${DOTFILES_SECRETS_BACKEND_FILE:-$HOME/.config/secrets/backend}" 2>/dev/null)
 S="$TMP/home/SourceRoot"
-mkdir -p "$TMP/bin" "$TMP/state" "$S/dotfiles/scripts" "$S/myrepo/.git" "$TMP/xdg/secrets" "$TMP/home/.local/bin"
+mkdir -p "$TMP/bin" "$TMP/state" "$S/dotfiles/scripts" "$S/dotfiles/config/mcp" "$S/myrepo/.git" "$TMP/xdg/secrets" "$TMP/home/.local/bin"
+cp "$HERE/../config/mcp/"*.json "$S/dotfiles/config/mcp/"
 echo cache >"$TMP/xdg/secrets/backend"
 printf '#!/usr/bin/env bash\necho "unset CLAUDE_CONFIG_DIR"\n' >"$TMP/home/.local/bin/claude-account"
 printf '#!/usr/bin/env bash\nexit 0\n' >"$S/dotfiles/scripts/claude-pretrust.sh"
@@ -181,6 +182,30 @@ sec_unknown() {
 
 }
 
+sec_mcp() {
+  echo "mcp: --mcp admits named servers beside --strict-mcp-config, and the names ride in the spawn env"
+  local cfg="$S/dotfiles/config/mcp"
+  spawn work myrepo --mcp onepagelove,paper
+  is "--mcp a,b: exit 0" "$rc" "0"
+  is "--mcp a,b: one --mcp-config per name, after --strict-mcp-config" "$start" "claude --strict-mcp-config --mcp-config $cfg/onepagelove.json --mcp-config $cfg/paper.json"
+  spawn work myrepo --mcp=paper
+  is "--mcp=paper: the = form" "$start" "claude --strict-mcp-config --mcp-config $cfg/paper.json"
+  run work myrepo --mcp paper
+  is "--mcp paper: CLAUDE_MCP_ALLOW in the spawn env" "$(jq -r '.env.CLAUDE_MCP_ALLOW // empty' <<<"$create")" "paper"
+  run work myrepo
+  is "no --mcp: no CLAUDE_MCP_ALLOW in the spawn env" "$(jq -r '.env | has("CLAUDE_MCP_ALLOW")' <<<"$create")" "false"
+  spawn work myrepo
+  is "no --mcp: the command line is unchanged" "$start" "claude --strict-mcp-config"
+  spawn work myrepo --mcp nope
+  is "an unknown name: exit 2" "$rc" "2"
+  has "an unknown name: names it and lists the admitted ones" "$out" "unknown --mcp 'nope', one of: onepagelove, paper"
+  is "an unknown name: nothing started" "$start" ""
+  spawn work myrepo --mcp ../paper
+  is "a path is not a name: exit 2" "$rc" "2"
+  spawn work myrepo --mcp
+  is "--mcp without a value: exit 2" "$rc" "2"
+}
+
 sec_startedby() {
   echo "RD_STARTED_BY: copied into the spawn's env only when rd's own environment sets it"
   RD_STARTED_BY=hermes run work myrepo
@@ -194,7 +219,7 @@ sec_startedby() {
 
 # Sections are independent (each sets its own stub replies), so they run concurrently, each on a private $STATE,
 # and their buffered output is printed in order. Every spawn costs ~0.5 s of process forks, which dominated the suite.
-secs=(work table nobare envwins failopen timeout unknown startedby)
+secs=(work table nobare envwins failopen timeout unknown startedby mcp)
 for s in "${secs[@]}"; do
   ( STATE="$TMP/state.$s"; mkdir -p "$STATE"; export STATE; "sec_$s" ) >"$TMP/out.$s" 2>&1 &
 done

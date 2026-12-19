@@ -21,7 +21,7 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }))
 function run(event: object, env: Record<string, string>) {
   rmSync(calls, { force: true })
   const base: Record<string, string> = { ...(process.env as Record<string, string>) }
-  for (const k of ["HC_TERMINAL_ID", "CLAUDE_CONFIG_DIR", "HC_FAIL"]) delete base[k]
+  for (const k of ["HC_TERMINAL_ID", "CLAUDE_CONFIG_DIR", "CLAUDE_MCP_ALLOW", "HC_FAIL"]) delete base[k]
   const r = Bun.spawnSync(["bun", HOOK], {
     env: { ...base, HC_BIN: fake, ...env },
     stdin: new TextEncoder().encode(JSON.stringify(event)),
@@ -35,12 +35,17 @@ function run(event: object, env: Record<string, string>) {
 test("SessionStart labels the terminal with session and config", () => {
   const r = run({ session_id: "s1", hook_event_name: "SessionStart" }, { HC_TERMINAL_ID: "t7", CLAUDE_CONFIG_DIR: "/h/.claude-me" })
   expect(r.code).toBe(0)
-  expect(r.log).toBe("label t7 jk.claude.session=s1 jk.claude.config=/h/.claude-me jk.notes=accept")
+  expect(r.log).toBe("label t7 jk.claude.session=s1 jk.claude.config=/h/.claude-me jk.claude.mcp= jk.notes=accept")
 })
 
 test("iu (CLAUDE_CONFIG_DIR unset) removes the config label", () => {
   const r = run({ session_id: "s1", hook_event_name: "SessionStart" }, { HC_TERMINAL_ID: "t7" })
-  expect(r.log).toBe("label t7 jk.claude.session=s1 jk.claude.config= jk.notes=accept")
+  expect(r.log).toBe("label t7 jk.claude.session=s1 jk.claude.config= jk.claude.mcp= jk.notes=accept")
+})
+
+test("the named MCP servers ride in jk.claude.mcp, comma-separated", () => {
+  const r = run({ session_id: "s1", hook_event_name: "SessionStart" }, { HC_TERMINAL_ID: "t7", CLAUDE_MCP_ALLOW: "onepagelove,paper" })
+  expect(r.log).toBe("label t7 jk.claude.session=s1 jk.claude.config= jk.claude.mcp=onepagelove,paper jk.notes=accept")
 })
 
 test("SessionEnd clears the session label only for a deliberate exit", () => {

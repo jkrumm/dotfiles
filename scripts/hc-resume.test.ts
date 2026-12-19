@@ -66,6 +66,16 @@ test("resume line: account dir quoted, iu uses env -u", () => {
   expect(resumeLine({ "jk.claude.session": "x; rm -rf ~" })).toBeNull()
 })
 
+test("a named MCP server comes back as --mcp-config after --strict-mcp-config; an unknown name types nothing", () => {
+  const labels = term().labels!
+  const cfg = (n: string) => "'" + join(import.meta.dir, "..", "config", "mcp", n + ".json") + "'"
+  expect(resumeLine({ ...labels, "jk.claude.mcp": "onepagelove,paper" })).toBe(`env CLAUDE_CONFIG_DIR='/h/.claude-me' claude --dangerously-skip-permissions --strict-mcp-config --mcp-config ${cfg("onepagelove")} --mcp-config ${cfg("paper")} --resume ${ID}`)
+  expect(resumeLine({ ...labels, "jk.claude.mcp": "paper" }, ["claude", "--model", "sonnet"])).toBe(`env CLAUDE_CONFIG_DIR='/h/.claude-me' claude --dangerously-skip-permissions --strict-mcp-config --mcp-config ${cfg("paper")} --model 'sonnet' --resume ${ID}`)
+  expect(resumeLine({ ...labels, "jk.claude.mcp": "" })).toBe(resumeLine(labels))
+  expect(resumeLine({ ...labels, "jk.claude.mcp": "nope" })).toBeNull()
+  expect(resumeLine({ ...labels, "jk.claude.mcp": "../paper" })).toBeNull()
+})
+
 test("resume line keeps --model and --effort from the terminal argv; none stays as is", () => {
   const labels = term().labels!
   const argv = ["claude", "--dangerously-skip-permissions", "--model", "claude-opus-5-5[1m]", "--effort=high"]

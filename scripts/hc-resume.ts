@@ -35,7 +35,7 @@
 // whatever its foreground). The exception is a `plan:<repo>` key, the planning tabs: the factory never resumes those
 // (issue 7107: they sat at a shell after a boot), so they are resumed like any other terminal.
 // Runs under launchd KeepAlive: com.jkrumm.hc-resume.
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { splitLines } from "./hc-events"
 
@@ -74,6 +74,8 @@ export interface Deps {
 
 const SESSION = "jk.claude.session"
 const CONFIG = "jk.claude.config"
+/** The MCP servers the session was admitted (`--mcp`), comma-separated; set by hooks/hc-session-label.ts from CLAUDE_MCP_ALLOW. */
+const MCP = "jk.claude.mcp"
 /** Opt-in label: the command to type into the terminal's shell after its program was lost (a reboot). */
 export const RESUME_CMD = "jk.resume.cmd"
 /** Set by the software factory on the terminals it runs: the factory brings them back and this script never types into them,
@@ -134,12 +136,29 @@ export function hasLiveAgent(t: Terminal): boolean {
 /** No repo `.mcp.json` server in a resumed session either (docs/browser.md §Strict MCP). */
 export const MCP_FLAGS = ["--strict-mcp-config"]
 
+/** The config/mcp/ directory of the checkout this script runs from: a name is admitted only as a file there. */
+const MCP_DIR = join(import.meta.dir, "..", "config", "mcp")
+
+/** `--mcp-config <file>` per name in the MCP label, in label order, as the launcher built them; null when a name is no file
+ *  there (the launch that set it was refused, so nothing is typed). */
+export function mcpConfigFlags(value = ""): string[] | null {
+  const out: string[] = []
+  for (const name of value ? value.split(",") : []) {
+    const file = join(MCP_DIR, name + ".json")
+    if (!/^[a-z0-9-]+$/.test(name) || !existsSync(file)) return null
+    out.push("--mcp-config", quote(file))
+  }
+  return out
+}
+
 export function resumeLine(labels: Record<string, string>, argv?: string[]): string | null {
   const id = labels[SESSION]
   if (!id || !/^[0-9a-f-]{8,64}$/i.test(id)) return null
+  const mcp = mcpConfigFlags(labels[MCP])
+  if (mcp === null) return null
   const dir = labels[CONFIG]
   const env = dir ? `env CLAUDE_CONFIG_DIR=${quote(dir)}` : "env -u CLAUDE_CONFIG_DIR"
-  return [env, "claude", "--dangerously-skip-permissions", ...MCP_FLAGS, ...modelFlags(argv), "--resume", id].join(" ")
+  return [env, "claude", "--dangerously-skip-permissions", ...MCP_FLAGS, ...mcp, ...modelFlags(argv), "--resume", id].join(" ")
 }
 
 /** The opt-in command as a line to type; null when it is empty, too long or carries a control character (a second command). */
