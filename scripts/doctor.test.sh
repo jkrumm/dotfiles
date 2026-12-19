@@ -102,7 +102,22 @@ out=$(doctor claude_account_snapshot DOTFILES_DIR="$TMP/snap" CLAUDE_ACCOUNTS_PK
 assert_eq "account snapshot: an unreadable package is not called drift" 1 "$(printf '%s\n' "$out" | grep -c 'could not read PEER_SCRIPT')"
 out=$(doctor claude_account_snapshot DOTFILES_DIR="$TMP/snap" CLAUDE_ACCOUNTS_PKG="$TMP/none.ts")
 assert_eq "account snapshot: no package is info" "0 passed, 1 info — clean." "$(last "$out")"
-assert_eq "account snapshot: the script exports a PATH for \`#!/usr/bin/env bun\`" 1 "$(grep -c '^export PATH="$HOME/.local/bin:/opt/homebrew/bin:$HOME/.bun/bin:$PATH"$' "$HERE/claude-account-snapshot.sh")"
+assert_eq "account snapshot: the script exports a PATH for \`#!/usr/bin/env bun\`" 1 "$(grep -c '^export PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH"$' "$HERE/claude-account-snapshot.sh")"
+
+# bun: the system Bun against .bun-version
+mkdir -p "$TMP/bun/scripts/lib" "$TMP/bun/bin"; cp "$HERE/lib/bun-bin.sh" "$TMP/bun/scripts/lib/"
+printf '#!/bin/sh\necho 1.4.5\n' > "$TMP/bun/bin/bun"; chmod +x "$TMP/bun/bin/bun"
+printf '1.4.5\n' > "$TMP/bun/.bun-version"
+out=$(doctor bun DOTFILES_DIR="$TMP/bun" BUN_BIN_BREW_DIR="$TMP/bun/bin"); rc=$?
+assert_eq "bun: the pinned version is a pass" "1 passed, 0 info — clean." "$(last "$out")"
+assert_eq "bun: a pass exits 0" 0 "$rc"
+printf '1.5.0\n' > "$TMP/bun/.bun-version"
+out=$(doctor bun DOTFILES_DIR="$TMP/bun" BUN_BIN_BREW_DIR="$TMP/bun/bin"); rc=$?
+assert_eq "bun: a differing version fails" 1 "$rc"
+assert_eq "bun: the failure names both versions" 1 "$(printf '%s\n' "$out" | grep -c 'is 1.4.5, .bun-version pins 1.5.0')"
+rm "$TMP/bun/.bun-version"
+out=$(doctor bun DOTFILES_DIR="$TMP/bun" BUN_BIN_BREW_DIR="$TMP/bun/bin"); rc=$?
+assert_eq "bun: no pin file fails" 1 "$rc"
 
 # sudoers list: a matching host is a pass; a differing one is a warning that names the missing line and the fix
 mkdir -p "$TMP/su/scripts"

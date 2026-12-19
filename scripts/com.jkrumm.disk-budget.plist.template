@@ -24,7 +24,7 @@
        minimal PATH, so bun's dir and ~/.local/bin (factory) must be on it. -->
   <key>EnvironmentVariables</key>
   <dict>
-    <key>PATH</key><string>__HOME__/.bun/bin:__HOME__/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <key>PATH</key><string>__HOME__/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
   </dict>
   <!-- 06:15, after the 04:40 sweep (which takes up to an hour when Docker is slow) so the table reads the swept disk. -->
   <key>StartCalendarInterval</key>

@@ -870,7 +870,7 @@ _setup-git-headless:
 # runs every suite and lists all the failures. A suite joins CHECK_SLOW when it runs past ~30 s; every one is hermetic
 # (its own mktemp dir), which is what makes the parallel lane and the early stop safe. A later section adds its suite
 # with `CHECK_SERIAL += <target>`.
-CHECK_SERIAL := mini-registry-lint context-load-check cli-refs-check architecture-check-test colima-mounts-test colima-network-test colima-dns-test colima-mounts-check-test secrets-lint hooks-test swapout-rate-test backup-1password-test opbackup-seed-test brain-backup-test brew-service-test pg-process-type-test launchd-restarts-test agent-refresh-test caddy-registry-test caddy-tailnet-test tailscale-serve-test rd-test log-rotate-test doctor-test fseventsd-watch-test sudoers-test spotlight-test disk-sweep-test disk-budget-test ui-sdk-watch-test doctor-signals-test hc-reap-test browser-reap-test opencode-agents-test claude-project-mcp-test herdr-glance-sync-test claude-account-sync-test herdr-app-keys-test kuma-door-test lenses-test archify-test tcc-check-test herdr-core-test bun-bin-test planned-restart-test host-waste-test host-churn-test vps-steps-trim-test steps-host-check-test github-config-test secrets-rotate-test secrets-seed-test secrets-reseal-request-test op-service-account-test opbackup-auto-test agent-note-test rollhook-test paper-link-test macbook-sync-test authorized-keys-sync-test deploy-guard-test colima-socket-test volume-gate-test cargo-target-seed-test check-run-test
+CHECK_SERIAL := mini-registry-lint context-load-check cli-refs-check architecture-check-test colima-mounts-test colima-network-test colima-dns-test colima-mounts-check-test secrets-lint hooks-test swapout-rate-test backup-1password-test opbackup-seed-test brain-backup-test brew-service-test pg-process-type-test launchd-restarts-test agent-refresh-test caddy-registry-test caddy-tailnet-test tailscale-serve-test rd-test log-rotate-test doctor-test fseventsd-watch-test sudoers-test spotlight-test disk-sweep-test disk-budget-test ui-sdk-watch-test doctor-signals-test hc-reap-test browser-reap-test opencode-agents-test claude-project-mcp-test herdr-glance-sync-test claude-account-sync-test herdr-app-keys-test kuma-door-test lenses-test archify-test tcc-check-test herdr-core-test bun-bin-test bun-move-test planned-restart-test host-waste-test host-churn-test vps-steps-trim-test steps-host-check-test github-config-test secrets-rotate-test secrets-seed-test secrets-reseal-request-test op-service-account-test opbackup-auto-test agent-note-test rollhook-test paper-link-test macbook-sync-test authorized-keys-sync-test deploy-guard-test colima-socket-test volume-gate-test cargo-target-seed-test check-run-test
 CHECK_ALONE :=
 CHECK_SLOW := devhost-heartbeat-test claude-launcher-test ext-mirror-test smb-keepalive-test jobs-test iumac-gate-test brew-upgrade-test storage-status-test human-queue-test drift-check-test
 # GNU make's idiom for "was -k given": the single-letter flags are the first word of MAKEFLAGS.
@@ -2966,7 +2966,7 @@ recovery-check: ## Read-only: resumable vs running-claude terminals, with hc-res
 # Hermetic suites for the scripts whose logic guards real invariants: the brew upgrade invariants, the drift
 # classification, the ruleset tiers, the secrets-rotate rollback ordering and the opbackup run/skip gating.
 # Stubbed tools on PATH and sandbox copies; never real brew, launchd, op, Keychain, GitHub or network.
-.PHONY: brew-upgrade-test bun-bin-test drift-check-test github-config-test secrets-rotate-test opbackup-auto-test
+.PHONY: brew-upgrade-test bun-bin-test bun-move-test bun-upgrade bun-cleanup drift-check-test github-config-test secrets-rotate-test opbackup-auto-test
 brew-upgrade-test:
 	@shellcheck -S warning $(DOTFILES_DIR)/scripts/brew-upgrade.sh $(DOTFILES_DIR)/scripts/brew-upgrade.test.sh
 	@/bin/bash $(DOTFILES_DIR)/scripts/brew-upgrade.test.sh
@@ -2974,6 +2974,18 @@ brew-upgrade-test:
 bun-bin-test:
 	@shellcheck -S warning $(DOTFILES_DIR)/scripts/lib/bun-bin.sh $(DOTFILES_DIR)/scripts/bun-bin.test.sh
 	@/bin/bash $(DOTFILES_DIR)/scripts/bun-bin.test.sh
+
+bun-move-test:
+	@shellcheck -S warning $(DOTFILES_DIR)/scripts/bun-move.sh $(DOTFILES_DIR)/scripts/bun-move.test.sh
+	@/bin/bash $(DOTFILES_DIR)/scripts/bun-move.test.sh
+
+# The system Bun (oven-sh/bun tap) moves in two steps, never one: `bun-upgrade` keeps the old Cellar path under the
+# services still running on it, `bun-cleanup` refuses until none does. skills/upgrade-deps/machine.md §Bun has the order.
+bun-upgrade: ## Upgrade the oven-sh/bun formula only, install cleanup off, no restart; lists the bun processes still on the old path
+	@/bin/bash $(DOTFILES_DIR)/scripts/bun-move.sh upgrade
+
+bun-cleanup: ## After the proofs: remove ~/.bun/bin/bun and the old Cellar path; refuses while a process or plist still uses an old Bun
+	@/bin/bash $(DOTFILES_DIR)/scripts/bun-move.sh cleanup
 
 drift-check-test:
 	@shellcheck -S warning $(DOTFILES_DIR)/scripts/drift-check.sh $(DOTFILES_DIR)/scripts/drift-check.test.sh
@@ -4580,6 +4592,8 @@ help:
 	@echo "  make brew-dump          Regenerate the Brewfile from the machine — then review the git diff"
 	@echo "  make brew-upgrade       Upgrade outdated homebrew/core formulae (skips pinned caddy + casks + third-party taps, then asserts the invariants)"
 	@echo "  make brew-upgrade-dry   Preview without upgrading"
+	@echo "  make bun-upgrade        Move the system Bun (oven-sh/bun only, cleanup off, no restart); lists processes on the old path"
+	@echo "  make bun-cleanup        After the proofs: drop ~/.bun/bin/bun and the old Cellar path (refuses while any still runs)"
 	@echo "  make brew-upgrade-container  Deliberate container upgrade: stops container services, needs a click at the mini's screen"
 	@echo "  make update-inventory   Read-only: what is pending on this Mac (and the mini from the MacBook) — brew, casks with cooldown, Claude Code, herdr, factory"
 	@echo "  make architecture-check Assert every loaded/on-disk launchd label is in docs/architecture.md, and every mapped label for this machine exists"

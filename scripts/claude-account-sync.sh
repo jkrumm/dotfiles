@@ -29,7 +29,7 @@ fail() {
 
 [ $# -eq 0 ] || fail "takes no arguments"
 mkdir -p "$DEST" || fail "cannot create $DEST"
-export PATH="$PATH:$HOME/.bun/bin:/opt/homebrew/bin"   # appended: a forced-command session has a minimal PATH, an own bun wins
+export PATH="$PATH:/opt/homebrew/bin"   # appended: a forced-command session has a minimal PATH, an own bun wins
 
 # One run at a time; a lock older than 10 minutes is a crashed run's.
 LOCK="$DEST/.sync.lock"

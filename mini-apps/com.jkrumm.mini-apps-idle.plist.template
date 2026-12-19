@@ -19,7 +19,7 @@
   <!-- jobrun and idle.ts are bun scripts (`#!/usr/bin/env bun`); launchd's minimal PATH has no bun. -->
   <key>EnvironmentVariables</key>
   <dict>
-    <key>PATH</key><string>__HOME__/.local/bin:__HOME__/.bun/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <key>PATH</key><string>__HOME__/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
   </dict>
   <key>StartInterval</key><integer>120</integer>
   <key>RunAtLoad</key><true/>

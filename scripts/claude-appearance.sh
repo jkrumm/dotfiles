@@ -26,7 +26,7 @@
 # terminals, which run opencode too) and on the mini over `ssh mini`.
 
 set -euo pipefail
-export PATH="/opt/homebrew/bin:$HOME/.bun/bin:$PATH"
+export PATH="/opt/homebrew/bin:$PATH"
 
 HC_INPUT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/hc-raw-input.ts"
 

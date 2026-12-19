@@ -115,7 +115,7 @@ run_limited() {
 SCRAPE='cd ~/.local/share/iu-portal/tool && bun scrape.ts daily monthly'
 if [ "$raw" = "$SCRAPE" ] || [ "$raw" = "$SCRAPE --no-latest" ]; then
   log iu-scrape allow
-  export PATH="$H/.bun/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+  export PATH="$H/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
   cd "$H/.local/share/iu-portal/tool" || exit 1
   if [ "$raw" = "$SCRAPE" ]; then
     exec bun scrape.ts daily monthly
@@ -383,7 +383,7 @@ end run' | osascript - "Claude login $acct: paste the code from the page" "Appro
     [ "$argc" -eq 2 ] || { [ "$argc" -eq 3 ] && [ "${words[2]}" = "--visible" ]; } || refuse "$verb"
     [[ "${words[1]}" =~ $RELOGIN_ID_RE ]] || refuse "$verb"
     log "$verb" allow
-    export PATH="$H/.local/bin:/opt/homebrew/bin:$H/.bun/bin:$PATH"
+    export PATH="$H/.local/bin:/opt/homebrew/bin:$PATH"
     if [ "$argc" -eq 3 ]; then
       exec bash "$H/SourceRoot/dotfiles/scripts/claude-relogin.sh" "${words[1]}" --machine macbook --visible
     fi
@@ -399,14 +399,14 @@ end run' | osascript - "Claude login $acct: paste the code from the page" "Appro
   account-snapshot)
     [ "$argc" -eq 1 ] || refuse "$verb"
     log "$verb" allow
-    export PATH="$H/.local/bin:/opt/homebrew/bin:$H/.bun/bin:$PATH"
+    export PATH="$H/.local/bin:/opt/homebrew/bin:$PATH"
     exec bash "$H/SourceRoot/dotfiles/scripts/claude-account-snapshot.sh"
     ;;
 
   account-snapshot-core)
     [ "$argc" -eq 1 ] || refuse "$verb"
     log "$verb" allow
-    export PATH="$H/.local/bin:/opt/homebrew/bin:$H/.bun/bin:$PATH"
+    export PATH="$H/.local/bin:/opt/homebrew/bin:$PATH"
     bash "$H/SourceRoot/dotfiles/scripts/lib/core-up.sh" >/dev/null 2>&1 || exit 99
     exec hc exec --timeout 30 bash "$H/SourceRoot/dotfiles/scripts/claude-account-snapshot.sh"
     ;;
@@ -441,7 +441,7 @@ end run' | osascript - "Claude login $acct: paste the code from the page" "Appro
     # `claude-account --version` of this machine, for the mini's doctor row that compares both.
     [ "$argc" -eq 1 ] || refuse "$verb"
     log "$verb" allow
-    export PATH="$H/.local/bin:/opt/homebrew/bin:$H/.bun/bin:$PATH"
+    export PATH="$H/.local/bin:/opt/homebrew/bin:$PATH"
     exec "$H/.local/bin/claude-account" --version
     ;;
 
@@ -481,7 +481,7 @@ end run' | osascript - "Claude login $acct: paste the code from the page" "Appro
     done <"$tsv"
     [ -n "$cmd" ] || refuse "$verb"
     log "$verb" allow
-    export PATH="$H/.local/bin:/opt/homebrew/bin:/usr/local/bin:$H/.bun/bin:$PATH"
+    export PATH="$H/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
     run_limited "${IUMAC_GATE_REPORT_TIMEOUT:-60}" env HOME="$H" /bin/bash -c "$cmd"
     [ "$LIMITED_NEEDNL" -eq 1 ] && printf '\n'
     printf '[exit %s]\n' "$LIMITED_RC"

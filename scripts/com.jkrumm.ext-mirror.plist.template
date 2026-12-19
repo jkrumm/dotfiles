@@ -24,7 +24,7 @@
        (python3, rclone) must be on it. -->
   <key>EnvironmentVariables</key>
   <dict>
-    <key>PATH</key><string>__HOME__/.local/bin:__HOME__/.bun/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <key>PATH</key><string>__HOME__/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
   </dict>
   <!-- 05:00 is the night's run, after the HomeLab's 03:30 restic run, so the night's archive is in the copy.
        The same job fires every hour until 22:00 with --if-due: a run that was skipped (volume unreadable or HomeLab away, exit 3) or

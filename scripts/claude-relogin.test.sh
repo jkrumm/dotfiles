@@ -153,7 +153,7 @@ export CLAUDE_LOGIN_MSG_FILE="$TMP/msgs" CLAUDE_RELOGIN_STATE_DIR="$TMP/state"
 export CLAUDE_RELOGIN_FOREGROUND=1 CLAUDE_RELOGIN_POLL_S=1 CLAUDE_RELOGIN_CLOSE_DELAY_S=0 CLAUDE_RELOGIN_BG_IDLE_S=6 CLAUDE_RELOGIN_LOG="$TMP/relogin.log" CLAUDE_RELOGIN_ABSENT_N=2 CLAUDE_RELOGIN_MAX_WAIT_S=4 CLAUDE_RELOGIN_TERM_GRACE_S=1
 # Safety net: every external command the scripts reach must be one of our stubs, never the real hc/ssh/claude.
 for c in ssh open hc osascript claude claude-account launchctl nc; do
-  [[ "$(PATH="$PATH:$HOME/.local/bin:/opt/homebrew/bin:$HOME/.bun/bin" command -v "$c")" == "$TMP/bin/$c" ]] || { echo "✗ $c does not resolve to the test stub"; exit 2; }
+  [[ "$(PATH="$PATH:$HOME/.local/bin:/opt/homebrew/bin" command -v "$c")" == "$TMP/bin/$c" ]] || { echo "✗ $c does not resolve to the test stub"; exit 2; }
 done
 as() { printf '%s' "$([[ $1 == mini ]] && echo cache || echo op)" > "$TMP/xdg/secrets/backend"; }
 reset() { : > "$LOG"; : > "$TMP/msgs"; rm -rf "$TMP/hc-killed" "$TMP/ssh-stdin" "$TMP/ssh-open-stdin" "$TMP/ssh-fwd-stdin" "$TMP/ssh-code-stdin" "$TMP/hc-send" "$TMP/fwd-state" "$TMP/claude.runs" "$TMP/doc-sets.jsonl" "$TMP/state"; find "$TMP" -name '*.dialog-pid' -delete 2>/dev/null; }

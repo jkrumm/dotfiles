@@ -93,7 +93,7 @@ ensure_build() {
     return 0
   fi
   bun_dir=$(bash "$DOTFILES_DIR/scripts/lib/bun-bin.sh") \
-    || die "bun not found on PATH, ~/.bun/bin or the Homebrew prefixes — run: brew bundle install"
+    || die "bun not found in the Homebrew prefix or on PATH — run: brew bundle install"
   note "· bun from $bun_dir"
   # Collie's build runs `bun run typecheck` → `bunx tsc`; an install with bun but no bunx
   # shim dies with exit 127. Resolve it here, not in the caller's environment.

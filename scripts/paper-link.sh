@@ -24,7 +24,7 @@ APP="$SRC/apps/paper"
 CONFIG="$HOME/.config/paper/config.json"
 BACKEND="$HOME/.config/secrets/backend"
 
-export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$HOME/.bun/bin:$PATH"
+export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 export GIT_TERMINAL_PROMPT=0
 
 # 1. the old print wrapper

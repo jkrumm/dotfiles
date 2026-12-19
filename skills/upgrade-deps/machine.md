@@ -21,7 +21,7 @@ headless, and `factory` needs `PATH=$HOME/.local/bin:/opt/homebrew/bin:$PATH` in
 2. **Cooldown, per cask.** The inventory prints each cask's verdict (`go`, `go (vendor)`, `wait until <date>`, `check by hand`)
    and one `brew upgrade --cask --greedy <list>` line for the `go` ones: run that line. Big vendors (1Password, OpenAI,
    Spotify, Zed, …) go now. A third-party tap or single-maintainer cask waits until its release is older than
-   `minimumReleaseAge` in `~/.bunfig.toml` (3 days); the `oven-sh/bun` tap formula too. Never a bare `brew upgrade --cask`.
+   `minimumReleaseAge` in `~/.bunfig.toml` (3 days); the `oven-sh/bun` tap formula too, and it moves only through the Bun step in 6. Never a bare `brew upgrade --cask`.
 3. **Fixups after casks:**
    - `1password-cli` moves op to a new versioned path: re-add it to Full Disk Access **by hand** on the MacBook
      (`docs/homebrew.md` has the path and the steps).
@@ -49,6 +49,16 @@ headless, and `factory` needs `PATH=$HOME/.local/bin:/opt/homebrew/bin:$PATH` in
      refused after the upgrade re-pairs with `make collie-pair`.
    - **Pinned npm and binary tools** (`FALLOW_VERSION` in the Makefile): bump the pin, `make _setup-tools` on the mini, install
      the same version on the MacBook.
+   - **Bun (the system formula, `oven-sh/bun/bun`), both Macs, in this order.** A plain `brew upgrade` cleans up and deletes
+     the old Cellar path under running services (`process.execPath` spawns then fail with ENOENT), so never a bare one.
+     1. `make bun-upgrade`: that formula only, cleanup off, no restart; it prints both versions and the bun processes
+        still on the old path.
+     2. Set `.bun-version` to the new version (the doctor's pin; the `bun` section fails on any other).
+     3. Restart each service through its own deploy (`make deploy` of its repo; `make deploy` here for the LaunchAgents).
+     4. Proofs: `make bun-upgrade` again prints "no bun process on an old path", and `make doctor` is green.
+     5. `make bun-cleanup`: removes `~/.bun/bin/bun` and `bunx`, then `brew cleanup oven-sh/bun/bun`. It refuses, naming
+        them, while a process runs from an old path or a plist in `~/Library/LaunchAgents` names `~/.bun/bin/bun`.
+     - Way back before step 5: `brew install oven-sh/bun/bun@<old> && brew unlink bun && brew link --overwrite bun@<old>`.
    - **Bun services:** in agent-workflows on the mini, `make install-opencode` (the pinned OpenCode), then `make deploy`
      (rolls the LaunchAgents to the new release).
    - **macOS:** majors are held by policy; drift-check reports them as info. Same-major companions (CLT, Safari) install with

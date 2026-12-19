@@ -39,7 +39,7 @@ if [ "${1:-}" = "--run" ]; then
   [[ "$old" =~ ^[0-9a-f]{40}$ && "$new" =~ ^[0-9a-f]{40}$ && $# -eq 3 ]] || die "bad range"
   [ -f "$TABLE" ] || die "no $TABLE"
 
-  export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$HOME/.bun/bin:$PATH"
+  export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 
   changed="$(git -C "$DOT" diff --name-only "$old" "$new")"
   printf 'dotfiles %s..%s\n' "${old:0:7}" "${new:0:7}"

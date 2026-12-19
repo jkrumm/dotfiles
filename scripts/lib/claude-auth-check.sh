@@ -193,7 +193,7 @@ claude_login_expiry() {
   local out="" rows="" reason=""
   if [[ ! -x "$CLAUDE_ACCOUNT_BIN" ]]; then
     reason="$CLAUDE_ACCOUNT_BIN is not executable"
-  elif ! out=$(claude_bounded "$CLAUDE_PROBE_TIMEOUT" env PATH="$HOME/.local/bin:/opt/homebrew/bin:$HOME/.bun/bin:$PATH" CLAUDE_ACCOUNTS_REGISTRY="$CLAUDE_ACCOUNTS_REGISTRY" "$CLAUDE_ACCOUNT_BIN" expiry --json); then
+  elif ! out=$(claude_bounded "$CLAUDE_PROBE_TIMEOUT" env PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH" CLAUDE_ACCOUNTS_REGISTRY="$CLAUDE_ACCOUNTS_REGISTRY" "$CLAUDE_ACCOUNT_BIN" expiry --json); then
     reason="claude-account expiry failed"
   elif ! "$JQ_BIN" -e '.accounts | type == "array"' <<<"$out" >/dev/null 2>&1; then
     reason="claude-account expiry gave no account list"

@@ -20,7 +20,7 @@
        and bun. --timeout 1800: a run takes about 4 minutes on a loaded host. -->
   <key>EnvironmentVariables</key>
   <dict>
-    <key>PATH</key><string>__HOME__/.bun/bin:__HOME__/.local/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <key>PATH</key><string>__HOME__/.local/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
   </dict>
   <!-- 06:45, after the 04:40 sweep and the 06:15 disk budget check. -->
   <key>StartCalendarInterval</key>

@@ -19,7 +19,7 @@
        CLIs) and Homebrew (node for the vault lint) must be on it. -->
   <key>EnvironmentVariables</key>
   <dict>
-    <key>PATH</key><string>__HOME__/.bun/bin:__HOME__/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <key>PATH</key><string>__HOME__/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
   </dict>
   <!-- 06:30, after disk-budget (06:15) and before the doctor (06:45). -->
   <key>StartCalendarInterval</key>

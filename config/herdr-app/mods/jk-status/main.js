@@ -17,16 +17,16 @@ echo "$cpu $used $(sysctl -n hw.memsize | awk '{printf "%.0f", $1/1073741824}')"
 
 // claude-account reads only its local quota cache (the MacBook's includes the mini's
 // samples, imported as source "peer"): no API call, ~20 ms. docs/claude-accounts.md.
-const USAGE = 'PATH="$HOME/.local/bin:$HOME/.bun/bin:/opt/homebrew/bin:$PATH" claude-account usage --json';
+const USAGE = 'PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH" claude-account usage --json';
 
 // The same accounts' mode and forecast (`status --json` is the whole read model; only `mode` and `forecast` are used
 // here, merged into the usage rows by id). A failed read leaves the rows without them: no marks, nothing else changes.
-const STATUS = 'PATH="$HOME/.local/bin:$HOME/.bun/bin:/opt/homebrew/bin:$PATH" claude-account status --json';
+const STATUS = 'PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH" claude-account status --json';
 
 // Login, quota and pending-ask health of this machine and its peer, each problem with its
 // fix command: claude-account's own verdict (docs/claude-accounts.md), the one source the
 // statusline-adjacent tools share. ~1 s (it asks the peer through its herdr-core).
-const HEALTH = 'PATH="$HOME/.local/bin:$HOME/.bun/bin:/opt/homebrew/bin:$PATH" claude-account health --json';
+const HEALTH = 'PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH" claude-account health --json';
 const HEALTH_MS = 5 * 60000;
 // A Re-login started from jk-details (shared "jk.relogin" = { at, key }): look again once a minute, from 60 s after
 // it started until its row is gone or 15 min have passed, so the ⚠ chip clears when the login lands instead of up to

@@ -65,7 +65,7 @@ mkstub "$SC/claude-account-sync.sh" account-sync
 mkstub "$SC/agent-note.sh" agent-note
 mkstub "$H/.local/bin/claude-account" claude-account
 mkstub "$H/.local/bin/hc" hc
-mkstub "$H/.bun/bin/bun" bun
+mkstub "$H/.local/bin/bun" bun
 mkstub "$BIN/osascript" osascript
 mkstub "$BIN/open" open
 mkstub "$BIN/rsync-stub" rsync

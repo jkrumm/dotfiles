@@ -18,7 +18,7 @@ USAGE_PG="${USAGE_TRACKER_PG:-host=/tmp dbname=shared}"
 usage_q() { psql "$USAGE_PG" -X -Atq -v ON_ERROR_STOP=1 -c "$1" 2>/dev/null; }
 RD_SCRIPT="${RD_SCRIPT:-$DOTFILES_DIR/scripts/remote-dev.sh}"
 CLAUDE_BIN="${CLAUDE_BIN:-$(command -v claude 2>/dev/null || echo "$HOME/.local/bin/claude")}"
-export PATH="$HOME/.local/bin:$HOME/.bun/bin:/opt/homebrew/bin:$PATH"
+export PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH"
 
 fails=0
 warns=0

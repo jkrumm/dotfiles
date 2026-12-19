@@ -20,7 +20,7 @@
   <!-- The shebang is `env bun`; a start command it runs (a dev server) needs node, npx and the user's bin dirs. -->
   <key>EnvironmentVariables</key>
   <dict>
-    <key>PATH</key><string>__HOME__/.local/bin:__HOME__/.bun/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <key>PATH</key><string>__HOME__/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
   </dict>
   <key>StandardOutPath</key><string>__HOME__/Library/Logs/mini-apps.out.log</string>
   <key>StandardErrorPath</key><string>__HOME__/Library/Logs/mini-apps.err.log</string>

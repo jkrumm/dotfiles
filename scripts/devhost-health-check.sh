@@ -1162,8 +1162,8 @@ check_quota() {
   # decides a mode or a limit). A failed status read leaves the row as it was.
   local body five seven text usage status marks
   if [[ -x "$CLAUDE_ACCOUNT_BIN" ]]; then
-    usage=$(PATH="$HOME/.local/bin:/opt/homebrew/bin:$HOME/.bun/bin:$PATH" "$CLAUDE_ACCOUNT_BIN" usage --json 2>/dev/null) || usage=""
-    status=$(PATH="$HOME/.local/bin:/opt/homebrew/bin:$HOME/.bun/bin:$PATH" "$CLAUDE_ACCOUNT_BIN" status --json 2>/dev/null) || status=""
+    usage=$(PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH" "$CLAUDE_ACCOUNT_BIN" usage --json 2>/dev/null) || usage=""
+    status=$(PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH" "$CLAUDE_ACCOUNT_BIN" status --json 2>/dev/null) || status=""
     marks=$("$JQ_BIN" -c '[.accounts[] | {key: .id, value: {
         mark: (if (.mode.expired // false) then "" else ({drain: "↓", reserve: "◆", paused: "‖"}[.mode.kind // ""] // "") end),
         words: (.forecast as $f | if $f == null or $f.full_at != null or (($f.waste_percent // 0) <= 0) or $f.weekly_at_reset == null then ""
@@ -1187,7 +1187,7 @@ check_quota() {
     fi
   fi
   body=""
-  [[ -x "$AGW_BIN" ]] && body=$(AGW_TIMEOUT_S=5 PATH="$HOME/.local/bin:/opt/homebrew/bin:$HOME/.bun/bin:$PATH" "$AGW_BIN" quota 2>/dev/null) || body=""
+  [[ -x "$AGW_BIN" ]] && body=$(AGW_TIMEOUT_S=5 PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH" "$AGW_BIN" quota 2>/dev/null) || body=""
   five=$("$JQ_BIN" -r '.accounts.iu.five_hour_pct // empty | floor' <<<"$body" 2>/dev/null) || five=""
   seven=$("$JQ_BIN" -r '.accounts.iu.seven_day_pct // empty | floor' <<<"$body" 2>/dev/null) || seven=""
   case "$five" in ''|*[!0-9]*) echo "quota unavailable"; return 0 ;; esac

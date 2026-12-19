@@ -64,8 +64,8 @@ ABSENT_N="${CLAUDE_RELOGIN_ABSENT_N:-3}"          # consecutive clean "it is gon
 TERM_GRACE_S="${CLAUDE_RELOGIN_TERM_GRACE_S:-5}"  # SIGTERM, this long, then SIGKILL
 ASK_POLL_S="${CLAUDE_RELOGIN_ASK_POLL_S:-120}"          # --ask: how often it looks whether the MacBook is in use
 ASK_MAX_WAIT_S="${CLAUDE_RELOGIN_ASK_MAX_WAIT_S:-86400}" # --ask: gives up waiting after this (the keepalive's next ask follows its own 24 h)
-export PATH="$PATH:$HOME/.local/bin:/opt/homebrew/bin:$HOME/.bun/bin" # appended: a non-login ssh shell lacks them, an existing PATH entry (or a test stub) wins
-REMOTE_PATH='export PATH="$HOME/.local/bin:/opt/homebrew/bin:$HOME/.bun/bin:$PATH"'
+export PATH="$PATH:$HOME/.local/bin:/opt/homebrew/bin" # appended: a non-login ssh shell lacks them, an existing PATH entry (or a test stub) wins
+REMOTE_PATH='export PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH"'
 # What a remote shell runs to start the relogin on its own machine ($HOME is that machine's).
 # shellcheck disable=SC2016
 REMOTE_SCRIPT='bash "$HOME/SourceRoot/dotfiles/scripts/claude-relogin.sh"'

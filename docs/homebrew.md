@@ -100,6 +100,7 @@ machine is protected before `caddy-dns-build` has run even once.
 |-|-|
 | `make brew-upgrade` | Converge pins, upgrade outdated **homebrew/core formulae**, then assert the invariants above |
 | `make brew-upgrade-dry` | True no-op preview — reports what *would* be pinned/upgraded and touches nothing |
+| `make bun-upgrade` / `make bun-cleanup` | The system Bun (`oven-sh/bun/bun`, a third-party tap `brew-upgrade` leaves alone): upgrade that formula with install cleanup off and no restart, then, after the services moved, remove `~/.bun/bin/bun` and the old Cellar path. `scripts/bun-move.sh`; order in `skills/upgrade-deps/machine.md` |
 | `make brew-upgrade-container` | The one upgrade of the held `container` formula (§Upgrading container) |
 | `make update-inventory` | Read-only: pending formulae, casks with their cooldown verdict and the one `brew upgrade --cask --greedy` line, Claude Code, herdr, factory; from the MacBook the mini too (`--local` for one Mac) |
 

@@ -56,7 +56,7 @@ const URGENT = (status) => status === "blocked" || status === "done";
 const RANK = ["blocked", "done", "working", "idle"];
 const worst = (states) => RANK.find((s) => states.includes(s)) ?? null;
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-const AGENTS = `PATH="$HOME/.local/bin:$HOME/.bun/bin:/opt/homebrew/bin:$PATH" agw agents | jq -c '[.data.projects[] | {cwd, states: [.agents[].state]}]'`;
+const AGENTS = `PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH" agw agents | jq -c '[.data.projects[] | {cwd, states: [.agents[].state]}]'`;
 
 // What a dot means, on hover.
 const MEANING = {

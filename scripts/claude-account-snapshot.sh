@@ -6,5 +6,5 @@
 # (`make doctor`, "account snapshot", compares them with the live release).
 # PATH: the old inline hc-exec script exported it first; `claude-account` is
 # `#!/usr/bin/env bun`, and a forced-command ssh session has a minimal PATH.
-export PATH="$HOME/.local/bin:/opt/homebrew/bin:$HOME/.bun/bin:$PATH"
+export PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH"
 "$HOME/.local/bin/claude-account" usage --json; echo '@@'; "$HOME/.local/bin/claude-account" expiry --json; echo '@@'

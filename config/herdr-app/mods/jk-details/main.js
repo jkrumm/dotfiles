@@ -133,7 +133,7 @@ export default class JkDetails extends View {
     if (!/^claude-relogin [\w.-]+ --machine (macbook|mini)$/.test(row.fix ?? "")) return;
     // jk-status watches this: it re-polls health ~60 s after the start and every minute until the row is gone.
     setShared("jk.relogin", { at: Date.now(), key: `${row.id}/${row.machine}/${row.check}` });
-    exec("sh", ["-c", `PATH="$HOME/.local/bin:/opt/homebrew/bin:$HOME/.bun/bin:$PATH" nohup ${row.fix} >/dev/null 2>&1 &`]).catch(() => null);
+    exec("sh", ["-c", `PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH" nohup ${row.fix} >/dev/null 2>&1 &`]).catch(() => null);
     cx.notify();
   }
 

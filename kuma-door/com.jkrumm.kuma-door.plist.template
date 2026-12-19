@@ -20,7 +20,7 @@
   <!-- The shebang is `env bun`: bun's dir must be on launchd's minimal PATH. -->
   <key>EnvironmentVariables</key>
   <dict>
-    <key>PATH</key><string>__HOME__/.local/bin:__HOME__/.bun/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <key>PATH</key><string>__HOME__/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
   </dict>
   <key>StandardOutPath</key><string>__HOME__/Library/Logs/kuma-door.out.log</string>
   <key>StandardErrorPath</key><string>__HOME__/Library/Logs/kuma-door.err.log</string>

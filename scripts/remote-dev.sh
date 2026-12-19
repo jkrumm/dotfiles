@@ -74,7 +74,7 @@ rd_role_resolve() { # <role>
   efile=$(mktemp "${TMPDIR:-/tmp}/rd-role.XXXXXX") || efile=/dev/null
   # The timeout binary is resolved on the host (coreutils is `timeout` or Homebrew's `gtimeout`); without one the
   # lookup runs unbounded rather than failing.
-  out=$(host_run "PATH=\"\$HOME/.local/bin:/opt/homebrew/bin:\$HOME/.bun/bin:\$PATH\"; t=\$(command -v timeout || command -v gtimeout); \${t:+\"\$t\"} \${t:+$ROLE_TIMEOUT_S} factory role get '$role' --format json" 2>"$efile") || rc=$?
+  out=$(host_run "PATH=\"\$HOME/.local/bin:/opt/homebrew/bin:\$PATH\"; t=\$(command -v timeout || command -v gtimeout); \${t:+\"\$t\"} \${t:+$ROLE_TIMEOUT_S} factory role get '$role' --format json" 2>"$efile") || rc=$?
   err=$(cat "$efile" 2>/dev/null); [[ $efile == /dev/null ]] || rm -f "$efile"
 
   if (( rc == 0 )); then
@@ -428,7 +428,7 @@ factory_host() { # <secs> <args…>
   local secs=$1 args="" a; shift
   for a in "$@"; do args+=" $(printf '%q' "$a")"; done
   # No token wrapper: on the mini a bare `factory` resolves the owner token itself (a set FACTORY_TOKEN wins).
-  host_run "PATH=\"\$HOME/.local/bin:/opt/homebrew/bin:\$HOME/.bun/bin:\$PATH\"; t=''; for c in ${RD_TIMEOUT_CMDS:-timeout gtimeout}; do t=\$(command -v \$c) && break; done; [ -n \"\$t\" ] || exit 126; \$t $secs factory$args </dev/null"
+  host_run "PATH=\"\$HOME/.local/bin:/opt/homebrew/bin:\$PATH\"; t=''; for c in ${RD_TIMEOUT_CMDS:-timeout gtimeout}; do t=\$(command -v \$c) && break; done; [ -n \"\$t\" ] || exit 126; \$t $secs factory$args </dev/null"
 }
 
 # True when the factory answers `factory health` within FACTORY_HEALTH_S. Asked once per command; RD_NO_FACTORY=1
@@ -550,7 +550,7 @@ pick_account() {
   local lane=$1 out line why
   PICK_ENV=(); PICK_SPILL=0; PICK_NOTE="default account (picker unavailable)"; PICK_ID=iu; PICK_REASON=""
   local rc=0
-  out=$(host_run "PATH=\"\$HOME/.local/bin:/opt/homebrew/bin:\$HOME/.bun/bin:\$PATH\" claude-account pick --lane '$lane' --why" 2>/dev/null) || rc=$?
+  out=$(host_run "PATH=\"\$HOME/.local/bin:/opt/homebrew/bin:\$PATH\" claude-account pick --lane '$lane' --why" 2>/dev/null) || rc=$?
   line=$(sed -n 1p <<<"$out"); why=$(sed -n 2p <<<"$out")
   PICK_ID=$(sed -n 's/^# picked=\([a-z][a-z0-9-]*\).*/\1/p' <<<"$why"); PICK_ID=${PICK_ID:-iu}
   PICK_REASON=$(sed -n 's/^# picked=[a-z][a-z0-9-]* reason=\([a-z][a-z0-9-]*\).*/\1/p' <<<"$why")

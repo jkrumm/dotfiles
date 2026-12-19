@@ -295,6 +295,26 @@ section_brew() {
   fi
 }
 
+# --- Bun (both machines) ------------------------------------------------------
+# The system Bun is the oven-sh/bun tap formula; .bun-version at the repo root is the pin. `make bun-upgrade` moves
+# the formula, the move's order is skills/upgrade-deps/machine.md §Bun. A different version on either side fails.
+section_bun() {
+  hdr "Bun"
+  local pin dir have
+  pin=$(cat "$DOTFILES_DIR/.bun-version" 2>/dev/null | tr -d '[:space:]' || true)
+  if [ -z "$pin" ]; then
+    bad "bun" ".bun-version is missing or empty at $DOTFILES_DIR"
+    return
+  fi
+  dir=$(/bin/bash "$DOTFILES_DIR/scripts/lib/bun-bin.sh" 2>/dev/null) || { bad "bun" "no bun found (brew install oven-sh/bun/bun)"; return; }
+  have=$("$dir/bun" --version 2>/dev/null | tr -d '[:space:]')
+  if [ "$have" = "$pin" ]; then
+    ok "bun" "$have ($dir/bun), the .bun-version pin"
+  else
+    bad "bun" "$dir/bun is ${have:-unreadable}, .bun-version pins $pin (make bun-upgrade, then the order in skills/upgrade-deps/machine.md §Bun)"
+  fi
+}
+
 # --- Worktrees (both machines) ------------------------------------------------
 # Nudge only, never fails: reclaimable git worktrees across SourceRoot +
 # IuRoot. scripts/worktree-audit.sh --count does the actual scan/classify;
@@ -707,6 +727,7 @@ want architecture && section_architecture
 want jobs && section_jobs
 want storage && section_storage
 want brew && section_brew
+want bun && section_bun
 want worktrees && section_worktrees
 
 if [ "$BACKEND" = "cache" ]; then

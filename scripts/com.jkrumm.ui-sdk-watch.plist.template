@@ -21,7 +21,7 @@
        and ~/.local/bin (factory) must be on it. -->
   <key>EnvironmentVariables</key>
   <dict>
-    <key>PATH</key><string>__HOME__/.bun/bin:__HOME__/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <key>PATH</key><string>__HOME__/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
   </dict>
   <!-- Mondays at 06:30: after the 06:15 disk budget and before the 06:45 doctor, so the signal lands in a quiet hour. -->
   <key>StartCalendarInterval</key>

@@ -29,7 +29,7 @@
     <key>PGHOST</key><string>/tmp</string>
     <key>PGUSER</key><string>basalt_reference</string>
     <!-- launchd hands agents a minimal PATH: bun, secrets-run (~/.local/bin) and Homebrew (pg_isready) must be on it. -->
-    <key>PATH</key><string>__HOME__/.local/bin:__HOME__/.bun/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <key>PATH</key><string>__HOME__/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
   </dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
