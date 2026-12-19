@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.jkrumm.ui-sdk-watch</string>
+  <!-- Weekly watch (scripts/ui-sdk-watch.ts, plan row loop-sdk-watch): npm's dist-tags.latest of @ui-sdk/react and the
+       default base in shadcn's registry config, against basalt-ui's exact pin. One factory signal on basalt-ui per event and
+       value; the first run only records the baseline. Fails when a source changes shape or a signal is refused. -->
+  <key>ProgramArguments</key>
+  <array>
+    <string>__HOME__/.local/bin/jobrun</string>
+    <string>com.jkrumm.ui-sdk-watch</string>
+    <string>--owner</string><string>dotfiles</string>
+    <string>--every</string><string>604800</string>
+    <string>--timeout</string><string>600</string>
+    <string>--</string>
+    <string>__DOTFILES_DIR__/scripts/ui-sdk-watch.ts</string>
+    <string>check</string>
+  </array>
+  <!-- jobrun and the script are bun scripts (#!/usr/bin/env bun) and launchd hands agents a minimal PATH, so bun's dir
+       and ~/.local/bin (factory) must be on it. -->
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>__HOME__/.bun/bin:__HOME__/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <!-- Mondays at 06:30: after the 06:15 disk budget and before the 06:45 doctor, so the signal lands in a quiet hour. -->
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Weekday</key><integer>1</integer>
+    <key>Hour</key><integer>6</integer>
+    <key>Minute</key><integer>30</integer>
+  </dict>
+  <key>RunAtLoad</key><false/>
+  <key>StandardOutPath</key><string>__HOME__/Library/Logs/ui-sdk-watch.log</string>
+  <key>StandardErrorPath</key><string>__HOME__/Library/Logs/ui-sdk-watch.log</string>
+</dict>
+</plist>

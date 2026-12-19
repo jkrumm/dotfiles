@@ -160,6 +160,7 @@ setup:
 	@$(MAKE) --no-print-directory disk-sweep-setup
 	@$(MAKE) --no-print-directory disk-sweep-fstrim-setup
 	@$(MAKE) --no-print-directory disk-budget-setup
+	@$(MAKE) --no-print-directory ui-sdk-watch-setup
 	@$(MAKE) --no-print-directory door-check-setup
 	@$(MAKE) --no-print-directory doctor-signals-setup
 	@$(MAKE) --no-print-directory browser-reap-setup
@@ -869,7 +870,7 @@ _setup-git-headless:
 # runs every suite and lists all the failures. A suite joins CHECK_SLOW when it runs past ~30 s; every one is hermetic
 # (its own mktemp dir), which is what makes the parallel lane and the early stop safe. A later section adds its suite
 # with `CHECK_SERIAL += <target>`.
-CHECK_SERIAL := mini-registry-lint context-load-check cli-refs-check architecture-check-test colima-mounts-test colima-network-test colima-dns-test colima-mounts-check-test secrets-lint hooks-test swapout-rate-test backup-1password-test opbackup-seed-test brain-backup-test brew-service-test pg-process-type-test launchd-restarts-test agent-refresh-test caddy-registry-test caddy-tailnet-test tailscale-serve-test rd-test log-rotate-test doctor-test fseventsd-watch-test sudoers-test spotlight-test disk-sweep-test disk-budget-test doctor-signals-test hc-reap-test browser-reap-test opencode-agents-test claude-project-mcp-test herdr-glance-sync-test claude-account-sync-test herdr-app-keys-test kuma-door-test lenses-test archify-test tcc-check-test herdr-core-test bun-bin-test planned-restart-test host-waste-test host-churn-test vps-steps-trim-test steps-host-check-test github-config-test secrets-rotate-test secrets-seed-test secrets-reseal-request-test op-service-account-test opbackup-auto-test agent-note-test rollhook-test paper-link-test macbook-sync-test authorized-keys-sync-test deploy-guard-test colima-socket-test volume-gate-test cargo-target-seed-test check-run-test
+CHECK_SERIAL := mini-registry-lint context-load-check cli-refs-check architecture-check-test colima-mounts-test colima-network-test colima-dns-test colima-mounts-check-test secrets-lint hooks-test swapout-rate-test backup-1password-test opbackup-seed-test brain-backup-test brew-service-test pg-process-type-test launchd-restarts-test agent-refresh-test caddy-registry-test caddy-tailnet-test tailscale-serve-test rd-test log-rotate-test doctor-test fseventsd-watch-test sudoers-test spotlight-test disk-sweep-test disk-budget-test ui-sdk-watch-test doctor-signals-test hc-reap-test browser-reap-test opencode-agents-test claude-project-mcp-test herdr-glance-sync-test claude-account-sync-test herdr-app-keys-test kuma-door-test lenses-test archify-test tcc-check-test herdr-core-test bun-bin-test planned-restart-test host-waste-test host-churn-test vps-steps-trim-test steps-host-check-test github-config-test secrets-rotate-test secrets-seed-test secrets-reseal-request-test op-service-account-test opbackup-auto-test agent-note-test rollhook-test paper-link-test macbook-sync-test authorized-keys-sync-test deploy-guard-test colima-socket-test volume-gate-test cargo-target-seed-test check-run-test
 CHECK_ALONE :=
 CHECK_SLOW := devhost-heartbeat-test claude-launcher-test ext-mirror-test smb-keepalive-test jobs-test iumac-gate-test brew-upgrade-test storage-status-test human-queue-test drift-check-test
 # GNU make's idiom for "was -k given": the single-letter flags are the first word of MAKEFLAGS.
@@ -3229,6 +3230,27 @@ disk-budget-test:
 	@bun $(DOTFILES_DIR)/scripts/disk-budget.ts lint
 	@bun test $(DOTFILES_DIR)/scripts/disk-budget.test.ts
 
+# The weekly UI SDK watch (scripts/ui-sdk-watch.ts, plan row loop-sdk-watch): npm's latest tag of @ui-sdk/react and shadcn's
+# default base, against basalt-ui's exact pin; one factory signal on basalt-ui per trigger. Dev host only.
+.PHONY: ui-sdk-watch-setup ui-sdk-watch-teardown ui-sdk-watch-run ui-sdk-watch-test
+ui-sdk-watch-setup:
+	@BACKEND=$$(tr -d '[:space:]' < "$(HOME)/.config/secrets/backend" 2>/dev/null || echo ""); \
+	if [ "$$BACKEND" != "cache" ]; then \
+		echo "    · not the dev host (backend=$$\{BACKEND:-unset}) — ui-sdk-watch skipped"; exit 0; fi; \
+	chmod +x "$(DOTFILES_DIR)/scripts/ui-sdk-watch.ts"; \
+	mkdir -p "$(LAUNCHAGENTS)" "$(HOME)/Library/Logs"; \
+	$(MAKE) --no-print-directory _render-plists PLISTS="com.jkrumm.ui-sdk-watch" PLIST_DIR="$(DOTFILES_DIR)/scripts" || exit 1; \
+	echo "    ↳ Mondays at 06:30 → npm latest and shadcn's default base, one factory signal on basalt-ui per trigger; log: ~/Library/Logs/ui-sdk-watch.log"
+ui-sdk-watch-teardown:
+	@PLIST="$(LAUNCHAGENTS)/com.jkrumm.ui-sdk-watch.plist"; \
+	launchctl unload "$$PLIST" 2>/dev/null || true; \
+	rm -f "$$PLIST" "$(JOBRUN_STATE_DIR)/com.jkrumm.ui-sdk-watch.json"; \
+	echo "  ✓ ui-sdk-watch torn down (unloaded, plist and jobrun state removed)"
+ui-sdk-watch-run:
+	@bun $(DOTFILES_DIR)/scripts/ui-sdk-watch.ts check
+ui-sdk-watch-test:
+	@bun test $(DOTFILES_DIR)/scripts/ui-sdk-watch.test.ts
+
 # The daily door check (scripts/door-check.ts): every agent door's status command in config/doors.yaml, exit codes only; a red
 # door fails the jobrun run. Dev host only: the doors are the mini's. `door-check-run` probes them once now.
 .PHONY: door-check-setup door-check-teardown door-check-run door-check-test
@@ -4697,6 +4719,8 @@ help:
 	@echo "  make disk-budget-run            Measure the budget once now (files signals for rows over cap)"
 	@echo "  make disk-budget-docs           Re-render the budget table into docs/disk.md"
 	@echo "  make disk-budget-teardown       Unload + remove the disk-budget agent"
+	@echo "  make ui-sdk-watch-setup         Load the Monday 06:30 UI SDK watch (npm latest + shadcn default base; one basalt-ui signal per trigger; -run, -teardown)"
+	@echo "  make ui-sdk-watch-test          Hermetic suite for ui-sdk-watch.ts (fake registry, shadcn and factory)"
 	@echo "  make doctor-signals-setup       Load the daily 06:45 doctor run: one factory signal per FAIL (-run files now, -teardown)"
 	@echo "  make disk-sweep-fstrim-teardown Unload + remove the 4-hourly fstrim agent"
 	@echo "  make storage-status             Shares, mounts, free space, mirror and backup age (ARGS=--json; docs/storage.md §Status)"
