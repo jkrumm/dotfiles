@@ -74,8 +74,8 @@ describe("door-check", () => {
     expect(spawnSync("test", ["-e", marker]).status).toBe(1)
   })
 
-  test("the committed table lists its eight domains", () => {
+  test("the committed table lists its nine domains", () => {
     const rows = run(["--list"]).out.trim().split("\n")
-    expect(rows.map((l) => l.split(" ")[0])).toEqual(["vault", "documents", "files", "finance", "mail", "calendar", "tasks", "argo"])
+    expect(rows.map((l) => l.split(" ")[0])).toEqual(["vault", "documents", "scanner", "files", "finance", "mail", "calendar", "tasks", "argo"])
   })
 })

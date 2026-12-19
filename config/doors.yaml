@@ -4,8 +4,10 @@
 # This repo is public: door names and local .test doors only, never a real hostname.
 doors:
   - { domain: vault, owner: brain, cli: agw vault, status: "cd ~/SourceRoot/brain && node .scripts/vault-lint.mjs" }
-  # One filed record through argo proves the reads, paper doctor the scanner and printer.
-  - { domain: documents, owner: argo, cli: argo, status: "argo docs find --limit 1 && paper doctor" }
+  # One filed record through argo proves the reads. The scanner is its own door: paper doctor reaches the scanner over the LAN
+  # and the share, and a hang there (2026-12-19: both probes timed out) must not read as a broken documents door.
+  - { domain: documents, owner: argo, cli: argo, status: "argo docs find --limit 1" }
+  - { domain: scanner, owner: paper, cli: paper, status: "paper doctor" }
   # One listing of a named bucket: proves gateway, key and grant. storage-status exits 0 on any warning, so it cannot turn red.
   - { domain: files, owner: dotfiles, cli: hl, status: "hl lsd homelab:ssd" }
   # argo finance summary answers from the finance service.
