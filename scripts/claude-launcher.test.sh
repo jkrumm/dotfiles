@@ -180,6 +180,11 @@ assert_contains "--mcp nope lists onepagelove" "onepagelove" "$out"
 assert_contains "--mcp nope lists paper" "paper" "$out"
 assert_not_contains "--mcp nope starts nothing" "RAN" "$out"
 assert_eq "--mcp nope: no pick" 0 "$(picks)"
+reset; out=$(zrun interactive 'c --mcp onepagelove --mcp paper')
+assert_contains "a repeated --mcp adds, never replaces" "mcpallow=onepagelove,paper" "$out"
+reset; out=$(zrun interactive "c --mcp ''; echo rc=\$?")
+assert_contains "an empty --mcp exits 2" "rc=2" "$out"
+assert_not_contains "an empty --mcp starts nothing" "RAN" "$out"
 reset; out=$(zrun interactive 'c --mcp ../mcp/paper; echo rc=$?')
 assert_contains "a path is no name" "rc=2" "$out"
 echo "per-model default effort (config/claude-effort.json)"

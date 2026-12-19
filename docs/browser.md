@@ -205,7 +205,7 @@ the attach to the owner's default profile behind Chrome's prompt is proven at it
 | 1616 | software-factory | hygiene probe: a suite that pins installed Chrome without a reason, and a checked-in `.mcp.json` |
 | 1620 | software-factory | `--strict-mcp-config` on the lead launcher, after 1622 |
 
-dotfiles ships no MCP entry since Issue 1615: the `browser` agent and `config/opencode/opencode.json` both went to the CLI.
+dotfiles ships no MCP entry in an agent or `config/opencode/opencode.json` since Issue 1615 (both went to the CLI); the only entries are the per-session files in `config/mcp/`, admitted by `--mcp` (§Strict MCP).
 The `--strict-mcp-config` guard in dotfiles is §Strict MCP; the factory lead launcher is Issue 1620 above.
 
 ## MCP servers (moved from the root AGENTS.md)

@@ -41,7 +41,7 @@ read.
 - A Chrome an agent starts for itself, or a browser MCP per session: `/browse` reaches the shared one.
 - A new MCP server for a coding agent, in a repo's `.mcp.json`, an agent file or a tool's config. An agent with a shell gets a
   command-line tool and a skill; the MCP entries left on 2026-11-16 are listed in `docs/browser.md` §Open work with the Issue
-  that removes each.
+  that removes each. The one exception: a file in dotfiles `config/mcp/`, admitted for one session by `c --mcp <name>`.
 - `headless: false` in a suite.
 - A test or a check on the research Chrome (`127.0.0.1:9222`). It loads untrusted pages; the shared Chrome reaches tailnet apps.
   They stay two processes.

@@ -139,18 +139,19 @@ _claude_launch() {
   local -a args=() plugin_args=()
   local account="" git_root pdir mcp="" name
   local -a mcp_args=() mcp_names=()
+  local mcp_set=""
   while (( $# )); do
     case $1 in
       --account) (( $# >= 2 )) || { print -u2 "c: --account needs one of: $(jq -r '.accounts | keys_unsorted | join(", ")' "$_CLAUDE_ACCOUNTS_REGISTRY" 2>/dev/null || print '<id>')"; return 1 }; account=$2; shift 2 ;;
       --account=*) account=${1#--account=}; shift ;;
-      --mcp) (( $# >= 2 )) || { print -u2 "c: --mcp needs one or more of: $(_claude_mcp_names)"; return 2 }; mcp=$2; shift 2 ;;
-      --mcp=*) mcp=${1#--mcp=}; shift ;;
+      --mcp) (( $# >= 2 )) || { print -u2 "c: --mcp needs one or more of: $(_claude_mcp_names)"; return 2 }; mcp+=${mcp:+,}$2; mcp_set=1; shift 2 ;;
+      --mcp=*) mcp+=${mcp:+,}${1#--mcp=}; mcp_set=1; shift ;;
       *) args+=("$1"); shift ;;
     esac
   done
 
-  if [[ -n $mcp ]]; then
-    mcp_names=(${(s:,:)mcp})
+  if [[ -n $mcp_set ]]; then
+    mcp_names=("${(@s:,:)mcp}")
     for name in "${mcp_names[@]}"; do
       [[ $name =~ ^[a-z0-9-]+$ && -f $_CLAUDE_MCP_DIR/$name.json ]] || { print -u2 "c: unknown --mcp '$name', one of: $(_claude_mcp_names)"; return 2 }
       mcp_args+=(--mcp-config "$_CLAUDE_MCP_DIR/$name.json")
