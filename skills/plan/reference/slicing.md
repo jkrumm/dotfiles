@@ -39,6 +39,11 @@ when no owner question is left. The kinds table is in [kinds.md](kinds.md), the 
    planned keys of all tracks up front: drafters left alone invent keys for each other's rows (9 December: three edges
    pointed at keys no track wrote). Drafters that open the files
    find traps the memos miss (7 December: a deploy that restarts a stopped job, a registry line that must follow its job).
+   Give each drafter a scratch `docs/plan/<slug>/` folder: `factory plan check` refuses a lone row file. Say "one repo a
+   row, also for its last wiring step", and ask each drafter which of its outputs no row uses (19 December: two rows
+   reached into a second repo, and no row mounted six finished parts in the app). Send a correction back to the drafter
+   that wrote the row; it keeps its reading. A private home with rows in public repos takes keys without the private
+   repo's name, since public rows cite them in `not`.
 
 ## 7. Seat each row
 
