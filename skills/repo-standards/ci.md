@@ -29,8 +29,9 @@ that carries the tree of a green pull request head) and jobs a change cannot aff
    workflow: one group and `cancel-in-progress: false`, since a cancelled rollout leaves the host between two versions.
 5. **`timeout-minutes` on every job**, about twice its p90. Without one a hung job holds its runner, and the merge window
    behind it, for GitHub's six hours.
-6. **Actions pinned** to a commit sha with the version in a comment. The hygiene `ci` probe checks pins, the private-repo
-   runner and that a `checks.ci: true` repo's workflow runs the named target.
+6. **Actions pinned** to a commit sha with the version in a comment; a comment that dates the pin moves with the sha. The Bun
+   pin is `oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0`, the sha basalt-server's check uses. The hygiene `ci`
+   probe checks pins, the private-repo runner and that a `checks.ci: true` repo's workflow runs the named target.
 7. **No `paths:` on a workflow whose check a merge waits for.** A workflow a path filter skips leaves that check pending.
    Decide inside the workflow which jobs a change needs (free-planning-poker `.github/workflows/ci.yml`). `paths:` is right
    on a deploy workflow and on a check nothing waits for.
@@ -51,8 +52,8 @@ that carries the tree of a green pull request head) and jobs a change cannot aff
     whole areas a change cannot touch (rule 7), not single tests. A docs-only lane saves little: such changes were 5 to 15
     percent of merged pull requests where counted. For a Bun unit tier use `bun test --parallel=4 --timeout=30000`: each
     file has a fresh global and writes only to its own temporary directory. Four workers share the host with other leads;
-    use the timeout flag because Bun 1.4.2 ignores `[test] timeout` in bunfig.toml. Free-planning-poker fell from 53 s to
-    24 s (65 files, loaded mini); basalt-server from 105–119 s to 36–38 s (45 files, coverage on).
+    use the timeout flag because Bun 1.4.2 to 1.5.0 ignore the `[test] timeout` key in bunfig.toml (re-tested on 1.5.0,
+    2026-12-19: a 600 ms test under a 100 ms key passed). Free-planning-poker fell from 53 s to 24 s (65 files, loaded mini); basalt-server from 105–119 s to 36–38 s (45 files, coverage on).
 11. **Steps off the mini.** The mini is the host Issues queue for, so every step that needs no Mac, secret or mini service
     gets `steps.<name>.remote: true`; the schema page "steps" says what the step image holds. Green on `ubuntu-latest` is
     not the proof, the step image is. Whether a project's steps may leave the mini is the owner's admission.

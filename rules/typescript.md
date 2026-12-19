@@ -16,3 +16,5 @@ paths: ["**/*.ts", "**/*.tsx"]
 - Throw and propagate errors (don't catch everywhere)
 - Let errors bubble up to global handlers
 - Global error monitoring where configured
+- Toolchain: one Bun 1.5.0 pinned in `packageManager`; checks are `bun check|lint|fmt --no-script`. The `repo-standards` skill, §Toolchain: one Bun, has the pin and the table of tools that stay.
+- The table there names every tool that stays beside Bun; a new tool gets its row first.
