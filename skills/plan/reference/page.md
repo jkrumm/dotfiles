@@ -31,6 +31,8 @@ One factory Report per sitting, in the collection `plans`, written for reading, 
 `factory artifact annotation-reply <artifact> <annotation> --disposition applied|deferred|declined --note "..."`, then
 `factory artifact revise <artifact> --content @plan-page.html --note "what changed"`.
 
+**His marks on a page this sitting built are the same round.** `factory mark hold --repo <r>` makes the factory type them into this terminal as one note instead of filing an Issue; read `factory mark list --repo <r> --state open` and answer each with `factory mark reply` as above; the marker leaves his page at the reply. Report annotations stay as they are.
+
 ## 10. Read-back and land
 
 Walk the [concerns](concerns.md) first. The read-back in chat is one table (key, title, repo, seat, paths, check,

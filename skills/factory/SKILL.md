@@ -65,6 +65,8 @@ Give every filing a `--key` when a retry could run it twice. State every edge yo
 
 Nothing polls: the factory wakes a waiting lead, and the owner reads Needs you. Correct a filed Issue by amending its facts, not with a restating note or by closing and filing again.
 
+His marks on a running page (the toolbar on his dev door, Send) reach the factory by themselves: one note into the terminal that holds the repo (`factory mark hold --repo <repo>`, 12 hours, ended by `factory mark release --repo <repo>`), else one Issue per batch. File no Issue for marks yourself. Read a batch with `factory mark list --batch <id>` and answer each mark with `factory mark reply <id> --disposition applied|deferred|declined --note "<what is true now>"`: a clear detail is built and answered applied; a new page, screen or direction is answered deferred with the note "for the next sitting".
+
 Asked to optimise a chain, a queue or its seats, read every open Issue and unfiled plan row with its seat, state and blockers, then:
 
 1. Hold each not-started node with a filed seat against the table in "The seat" and lower it where the table says so; an unfiled row's `seat` is edited in its plan file (`docs/plan.yaml`, or the row's file in the folder) and pushed.
