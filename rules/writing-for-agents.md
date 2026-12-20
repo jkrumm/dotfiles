@@ -95,9 +95,9 @@ the same object. Write one trigger per branch that should reach it, the leading 
 carries. Sharpen the wording before inlining the target. Reuse a word the model already holds and repeat it as one token; a
 coined word costs its definition.
 
-A nested `AGENTS.md` loads by itself only when a file in its directory is opened with the Read tool. An Edit, a Write or a
-shell command there loads nothing. So the root file's pointer to it is an instruction that names the work: "Before changing
-anything under `server/`, Read `server/AGENTS.md`."
+A nested `AGENTS.md` loads by itself when a file in its directory is opened with the Read tool. An Edit or a Write there gets
+it from the `nested-agents` hook. A shell command or the REPL's `file()` gets nothing. So the root file's pointer names the work:
+"Before changing anything under `server/`, Read `server/AGENTS.md`." It reaches a shell or REPL reader too.
 
 ## Skills
 

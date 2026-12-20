@@ -75,6 +75,7 @@ personal prompts belong in the untracked `settings.local.json`. Swept
 | root AGENTS.md | yes | yes |
 | `@imports` inside AGENTS.md | no (not needed — none in use) | **no** |
 | nested `sub/AGENTS.md` | yes (2.1.296, no CLAUDE.md anywhere) | yes, lazily |
+| nested `sub/AGENTS.md` reached by an Edit or a Write | yes, Claude only, via `hooks/nested-agents.ts` (canary 2026-12-20: Read, Edit and Write each got it; a Bash `cat` and the REPL `file()` did not) | not measured |
 | `.claude/rules/*.md` | yes (`paths:` honoured) | only via `instructions` glob — loaded always, `paths:` ignored |
 | `.claude/skills/` + `~/.claude/skills/` | yes | yes, natively (symlinks fine) |
 | global | `~/.claude/CLAUDE.md` | `~/.claude/CLAUDE.md` (natively on build 2.6.3: measured once on 2026-12-18) |
