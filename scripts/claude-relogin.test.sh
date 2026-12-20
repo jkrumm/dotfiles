@@ -156,7 +156,7 @@ for c in ssh open hc osascript claude claude-account launchctl nc; do
   [[ "$(PATH="$PATH:$HOME/.local/bin:/opt/homebrew/bin" command -v "$c")" == "$TMP/bin/$c" ]] || { echo "✗ $c does not resolve to the test stub"; exit 2; }
 done
 as() { printf '%s' "$([[ $1 == mini ]] && echo cache || echo op)" > "$TMP/xdg/secrets/backend"; }
-reset() { : > "$LOG"; : > "$TMP/msgs"; rm -rf "$TMP/hc-killed" "$TMP/ssh-stdin" "$TMP/ssh-open-stdin" "$TMP/ssh-fwd-stdin" "$TMP/ssh-code-stdin" "$TMP/hc-send" "$TMP/fwd-state" "$TMP/claude.runs" "$TMP/doc-sets.jsonl" "$TMP/state"; find "$TMP" -name '*.dialog-pid' -delete 2>/dev/null; }
+reset() { : > "$LOG"; : > "$TMP/msgs"; rm -rf "$TMP/hc-killed" "$TMP/ssh-stdin" "$TMP/ssh-open-stdin" "$TMP/ssh-fwd-stdin" "$TMP/ssh-code-stdin" "$TMP/hc-send" "$TMP/fwd-state" "$TMP/claude.runs" "$TMP/doc-sets.jsonl" "$TMP/state" "$TMP/dialog-release"; find "$TMP" -name '*.dialog-pid' -delete 2>/dev/null; }
 # The code dialog and the forward hold their own background processes: wait until they have ended (their pid files are gone)
 wait_dialog() { local _; for _ in $(seq 1 60); do [[ -z "$(find "$TMP" -name '*.dialog-pid' 2>/dev/null)" ]] && return 0; sleep 1; done; }
 wait_for() { local _; for _ in $(seq 1 60); do [[ "$(cat "$1" 2>/dev/null)" == "$2" ]] && return 0; sleep 1; done; return 1; }
