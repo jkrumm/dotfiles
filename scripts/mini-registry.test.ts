@@ -256,7 +256,7 @@ describe("registry parsing", () => {
     expect(members.length).toBeGreaterThan(0)
     for (const m of members) expect(m.startsWith("idss-")).toBe(true)
     const vm = services.find((s) => s.name === "colima-default")!
-    expect(vm.memory_mib).toBeLessThanOrEqual(3950) // 3.5 GiB ceiling, COLIMA_MEMORY in the Makefile
+    expect(vm.memory_mib).toBeLessThanOrEqual(5650) // 5 GiB ceiling, COLIMA_MEMORY in the Makefile
   })
 })
 

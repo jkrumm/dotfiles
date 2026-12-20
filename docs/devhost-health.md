@@ -526,6 +526,8 @@ itself, 3.5 GiB leaves about 1 GiB for test containers at that peak (one Postgre
 about 0.6 GiB if the sandbox reaches its limit. The sandbox runs with a lowered OOM score, so the kernel takes a test container
 first. The revert to 4 GiB follows the rule below.
 
+**Raised (2026-12-20, issue 8731).** The ceiling 3.5 → **5 GiB** for the Colima VM, because the guest kernel kept killing processes at 3.5. It logged 11 global out-of-memory kills from 2026-12-18 to 2026-12-20: seven hit the MySQL of the import dashboard's Big Step lab, two its uvicorn, one a test browser, one another process. The owner chose 5 GiB over 8 GiB: "let's approach it a bit careful." Because a VM guest keeps the memory it touched, the host carries about 1.5 GiB more, and the factory's tenant class (launchd jobs and VMs) goes further over its 6144 MiB budget. The colima-default registry budget rose from 3950 to 5650 MiB. From now on, answer a global kill at 5 GiB with a memory limit on the victim's container; going above 5 GiB is the owner's call.
+
 ### Colima revert signal
 
 **The 2026-12-04 kill (issue 4967): the ceiling stays 3.5 GiB.** 00:04:24 CET, a global OOM (no cgroup limit reached). It was
@@ -538,11 +540,9 @@ nothing else was hit. 4 GiB might have absorbed this one pair but bounds nothing
 issue 4969 on free-planning-poker, open when this was written. Less of it runs here since: `ui-test` may run on a step host,
 and a red run stops after ten failed cases.
 
-**Revert signal.** A global OOM kill in the guest (`constraint=CONSTRAINT_NONE`) goes back to 4 GiB (`COLIMA_MEMORY`) when the
-victim is a service, the nightly sandbox (a step ending `exit -9` or 137) or a container with its own memory limit. A kill
-whose victim is in a throwaway test container started without `--memory` does not count the first time: that stack gets a
-limit, filed on its repo. Any later global kill counts, whatever its victim; 2026-12-04 was the first. A container reaching
-its own limit (`CONSTRAINT_MEMCG`) says nothing about the ceiling. Read the kernel log with `colima ssh -- sudo journalctl -k`
+**Revert signal.** A global OOM kill in the guest (`constraint=CONSTRAINT_NONE`) at 5 GiB (`COLIMA_MEMORY`) is answered by a
+memory limit on the container that ran without one, filed on its repo; a ceiling above 5 GiB is the owner's call (he chose 5
+over 8 on 2026-12-20). A container reaching its own limit (`CONSTRAINT_MEMCG`) says nothing about the ceiling. Read the kernel log with `colima ssh -- sudo journalctl -k`
 (it survives a VM restart; `dmesg -T` times drift after the host sleeps, here by 2 minutes).
 
 ## Upstream drift

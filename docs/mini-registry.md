@@ -23,12 +23,12 @@ Issue 1177 (*Mini lean*); this page is its first row, the registry and its verbs
 A tier is a promise the registry holds. For a dev server behind a tailnet door the host keeps it (§Apps page): the door
 starts it, the idle stop ends it.
 
-**One Colima VM, always on, 3.5 GiB.** The mini runs one Colima VM, `default`. It is `core` and no profile verb stops it: the
+**One Colima VM, always on, 5 GiB.** The mini runs one Colima VM, `default`. It is `core` and no profile verb stops it: the
 import dashboard's nightly sandbox and test containers need it at any hour. The dashboard containers run in it on demand
 (`manual`, no profile): `make mini-profile NAME=work UP=0` reaches only the student-enrolment containers. The dev databases
 (`dev-db`) start in the same VM on demand. The VM's budget is its measured footprint times 1.1 (a vz guest cannot exceed its
 ceiling by much); its revert signal is an out-of-memory kill in the guest (which kills count: `docs/devhost-health.md` §Colima
-revert signal), answered by `COLIMA_MEMORY=4`, never by a second Colima VM.
+revert signal), never answered by a second Colima VM.
 
 **The one VM beside it is the VPN's.** The VPN sidecar runs under Apple `container`, one micro-VM per container (entry `vpn`,
 `kind: apple-container`, `core`; why: `vpn/docs/decisions/apple-container-runtime.md` in epos-tool-athena).
