@@ -20,7 +20,7 @@ One factory Report per sitting, in the collection `plans`, written for reading, 
    - **Exhibits:** each look he chose, lettered, a picture as a `data:` URL.
    - **Appetite and bounds:** what the Queue Manager may re-cut without him.
 3. File it:
-   `factory artifact new --repo <home> --title "Plan: <outcome>" --content @plan-page.html --content-format html`
+   `factory artifact new --repo <home> --title "Plan: <name>: <outcome>" --content @plan-page.html --content-format html`
 4. Put it in the collection. `factory artifact collection-list --format json` lists them. No `plans` yet (the first
    sitting): `factory artifact collection-new --title plans --add <artifact> --key plans`. Else
    `factory artifact collection-edit <collection> --add <artifact>`.
@@ -35,11 +35,11 @@ One factory Report per sitting, in the collection `plans`, written for reading, 
 
 ## 10. Read-back and land
 
-Walk the [concerns](concerns.md) first. The read-back in chat is one table (key, title, repo, seat, paths, check,
+Walk the [concerns](concerns.md) first. The read-back in chat starts with the line `Plan: <name> · about <projects> · <outcome>`, the outcome in his words where he gave them, then one table (key, title, repo, seat, paths, check,
 after), then the decisions, pre-answers, appetite, the count of his questions, the opus count and the width at landing.
-He answers "land" or corrects.
+He confirms the outcome line, then answers "land" or corrects.
 
-1. **Write the plan.** Rows in `docs/plan.yaml`, with Destination, Decided, Appetite and Bounds as its head comment, or in
+1. **Write the plan.** `factory plan new <repo>/<slug> --name "<one to three words>" --outcome "<one sentence: what is true when it is done>" [--about <project> ...]` writes docs/plan/<slug>/plan.md with `name`, `about` (each project the plan builds rows in; default the project the plan lives in) and `outcome`; a hand-written plan.md carries the same three keys, and `factory plan check` warns on a plan with open rows that lacks one. Rows in `docs/plan.yaml`, with Destination, Decided, Appetite and Bounds as its head comment, or in
    the folder `docs/plan/<slug>/` (`plan.md` frontmatter, one file per row). The server files both; a key used in both is a
    plan error.
 2. `factory plan check docs/plan.yaml` exits 0.

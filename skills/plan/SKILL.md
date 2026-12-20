@@ -45,13 +45,13 @@ Steps 0 to 5 are in [reference/steps.md](reference/steps.md), 6 to 8 in [referen
 1. **Dossier** before the first question: the packet, the kind ([kinds](reference/kinds.md)), the repo, his words, users and numbers, outside facts. [Detail](reference/steps.md#1-dossier-before-the-first-question).
 2. **Reconcile** every place two sources disagree by a read, or a question with both readings. [Detail](reference/steps.md#2-reconcile).
 3. **Beyond** (Feature and Program): four generators, each survivor triaged to gap, extension, cut, fog or elsewhere. [Detail](reference/steps.md#3-beyond-feature-and-program).
-4. **Rounds:** route every node of the decision tree, then ask the whole frontier, numbered, each with a recommended answer. [Detail](reference/steps.md#4-rounds).
+4. **Rounds:** route every node of the decision tree, then ask the whole frontier, numbered, each with a recommended answer; name and outcome in round 1. [Detail](reference/steps.md#4-rounds).
 5. **Pre-answers:** every point where a row would later wait for him gets an answer, a dated default or an Errand now. [Detail](reference/steps.md#5-pre-answers).
 6. **Slice** when no owner question is left: spikes first, vertical slices, each row against the light checklist, at most about ten files, no row whose output is a plan. [Detail](reference/slicing.md#6-slice).
 7. **Seat** each row by the checklist: light by default when it passes, lead when it fails, opus only for a shape later rows build on; count the opus rows. [Detail](reference/slicing.md#7-seat-each-row).
 8. **Order for throughput:** `after` only where a row uses another's output, width at landing, spread across repos, dated work as a date wait, every row names its repo. [Detail](reference/slicing.md#8-order-for-throughput).
 9. **The plan page:** one factory Report per sitting, the order as a picture; his annotations are the next round. [Detail](reference/page.md#9-the-plan-page).
-10. **Read-back and land:** walk the [concerns](reference/concerns.md), read the rows back in chat, land on his "land", check, push, sync, record the verdicts taken. [Detail](reference/page.md#10-read-back-and-land).
+10. **Read-back and land:** walk the [concerns](reference/concerns.md), write plan.md with name, about and outcome, read the rows back in chat, land on his "land", check, push, sync, record the verdicts taken. [Detail](reference/page.md#10-read-back-and-land).
 11. **After:** one log entry, a lesson becomes an edit to this skill, the plan's numbers at 14 days. [Detail](reference/page.md#11-after).
 
 A verb that is not live yet is quoted with the cli-refs ignore marker and a line "until it exists: <the reads it replaces>" beside it.

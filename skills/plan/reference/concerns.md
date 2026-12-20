@@ -6,7 +6,7 @@ Reference for [SKILL.md](../SKILL.md), read before the read-back (step 10).
 
 Tick each, or write why it does not apply. R: a read settles it; S: you decide; O: his.
 
-**Intent and worth.** destination as an outcome someone sees (O) · why with evidence (R) · appetite in Issues and dollars
+**Intent and worth.** destination as an outcome someone sees (O) · the plan's name, about and outcome, outcome confirmed by him (O) · why with evidence (R) · appetite in Issues and dollars
 (O) · no-gos (O) · is this the best next thing for the product (S) · vague words turned into two readings (O) · unstated
 needs from the four generators (S) · cuts (O) · numbers that say it worked (S) · Later and Declined not re-asked (R).
 
@@ -21,7 +21,7 @@ holds asked as facts (O) · hands done in the sitting (O) · looks as exhibits (
 
 **Slicing.** the light checklist per row (S) · paths named (R) · a check with an independent expected value (S) · ten
 files at most (S) · choices settled with whose (S) · `not` names the row (S) · spikes first with result tables (S) ·
-expand-contract and cutover by template (S) · no row that outputs a plan (S) · hot files merged or edged (S) · vertical
+expand-contract and cutover by template (S) · no row that outputs a plan (S) · hot files merged or edged (S) · `measures` on every read row, on no build row (S) · vertical
 slices (S) · cut to the merge price (R/S) · result tables instead of correction rows (S) · the row's text: a short subject as title, an outcome someone can see in one sentence (S) · his words as the reason, verbatim (S) · the outcome and its check instead of line-by-line edits, facts under 3,000 characters (S) · a row that changes a picked page's first screen attaches a before and after to the note table of its round (S).
 
 **Seats.** a seat per row by checklist (S) · light with moveUp for sweeps (S) · opus with a reason, one in ten at most (S)

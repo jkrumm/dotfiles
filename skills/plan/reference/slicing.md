@@ -8,7 +8,7 @@ when no owner question is left. The kinds table is in [kinds.md](kinds.md), the 
 
 1. **Spikes and prefactors first.** Each spike's facts carry a result-to-consequence table that the rows after it obey,
    so a result never needs a correction row. A Mechanical sitting with a pilot adds a row that folds the pilot's findings
-   into the guide before the other rows. A Program lands the independent fixes first plus one `read` row that measures
+   into the guide before the other rows. A Program lands the independent fixes first plus one `read` row (`measures: <the figure, one line>`) for
    "How we will know" and lists what is left; cutovers follow it.
 2. **Vertical slices** that each change something a check can see.
 3. **Each row against the light checklist.** `factory plan check <file>` prints one line per row that misses the checklist, naming the seat it starts on and the items it misses (`row pg-away-drill: starts on the lead row, misses check`):
@@ -28,7 +28,7 @@ when no owner question is left. The kinds table is in [kinds.md](kinds.md), the 
    light-sized. Never split rows to chase the light seat in a repo before the throughput track's slot cuts have landed
    there (lens G12, owner-neutral). Rows that edit one hot file (a registry, a lockfile, a budget) merge or get an edge.
 7. **Templates for known shapes:** `library-release`, `expand-contract`, `cutover`, `read` (a measurement after its
-   build). `factory plan new <repo>/<plan> --name <one to three words> --outcome <one sentence> --template <name> --var k=v` writes them in the folder form; fill each `<...>`. Once plan.md is there, `--name`, `--outcome` and `--about` are refused.
+   build). `factory plan new <repo>/<plan> --name <one to three words> --outcome <one sentence> --template <name> --var k=v` writes them in the folder form; fill each `<...>`; the `read` template writes `measures`, which a build row never carries (a plan's progress counts build rows only). Once plan.md is there, `--name`, `--outcome` and `--about` are refused.
    The server files folder rows, so they stay in the folder: do not also copy them into `docs/plan.yaml`, since a key in
    both layouts is a plan error.
 8. **Coverage before the check:** every friction in Ground and every recorded decision maps to a row, an in-session edit,
@@ -40,7 +40,7 @@ when no owner question is left. The kinds table is in [kinds.md](kinds.md), the 
    pointed at keys no track wrote). Drafters that open the files
    find traps the memos miss (7 December: a deploy that restarts a stopped job, a registry line that must follow its job).
    Give each drafter a scratch `docs/plan/<slug>/` folder: `factory plan check` refuses a lone row file. Say "one repo a
-   row, also for its last wiring step", and ask each drafter which of its outputs no row uses (19 December: two rows
+   row, also for its last wiring step", ask each drafter which of its rows is a read row and what its `measures` says, and which of its outputs no row uses (19 December: two rows
    reached into a second repo, and no row mounted six finished parts in the app). Send a correction back to the drafter
    that wrote the row; it keeps its reading. A private home with rows in public repos takes keys without the private
    repo's name, since public rows cite them in `not`.

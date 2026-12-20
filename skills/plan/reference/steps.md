@@ -27,7 +27,7 @@ Start the reads as the skill loads; he can talk while they run.
    repo included), `holds`, `seats`, `handovers`, `redSteps`, `fixFollow`, `followUps`, `decided` and `ideas`.
    Its lists are capped with the cut counted: where a cut hides something, read `factory read decided --repo <r>`,
    `factory read follow-ups --repo <r>` or `factory plan show <project>`. Before slicing, `factory plan show` the home
-   candidates and every plan the packet's rows name. Everything below is your own read; the production lamp is
+   candidates and every plan the packet's rows name. `factory read plan-roadmap` lists every plan with its `name`, `about` and `outcome`: read the plans whose `about` names the product, since a plan's home repo is not what it builds. Everything below is your own read; the production lamp is
    `factory read project-page <r>`.
 2. **The kind.** Derive it; never ask it. From `project.yaml`, the packet, the ask (for the three text kinds) and the class table of the `repo-standards` skill ("The class decides"), the one place that defines the classes. Each kind's dossier additions, checks and traps are in [kinds.md](kinds.md).
 3. **The repo.** `AGENTS.md`, `DESIGN.md`, decision records and concept docs that touch the direction (Explore locates,
@@ -94,7 +94,7 @@ The round, in his chat:
 > **Beyond what you asked:** <table: idea, evidence, cost in rows, ➡ in/cut/later>
 > **Decided by this plan; say no to any:** <one line each, whose and why>
 
-No cap on owner questions a round (his ruling, 6 December): ask the whole frontier, grouped by topic, numbered, each with a
+Round 1 always asks the plan's name and outcome as numbered items, each with a recommended answer: the name in one to three words, the outcome in one sentence in his words where he gave them. No cap on owner questions a round (his ruling, 6 December): ask the whole frontier, grouped by topic, numbered, each with a
 recommended answer so "yes" takes all; usually one to three rounds. A question he leaves open after its round takes
 its recommendation as a dated pre-answer (step 5) and is not asked again. Report the count in the read-back. A vague word in his ask ("stable", "nice") becomes a
 question with two concrete readings. Before asking, check the plan's decisions (§ Decided of `plan.md`, or the head comment of
