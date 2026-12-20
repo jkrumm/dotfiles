@@ -16,27 +16,22 @@ The agw verb for a new diagram, live from the CLI (if you see the command and no
 |-|-|
 | A new diagram from a written brief | `agw diagram "<brief>"` (below) |
 | Change an existing drawing | `bunx basalt-ui-draw`: `show`, then `apply` |
-| Lint a layout, render a picture, a Mermaid flow | `basalt-ui-draw` from the engine folder (below) |
+| Lint a layout, render a picture, a Mermaid flow | `npx` with the pinned engine peers (below) |
 | Find a drawing, its history | `bunx basalt-ui-draw`: `search`, `history` |
 
 Before the first edit run `bunx basalt-ui-draw skill` and follow it: the loop, the patch format, the traps and the design rules live there. `bunx basalt-ui-draw --help` lists the verbs.
 
 A drawing is named relative to a folder, never by absolute path: `--root <folder>` and `<name>.excalidraw`.
 
-## Engine folder: check, render, mermaid
+## Engine verbs: check, render, mermaid
 
-These verbs need optional peers that `bunx` does not install; they answer "not installed" there. Install them once per session and use that binary (render also needs a local Chrome, Edge or Firefox):
+`check`, `render` and `mermaid` run the editor, which `bunx` does not install. Run them through npm's `npx` with the three peers the package quotes, all pinned. npm keeps them in its own cache, so there is no install step. Needs Node 22 or later; `render` also needs a local Chrome, Edge or Firefox.
 
 ```bash
-D="$HOME/.cache/draw-skill"
-mkdir -p "$D" && { [ -f "$D/package.json" ] || echo '{}' > "$D/package.json"; }
-bun add --cwd "$D" basalt-ui-draw @excalidraw/cli playwright-core @excalidraw/excalidraw@0.18.0-0d9da45
-DRAW="$D/node_modules/.bin/basalt-ui-draw"
-"$DRAW" --root <folder> check <name>.excalidraw
-"$DRAW" --root <folder> render <name>.excalidraw --out /absolute/path/preview.png
+npx -y -p basalt-ui-draw@0.1.1 -p @excalidraw/cli@1.4.0 -p playwright-core@1.66.0 -p @excalidraw/excalidraw@0.18.0-0d9da45 basalt-ui-draw --root <folder> check <name>.excalidraw
+npx -y -p basalt-ui-draw@0.1.1 -p @excalidraw/cli@1.4.0 -p playwright-core@1.66.0 -p @excalidraw/excalidraw@0.18.0-0d9da45 basalt-ui-draw --root <folder> render <name>.excalidraw --out /absolute/path/preview.png
+npx -y -p basalt-ui-draw@0.1.1 -p @excalidraw/cli@1.4.0 -p playwright-core@1.66.0 -p @excalidraw/excalidraw@0.18.0-0d9da45 basalt-ui-draw --root <folder> mermaid <name> --from /absolute/path/flow.mmd
 ```
-
-An error `blocked by minimum-release-age` means the newest version is inside Bun's release cooldown: say so, do not bypass it.
 
 ## New diagram with agw diagram
 
