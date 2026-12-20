@@ -59,6 +59,7 @@ if [[ -n "${STUB_FAIL-}" && ( -n "${STUB_ALWAYS-}" || $(grep -c . "$STUB_OUT.sta
   wait
   exit 0
 fi
+[[ -z "${STUB_IDLE-}" ]] || sleep "$STUB_IDLE"
 exit "${STUB_EXIT:-0}"
 EOF
 chmod +x "$TMP/bin/opencode"
@@ -174,9 +175,24 @@ assert_eq "another session's error restarts nothing" 1 "$(starts)"
 
 SES=ses_old
 rm -f "$TMP"/out.*
-lead STUB_EXIT=3
+printf 'level=ERROR cause="ModelUnavailableError" sessionID=%s\n' "$SES" >>"$TMP/data/opencode/log/opencode.log"
+lead STUB_IDLE=2 STUB_EXIT=3
 assert_eq "an old error line in the log restarts nothing" 1 "$(starts)"
 assert_eq "the lead's exit code is passed on" 3 "$rc"
+
+# The first attempt's parent shell hands its own environment to the inner shell it starts, so a stub bash sees it.
+cat >"$TMP/bin/bash" <<'EOF'
+#!/bin/bash
+[[ ${1-} != -c ]] || echo "${FACTORY_SESSION-unset}" >"$STUB_OUT.parent"
+exec /bin/bash "$@"
+EOF
+chmod +x "$TMP/bin/bash"
+SES=ses_parent
+rm -f "$TMP"/out.*
+lead FACTORY_SESSION=probe
+assert_eq "the parent of a first attempt carries no FACTORY_SESSION" unset "$(cat "$TMP/out.parent")"
+assert_contains "while OpenCode does" "FACTORY_SESSION=probe" "$(cat "$TMP/out.env")"
+rm "$TMP/bin/bash"
 
 echo "plugins"
 run env OC_LEAD_PLUGINS="$TMP/plug1:$TMP/plug2" "$LEAD" --tier open --effort high --session ses_pl p
