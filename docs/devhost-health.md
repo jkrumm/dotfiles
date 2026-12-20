@@ -527,6 +527,9 @@ about 0.6 GiB if the sandbox reaches its limit. The sandbox runs with a lowered 
 first.
 
 **Raised (2026-12-20, issue 8731).** The ceiling 3.5 → **5 GiB** for the Colima VM, because the guest kernel kept killing processes at 3.5. It logged 11 global out-of-memory kills from 2026-12-18 to 2026-12-20: seven hit the MySQL of the import dashboard's Big Step lab, two its uvicorn, one a test browser, one another process. The owner chose 5 GiB over 8 GiB: "let's approach it a bit careful." Because a VM guest keeps the memory it touched, the host carries about 1.5 GiB more, and the factory's tenant class (launchd jobs and VMs) goes further over its 6144 MiB budget. The colima-default registry budget rose from 3950 to 5650 MiB. From now on, answer a global kill at 5 GiB with a memory limit on the victim's container; going above 5 GiB is the owner's call.
+Host free memory (`memory_pressure`): 61 % at 12:21 CET before the restart, 48 % at 13:28, one hour after it (swap used
+1861 → 1853 MB, VM footprint 5.0 GiB, no guest OOM kill). The higher ceiling adds at most 1.5 GiB (about 5 points), so the
+rest of the drop is other load.
 
 ### Colima revert signal
 
