@@ -50,7 +50,7 @@ mk ssh 'case " $* " in
   *" in-use "*) v="${STUB_INUSE:-active}"
     if [ -n "${STUB_INUSE_SEQ_FILE:-}" ] && [ -s "$STUB_INUSE_SEQ_FILE" ]; then v=$(head -1 "$STUB_INUSE_SEQ_FILE"); sed -i "" 1d "$STUB_INUSE_SEQ_FILE"; fi
     [ "$v" = fail ] && exit 255; echo "$v" ;;
-  *" login-code "*) cat >> "$TMP_DIR/ssh-code-stdin"; [ "${STUB_OPEN:-ok}" = fail ] && exit 1; [ -n "${STUB_CODE:-}" ] || exit 1; echo "$STUB_CODE" ;;
+  *" login-code "*) cat >> "$TMP_DIR/ssh-code-stdin"; if [ -n "${STUB_HOLD:-}" ]; then for _ in $(seq 1 300); do [ -e "$STUB_HOLD" ] && break; sleep 0.1; done; fi; [ "${STUB_OPEN:-ok}" = fail ] && exit 1; [ -n "${STUB_CODE:-}" ] || exit 1; echo "$STUB_CODE" ;;
   *) [ "${STUB_OPEN:-ok}" = fail ] && exit 1; exit 0 ;;
 esac'
 mk open '[ "${STUB_OPENBIN:-ok}" = fail ] && exit 1; exit 0'
@@ -258,8 +258,8 @@ assert_contains "...and the owner is told" "did not look like the code" "$(cat "
 reset; : > "$CLAUDE_LOGIN_URL_FILE"; STUB_FWD=busy STUB_CODE='abcdef123456#zzstate99' STUB_SEND_RC=1 CLAUDE_LOGIN_ACCOUNT=me CLAUDE_LOGIN_MACHINE=mini bash "$BROWSER_SH" "$URL"; wait_dialog
 assert_contains "a code that cannot be sent is reported, without the code" "could not be sent to the login terminal relogin-me" "$(cat "$TMP/ssh-stdin")"
 case "$(cat "$TMP/ssh-stdin" "$TMP/msgs")" in *abcdef123456*) bad "the code leaked into a message" ;; *) ok "...the code is in no message" ;; esac
-reset; : > "$CLAUDE_LOGIN_URL_FILE"; STUB_FWD=busy STUB_CODE='abcdef123456#zzstate99' CLAUDE_LOGIN_ACCOUNT=me CLAUDE_LOGIN_MACHINE=mini bash "$BROWSER_SH" "$URL"
-rm -f "$CLAUDE_LOGIN_URL_FILE"; wait_dialog
+reset; : > "$CLAUDE_LOGIN_URL_FILE"; STUB_FWD=busy STUB_CODE='abcdef123456#zzstate99' STUB_HOLD="$TMP/dialog-release" CLAUDE_LOGIN_ACCOUNT=me CLAUDE_LOGIN_MACHINE=mini bash "$BROWSER_SH" "$URL"
+rm -f "$CLAUDE_LOGIN_URL_FILE"; : > "$TMP/dialog-release"; wait_dialog
 assert_eq "the login ended while the dialog was open: nothing is sent" "no" "$([[ -e "$TMP/hc-send" ]] && echo yes || echo no)"
 reset; : > "$CLAUDE_LOGIN_URL_FILE"; STUB_FWD=down CLAUDE_LOGIN_ACCOUNT=me CLAUDE_LOGIN_MACHINE=mini bash "$BROWSER_SH" "$URL"; rc=$?; wait_dialog
 assert_eq "forward dead (ssh 255) but open-url works: fallback, rc 0" 0 "$rc"
