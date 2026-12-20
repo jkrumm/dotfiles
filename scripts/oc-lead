@@ -20,9 +20,22 @@
 # Its own database file per session, named by the id: no "database is locked" between concurrent leads, and a
 # resume finds its history by the same id.
 #
+# A new session whose log says ModelUnavailableError in the first 30 s is started once more, on a fresh database: a
+# slow start can submit the prompt on OpenCode's default model, which the guard above refuses, and that database keeps
+# the model (docs/opencode.md §A factory lead). For that the launcher stays as the parent of the first attempt, with
+# FACTORY_SESSION out of its own environment: the factory reads a tagged parent's children as the lead's running work.
+# A resumed session and the retry are exec'd.
+#
 # Exit: 64 usage (unknown tier or effort, bad session id, no prompt), 66 a plugin directory missing,
 # 69 no door token. Env: OC_LEAD_DB_DIR (database directory), OC_LEAD_PLUGINS.
 set -euo pipefail
+
+# What `ps` shows of a process is its environment at exec, so dropping the session from the parent takes a re-exec.
+if [[ -n "${FACTORY_SESSION:-}" ]]; then
+  exec env -u FACTORY_SESSION OC_LEAD_FACTORY_SESSION="$FACTORY_SESSION" "$0" "$@"
+fi
+factory_session=${OC_LEAD_FACTORY_SESSION:-}
+unset OC_LEAD_FACTORY_SESSION
 
 here="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 tiers="$here/../config/opencode/lead-tiers.json"
@@ -95,7 +108,7 @@ root=$(git rev-parse --show-toplevel 2>/dev/null) || root="$PWD"
 
 # The gateway's header filter: printable ASCII, 1 to 200 characters, no space at either end.
 headers='{}'
-for pair in "x-agw-session=${FACTORY_SESSION:-}" "x-agw-project=$repo"; do
+for pair in "x-agw-session=$factory_session" "x-agw-project=$repo"; do
   value=${pair#*=}
   [[ "$value" =~ ^[\ -~]{1,200}$ && "$value" != " "* && "$value" != *" " ]] || continue
   headers=$(jq -c --arg k "${pair%%=*}" --arg v "$value" '. + {($k): $v}' <<<"$headers")
@@ -122,4 +135,59 @@ export OPENCODE_DB="$dbdir/$session.db" OPENCODE_CONFIG_CONTENT="$config"
 # Project discovery off: the worktree's files are named in the config above, so each is read once.
 export OPENCODE_DISABLE_PROJECT_CONFIG=1
 
-exec opencode --standalone --auto --session "$session" --prompt "$prompt"
+start=(opencode --standalone --auto --session "$session" --prompt "$prompt")
+[[ -z "$factory_session" ]] || start=(env "FACTORY_SESSION=$factory_session" "${start[@]}")
+
+# A database with history is a resume: it keeps the model it ran on, and setting it aside would lose the history.
+[[ ! -s "$OPENCODE_DB" ]] || exec "${start[@]}"
+
+log="${XDG_DATA_HOME:-$HOME/.local/share}/opencode/log/opencode.log"
+logged=0
+[[ ! -f "$log" ]] || logged=$(($(wc -c <"$log")))
+tty_state=$(stty -g 2>/dev/null || true)
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oc-lead.XXXXXX")
+
+# This session's ModelUnavailableError among the lines written since the start.
+start_failed() {
+  local from=$logged
+  [[ -f "$log" ]] || return 1
+  (($(wc -c <"$log") >= from)) || from=0
+  grep -qE "sessionID=${session//./\\.}([^A-Za-z0-9_.-]|\$)" <<<"$(tail -c "+$((from + 1))" "$log" | grep -F ModelUnavailableError)"
+}
+
+# Beside the first attempt, for 30 s. SIGKILL, on the TUI and on its server: an orderly exit would report the lead's
+# session as ended to the factory.
+watch() {
+  local i child
+  for ((i = 0; i < 60; i++)); do
+    sleep 0.5
+    start_failed || continue
+    child=$(cat "$scratch/pid") || return
+    : >"$scratch/failed"
+    # shellcheck disable=SC2046 # one word a pid
+    kill -KILL "$child" $(pgrep -P "$child") 2>/dev/null || true
+    return
+  done
+}
+
+watch </dev/null >/dev/null 2>&1 &
+watcher=$!
+rc=0
+# The inner shell records its pid and becomes OpenCode, which stays in the terminal's foreground.
+# shellcheck disable=SC2016 # expanded by the inner shell
+bash -c 'echo "$$" >"$1"; shift; exec "$@"' oc-lead "$scratch/pid" "${start[@]}" || rc=$?
+
+if [[ ! -e "$scratch/failed" ]]; then
+  kill "$watcher" 2>/dev/null || true
+  rm -rf "$scratch"
+  exit "$rc"
+fi
+wait "$watcher" || true
+rm -rf "$scratch"
+for part in "" -wal -shm; do
+  [[ ! -e "$OPENCODE_DB$part" ]] || mv -f "$OPENCODE_DB$part" "$OPENCODE_DB.failed$part"
+done
+[[ -z "$tty_state" ]] || stty "$tty_state" 2>/dev/null || true
+printf 'oc-lead: ModelUnavailableError at the start of %s; starting once more on a fresh database (the failed one: %s.failed)\n' \
+  "$session" "$OPENCODE_DB" >&2
+exec "${start[@]}"

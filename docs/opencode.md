@@ -174,6 +174,10 @@ server's shell tool and hooks inherit the terminal's environment (`FACTORY_SESSI
 service never does. `--session` creates the session when unknown and continues it when known, so a restart resumes with the
 same line; OpenCode requires the id to start with `ses`. Exit codes: 64 usage, 66 a plugin directory missing, 69 no token.
 
+**A start on an unavailable model.** `oc-lead` starts a new lead session that hit one a second time, on a fresh database. A slow start can send the `--prompt` on OpenCode's default model; `disabled_providers` refuses it, the log says `SessionRunnerModel.ModelUnavailableError: Model unavailable: opencode/big-pickle`, and the lead sits idle. The session database keeps that model, so restarting on it leaves the prompt unsent and logs nothing.
+
+`oc-lead` watches `opencode.log` for 30 s for this session's `ModelUnavailableError`. On a match it SIGKILLs the TUI and its server (an orderly exit would report the session as ended to the factory), renames the database to `<session>.db.failed` and starts once more at the same path, where transcript and resume find it. A second failure is not retried. Only new sessions are watched; a resume is exec'd as before, keeping its model and history. For that first attempt the launcher stays as OpenCode's parent, re-executed without `FACTORY_SESSION`, because the factory counts a tagged parent's children as the lead's running work. OpenCode still gets `FACTORY_SESSION`.
+
 The interactive start has no `--model` flag, so `oc-lead` sets everything through `OPENCODE_CONFIG_CONTENT` (never written to disk):
 
 | What | How |

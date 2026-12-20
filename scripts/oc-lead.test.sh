@@ -45,6 +45,21 @@ for a in "$@"; do printf '%s\n' "$a" >>"$STUB_OUT.argv"; done
   echo "OPENCODE_DISABLE_PROJECT_CONFIG=${OPENCODE_DISABLE_PROJECT_CONFIG-}"
 } >"$STUB_OUT.env"
 printf '%s' "${OPENCODE_CONFIG_CONTENT-}" >"$STUB_OUT.config"
+echo start >>"$STUB_OUT.starts"
+# STUB_FAIL=<session id>: the first start (STUB_ALWAYS: every start) logs that session's ModelUnavailableError, as the
+# build does, and then sits there with a server child, like an idle TUI.
+if [[ -n "${STUB_FAIL-}" && ( -n "${STUB_ALWAYS-}" || $(grep -c . "$STUB_OUT.starts") -eq 1 ) ]]; then
+  mkdir -p "$XDG_DATA_HOME/opencode/log"
+  printf 'poisoned' >"$OPENCODE_DB"
+  printf 'level=ERROR message="Failed to drain Session" cause="SessionRunnerModel.ModelUnavailableError: Model unavailable: opencode/big-pickle" role=server sessionID=%s\n' \
+    "$STUB_FAIL" >>"$XDG_DATA_HOME/opencode/log/opencode.log"
+  [[ -z "${STUB_ALWAYS-}" || $(grep -c . "$STUB_OUT.starts") -eq 1 ]] || exit 0
+  sleep "${STUB_IDLE:-20}" &
+  echo "$! $$" >"$STUB_OUT.pids"
+  wait
+  exit 0
+fi
+exit "${STUB_EXIT:-0}"
 EOF
 chmod +x "$TMP/bin/opencode"
 
@@ -122,6 +137,46 @@ mkdir -p "$TMP/deep-repo/scripts"
 (cd "$TMP/deep-repo/scripts" && env -i PATH="$TMP/bin:/usr/bin:/bin:/opt/homebrew/bin" HOME="$TMP/home" STUB_OUT="$TMP/out" STUB_TOKEN="$TOKEN" "$LEAD" --tier open --effort high --session ses_deep p >/dev/null 2>&1)
 assert_eq "instructions name the repo root, not the directory" "$(cd "$TMP/deep-repo" && pwd -P)/AGENTS.md" "$(cfg '.instructions[0]')"
 assert_eq "skills name the repo root too" "$(cd "$TMP/deep-repo" && pwd -P)/.claude/skills" "$(cfg '.skills.paths[0]')"
+
+echo "a start on an unavailable model"
+starts() { grep -c . "$TMP/out.starts"; }
+lead() { run env "$@" "$LEAD" --tier open --effort high --session "$SES" p; }
+DB="$TMP/data/opencode/lead"
+SES=ses_slow
+rm -f "$TMP"/out.*
+lead STUB_FAIL=$SES FACTORY_SESSION=probe
+assert_eq "it recovers and exits with the second start's code" 0 "$rc"
+assert_eq "the second start is made exactly once" 2 "$(starts)"
+assert_contains "the launcher names the error" "ModelUnavailableError at the start of $SES" "$out"
+assert_contains "the retry keeps the session environment" "FACTORY_SESSION=probe" "$(cat "$TMP/out.env")"
+assert_contains "the retry uses the same database path" "OPENCODE_DB=$DB/$SES.db" "$(cat "$TMP/out.env")"
+assert_eq "the failed database is set aside" poisoned "$(cat "$DB/$SES.db.failed" 2>/dev/null)"
+assert_eq "the retry starts without it" no "$([[ -e "$DB/$SES.db" ]] && echo yes || echo no)"
+read -r server tui <"$TMP/out.pids"
+assert_eq "the first TUI and its server are gone" no "$(kill -0 "$server" 2>/dev/null || kill -0 "$tui" 2>/dev/null && echo yes || echo no)"
+
+SES=ses_twice
+rm -f "$TMP"/out.*
+lead STUB_FAIL=$SES STUB_ALWAYS=1
+assert_eq "a retry that fails too is not retried" 2 "$(starts)"
+
+SES=ses_resumed
+rm -f "$TMP"/out.*
+printf 'history' >"$DB/$SES.db"
+lead STUB_FAIL=$SES STUB_IDLE=2
+assert_eq "a resumed session is never restarted" 1 "$(starts)"
+assert_eq "and its database is never set aside" no "$([[ -e "$DB/$SES.db.failed" ]] && echo yes || echo no)"
+
+SES=ses_mine
+rm -f "$TMP"/out.*
+lead STUB_FAIL=ses_mine2 STUB_IDLE=2
+assert_eq "another session's error restarts nothing" 1 "$(starts)"
+
+SES=ses_old
+rm -f "$TMP"/out.*
+lead STUB_EXIT=3
+assert_eq "an old error line in the log restarts nothing" 1 "$(starts)"
+assert_eq "the lead's exit code is passed on" 3 "$rc"
 
 echo "plugins"
 run env OC_LEAD_PLUGINS="$TMP/plug1:$TMP/plug2" "$LEAD" --tier open --effort high --session ses_pl p
