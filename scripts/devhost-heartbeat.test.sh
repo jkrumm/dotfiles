@@ -68,7 +68,12 @@ if [ "\${STUB_DRIFT_HANG:-0}" = 1 ]; then
 fi
 exit 0
 STUB
-chmod +x "$TMP/bin/curl" "$TMP/obsidian"
+# Load stub: every run reads a quiet 8-CPU host unless STUB_LOAD says otherwise, never the real one.
+cat > "$TMP/load-sysctl" <<'STUB'
+#!/bin/sh
+case "$*" in *hw.ncpu*) echo 8 ;; *vm.loadavg*) echo "{ ${STUB_LOAD:-1.5} 1.0 1.0 }" ;; *) exit 1 ;; esac
+STUB
+chmod +x "$TMP/bin/curl" "$TMP/obsidian" "$TMP/load-sysctl"
 printf 'http://kuma.invalid/api/push/composite\n' > "$TMP/composite-url"
 printf 'http://kuma.invalid/api/push/detail\n' > "$TMP/detail-url"
 printf 'http://kuma.invalid/api/push/collie\n' > "$TMP/collie-url"
@@ -82,6 +87,7 @@ run_script() {
     DEVHOST_HEALTH_STATE_DIR="$TMP/state" \
     DEVHOST_PUSH_URL_FILE="$TMP/composite-url" DEVHOST_DETAIL_PUSH_URL_FILE="$TMP/detail-url" \
     DEVHOST_LIVENESS="" \
+    DEVHOST_LOAD_SYSCTL_BIN="$TMP/load-sysctl" \
     COLLIE_PUSH_URL_FILE="$TMP/collie-url" COLLIE_PLIST="$TMP/none.plist" \
     FACTORY_PUSH_URL_FILE="$TMP/factory-url" FACTORY_HEALTH_URL="http://127.0.0.1:7793/health" \
     SECRETS_FRESHNESS_PUSH_URL_FILE="$TMP/none-secrets-url" \
@@ -156,6 +162,23 @@ assert_contains "zero budget: the detail push is up" "status=up" "$(/usr/bin/gre
 printf '2\n' > "$TMP/state/fail-check_obsidian"
 run_script DEVHOST_COMPONENTS="check_obsidian" DEVHOST_HEARTBEAT_BUDGET=0
 assert_eq "a not-run component keeps its failure streak" 2 "$(cat "$TMP/state/fail-check_obsidian")"
+
+echo "a timeout on an overloaded host is slow, not broken: it needs the longer streak; a cut-off one is not run"
+rm -f "$TMP/state/fail-check_obsidian"
+overload_run() { run_script DEVHOST_COMPONENTS="check_obsidian" DEVHOST_COMPONENT_TIMEOUT=1 STUB_OBSIDIAN_HANG=1 STUB_LOAD=40; composite=$(/usr/bin/grep 'push/detail' "$TMP/curl.log"); }
+overload_run
+assert_contains "overloaded: push stays up" "status=up" "$composite"
+assert_contains "overloaded: the streak is 6" "check_obsidian timed out after 1s (hung tool; killed) on an overloaded host (degraded 1/6" "$composite"
+printf '5\n' > "$TMP/state/fail-check_obsidian"
+overload_run
+assert_contains "overloaded past the longer streak: down" "status=down" "$composite"
+printf '2\n' > "$TMP/state/fail-check_obsidian"
+run_script DEVHOST_COMPONENTS="check_obsidian" DEVHOST_COMPONENT_TIMEOUT=30 DEVHOST_HEARTBEAT_BUDGET=5 STUB_OBSIDIAN_HANG=1
+composite=$(/usr/bin/grep 'push/detail' "$TMP/curl.log")
+assert_contains "cut off by the budget: push stays up" "status=up" "$composite"
+assert_contains "cut off by the budget: WARN" "WARN: check_obsidian not " "$composite"
+assert_eq "cut off by the budget: keeps the streak" 2 "$(cat "$TMP/state/fail-check_obsidian")"
+rm -f "$TMP/state/fail-check_obsidian"
 
 echo "exit 75 (undelivered) only when a push was not delivered; exit 1 when no push URL resolves"
 run_script DEVHOST_COMPONENTS="check_obsidian" STUB_CURL_FAIL=1

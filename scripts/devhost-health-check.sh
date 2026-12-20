@@ -127,6 +127,8 @@ PS_BIN="${PS_BIN:-/bin/ps}"
 DF_BIN="${DF_BIN:-/bin/df}"
 LSOF_BIN="${LSOF_BIN:-/usr/sbin/lsof}"
 SYSCTL_BIN="${SYSCTL_BIN:-/usr/sbin/sysctl}"
+# The load reading alone, so a test can fake the load without faking what check_memory and the snapshot read.
+LOAD_SYSCTL_BIN="${DEVHOST_LOAD_SYSCTL_BIN:-$SYSCTL_BIN}"
 LAUNCHCTL_BIN="${LAUNCHCTL_BIN:-/bin/launchctl}"
 CLAUDE_BIN="${CLAUDE_BIN:-$HOME/.local/bin/claude}"
 # The fallback credential path claude-auth.zsh uses. Needed here so the auth
@@ -269,6 +271,9 @@ DRIFT_CHECK_BIN="${DEVHOST_DRIFT_CHECK_BIN:-$(cd "$(dirname "${BASH_SOURCE[0]}")
 BOOT_GRACE_SECONDS="${DEVHOST_BOOT_GRACE_SECONDS:-300}"
 TRANSIENT_FAILS_BEFORE_ALERT="${DEVHOST_TRANSIENT_FAILS:-3}"
 IMMEDIATE_COMPONENTS="check_launchd_restarts"
+# A component that times out on a host over this load per CPU is slow, not proven broken: it needs the liveness
+# phase's longer timeout streak. Same ceiling as HOST_LOAD_PER_CPU in lib/jobs-grade.ts.
+LOAD_PER_CPU_MAX=2
 # Show "host rebooted" for two check intervals, so a reboot is visible in the
 # heartbeat text rather than only as a gap someone has to notice.
 REBOOT_NOTE_SECONDS="${DEVHOST_REBOOT_NOTE_SECONDS:-600}"
@@ -1595,6 +1600,15 @@ liveness_core() {
   echo "core answering"
 }
 
+# 1-minute load over LOAD_PER_CPU_MAX x CPUs. An unreadable load is "not overloaded": the normal streak applies.
+host_overloaded() {
+  local load ncpu
+  load=$("$LOAD_SYSCTL_BIN" -n vm.loadavg 2>/dev/null) || return 1
+  ncpu=$("$LOAD_SYSCTL_BIN" -n hw.ncpu 2>/dev/null) || return 1
+  /usr/bin/awk -v load="$load" -v ncpu="$ncpu" -v max="$LOAD_PER_CPU_MAX" \
+    'BEGIN { gsub(/[{}]/, "", load); split(load, one, " "); exit !(ncpu > 0 && one[1] + 0 > max * ncpu) }'
+}
+
 uptime_s=$(host_uptime_seconds)
 # `if`, not `(( … )) && assign`: under `set -e` an arithmetic compound that
 # evaluates false returns 1, and as the last command of an && list that exits
@@ -1715,14 +1729,21 @@ for component in $components; do
     not_run=1
   else
     budget_left=$(( HEARTBEAT_BUDGET - elapsed ))
-    component_timeout=$COMPONENT_TIMEOUT
-    if [[ "$component" == check_claude_auth ]]; then component_timeout=$CLAUDE_AUTH_TIMEOUT; fi
+    full_timeout=$COMPONENT_TIMEOUT
+    if [[ "$component" == check_claude_auth ]]; then full_timeout=$CLAUDE_AUTH_TIMEOUT; fi
+    component_timeout=$full_timeout
     (( budget_left >= component_timeout )) || component_timeout=$budget_left
     component_start=$SECONDS
     detail=$(run_bounded "$component_timeout" "$component") || rc=$?
     component_took=$(( SECONDS - component_start ))
     if (( component_took >= SLOW_COMPONENT_LOG )); then
       echo "slow component: $component took ${component_took}s (rc=$rc, limit ${component_timeout}s)" >&2
+    fi
+    # A timeout the budget cut short measured the budget, not the tool: not run.
+    if (( rc == 124 && component_timeout < full_timeout )); then
+      detail="$component not finished in ${component_timeout}s (heartbeat budget spent)"
+      rc=2
+      not_run=1
     fi
   fi
   if (( rc == 0 )); then
@@ -1751,13 +1772,20 @@ for component in $components; do
     continue
   fi
 
+  fails_needed=$TRANSIENT_FAILS_BEFORE_ALERT
+  if (( rc == 124 )) && host_overloaded; then
+    is_transient=1
+    fails_needed=$LIVENESS_TIMEOUT_STREAK
+    detail="$detail on an overloaded host"
+  fi
+
   if (( is_transient )); then
     streak=$(cat "$streak_file" 2>/dev/null || echo 0)
     case "$streak" in ''|*[!0-9]*) streak=0 ;; esac
     streak=$(( streak + 1 ))
     echo "$streak" > "$streak_file" 2>/dev/null || true
-    if (( streak < TRANSIENT_FAILS_BEFORE_ALERT )); then
-      details+=("$detail (degraded ${streak}/${TRANSIENT_FAILS_BEFORE_ALERT}, may self-heal)")
+    if (( streak < fails_needed )); then
+      details+=("$detail (degraded ${streak}/${fails_needed}, may self-heal)")
       continue
     fi
     detail="$detail (persisted ${streak} runs)"

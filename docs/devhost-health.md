@@ -68,6 +68,8 @@ now means *the mini is unreachable or its core is dead*. The run is ordered:
    monitor** (`MacMini Dev Host Detail - Push`, URL file `~/.config/uptime-kuma/devhost-detail-push-url`, opt-in like collie:
    no file, no push): its DOWN is what the factory door routes to a lead, so a full disk or a dead login reaches a
    repo, not the owner's phone. The monitor is made in homelab (`make uk-sync`); the file is written once the monitor exists.
+   A DOWN titled `No heartbeat in the time window` can follow a delivered `down` push: Kuma's next beat finds the previous
+   one not UP and writes that text. Read the beat before it for the failing component.
 
 ### Forensics: the rolling snapshot and the panic push (issue 1034)
 
@@ -166,8 +168,12 @@ one pusher behind three monitors froze and all three went DOWN. Now:
   the state dir. Past the deadline the whole group gets `TERM`, 3 s later `KILL`
   (`kill -- -<pgid>`, never a pattern kill), and the component reports
   `<name> timed out after <secs>s (hung tool; killed)` (rc 124). That is an ordinary FAIL, with
-  the same boot-grace and streak rules as any other. A normal finish leaves no watchdog behind
-  (the parent polls). The eager `tailscale status` snapshot at load is bounded the same way.
+  the same boot-grace and streak rules as any other, with two exceptions (issue 8728: busy loops took the load to
+  185, ordinary probes outran 40 s and the detail monitor went DOWN). A component timeout on a host over **2 x CPUs**
+  of 1-minute load (`LOAD_PER_CPU_MAX`, the ceiling `jobs-grade` uses) needs `DEVHOST_LIVENESS_TIMEOUT_STREAK` (6)
+  runs, the immediate components included. A timeout on a bound the budget cut short is `WARN: … not finished`
+  and keeps its streak. A normal finish leaves no watchdog behind (the parent polls). The eager `tailscale status`
+  snapshot at load is bounded the same way.
 - `DEVHOST_COMPONENT_TIMEOUT` (default 40 s) bounds one component, except `check_claude_auth`, which has
   `DEVHOST_CLAUDE_AUTH_TIMEOUT` (default 100 s): it cold-starts the claude binary once per account plus the expiry
   helper, and under sustained host load (load average ~30, swap parked) that outran 40 s — 56 timeouts on
