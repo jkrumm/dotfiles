@@ -28,7 +28,7 @@ when no owner question is left. The kinds table is in [kinds.md](kinds.md), the 
    light-sized. Never split rows to chase the light seat in a repo before the throughput track's slot cuts have landed
    there (lens G12, owner-neutral). Rows that edit one hot file (a registry, a lockfile, a budget) merge or get an edge.
 7. **Templates for known shapes:** `library-release`, `expand-contract`, `cutover`, `read` (a measurement after its
-   build). `factory plan new <repo>/<plan> --template <name> --var k=v` writes them in the folder form; fill each `<...>`.
+   build). `factory plan new <repo>/<plan> --name <one to three words> --outcome <one sentence> --template <name> --var k=v` writes them in the folder form; fill each `<...>`. Once plan.md is there, `--name`, `--outcome` and `--about` are refused.
    The server files folder rows, so they stay in the folder: do not also copy them into `docs/plan.yaml`, since a key in
    both layouts is a plan error.
 8. **Coverage before the check:** every friction in Ground and every recorded decision maps to a row, an in-session edit,
