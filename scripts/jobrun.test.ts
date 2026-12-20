@@ -256,7 +256,7 @@ describe("jobrun end to end", () => {
   })
   test("--kuma pushes only on success, URL via secrets-run (fake)", async () => {
     const hits: string[] = []
-    const srv = Bun.serve({ port: 0, fetch: (req) => (hits.push(new URL(req.url).search), new Response("ok")) })
+    const srv = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (req) => (hits.push(new URL(req.url).search), new Response("ok")) })
     const fake = join(dir, "fake-secrets-run")
     writeFileSync(fake, `#!/bin/sh\n[ "$1" = read ] && echo "http://127.0.0.1:${srv.port}/api/push/tok"\n`)
     chmodSync(fake, 0o755)
@@ -292,7 +292,10 @@ describe("telemetry", () => {
   /** A fake agent on a free port; `answer` replaces the 200. */
   async function withReceiver(run: (url: string, hits: Hit[]) => Promise<void>, answer?: () => Response | Promise<Response>) {
     const hits: Hit[] = []
+    // Loopback, not the wildcard: a wildcard port 0 can land on a port another process holds on 127.0.0.1, which
+    // then answers instead (a run read "HTTP 405").
     const srv = Bun.serve({
+      hostname: "127.0.0.1",
       port: 0,
       fetch: async (req) => {
         hits.push({ path: new URL(req.url).pathname, type: req.headers.get("content-type"), body: await req.json() })
@@ -364,7 +367,7 @@ describe("telemetry", () => {
   }
 
   test("a refused port changes nothing", async () => {
-    const srv = Bun.serve({ port: 0, fetch: () => new Response("") })
+    const srv = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("") })
     const url = `http://127.0.0.1:${srv.port}`
     srv.stop(true)
     await unharmed("t-refused", url)

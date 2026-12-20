@@ -1,10 +1,14 @@
 // shared-chrome: the idle decision as pure cases, then the supervisor end to end against a fake DevTools
 // endpoint (scripts/lib/shared-chrome-fake.ts) standing in for Chrome.
-import { afterAll, describe, expect, test } from "bun:test"
+import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { CONFIG, DISPATCHED, HELP, VERB_HELP, daemonOf, plan, strayExpired, unitsOf, type PlanState, type TargetInfo } from "./shared-chrome"
+
+// Every verb below is a synchronous `bun` spawn or several: on a loaded host one test passes bun's 5 s default, and
+// the fake daemon it leaves behind then hangs the tests after it. Here, not in the Makefile: leads run this file alone.
+setDefaultTimeout(60_000)
 
 const cfg = { idleMs: 1000, graceMs: 500 }
 const page = (id: string, ctx: string, url = "https://a.test/", title = ""): TargetInfo => ({
@@ -260,9 +264,9 @@ esac
     expect(s.contexts).toEqual(["busy"])
     expect(s.pages.map((p) => p.targetId).sort()).toEqual(["p0", "pb"])
 
-    expect(await until(async () => !(await up()), 14_000)).toBe(true)
-    expect(await until(async () => daemonText() === null, 3000)).toBe(true) // the daemon went with Chrome
-  }, 30_000)
+    expect(await until(async () => !(await up()), 30_000)).toBe(true)
+    expect(await until(async () => daemonText() === null, 15_000)).toBe(true) // the daemon went with Chrome
+  })
 
   test("after Chrome is gone the next ensure starts it again", async () => {
     expect(await up()).toBe(false)
@@ -272,8 +276,8 @@ esac
     expect(daemonText()).not.toBeNull()
     expect(cli("stop").stdout.toString().trim()).toBe("stopped")
     expect(await up()).toBe(false)
-    expect(await until(async () => daemonText() === null, 3000)).toBe(true) // `stop` ends the daemon too
-  }, 20_000)
+    expect(await until(async () => daemonText() === null, 15_000)).toBe(true) // `stop` ends the daemon too
+  })
 
   test("a CLI that cannot run is unknown, not 'no daemon': devtools fails naming it, status says unreadable", () => {
     const broken = { SHARED_CHROME_DEVTOOLS_BIN: join(dir, "no-such-cli") }
@@ -288,29 +292,32 @@ esac
   test("a Chrome that answers later than the supervisor waits is given up on: it logs it, ensure exits 1", async () => {
     // answers after 3 s, the supervisor waits 2 s, ensure 1 s (the floor)
     cli("stop")
-    expect(await until(async () => !(await up()), 5000)).toBe(true)
+    expect(await until(async () => !(await up()), 15_000)).toBe(true)
     const slow = { FAKE_CHROME_DELAY_MS: "3000", SHARED_CHROME_START_MS: "2000", SHARED_CHROME_ENSURE_MS: "1500" }
     const r = cli("ensure", slow)
     expect(r.exitCode).toBe(1)
     expect(r.stdout.toString()).toBe("")
     expect(r.stderr.toString()).toContain("did not come up in 1 s")
     expect(r.stderr.toString()).toContain("keeps waiting up to 2 s")
-    expect(await until(async () => logText().includes("never answered on its DevTools port in 2 s"), 5000)).toBe(true)
+    expect(await until(async () => logText().includes("never answered on its DevTools port in 2 s"), 30_000)).toBe(true)
     expect(await up()).toBe(false)
-  }, 20_000)
+  })
 
   test("a slow Chrome inside both limits is waited for: ensure exits 0 and Chrome stays up", async () => {
-    // answers after 2 s; the supervisor waits 6 s, ensure 4.5 s
-    const slow = { FAKE_CHROME_DELAY_MS: "2000", SHARED_CHROME_START_MS: "6000", SHARED_CHROME_ENSURE_MS: "4500" }
+    // answers after 2 s, well inside both limits: they are wide because a loaded host adds seconds to the start itself
+    const slow = { FAKE_CHROME_DELAY_MS: "2000", SHARED_CHROME_START_MS: "40000", SHARED_CHROME_ENSURE_MS: "30000" }
+    const began = Date.now()
     const r = cli("ensure", slow)
+    const took = Date.now() - began
     expect(r.exitCode).toBe(0)
     expect(r.stdout.toString().trim()).toBe(base)
     expect(await up()).toBe(true)
     expect(cli("status", slow).exitCode).toBe(0)
-    expect(logText()).not.toContain("answered after") // 2 s is under the 5 s a start must exceed to be logged
+    // 2 s is under the 5 s a start must exceed to be logged; only a start the host did not slow can show it
+    if (took < 5000) expect(logText()).not.toContain("answered after")
     expect(cli("stop").stdout.toString().trim()).toBe("stopped")
     expect(await up()).toBe(false)
-  }, 20_000)
+  })
 
   test("a daemon attached elsewhere is refused and never stopped", async () => {
     const foreign = `pid=777 socket=/tmp/fake start-date=now version=1\nargs=["--viaCli","--auto-connect"]\n`
@@ -325,7 +332,7 @@ esac
     expect(cli("stop").stdout.toString().trim()).toBe("stopped")
     expect(await up()).toBe(false)
     expect(daemonText()).toBe(foreign) // Chrome stopped, the foreign daemon did not
-  }, 20_000)
+  })
 
   const stray = (startDate: string) => `pid=778 socket=/tmp/fake start-date=${startDate} version=1\nargs=["--viaCli"]\n`
   const twoDaysAgo = new Date(Date.now() - 2 * 86_400_000).toISOString()
@@ -338,7 +345,7 @@ esac
     expect(daemonText()).toContain("--browser-url=")
     expect(daemonText()).not.toContain("pid=778")
     expect(cli("stop").stdout.toString().trim()).toBe("stopped")
-  }, 20_000)
+  })
 
   test("a young stray is refused and left running: it may be someone's run in progress", async () => {
     const young = stray(new Date().toISOString())
@@ -349,7 +356,7 @@ esac
     expect(daemonText()).toBe(young)
     expect(cli("stop").stdout.toString().trim()).toBe("stopped")
     expect(daemonText()).toBe(young) // too young for stop to reap it as well
-  }, 20_000)
+  })
 
   test("a stray with an unreadable start date: status still prints, devtools says it cannot age it and leaves it", async () => {
     const unaged = `pid=779 socket=/tmp/fake start-date=now version=1\nargs=["--viaCli"]\n`
@@ -362,12 +369,12 @@ esac
     expect(daemonText()).toBe(unaged)
     cli("stop")
     rmSync(daemonFile, { force: true })
-  }, 20_000)
+  })
 
   test("an old stray is reaped when Chrome stops", async () => {
     expect(cli("ensure").exitCode).toBe(0)
     writeFileSync(daemonFile, stray(twoDaysAgo))
     expect(cli("stop").stdout.toString().trim()).toBe("stopped")
     expect(daemonText()).toBeNull()
-  }, 20_000)
+  })
 })
