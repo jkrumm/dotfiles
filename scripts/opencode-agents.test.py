@@ -44,7 +44,10 @@ class Reviewer(unittest.TestCase):
 
 class StillSkipped(unittest.TestCase):
     def test_claude_only_agents(self):
-        self.assertEqual(oa.SKIP, {"review-verifier.md", "Explore.md", "general-purpose.md"})
+        self.assertEqual(oa.SKIP, {"review-verifier.md", "Explore.md", "general-purpose.md", "writer.md"})
+
+    def test_writer_is_never_rendered(self):
+        self.assertIn("writer.md", oa.SKIP)
 
 
 if __name__ == "__main__":

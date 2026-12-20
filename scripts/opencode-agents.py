@@ -17,8 +17,9 @@ from pathlib import Path
 SRC = Path(__file__).resolve().parent.parent / "agents"
 DST = Path.home() / ".config" / "opencode" / "agent"
 # Claude Code only (the Agent tool's own agents): never rendered, and pruned if an earlier run did. `reviewer` is rendered:
-# an OpenCode lead has no other second context to review its change in (the review skill, `ready`).
-SKIP = {"review-verifier.md", "Explore.md", "general-purpose.md"}
+# an OpenCode lead has no other second context to review its change in (the review skill, `ready`). `writer`: rendered it would
+# map to an OpenAI model, and GPT never writes text under the owner's name.
+SKIP = {"review-verifier.md", "Explore.md", "general-purpose.md", "writer.md"}
 # Claude tools OpenCode has no counterpart for in a subagent: `Agent` would let the reviewer spawn `review-verifier`,
 # which is not rendered, and a subagent of a subagent is the lead's call, not the reviewer's.
 NO_TOOL = {"agent"}
