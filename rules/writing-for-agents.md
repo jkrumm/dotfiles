@@ -96,7 +96,7 @@ carries. Sharpen the wording before inlining the target. Reuse a word the model 
 coined word costs its definition.
 
 A nested `AGENTS.md` loads by itself when the Read tool opens a file in its directory. On Claude Code an Edit or a Write
-there gets it from the `nested-agents` hook. A shell command or REPL `file()` gets nothing. So the root pointer names the work:
+there gets it from the `nested-agents` hook; a shell command or REPL `file()` gets nothing. So the root pointer names the work:
 "Before changing anything under `server/`, Read `server/AGENTS.md`." It reaches a shell or REPL reader too.
 
 ## Skills
