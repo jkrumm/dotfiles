@@ -25,7 +25,7 @@ A drawing is named relative to a folder, never by absolute path: `--root <folder
 
 ## Engine verbs: check, render, mermaid
 
-`check`, `render` and `mermaid` run the editor, which `bunx` does not install. Run them through npm's `npx` with the three peers the package quotes, all pinned. npm keeps them in its own cache, so there is no install step. Needs Node 22 or later; `render` also needs a local Chrome, Edge or Firefox.
+`check`, `render` and `mermaid` run the editor, which `bunx` does not install. Run them through npm's `npx` with the three peers the package quotes, all pinned. npm keeps them in its own cache, so there is no install step. npx ignores the release-age cooldown (rules/dependency-hygiene.md), so the exact pins are the only guard: vet a new pin as you would a fresh install. Needs Node 22 or later; `render` also needs a local Chrome, Edge or Firefox.
 
 ```bash
 npx -y -p basalt-ui-draw@0.1.1 -p @excalidraw/cli@1.4.0 -p playwright-core@1.66.0 -p @excalidraw/excalidraw@0.18.0-0d9da45 basalt-ui-draw --root <folder> check <name>.excalidraw
