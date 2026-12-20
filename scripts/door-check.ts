@@ -11,7 +11,8 @@
 //
 // A red door is probed once more after DOOR_CHECK_RETRY_DELAY_MS (default 30000): a probe that fails once on a loaded host is not a
 // broken door. Both attempts are printed; a door red twice fails the run.
-// Environment (tests): DOOR_CHECK_TIMEOUT_MS (default 120000), DOOR_CHECK_RETRY_DELAY_MS. HOME is read as is.
+// Environment (tests): DOOR_CHECK_TIMEOUT_MS (default 240000), DOOR_CHECK_RETRY_DELAY_MS. HOME is read as is.
+// The default probe timeout is 240 s: a worst case of 240 s + 30 s retry + 240 s stays inside the jobrun job's 600 s timeout (com.jkrumm.door-check.plist.template). A 120 s cap read factory-load contention at 06:30 as a broken door (2026-12-19, 2026-12-20).
 import { spawn } from "node:child_process"
 import { readFileSync } from "node:fs"
 import { join, resolve } from "node:path"
@@ -90,7 +91,7 @@ async function main(argv: string[]): Promise<number> {
     for (const d of doors) console.log(`${d.domain} ${d.owner} ${d.cli}: ${d.status}`)
     return 0
   }
-  const timeoutMs = Number(process.env.DOOR_CHECK_TIMEOUT_MS) || 120_000
+  const timeoutMs = Number(process.env.DOOR_CHECK_TIMEOUT_MS) || 240_000
   const retryDelayMs = Number(process.env.DOOR_CHECK_RETRY_DELAY_MS ?? 30_000)
   const first = await Promise.all(doors.map((d) => probe(d, timeoutMs)))
   for (const r of first) console.log(line(r))
