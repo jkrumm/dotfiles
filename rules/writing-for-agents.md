@@ -95,8 +95,8 @@ the same object. Write one trigger per branch that should reach it, the leading 
 carries. Sharpen the wording before inlining the target. Reuse a word the model already holds and repeat it as one token; a
 coined word costs its definition.
 
-A nested `AGENTS.md` loads by itself when a file in its directory is opened with the Read tool. An Edit or a Write there gets
-it from the `nested-agents` hook. A shell command or the REPL's `file()` gets nothing. So the root file's pointer names the work:
+A nested `AGENTS.md` loads by itself when the Read tool opens a file in its directory. On Claude Code an Edit or a Write
+there gets it from the `nested-agents` hook. A shell command or REPL `file()` gets nothing. So the root pointer names the work:
 "Before changing anything under `server/`, Read `server/AGENTS.md`." It reaches a shell or REPL reader too.
 
 ## Skills
