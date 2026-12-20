@@ -37,6 +37,9 @@
   <!-- Fire on load so a reboot re-establishes the heartbeat immediately rather
        than leaving a 5-minute hole that reads as an outage. -->
   <key>RunAtLoad</key><true/>
+  <!-- Interactive: without a ProcessType launchd throttles CPU and I/O (priority 20 against a terminal's 31), so under host load
+       this heartbeat starved (2026-12-20: a 42 s component at load ~96 hit its 40 s limit). docs/mini-registry.md §Process type. -->
+  <key>ProcessType</key><string>Interactive</string>
   <!-- ~/Library/Logs, not /tmp: /tmp is world-writable, so another local user
        could pre-create the path as a symlink and have launchd clobber the
        target every 5 minutes. Nothing here is sensitive, but the issue class
