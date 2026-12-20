@@ -1716,10 +1716,10 @@ for component in $components; do
   # page, no streak), anything else FAIL (subject to the grace and streak
   # rules below). `|| rc=$?` rather than `if cmd`: the status of an if-compound
   # whose branch did not run is 0, which would read every failure as healthy.
-  # Bounded: a hung tool is this component's FAIL (rc 124, graded like any other),
-  # and once the budget is spent the rest are not run: a WARN (rc 2). Not run is unknown, not failing, so a
-  # loaded host cannot page on a component it never checked. The push below is always reached. Each run gets at
-  # most the budget that is left.
+  # Bounded: a hung tool is this component's FAIL (rc 124; on an overloaded host it needs the longer streak).
+  # Once the budget is spent the rest are not run, and a bound the budget cut short does not count either: a WARN
+  # (rc 2). Not run is unknown, not failing, so a loaded host cannot page on a component it never checked. The
+  # push below is always reached. Each run gets at most the budget that is left.
   rc=0
   not_run=0
   elapsed=$(( SECONDS - script_start ))
