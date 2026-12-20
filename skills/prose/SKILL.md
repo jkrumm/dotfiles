@@ -26,7 +26,7 @@ The owner's own phrases stay word for word. Leave out how the thing is built, it
 
 2. **Word limit.** The draft's words (`wc -w`) when a draft exists, else the slot's limit. A draft goes to a file (`DRAFT=$(mktemp)`) holding only the prose: cut fenced code, callouts and components out and splice them back around the result.
 
-3. **Writer.** Call the Agent tool with `subagent_type: "writer"` and no model override. The prompt holds only the sheet's content, the reader, the medium (`article`, `vault`, `docs`, `briefing`, `landing`, `ui`), the language, the format and the limit. Never the draft, never a path into a repo.
+3. **Writer.** Call the Agent tool with `subagent_type: "writer"` and no model override. The prompt holds only the sheet's content, the reader, the medium (`article`, `vault`, `docs`, `briefing`, `ui`), the language, the format and the limit. Never the draft, never a path into a repo.
 
 4. **Gate.** Save the answer to a file (`TEXT=$(mktemp)`). For a new text the gate counts no words: run `wc -w` on the answer yourself, and over the limit ask the writer once more with the excess named and take that answer. Then:
 
