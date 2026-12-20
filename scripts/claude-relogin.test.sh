@@ -50,7 +50,7 @@ mk ssh 'case " $* " in
   *" in-use "*) v="${STUB_INUSE:-active}"
     if [ -n "${STUB_INUSE_SEQ_FILE:-}" ] && [ -s "$STUB_INUSE_SEQ_FILE" ]; then v=$(head -1 "$STUB_INUSE_SEQ_FILE"); sed -i "" 1d "$STUB_INUSE_SEQ_FILE"; fi
     [ "$v" = fail ] && exit 255; echo "$v" ;;
-  *" login-code "*) cat >> "$TMP_DIR/ssh-code-stdin"; if [ -n "${STUB_HOLD:-}" ]; then for _ in $(seq 1 300); do [ -e "$STUB_HOLD" ] && break; sleep 0.1; done; fi; [ "${STUB_OPEN:-ok}" = fail ] && exit 1; [ -n "${STUB_CODE:-}" ] || exit 1; echo "$STUB_CODE" ;;
+  *" login-code "*) cat >> "$TMP_DIR/ssh-code-stdin"; if [ -n "${STUB_HOLD:-}" ]; then for _ in $(seq 1 300); do [ -e "$STUB_HOLD" ] && break; /bin/sleep 0.1; done; fi; [ "${STUB_OPEN:-ok}" = fail ] && exit 1; [ -n "${STUB_CODE:-}" ] || exit 1; echo "$STUB_CODE" ;;
   *) [ "${STUB_OPEN:-ok}" = fail ] && exit 1; exit 0 ;;
 esac'
 mk open '[ "${STUB_OPENBIN:-ok}" = fail ] && exit 1; exit 0'
