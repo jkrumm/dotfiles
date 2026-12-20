@@ -6,8 +6,9 @@ import { join } from "node:path"
 import { signalsFor } from "./doctor-signals.ts"
 
 const SCRIPT = join(import.meta.dir, "doctor-signals.ts")
-// Each run() spawns bun and the real doctor.sh: bun's 5 s default turns a loaded host into a red make check.
-const spawnTest = (name: string, body: () => void) => test(name, body, 30_000)
+// Each run() spawns bun and the real doctor.sh, synchronously, and a test makes up to two runs: the budget is per test and wide
+// enough for two spawns on a host at load 36-52, where the 30 s budget went red.
+const spawnTest = (name: string, body: () => void) => test(name, body, 120_000)
 const roots: string[] = []
 afterAll(() => roots.forEach((r) => rmSync(r, { recursive: true, force: true })))
 
