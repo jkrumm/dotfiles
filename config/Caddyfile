@@ -246,6 +246,13 @@ fpp-next.test {
 	}
 }
 
+# fpp-site — the v9 site alone (`bun run dev:site`, :7738). The tailnet registry carries it because fpp-next's path split
+# is skipped; the owner's marked tours of the landing page use this door.
+fpp-site.test {
+	import local
+	reverse_proxy localhost:7738
+}
+
 # modelpick — model-choice decider/dashboard (TanStack Start, SSR) on :7727.
 modelpick.test {
 	import local
