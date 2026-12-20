@@ -363,7 +363,8 @@ export function redirectTargets(input: string): string[] {
   return splitter.redirects.filter(({ operator }) => operator.includes(">")).map(({ target }) => target);
 }
 
-interface Redirect {
+export interface Redirect {
+  /** With the descriptor typed before it: `>`, `2>>`, `&>`. */
   operator: string;
   target: string;
 }
@@ -385,6 +386,12 @@ export interface ShellCommand {
   grouped: boolean;
   /** Came out of a substitution, a heredoc body, or a `bash -c` / `eval` string. */
   nested: boolean;
+  /** The command's own redirections; those of its group are not among them. */
+  redirects: Redirect[];
+  /** Followed by `&` in its own script; unlike `next`, kept for nested commands. */
+  background: boolean;
+  /** The commands whose `bash -c` / `eval` string holds this one, outermost first. A substitution has none of its own. */
+  runners: ShellCommand[];
 }
 
 /**
@@ -548,6 +555,7 @@ class CommandSplitter {
   /** The redirection operator whose target is the next word. */
   private redirecting: string | null = null;
   readonly redirects: Redirect[] = [];
+  private currentRedirects: Redirect[] = [];
   /** Where the `(( … ))` around the cursor closes: before it, `<<`, `<`, `>` and `#` are arithmetic. */
   private arithmeticEnd = 0;
   /** Between a `[[` and its `]]`, where a `#` can be regex text. */
@@ -597,7 +605,11 @@ class CommandSplitter {
     if (!this.hasToken) return;
     this.trackTest();
     if (this.redirecting === null) this.current.push(this.token);
-    else this.redirects.push({ operator: this.redirecting, target: this.token });
+    else {
+      const redirect = { operator: this.redirecting, target: this.token };
+      this.redirects.push(redirect);
+      this.currentRedirects.push(redirect);
+    }
     this.redirecting = null;
     this.dropToken();
   }
@@ -624,13 +636,16 @@ class CommandSplitter {
     const hadCommand = this.current.length > 0;
     let closedGroup = false;
     if (hadCommand) {
-      this.commands.push({ tokens: this.current, sep: this.sep, next, grouped: this.depth > 0, nested: false });
-      const script = nestedScript(this.current);
-      if (script !== undefined) this.pushScript(script);
+      const { current: tokens, currentRedirects: redirects } = this;
+      const command = { tokens, sep: this.sep, next, grouped: this.depth > 0, nested: false, redirects, background: next === "bg", runners: [] };
+      this.commands.push(command);
+      const script = nestedScript(tokens);
+      if (script !== undefined) this.pushScript(script, command);
       this.current = [];
     } else {
       closedGroup = this.closeGroupWith(next);
     }
+    this.currentRedirects = [];
     if (next === "group" || next === "end") return;
     // A newline straight after `&&`, `||` or `|` continues the list: the next command stays joined to it.
     const continuation = !hadCommand && !closedGroup && next === "seq" && CONTINUING.has(this.sep);
@@ -643,14 +658,16 @@ class CommandSplitter {
     const last = this.commands.findLast((command) => !command.nested);
     if (last?.next !== "group") return false;
     last.next = next;
+    last.background = next === "bg";
     return true;
   }
 
   /** A script the current command runs inside itself; its commands' position in the sequence is unknowable. */
-  private pushScript(script: string): void {
+  private pushScript(script: string, runner?: ShellCommand): void {
     const inner = new CommandSplitter(script);
-    for (const { tokens } of inner.run()) {
-      this.commands.push({ tokens, sep: "start", next: "end", grouped: true, nested: true });
+    for (const command of inner.run()) {
+      const runners = runner ? [runner, ...command.runners] : command.runners;
+      this.commands.push({ ...command, sep: "start", next: "end", grouped: true, nested: true, runners });
     }
     this.redirects.push(...inner.redirects);
   }
@@ -796,9 +813,10 @@ class CommandSplitter {
     if (this.i < this.arithmeticEnd) return false;
     const operator = REDIRECTION_OPERATOR.exec(this.input.slice(this.i, this.i + 3))?.[0];
     if (!operator || this.input[this.i + operator.length] === "(") return false;
-    if (this.isDescriptor(operator)) this.dropToken();
+    const descriptor = this.isDescriptor(operator) ? this.token : "";
+    if (descriptor) this.dropToken();
     else this.endToken();
-    this.redirecting = operator;
+    this.redirecting = descriptor + operator;
     this.i += operator.length;
     return true;
   }

@@ -30,6 +30,11 @@
  *     (a detached server, an orphan) stays killable, as does `kill -0`.
  *   - `kill` of `-1`, which is every process of the user.
  *
+ * Also denied: an unbounded CPU burner, an empty `while :; do :; done` or `yes >/dev/null`, unless a
+ *   `timeout` precedes it or the shell that runs its script (which does not cover what that script backgrounds
+ *   without a `wait`). Incident 2026-12-20: a
+ *   lead's `sh -c 'while :; do :; done'` ran 2 x ncpu for about 20 minutes, because the cleanup `pkill -f` was refused.
+ *
  * Allowed: `kill <literal pid>`, `kill $!`, `kill "$(cat pidfile)"`, `kill %1`,
  * `pkill -P <literal pid | $!>`, `pgrep` alone, and every word above inside
  * quotes (a grep pattern, a commit message).
@@ -49,7 +54,7 @@
  * is one agent.
  */
 
-import { KEYWORDS, SHELLS, splitIntoCommands } from "./docker-makefile.ts";
+import { KEYWORDS, SHELLS, type ShellCommand, splitIntoCommands, splitWithContext, unwrapWrappers } from "./docker-makefile.ts";
 
 interface HookInput {
   session_id?: string;
@@ -473,6 +478,9 @@ function foreignTarget(targets: Target[], caller: Caller): string | null {
 
 /** Why this command must not run, or null when it may. */
 export function findViolation(command: string, caller?: Caller): string | null {
+  const burner = unboundedBurner(command);
+  if (burner) return burner;
+
   const invocations = collect(command);
 
   // `pgrep -f`, or one without a parent or group scope, matches across the machine.
@@ -516,6 +524,73 @@ export function findViolation(command: string, caller?: Caller): string | null {
     }
   }
   return caller ? foreignTarget(signalledTargets(invocations), caller) : null;
+}
+
+// ── CPU burners ──────────────────────────────────────────────────────────────
+
+const NOOP = new Set([":", "true"]);
+/** A redirection that sends stdout away: `>`, `1>>`, `>|`, `>&`, `&>`. */
+const STDOUT_REDIRECT = /^(?:1?>[>&|]?|&>>?)$/;
+
+const burnerMessage = (text: string): string =>
+  `An unbounded CPU burner (\`${text}\`) keeps a core busy until something kills it, and the cleanup ` +
+  `may never run (incident 2026-12-20: two loops per core ran about 20 minutes, load 185). Bound it: ` +
+  `\`timeout 60 sh -c 'while :; do :; done'\`.`;
+
+const isTimed = (tokens: string[]): boolean =>
+  tokens.slice(0, tokens.length - unwrapWrappers(tokens).length).some((t) => /^g?timeout$/.test(basename(t)));
+
+/** Where the `done` of an empty loop is: `while :` or `while true`, then nothing but no-ops. Null elsewhere. */
+function emptyLoopEnd(commands: ShellCommand[], i: number): number | null {
+  const head = commands[i].tokens;
+  const at = head.length - 2;
+  if (head[at] !== "while" || !NOOP.has(head[at + 1])) return null;
+  for (let j = i + 1; j < commands.length; j++) {
+    const { tokens } = commands[j];
+    if (tokens[0] === "done") return j;
+    if (!tokens.every((t) => t === "do" || NOOP.has(t))) return null;
+  }
+  return null;
+}
+
+/**
+ * A `timeout` bounds its own command and the script it runs, never a substitution the outer shell expands
+ * first. It exits with that script, so what the script leaves in the background outlives it, unless the shell
+ * that started it waits.
+ */
+function isBounded(commands: ShellCommand[], command: ShellCommand, background: boolean): boolean {
+  const levels = [...command.runners, { tokens: command.tokens, background }];
+  const waits = (shell: object) => commands.some((c) => c.tokens[0] === "wait" && c.runners.at(-1) === shell);
+  return levels.some(
+    (level, k) => isTimed(level.tokens) && levels.slice(k + 1).every((inner, n) => !inner.background || waits(levels[k + n])),
+  );
+}
+
+/** `command -v yes` only looks the name up. */
+const isLookup = (tokens: string[]): boolean => /^-[vV]$/.test(tokens[tokens.indexOf("command") + 1] ?? "") && tokens.includes("command");
+
+/**
+ * The first unbounded burner the command starts, or null. The tokenizer says what runs: quoted text is data,
+ * a substitution or a `sh -c` script is commands.
+ */
+function unboundedBurner(command: string): string | null {
+  const commands = splitWithContext(command);
+  for (const [i, current] of commands.entries()) {
+    const { tokens, redirects } = current;
+    const done = emptyLoopEnd(commands, i);
+    if (done !== null && !isBounded(commands, current, commands[done].background)) {
+      return burnerMessage("while :; do :; done");
+    }
+    const toNull = redirects.some((r) => r.target === "/dev/null" && STDOUT_REDIRECT.test(r.operator));
+    if (!toNull || isLookup(tokens) || basename(unwrapWrappers(tokens)[0] ?? "") !== "yes") continue;
+    if (!isBounded(commands, current, current.background)) return burnerMessage("yes >/dev/null");
+  }
+  // The tokenizer drops heredoc bodies; one fed to a shell is a script.
+  for (const body of shellHeredocBodies(command)) {
+    const found = unboundedBurner(body);
+    if (found) return found;
+  }
+  return null;
 }
 
 function deny(reason: string): never {
