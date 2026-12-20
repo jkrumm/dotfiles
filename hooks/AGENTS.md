@@ -6,7 +6,7 @@ The Bash and Write|Edit guards also run under OpenCode (`config/opencode/plugins
 
 ## broad-kill-guard
 
-`hooks/broad-kill-guard.ts` denies pattern kills (`pkill -f`, `killall`, `kill` fed by `pgrep` or `ps`) because they reach other agents' sessions, and a literal PID or process group that sits in another agent's process tree (a claude, opencode or codex above it that is not the caller's). On the shared OpenCode service (`oc`) one server is above every session, so there `OPENCODE_SESSION_ID` in the target's environment decides; macOS withholds that of Apple's own binaries, which pass. Kill by pid, and only what the session started.
+`hooks/broad-kill-guard.ts` denies pattern kills (`pkill -f`, `killall`, `kill` fed by `pgrep` or `ps`) because they reach other agents' sessions, and a literal PID or process group that sits in another agent's process tree (a claude, opencode or codex above it that is not the caller's). On the shared OpenCode service (`oc`) one server is above every session, so there `OPENCODE_SESSION_ID` in the target's environment decides; macOS withholds that of Apple's own binaries, which pass. Kill by pid, and only what the session started. It also denies an unbounded CPU burner (an empty `while :; do :; done`, `yes >/dev/null`) with no `timeout` in front of it in the same simple command: a loop with no timeout kept a host at load 185 when its cleanup was refused (2026-12-20). Bound it with `timeout N`.
 
 ## herdr-core-guard
 

@@ -492,3 +492,47 @@ describe("pattern matches without -f", () => {
     allowed("kill 1234 > /dev/null; pgrep -x caddy");
   });
 });
+
+describe("unbounded CPU burners", () => {
+  test("an empty loop or yes to /dev/null without a timeout is denied", () => {
+    denied("while :; do :; done");
+    denied("while true; do :; done");
+    denied("while true; do true; done");
+    denied("sh -c 'while :; do :; done'");
+    denied('bash -c "while true; do :; done"');
+    denied("(while :; do :; done) &");
+    denied("yes >/dev/null");
+    denied("yes > /dev/null &");
+    denied("sh -c 'yes >/dev/null'");
+    denied("true && yes >/dev/null");
+    denied("sh -c 'i=0; while :; do :; done'");
+    denied("eval 'while :; do :; done'");
+    denied("echo $(yes >/dev/null)");
+    denied("echo `yes >/dev/null`");
+    denied("echo $(while :; do :; done)");
+    denied("timeout 60 echo $(yes >/dev/null)");
+  });
+
+  test("a timeout in front of the burner in the same simple command is allowed", () => {
+    allowed("timeout 60 sh -c 'while :; do :; done'");
+    allowed("timeout -s KILL 60 sh -c 'while true; do :; done'");
+    allowed("gtimeout 5 yes >/dev/null");
+    allowed("timeout 60 yes >/dev/null & sleep 1");
+    allowed("timeout 60 sh -c 'i=0; while :; do :; done'");
+    allowed("timeout 60 eval 'while :; do :; done'");
+  });
+
+  test("a timeout in an earlier command does not bound a later burner", () => {
+    denied("timeout 5 true; while :; do :; done");
+    denied("timeout 5 true && sh -c 'while :; do :; done'");
+  });
+
+  test("a burner's text as data (an argument, a commit message, a pattern) is allowed", () => {
+    allowed('git commit -m "deny while :; do :; done and yes >/dev/null"');
+    allowed("grep -n 'while :; do :; done' hooks/broad-kill-guard.ts");
+    allowed('echo "yes >/dev/null"');
+    allowed("echo yes > /dev/null");
+    allowed("yes | head -n 3 >/dev/null");
+    allowed("make check > .check.log 2>&1; echo rc=$?");
+  });
+});

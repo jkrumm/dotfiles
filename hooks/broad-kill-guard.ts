@@ -30,6 +30,10 @@
  *     (a detached server, an orphan) stays killable, as does `kill -0`.
  *   - `kill` of `-1`, which is every process of the user.
  *
+ * Also denied, in any command (the rule has no caller): an unbounded CPU burner, an empty `while :; do :; done`
+ *   or `yes >/dev/null`, unless a `timeout` precedes it in the same simple command. Incident 2026-12-20: a
+ *   lead's `sh -c 'while :; do :; done'` ran 2 x ncpu for about 20 minutes, because the cleanup `pkill -f` was refused.
+ *
  * Allowed: `kill <literal pid>`, `kill $!`, `kill "$(cat pidfile)"`, `kill %1`,
  * `pkill -P <literal pid | $!>`, `pgrep` alone, and every word above inside
  * quotes (a grep pattern, a commit message).
@@ -49,7 +53,7 @@
  * is one agent.
  */
 
-import { KEYWORDS, SHELLS, splitIntoCommands } from "./docker-makefile.ts";
+import { KEYWORDS, SHELLS, redirectTargets, splitIntoCommands, splitWithContext } from "./docker-makefile.ts";
 
 interface HookInput {
   session_id?: string;
@@ -473,6 +477,9 @@ function foreignTarget(targets: Target[], caller: Caller): string | null {
 
 /** Why this command must not run, or null when it may. */
 export function findViolation(command: string, caller?: Caller): string | null {
+  const burner = unboundedBurner(command);
+  if (burner) return burner;
+
   const invocations = collect(command);
 
   // `pgrep -f`, or one without a parent or group scope, matches across the machine.
@@ -516,6 +523,73 @@ export function findViolation(command: string, caller?: Caller): string | null {
     }
   }
   return caller ? foreignTarget(signalledTargets(invocations), caller) : null;
+}
+
+// ── CPU burners ──────────────────────────────────────────────────────────────
+
+const TIMEOUT = /^g?timeout$/;
+/** The empty body and condition of an busy loop: `while :; do :; done`, `while true; do true; done`. */
+const NOOP = new Set([":", "true"]);
+
+/** Commands i, i+1 and i+2 are `while :`, `do :` and `done`: a loop with an empty body. */
+function emptyLoopAt(cmds: string[][], i: number): boolean {
+  const [head, body, end] = [cmds[i], cmds[i + 1], cmds[i + 2]];
+  if (end === undefined) return false;
+  return (
+    head[0] === "while" && head.length === 2 && NOOP.has(head[1]) &&
+    body[0] === "do" && body.length === 2 && NOOP.has(body[1]) &&
+    end.length === 1 && end[0] === "done"
+  );
+}
+
+const burnerMessage = (text: string): string =>
+  `An unbounded CPU burner (\`${text}\`) keeps a core busy until something kills it, and the cleanup ` +
+  `may never run (incident 2026-12-20: two loops per core ran about 20 minutes, load 185). Bound it: ` +
+  `\`timeout 60 sh -c 'while :; do :; done'\`.`;
+
+/** The text of each `$(…)` and backtick substitution, innermost first (the tokenizer reads them as nested commands). */
+function substitutionBodies(command: string): string[] {
+  return [...command.matchAll(/\$\(([^()]*)\)|\x60([^\x60]*)\x60/g)].map((m) => m[1] ?? m[2]);
+}
+
+/**
+ * The first unbounded burner the command starts, or null. Only a command position counts: quoted text is one
+ * token (a commit message, a grep pattern), and a script handed to a shell (`sh -c`, a heredoc) is read as shell.
+ * A `timeout` among the wrappers of the command, or of the shell that runs its script, bounds it.
+ */
+export function unboundedBurner(command: string, bounded = false, depth = 0): string | null {
+  if (depth > 4) return null;
+  for (const body of shellHeredocBodies(command)) {
+    const found = unboundedBurner(body, bounded, depth + 1);
+    if (found) return found;
+  }
+  // A substitution runs in the shell before the command's wrappers start, so it is never bounded by them.
+  for (const body of substitutionBodies(command)) {
+    const found = unboundedBurner(body, false, depth + 1);
+    if (found) return found;
+  }
+  // Nested commands (a `sh -c` script, a substitution, `eval`) are read from their own string: they carry no
+  // bound of their own, so the flat list would miss a `timeout` in front of the shell.
+  const segs = splitWithContext(command).filter((c) => !c.nested);
+  const cmds = segs.map((c) => c.tokens);
+  for (let i = 0; i < cmds.length; i++) {
+    const tokens = cmds[i];
+    const inv = resolve(tokens);
+    const wrappers = inv ? tokens.slice(0, tokens.length - inv.args.length - 1) : tokens;
+    const timed = bounded || wrappers.some((t) => TIMEOUT.test(basename(t)));
+    if (!timed && emptyLoopAt(cmds, i)) return burnerMessage("while :; do :; done");
+    if (!inv) continue;
+    // A piped yes ends on SIGPIPE when its reader exits, so only an unpiped one is a burner.
+    if (!timed && inv.name === "yes" && segs[i].next !== "pipe" && redirectTargets(command).includes("/dev/null")) {
+      return burnerMessage("yes >/dev/null");
+    }
+    const script = SHELLS.has(inv.name) ? shellScript(inv.args) : inv.name === "eval" ? inv.args.join(" ") : undefined;
+    if (script !== undefined) {
+      const found = unboundedBurner(script, timed, depth + 1);
+      if (found) return found;
+    }
+  }
+  return null;
 }
 
 function deny(reason: string): never {
