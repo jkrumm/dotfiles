@@ -301,7 +301,7 @@ function check(file: string): number {
   // The user TMPDIR first, under its own budget: the shared run budget below is spent by the scans and the rows, so a late du of it
   // read as "could not measure" (2026-12-21). Its signal is filed further down, once the state is read.
   const tmpPath = userTmpdir()
-  const tmpKib = tmpPath && existsSync(tmpPath) ? measureRow({ path: tmpPath, clones: false, privateOnly: false, runDeadline: Date.now() + TMPDIR_BUDGET_MS }) : undefined
+  const tmpKib = tmpPath && existsSync(tmpPath) ? du(0, tmpPath, TMPDIR_BUDGET_MS).sizes.get(tmpPath) : undefined
   let scanOk = true
   const runDeadline = Date.now() + RUN_BUDGET_MS
   const scanDeadline = Date.now() + SCAN_BUDGET_MS
