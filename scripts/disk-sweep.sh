@@ -30,7 +30,7 @@
 # what is safe to remove (tmpdir with no lsof answer removes nothing). Every external tool runs
 # under with_timeout. Overrides (also what the test suite uses): DISK_SWEEP_TMPDIR,
 # DISK_SWEEP_LSOF, DISK_SWEEP_PGREP, DISK_SWEEP_BUILDCACHE_MAX, DISK_SWEEP_NPM_MAX_GB, DISK_SWEEP_GO_MAX_MB, DISK_SWEEP_GOMODCACHE,
-# DISK_SWEEP_BUN_GRACE_MIN, DISK_SWEEP_UV_LOCK_TIMEOUT, DISK_SWEEP_FACTORY, DISK_SWEEP_SCCACHE_MAX_GB, DISK_SWEEP_SCCACHE_DIR, DISK_SWEEP_SHARED_TMP, DISK_SWEEP_IMAGE_MAX_AGE, DISK_SWEEP_SEED_BIN, DISK_SWEEP_CLAUDE_DIR. `make disk-sweep-run` runs every step once, docker included.
+# DISK_SWEEP_BUN_GRACE_MIN, DISK_SWEEP_UV_LOCK_TIMEOUT, DISK_SWEEP_BUN_CACHE, DISK_SWEEP_FACTORY, DISK_SWEEP_SCCACHE_MAX_GB, DISK_SWEEP_SCCACHE_DIR, DISK_SWEEP_SHARED_TMP, DISK_SWEEP_IMAGE_MAX_AGE, DISK_SWEEP_SEED_BIN, DISK_SWEEP_CLAUDE_DIR. `make disk-sweep-run` runs every step once, docker included.
 
 set -euo pipefail
 
@@ -48,7 +48,7 @@ TOOL_TIMEOUT=600
 UV_LOCK_WAIT="${DISK_SWEEP_UV_LOCK_TIMEOUT:-20}"
 
 # Cheap independent steps first, so a wedged Docker daemon cannot starve them of the job timeout.
-STEPS=(tmpdir bun-tmp node-cache claude-spills pkg-caches lima-cache sim-runtimes simulators worktrees idle-worktrees incremental seeds scratch docker colima-trim)
+STEPS=(tmpdir bun-tmp ktrace node-cache bun-transpiler-cache claude-spills pkg-caches lima-cache sim-runtimes simulators worktrees idle-worktrees incremental seeds scratch docker colima-trim)
 
 # Free KB on the volume holding $1; 0 when df cannot say, so the arithmetic below never breaks.
 free_kb() {
@@ -316,6 +316,45 @@ step_bun-tmp() {
   echo "bun-tmp: $removed abandoned bun extraction(s) over an hour old removed from $root, $(delta "$before" "$after")"
 }
 
+# Instruments writes its traces at the top of $TMPDIR (instruments*.ktrace, and *.trace bundles): 197 GiB from one
+# basalt-native-lab session (2026-12-21), inside the tmpdir step's 3-day rule. A trace is read within minutes, so one over an
+# hour old that nothing holds open is abandoned. A bundle is recent when anything inside it changed in the last hour.
+# Runs daily and every 4 h (com.jkrumm.disk-sweep-fstrim).
+step_ktrace() {
+  [ -x "$LSOF" ] || { skip ktrace "$LSOF missing — cannot tell which traces are open"; return 0; }
+  local root=${DISK_SWEEP_TMPDIR:-$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null || true)}
+  root=${root%/}
+  [ -n "$root" ] && [ -d "$root" ] || { skip ktrace "no tmp dir${root:+ at $root}"; return 0; }
+  root=$(cd "$root" && pwd -P) || { echo "ktrace: FAILED: cannot resolve the tmp dir"; return 1; }
+  local before after raw open cand list find_err entry name total removed
+  raw=$(open_files) || { echo "ktrace: FAILED: lsof gave no open-file set — nothing removed"; return 1; }
+  open=$(open_names "$root" "$raw") || { echo "ktrace: FAILED: could not reduce the open-file set — nothing removed"; return 1; }
+  before=$(free_kb "$HOME")
+  cand=$(mktemp) || { echo "ktrace: FAILED: mktemp"; return 1; }
+  find_err=$(mktemp) || { rm -f "$cand"; echo "ktrace: FAILED: mktemp"; return 1; }
+  list=$(mktemp) || { rm -f "$cand" "$find_err"; echo "ktrace: FAILED: mktemp"; return 1; }
+  find "$root" -mindepth 1 -maxdepth 1 \( -name 'instruments*.ktrace' -o -name '*.trace' \) -mmin +60 -print0 > "$cand" 2> "$find_err" || true
+  if grep -qv ': No such file or directory$' "$find_err"; then
+    rm -f "$cand" "$find_err" "$list"; echo "ktrace: FAILED: find over $root — nothing removed"; return 1
+  fi
+  while IFS= read -r -d '' entry; do
+    name=${entry##*/}
+    case $'\n'"$open"$'\n' in *$'\n'"$name"$'\n'*) continue ;; esac
+    if [ -d "$entry" ] && [ ! -L "$entry" ] && recent_in "$entry" 60; then continue; fi
+    printf '%s\0' "$entry"
+  done < "$cand" > "$list"
+  total=$(count_listed "$list")
+  xargs -0 rm -rf -- < "$list" || true # judged by the re-test below, not by rm's exit
+  removed=$(count_gone "$list")
+  rm -f "$cand" "$find_err" "$list"
+  after=$(free_kb "$HOME")
+  if [ "$removed" -lt "$total" ]; then
+    echo "ktrace: FAILED: $removed of $total trace(s) over an hour old removed from $root ($((total - removed)) could not be), $(delta "$before" "$after")"
+    return 1
+  fi
+  echo "ktrace: $removed trace(s) over an hour old removed from $root, $(delta "$before" "$after")"
+}
+
 # Node's compile cache (NODE_COMPILE_CACHE, under $TMPDIR) is rewritten all day, so the tmpdir step's directory
 # rule never reaches it (2026-11-21: 7.8 GB, touched every minute). Its files go by their own age: a file not written
 # for 3 days is regenerable, and a node process that misses an entry just compiles it again.
@@ -344,6 +383,33 @@ step_node-cache() {
     return 1
   fi
   echo "node-cache: $removed file(s) not written for 3 days removed from $dir, $(delta "$before" "$after")"
+}
+
+# Bun's transpiler cache (~/Library/Caches/bun, .pile files): 262k entries, 16.5 GiB on 2026-12-21, with no step until now.
+# bun rebuilds an entry it lacks on the next transpile, so a file not written for 3 days goes (node-cache's rule).
+step_bun-transpiler-cache() {
+  local dir=${DISK_SWEEP_BUN_CACHE:-$HOME/Library/Caches/bun}
+  [ -d "$dir" ] || { skip bun-transpiler-cache "no bun cache at $dir"; return 0; }
+  local before after list find_err total removed left
+  before=$(free_kb "$HOME")
+  list=$(mktemp) || { echo "bun-transpiler-cache: FAILED: mktemp"; return 1; }
+  find_err=$(mktemp) || { rm -f "$list"; echo "bun-transpiler-cache: FAILED: mktemp"; return 1; }
+  find "$dir" -type f -name '*.pile' -mmin +4320 -print0 > "$list" 2> "$find_err" || true
+  if grep -qv ': No such file or directory$' "$find_err"; then
+    rm -f "$list" "$find_err"; echo "bun-transpiler-cache: FAILED: find over $dir — nothing removed"; return 1
+  fi
+  rm -f "$find_err"
+  total=$(count_listed "$list")
+  xargs -0 rm -f -- < "$list" || true # judged by the re-test below, not by rm's exit
+  left=$(count_stale_left "$list")
+  rm -f "$list"
+  after=$(free_kb "$HOME")
+  removed=$((total - left))
+  if [ "$removed" -lt "$total" ]; then
+    echo "bun-transpiler-cache: FAILED: $removed of $total .pile file(s) not written for 3 days removed from $dir ($((total - removed)) could not be), $(delta "$before" "$after")"
+    return 1
+  fi
+  echo "bun-transpiler-cache: $removed .pile file(s) not written for 3 days removed from $dir, $(delta "$before" "$after")"
 }
 
 # Claude Code spills a tool result over its size cap to <project>/<session>/tool-results/ (up to 64 MiB a file, kept for

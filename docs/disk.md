@@ -11,38 +11,40 @@ Caps are ceilings set above what each path measures today. `system_gib` (34) is 
 |-|-|-|-|-|
 | `~/SourceRoot/weatherorb` | weatherorb | 93 | data | the app (retention); a blend round in flight adds ~22 GiB |
 | `~/orb` | weatherorb | 8 | data | the owner: releases, units and the data/ tree here; the live data root is /Volumes/orb-data, not counted; no sweep step |
-| `~/cache/weatherorb` | weatherorb | 25 | build | sweep: scratch, seeds |
-| `~/SourceRoot/shutterflow` | shutterflow | 44 | build | sweep: worktrees, incremental; a live lead bounds its own target/ |
+| `~/cache/weatherorb` | weatherorb | 15 | build | sweep: scratch, seeds |
+| `~/SourceRoot/shutterflow` | shutterflow | 30 | build | sweep: worktrees, incremental; a live lead bounds its own target/ |
 | `~/cache/shutterflow` | shutterflow | 15 | build | cargo-target-seed; sweep: seeds |
 | `~/ShutterflowLab` | shutterflow | 25 | data | shutterflow: make lab-clean |
-| `~/SourceRoot/basalt-ui` | basalt-ui | 22 | build | sweep: worktrees (build dirs of a closed Issue; its source stays); each live lead holds ~1.3 GiB beside the main checkout's ~4 GiB; the main checkout's .evidence and .design-parity are the owner repo's to prune |
-| `~/SourceRoot/argo` | argo | 14 | build | sweep: worktrees; the cap is the main checkout (~6 GiB: screenshots ~3.5, node_modules ~1.6) plus the worktrees, whose cloned node_modules cost ~1.7 GiB once, not per lead |
+| `~/SourceRoot/basalt-ui` | basalt-ui | 18 | build | sweep: worktrees (build dirs of a closed Issue; its source stays); each live lead holds ~1.3 GiB beside the main checkout's ~4 GiB; the main checkout's .evidence and .design-parity are the owner repo's to prune |
+| `~/SourceRoot/argo` | argo | 10 | build | sweep: worktrees; the cap is the main checkout (~6 GiB: screenshots ~3.5, node_modules ~1.6) plus the worktrees, whose cloned node_modules cost ~1.7 GiB once, not per lead |
 | `~/SourceRoot/iris` | iris | 12 | build | sweep: worktrees (build dirs of a closed Issue); each live Apple lead holds ~1-4 GiB (apple/.dd.noindex, Packages/*/.build) beside the main checkout's ~0.7 GiB |
-| `~/SourceRoot/free-planning-poker` | free-planning-poker | 18 | build | sweep: worktrees (node_modules, target and .venv of a closed Issue; its source copy stays); each live lead holds ~1.9 GiB of node_modules beside the main checkout's ~4.6 GiB |
+| `~/SourceRoot/free-planning-poker` | free-planning-poker | 14 | build | sweep: worktrees (node_modules, target and .venv of a closed Issue; its source copy stays); each live lead holds ~1.9 GiB of node_modules beside the main checkout's ~4.6 GiB |
 | `~/SourceRoot/software-factory` | software-factory | 10 | build | sweep: worktrees (target, node_modules and .venv of a closed Issue's worktree); each live lead holds ~0.6 GiB of node_modules beside the main checkout's ~0.6 GiB |
+| `~/SourceRoot/basalt-native-lab` | basalt-native-lab | 25 | build | sweep: worktrees (build dirs of a closed Issue; its source stays); the live leads' .build dirs are the owner repo's to prune |
 | `~/SourceRoot/basalt-ui-draw` | basalt-ui-draw | 6 | build | sweep: worktrees (node_modules and target of a closed Issue's worktree; source stays); each live lead holds ~1.4 GiB of node_modules beside the main checkout's ~1.5 GiB |
 | `~/.iris` | iris | 6 | build | the owner: release-hooks worktrees under release-src (one per hook); no sweep step yet |
 | `~/.colima` | dotfiles | 60 | cache | sweep: docker, colima-trim; named volumes are data |
-| `~/Library` | dotfiles | 70 | cache | sweep: sim-runtimes, simulators, lima-cache; app state |
+| `~/Library` | dotfiles | 70 | cache | sweep: sim-runtimes, simulators, lima-cache, bun-transpiler-cache; app state |
 | `~/.cache` | dotfiles | 14 | cache | sweep: pkg-caches, scratch |
 | `~/.claude` | dotfiles | 8 | history | Claude Code: cleanupPeriodDays 7; sweep: claude-spills |
 | `~/.hermes` | hermes-agent | 10 | data | the app |
 | `~/.local/share/factory` | software-factory | 7 | history | the factory (archive, spikes) |
 | `~/.local/share/teamchat` | dotfiles | 9 | history | the owner: retired Teamchat backups (2026-11-24), delete when nothing needs them |
+| `~/.local/share/opencode` | dotfiles | 8 | history | the owner: OpenCode's session store (opencode.db, 3.3 GiB, with snapshot/ and log/); no sweep step |
 | `~/.local/state/agent-workflows` | agent-workflows | 7 | history | the owner: no sweep step yet (opencode, review-jobs, artifacts) |
-| `~/.local/state/basalt-upgrade-rehearsal` | basalt-ui | 8 | build | the owner: rehearsal trees and tarballs from the upgrade; no sweep step |
-| `~/.npm` | dotfiles | 5 | cache | sweep: pkg-caches (_cacache over 3 GB; _npx installs over 7 days old) |
-| `~/.bun` | dotfiles | 6 | cache | sweep: pkg-caches (bun cache entries no tree clones); counts unshared bytes only, the rest belongs to the rows of the trees that clone it |
+| `~/.local/state/basalt-upgrade-rehearsal` | basalt-ui | 2 | build | the owner: rehearsal trees and tarballs from the upgrade; no sweep step |
+| `~/.npm` | dotfiles | 3 | cache | sweep: pkg-caches (_cacache over 3 GB; _npx installs over 7 days old) |
+| `~/.bun` | dotfiles | 3 | cache | sweep: pkg-caches (bun cache entries no tree clones); counts unshared bytes only, the rest belongs to the rows of the trees that clone it |
 | `~/go` | dotfiles | 1 | cache | sweep: pkg-caches (module cache over 512 MB, refilled by make caddy-dns-build; the cap leaves no room for a kept cache); bin/ is a few MB |
 | `~/tmp` | dotfiles | 6 | cache | the owner's scratch |
 | `~/IuRoot` | dotfiles | 46 | data | sweep: idle-worktrees (node_modules, .venv under worktrees/); the owner: .archive, clones |
-| `/opt/homebrew` | dotfiles | 30 | data | sweep: pkg-caches; Postgres data ~15 |
-| `/private/var` | dotfiles | 50 | cache | sweep: tmpdir, bun-tmp, node-cache; log-rotate |
+| `/opt/homebrew` | dotfiles | 42 | data | sweep: pkg-caches; Postgres data ~25 (postgresql@16 and @18 under /opt/homebrew/var), the rest is Homebrew's own |
+| `/private/var` | dotfiles | 50 | cache | sweep: tmpdir, bun-tmp, ktrace, node-cache; log-rotate; the user TMPDIR inside it has its own line (tmpdir_cap_gib) |
 | `/private/tmp` | dotfiles | 18 | cache | sweep: tmpdir (entries over 3 days); leads and runs write ~4 GiB a day of scratch trees, so 3 days of churn peaks near 16 GiB |
 | `/Applications` | dotfiles | 18 | data | the owner |
 | `/Library` | dotfiles | 10 | data | macOS |
 
-Caps 681.0 + system 34.0 = 715.0 GiB; the limit is 80 % of 894 GiB = 715.2 GiB.
+Caps 679.0 + system 34.0 = 713.0 GiB; the limit is 80 % of 894 GiB = 715.2 GiB.
 <!-- /disk-budget:table -->
 
 Classes: `data` is state to keep, `cache` regenerates, `build` is build output and worktrees, `history` is logs, backups and transcripts. The external SSD is not on this volume and has no row: `docs/external-ssd.md`, `docs/storage.md`.
@@ -71,13 +73,15 @@ So `du -sh` on a build or private row reads higher than the budget does. A clone
 
 ## Sweeps
 
-`scripts/disk-sweep.sh` runs daily at 04:40 (`make disk-sweep-run` once); `com.jkrumm.disk-sweep-fstrim` runs its `colima-trim` and `bun-tmp` every 4 h. Each step is one bounded rule and prints a `free space +N MB` line to `~/Library/Logs/disk-sweep.log`.
+`scripts/disk-sweep.sh` runs daily at 04:40 (`make disk-sweep-run` once); `com.jkrumm.disk-sweep-fstrim` runs its `colima-trim`, `bun-tmp` and `ktrace` every 4 h. Each step is one bounded rule and prints a `free space +N MB` line to `~/Library/Logs/disk-sweep.log`.
 
 | Step | Removes |
 |-|-|
 | `claude-spills` | `tool-results/` spills in `~/.claude/projects` over a day old (up to 64 MiB a file; one runaway command wrote 6.9 GiB in a day, 2026-12-17); transcripts and the rest stay for Claude Code's own sweep |
 | `tmpdir`, `node-cache` | top-level entries over 3 days in `$TMPDIR` and this user's `/private/tmp` that nothing holds open; stale node compile cache |
 | `bun-tmp` | bun's abandoned extraction dirs in `$TMPDIR` (`.<hex>-<n>.<name>`) over an hour old that nothing holds open. bun 1.4.2 leaves one per warm install of a local tarball (Issue 3993: ~67 GiB in 29 h) |
+| `ktrace` | Instruments traces at the top of `$TMPDIR` (`instruments*.ktrace`, `*.trace` bundles) over an hour old that nothing holds open; basalt-native-lab's sessions wrote 197 GiB of them on 2026-12-21, inside the tmpdir step's 3-day rule |
+| `bun-transpiler-cache` | Bun's transpiler cache (`~/Library/Caches/bun`, `.pile` files) not written for 3 days; 262k files and 16.5 GiB on 2026-12-21, with no step before |
 | `pkg-caches` | uv prune (forced when a `uv run` holds the lock), `brew cleanup -s`, npm over 3 GB, npx installs (`~/.npm/_npx`) over 7 days old, the Go module cache (`~/go/pkg/mod`) over 512 MB, bun cache entries no tree clones (§The bun cache) |
 | `lima-cache`, `sim-runtimes`, `simulators` | Lima IPSWs a day old; all but the newest simulator runtime per platform, and the devices they orphaned |
 | `worktrees` | `target/`, `node_modules/` and `.venv/` of a closed Issue's factory worktree (source stays) |

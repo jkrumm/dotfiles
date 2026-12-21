@@ -22,7 +22,7 @@
 //
 // Environment (tests and tools): DISK_BUDGET_FILE, DISK_BUDGET_STATE_DIR (default ~/.local/state/disk-budget),
 // DISK_BUDGET_FACTORY (default factory), DISK_BUDGET_DOC, DISK_BUDGET_HC (default hc), DISK_BUDGET_CORE_UP (default
-// scripts/lib/core-up.sh). HOME is read as is.
+// scripts/lib/core-up.sh), DISK_BUDGET_TMPDIR (default: getconf DARWIN_USER_TEMP_DIR). HOME is read as is.
 import { spawnSync } from "node:child_process"
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { setPriority } from "node:os"
@@ -61,6 +61,7 @@ export interface Budget {
   scan_depth: number
   scan: string[]
   rows: Row[]
+  tmpdir_cap_gib?: number
 }
 
 const home = () => process.env.HOME ?? ""
@@ -91,6 +92,10 @@ export function parseBudget(text: string): { budget: Budget | null; errors: stri
     scan_depth: num("scan_depth", 0),
     scan: Array.isArray(doc?.scan) ? doc.scan.map(String) : (errors.push("scan must be a list of paths"), []),
     rows: [],
+  }
+  if (doc?.tmpdir_cap_gib !== undefined) {
+    if (typeof doc.tmpdir_cap_gib === "number" && doc.tmpdir_cap_gib > 0) budget.tmpdir_cap_gib = doc.tmpdir_cap_gib
+    else errors.push("tmpdir_cap_gib must be a number > 0")
   }
   if (budget.max_commit_pct > 100) errors.push("max_commit_pct must be at most 100")
   if (!Array.isArray(doc?.rows) || doc.rows.length === 0) errors.push("rows must be a non-empty list")
@@ -234,6 +239,16 @@ function liveVolume(volume: string): { sizeGib: number; usedGib: number; freeGib
   return { sizeGib: gib(size), usedGib: gib(used), freeGib: gib(avail), pct: Math.round((used / (used + avail)) * 100) }
 }
 
+// The per-user temp dir the sweep's tmpdir steps clear (launchd's $TMPDIR is the same path), without its trailing slash.
+// DISK_BUDGET_TMPDIR overrides it (tests).
+function userTmpdir(): string | null {
+  const override = process.env.DISK_BUDGET_TMPDIR
+  if (override !== undefined) return override.replace(/\/+$/, "") || null
+  const r = spawnSync("getconf", ["DARWIN_USER_TEMP_DIR"], { encoding: "utf8" })
+  const p = (r.stdout ?? "").trim().replace(/\/+$/, "")
+  return r.status === 0 && p ? p : null
+}
+
 // ---- signals ----
 
 interface State { filed: Record<string, { at: string; measured_gib: number; cap_gib: number }> }
@@ -373,6 +388,33 @@ function check(file: string): number {
     return { path: p, measured_gib: Number(measured.toFixed(4)), signal }
   })
 
+  // The user TMPDIR sits inside the /private/var row, so it has no row of its own: measured each run, signalled over tmpdir_cap_gib.
+  const tmpPath = userTmpdir()
+  const tmpKib = tmpPath && existsSync(tmpPath) ? measureRow({ path: tmpPath, clones: false, privateOnly: false, runDeadline: Date.now() + ROW_TIMEOUT_MS }) : undefined
+  const tmpGib = tmpKib === undefined ? null : Number(gib(tmpKib).toFixed(4))
+  let tmpSignal: "filed" | "open" | null = null
+  if (!tmpPath) console.error("disk-budget: no user TMPDIR to measure (getconf DARWIN_USER_TEMP_DIR failed)")
+  else if (!existsSync(tmpPath)) console.log("disk-budget: user TMPDIR " + tmpPath + " absent")
+  else if (tmpKib === undefined) console.error("disk-budget: could not measure the user TMPDIR " + tmpPath + " (du stalled, or the run budget is spent); no value this run, not a failure")
+  else {
+    const measured = gib(tmpKib)
+    const cap = budget.tmpdir_cap_gib
+    console.log("disk-budget: user TMPDIR " + tmpPath + " " + fmt(measured) + " GiB (du -xk; inside /private/var, so no row of its own)" + (cap !== undefined ? " / " + cap + " GiB" : ""))
+    if (cap !== undefined && measured > cap) {
+      const key = "tmpdir:" + tmpPath
+      keep(key)
+      if (due(key)) {
+        const title = "disk budget: user TMPDIR " + tmpPath + " is " + fmt(measured) + " GiB, cap " + cap + " GiB (dotfiles)"
+        const text = "The user TMPDIR " + tmpPath + " measures " + fmt(measured) + " GiB (du -xk) against tmpdir_cap_gib " + cap + " in config/mini/disk-budget.yaml. It sits inside the /private/var row. Find what grows in it (the top level is swept by age by the ktrace, tmpdir, bun-tmp and node-cache steps; a writer that keeps files open or writes below the top level is not), fix the writer, or raise tmpdir_cap_gib with a reason."
+        if (fileSignal(factory, "dotfiles", title, text)) {
+          filed[key] = { at: now.toISOString(), measured_gib: Number(measured.toFixed(4)), cap_gib: cap }
+          tmpSignal = "filed"
+          nFiled++
+        } else failures++
+      } else tmpSignal = "open"
+    }
+  }
+
   writeAtomic(join(stateDir, "state.json"), JSON.stringify({ filed }, null, 2) + "\n")
   writeAtomic(
     join(stateDir, "status.json"),
@@ -384,6 +426,7 @@ function check(file: string): number {
         rows,
         unknown,
         over: rows.filter((r) => r.over).length,
+        tmpdir: { path: tmpPath, measured_gib: tmpGib, cap_gib: budget.tmpdir_cap_gib ?? null, signal: tmpSignal },
         signals_filed: nFiled,
         failures,
       },

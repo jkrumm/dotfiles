@@ -32,7 +32,7 @@ function run(budgetText: string, env: Record<string, string> = {}) {
   const file = join(tmp, "budget.yaml")
   writeFileSync(file, budgetText)
   const r = Bun.spawnSync(["bun", SCRIPT, "check", "--file", file], {
-    env: { ...process.env, HOME: home, DISK_BUDGET_STATE_DIR: join(tmp, "state"), DISK_BUDGET_FACTORY: fakeFactory, DISK_BUDGET_HC: fakeHc, DISK_BUDGET_CORE_UP: coreUp, ...env },
+    env: { ...process.env, HOME: home, DISK_BUDGET_STATE_DIR: join(tmp, "state"), DISK_BUDGET_TMPDIR: join(tmp, "no-tmpdir"), DISK_BUDGET_FACTORY: fakeFactory, DISK_BUDGET_HC: fakeHc, DISK_BUDGET_CORE_UP: coreUp, ...env },
   })
   return { rc: r.exitCode, out: r.stdout.toString() + r.stderr.toString() }
 }

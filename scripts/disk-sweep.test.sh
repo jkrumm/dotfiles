@@ -112,6 +112,38 @@ check "node-cache: summary counts two files" sh -c 'printf "%s" "$1" | grep -q "
 out_nc2=$(DISK_SWEEP_TMPDIR="$TMP/no-such-tmp" bash "$HERE/disk-sweep.sh" node-cache 2>&1); rc_nc2=$?
 check "node-cache: no cache dir: skipped, exit 0" sh -c '[ "$1" -eq 0 ] && printf "%s" "$2" | grep -q "node-cache: skipped"' _ "$rc_nc2" "$out_nc2"
 
+# ktrace: a top-level instruments trace over an hour old goes (1 GiB, sparse); one held open, a fresh one, a bundle with a fresh
+# write inside and a non-trace file stay.
+KT="$TMP/ktrace-root"; mkdir -p "$KT/Run.trace"
+for f in instruments-old.ktrace instruments-held.ktrace instruments-fresh.ktrace; do dd if=/dev/zero of="$KT/$f" bs=1 count=0 seek=1073741824 2>/dev/null; done
+echo x > "$KT/Run.trace/f"; echo x > "$KT/notes.txt"
+touch -t "$(date -v-2H +%Y%m%d%H%M)" "$KT/instruments-old.ktrace" "$KT/instruments-held.ktrace" "$KT/Run.trace" "$KT/notes.txt"
+KTR=$(cd "$KT" && pwd -P)
+printf '#!/bin/sh\necho p1; echo "n%s/instruments-held.ktrace"\n' "$KTR" > "$FAKE/lsof-ktrace"; chmod +x "$FAKE/lsof-ktrace"
+out_kt=$(DISK_SWEEP_TMPDIR="$KT" DISK_SWEEP_LSOF="$FAKE/lsof-ktrace" bash "$HERE/disk-sweep.sh" ktrace 2>&1); rc_kt=$?
+check "ktrace: exit 0, one trace removed" sh -c '[ "$1" -eq 0 ] && printf "%s" "$2" | grep -q "^ktrace: 1 trace(s) over an hour old removed"' _ "$rc_kt" "$out_kt"
+check "ktrace: 1 GiB trace over an hour old removed" test ! -e "$KT/instruments-old.ktrace"
+check "ktrace: trace held open kept" test -f "$KT/instruments-held.ktrace"
+check "ktrace: fresh trace kept" test -f "$KT/instruments-fresh.ktrace"
+check "ktrace: bundle with a fresh write inside kept" test -f "$KT/Run.trace/f"
+check "ktrace: other files kept" test -f "$KT/notes.txt"
+dd if=/dev/zero of="$KT/instruments-dead.ktrace" bs=1 count=0 seek=1073741824 2>/dev/null
+touch -t "$(date -v-2H +%Y%m%d%H%M)" "$KT/instruments-dead.ktrace"
+out_kt2=$(DISK_SWEEP_TMPDIR="$KT" DISK_SWEEP_LSOF="$FAKE/lsof-dead" bash "$HERE/disk-sweep.sh" ktrace 2>&1); rc_kt2=$?
+check "ktrace: no open-file set names the cause" sh -c 'printf "%s" "$1" | grep -q "lsof gave no open-file set"' _ "$out_kt2"
+check "ktrace: no open-file set: step fails, nothing removed" sh -c '[ "$1" -ne 0 ] && [ -f "$2/instruments-dead.ktrace" ]' _ "$rc_kt2" "$KT"
+
+# bun-transpiler-cache: a .pile over 3 days goes, nested too; a fresh .pile and a non-.pile file stay; no cache: skipped.
+BC="$TMP/bun-cache-root"; mkdir -p "$BC/@t@/sub"
+echo x > "$BC/@t@/old.pile"; echo x > "$BC/@t@/sub/old2.pile"; echo x > "$BC/@t@/fresh.pile"; echo x > "$BC/@t@/keep.txt"
+old 5 "$BC/@t@/old.pile" "$BC/@t@/sub/old2.pile" "$BC/@t@/keep.txt"
+out_bc=$(DISK_SWEEP_BUN_CACHE="$BC" bash "$HERE/disk-sweep.sh" bun-transpiler-cache 2>&1); rc_bc=$?
+check "bun-transpiler-cache: exit 0, two files removed" sh -c '[ "$1" -eq 0 ] && printf "%s" "$2" | grep -q "^bun-transpiler-cache: 2 .pile file(s) not written for 3 days removed"' _ "$rc_bc" "$out_bc"
+check "bun-transpiler-cache: old .pile files gone, nested too" sh -c '[ ! -e "$1/@t@/old.pile" ] && [ ! -e "$1/@t@/sub/old2.pile" ]' _ "$BC"
+check "bun-transpiler-cache: fresh .pile and other files kept" sh -c '[ -f "$1/@t@/fresh.pile" ] && [ -f "$1/@t@/keep.txt" ]' _ "$BC"
+out_bc2=$(DISK_SWEEP_BUN_CACHE="$TMP/no-bun-cache" bash "$HERE/disk-sweep.sh" bun-transpiler-cache 2>&1); rc_bc2=$?
+check "bun-transpiler-cache: no cache dir: skipped, exit 0" sh -c '[ "$1" -eq 0 ] && printf "%s" "$2" | grep -q "bun-transpiler-cache: skipped"' _ "$rc_bc2" "$out_bc2"
+
 if [ "$(id -u)" -ne 0 ]; then
 # A read-only tree is emptied: its entries are made writable first (the Go module cache is written 0555).
 mkdir -p "$T/ro/sub"; echo x > "$T/ro/sub/f"; old 5 "$T/ro/sub/f" "$T/ro/sub" "$T/ro"; chmod 555 "$T/ro/sub"

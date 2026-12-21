@@ -3227,7 +3227,7 @@ log-rotate-test:
 disk-sweep-setup:
 	@mkdir -p "$(LAUNCHAGENTS)" "$(HOME)/Library/Logs"
 	@$(MAKE) --no-print-directory _render-plists PLISTS="com.jkrumm.disk-sweep" PLIST_DIR="$(DOTFILES_DIR)/scripts"
-	@echo "    ↳ daily at 04:40 → docker (5 GB cache cap, 48 h unused images, anonymous volumes), fstrim colima, stale tmp entries, package caches, Lima IPSWs, old simulator runtimes, closed Issues' worktree build dirs, deps of idle IuRoot worktrees, stale cargo seeds, closed and idle ~/cache scratch, 14-day wave clones, sccache over cap; log: ~/Library/Logs/disk-sweep.log"
+	@echo "    ↳ daily at 04:40 → docker (5 GB cache cap, 48 h unused images, anonymous volumes), fstrim colima, stale tmp entries, Instruments traces, package caches, the Bun transpiler cache, Lima IPSWs, old simulator runtimes, closed Issues' worktree build dirs, deps of idle IuRoot worktrees, stale cargo seeds, closed and idle ~/cache scratch, 14-day wave clones, sccache over cap; log: ~/Library/Logs/disk-sweep.log"
 disk-sweep-teardown:
 	@PLIST="$(LAUNCHAGENTS)/com.jkrumm.disk-sweep.plist"; \
 	launchctl unload "$$PLIST" 2>/dev/null || true; \
@@ -3307,11 +3307,11 @@ door-check-test: ## Hermetic suite for scripts/door-check.ts (stub doors)
 	@bun test $(DOTFILES_DIR)/scripts/door-check.test.ts
 CHECK_SERIAL += door-check-test
 
-# The 4-hourly sweep (docs/disk.md): the bun-tmp and colima-trim steps, between the daily 04:40 runs.
+# The 4-hourly sweep (docs/disk.md): the bun-tmp, ktrace and colima-trim steps, between the daily 04:40 runs.
 disk-sweep-fstrim-setup:
 	@mkdir -p "$(LAUNCHAGENTS)" "$(HOME)/Library/Logs"
 	@$(MAKE) --no-print-directory _render-plists PLISTS="com.jkrumm.disk-sweep-fstrim" PLIST_DIR="$(DOTFILES_DIR)/scripts"
-	@echo "    ↳ every 4 h at :15 → abandoned bun extractions in \$$TMPDIR, fstrim the Colima data disk; log: ~/Library/Logs/disk-sweep.log"
+	@echo "    ↳ every 4 h at :15 → abandoned bun extractions and Instruments traces in \$$TMPDIR, fstrim the Colima data disk; log: ~/Library/Logs/disk-sweep.log"
 disk-sweep-fstrim-teardown:
 	@PLIST="$(LAUNCHAGENTS)/com.jkrumm.disk-sweep-fstrim.plist"; \
 	launchctl unload "$$PLIST" 2>/dev/null || true; \
@@ -4737,7 +4737,7 @@ help:
 	@echo "  make log-rotate-check           Run the rotation once on demand (for testing)"
 	@echo "  make log-rotate-teardown        Unload + remove the rotation agent"
 	@echo "  make disk-sweep-setup           Load the daily 04:40 disk sweep (docker, colima fstrim, tmp, abandoned bun extractions, package caches, Lima IPSWs, simulator runtimes, closed worktrees' build dirs, main checkouts' idle cargo incremental cache, cargo seeds, ~/cache scratch, sccache cap)"
-	@echo "  make disk-sweep-fstrim-setup    Load the 4-hourly sweep (bun-tmp, and fstrim of the Colima data disk)"
+	@echo "  make disk-sweep-fstrim-setup    Load the 4-hourly sweep (bun-tmp, ktrace, and fstrim of the Colima data disk)"
 	@echo "  make claude-accounts-verify     Read-only proof every launcher/spawner lands on the intended Claude account"
 	@echo "  make claude-accounts-stamp      Run verify and, with no FAIL, record the Claude Code version as verified"
 	@echo "  make claude-accounts-e2e        Real per-account claude -p + ingest + break tests (a few Haiku tokens; ARGS=--subagent)"
