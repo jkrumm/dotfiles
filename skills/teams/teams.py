@@ -1,7 +1,7 @@
 #!/usr/bin/env python3.14
 """Read Microsoft Teams read-only through the IU M365 MCP server, on the owner's personal grant (mini only).
 
-    teams.py link URL                       # a channel thread, or a chat message with the chat around it
+    teams.py link URL                       # a channel thread, or a chat message plus the chat's newest messages
     teams.py chats [--top N] [--search W]   # my chats, newest activity first
     teams.py chat CHAT_ID [--top N] [--since ISO]
     teams.py channel TEAM_ID CHANNEL_ID [--top N] [--replies]
