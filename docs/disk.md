@@ -11,7 +11,7 @@ Caps are ceilings set above what each path measures today. `system_gib` (34) is 
 |-|-|-|-|-|
 | `~/SourceRoot/weatherorb` | weatherorb | 93 | data | the app (retention); a blend round in flight adds ~22 GiB |
 | `~/orb` | weatherorb | 8 | data | the owner: releases, units and the data/ tree here; the live data root is /Volumes/orb-data, not counted; no sweep step |
-| `~/cache/weatherorb` | weatherorb | 15 | build | sweep: scratch, seeds |
+| `~/cache/weatherorb` | weatherorb | 17 | build | sweep: scratch, seeds |
 | `~/SourceRoot/shutterflow` | shutterflow | 30 | build | sweep: worktrees, incremental; a live lead bounds its own target/ |
 | `~/cache/shutterflow` | shutterflow | 15 | build | cargo-target-seed; sweep: seeds |
 | `~/ShutterflowLab` | shutterflow | 25 | data | shutterflow: make lab-clean |
@@ -44,7 +44,7 @@ Caps are ceilings set above what each path measures today. `system_gib` (34) is 
 | `/Applications` | dotfiles | 18 | data | the owner |
 | `/Library` | dotfiles | 10 | data | macOS |
 
-Caps 679.0 + system 34.0 = 713.0 GiB; the limit is 80 % of 894 GiB = 715.2 GiB.
+Caps 681.0 + system 34.0 = 715.0 GiB; the limit is 80 % of 894 GiB = 715.2 GiB.
 <!-- /disk-budget:table -->
 
 Classes: `data` is state to keep, `cache` regenerates, `build` is build output and worktrees, `history` is logs, backups and transcripts. The external SSD is not on this volume and has no row: `docs/external-ssd.md`, `docs/storage.md`.
