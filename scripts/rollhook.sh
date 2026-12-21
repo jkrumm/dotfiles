@@ -3,9 +3,9 @@
 #
 # The binary is the release scripts/rollhook-install.sh puts under ~/.local/libexec/rollhook. This launcher reads the server
 # and a token through secrets-run and execs it with the arguments untouched, so the exit code is the CLI's:
-#   read token     every verb         op://vps/rollhook/READ_TOKEN
+#   read token     status, jobs, logs, verify, why, doctor, health, deploy --dry-run   op://vps/rollhook/READ_TOKEN
 #   operate token  deploy, rollback   op://vps/rollhook/OPERATE_TOKEN
-#   no secret      validate, version, help, --help, an empty call
+#   no secret      validate, version, --version, help, --help, an empty call, an unknown verb (the binary refuses it)
 # `serve` and `token` are the server's verbs and are refused here (exit 2): a token is minted in the container, never by an agent.
 # The server is https://rollhook.<DOMAIN> with DOMAIN from op://vps/config/DOMAIN, never written in a file. A value already in
 # ROLLHOOK_URL or ROLLHOOK_TOKEN wins (a token of another scope, a test server); nothing is printed or written.
@@ -34,7 +34,8 @@ case "$verb" in
     field=OPERATE_TOKEN
     for arg in "$@"; do if [ "$arg" = "--dry-run" ]; then field=READ_TOKEN; fi; done ;;
   rollback) field=OPERATE_TOKEN ;;
-  *) field=READ_TOKEN ;;
+  status | jobs | logs | verify | why | doctor | health) field=READ_TOKEN ;;
+  *) exec "$BIN" "$@" ;; # an unknown verb reads no secret: the binary refuses it with its usage
 esac
 
 read_ref() {

@@ -64,7 +64,7 @@ assert_contains "rollback uses the operate token" "token=tok-operate" "$out"
 out="$(run logs 7c1e0b2a --follow)"
 assert_contains "logs uses the read token" "token=tok-read" "$out"
 
-for argv in "validate compose.yml" "version" "--version" "--help" "status --help" "deploy --help" "help" ""; do
+for argv in "validate compose.yml" "version" "--version" "--help" "status --help" "deploy --help" "help" "" "frobnicate"; do
   # shellcheck disable=SC2086
   out="$(run $argv)"
   assert_eq "no secret read for [$argv]" "" "$(reads)"
