@@ -871,7 +871,7 @@ _setup-git-headless:
 # runs every suite and lists all the failures. A suite joins CHECK_SLOW when it runs past ~30 s; every one is hermetic
 # (its own mktemp dir), which is what makes the parallel lane and the early stop safe. A later section adds its suite
 # with `CHECK_SERIAL += <target>`.
-CHECK_SERIAL := mini-registry-lint context-load-check cli-refs-check architecture-check-test colima-mounts-test colima-network-test colima-dns-test colima-mounts-check-test secrets-lint hooks-test swapout-rate-test backup-1password-test opbackup-seed-test brain-backup-test brew-service-test pg-process-type-test launchd-restarts-test agent-refresh-test caddy-registry-test caddy-tailnet-test tailscale-serve-test rd-test log-rotate-test doctor-test fseventsd-watch-test sudoers-test spotlight-test disk-sweep-test disk-budget-test ui-sdk-watch-test doctor-signals-test hc-reap-test browser-reap-test opencode-agents-test claude-project-mcp-test herdr-glance-sync-test claude-account-sync-test herdr-app-keys-test kuma-door-test lenses-test archify-test tcc-check-test herdr-core-test bun-bin-test bun-move-test planned-restart-test host-waste-test host-churn-test vps-steps-trim-test steps-host-check-test github-config-test secrets-rotate-test secrets-seed-test secrets-reseal-request-test op-service-account-test opbackup-auto-test agent-note-test rollhook-test paper-link-test macbook-sync-test authorized-keys-sync-test deploy-guard-test colima-socket-test volume-gate-test cargo-target-seed-test check-run-test
+CHECK_SERIAL := mini-registry-lint context-load-check cli-refs-check architecture-check-test colima-mounts-test colima-network-test colima-dns-test colima-mounts-check-test secrets-lint hooks-test swapout-rate-test backup-1password-test opbackup-seed-test brain-backup-test brew-service-test pg-process-type-test launchd-restarts-test agent-refresh-test caddy-registry-test caddy-tailnet-test tailscale-serve-test rd-test log-rotate-test doctor-test fseventsd-watch-test sudoers-test spotlight-test disk-sweep-test disk-budget-test ui-sdk-watch-test doctor-signals-test hc-reap-test browser-reap-test opencode-agents-test claude-project-mcp-test herdr-glance-sync-test claude-account-sync-test herdr-app-keys-test kuma-door-test lenses-test archify-test tcc-check-test herdr-core-test bun-bin-test bun-move-test planned-restart-test host-waste-test host-churn-test vps-steps-trim-test steps-host-check-test github-config-test secrets-rotate-test secrets-seed-test secrets-reseal-request-test op-service-account-test opbackup-auto-test agent-note-test rollhook-test paper-link-test macbook-sync-test authorized-keys-sync-test deploy-guard-test colima-socket-test volume-gate-test cargo-target-seed-test check-run-test teams-test
 CHECK_ALONE :=
 CHECK_SLOW := devhost-heartbeat-test claude-launcher-test ext-mirror-test smb-keepalive-test jobs-test iumac-gate-test brew-upgrade-test storage-status-test human-queue-test drift-check-test
 # GNU make's idiom for "was -k given": the single-letter flags are the first word of MAKEFLAGS.
@@ -3070,6 +3070,10 @@ agent-note-test: ## agent-note (mini <-> MacBook notes) and the MacBook ask-huma
 .PHONY: rollhook-install
 rollhook-install: ## Install the pinned rollhook CLI release under ~/.local/libexec/rollhook (setup runs it)
 	@bash $(DOTFILES_DIR)/scripts/rollhook-install.sh
+
+.PHONY: teams-test
+teams-test: ## The teams skill: its read-only guard and link parser, hermetic (no token, no network)
+	@python3.14 -I $(DOTFILES_DIR)/skills/teams/teams_test.py
 
 .PHONY: rollhook-test
 rollhook-test: ## The rollhook launcher (token per verb, no secret for help) and the pinned installer, hermetic
