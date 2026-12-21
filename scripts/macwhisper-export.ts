@@ -687,8 +687,10 @@ function lookupCall(m: Meeting): { call: TeamsCall } | { reason: string } {
     const r = readTeams(new Date(from - TEAMS_PAD_MS).toISOString(), new Date(to + TEAMS_PAD_MS).toISOString())
     if (r.rc !== 0) return { reason: `epx teams calls failed: ${why(r)}` }
     return callFor(m, JSON.parse(r.stdout) as TeamsCall[], ownerName())
-  } catch {
-    return { reason: "epx teams calls failed: it answered nothing usable" }
+  } catch (error) {
+    // A SyntaxError quotes the output, which holds names; every other error says what broke.
+    const what = error instanceof Error && !(error instanceof SyntaxError) ? error.message : "it answered nothing usable"
+    return { reason: `epx teams calls failed: ${what}` }
   }
 }
 
