@@ -180,7 +180,7 @@ _claude_launch() {
 
 # The four launchers (also the Herdr app's + menu, config/herdr-app/programs.json). Effort comes
 # from config/claude-effort.json unless the args carry --effort: c Opus medium, ch Opus high,
-# cs Sonnet high, cf Fable medium. cf never picks: it runs on the registry's Fable account (`claude-account
+# cs Sonnet medium, cf Fable medium. cf never picks: it runs on the registry's Fable account (`claude-account
 # fable`; the default account when Fable mode is off or the CLI fails), which every other pick holds back as
 # the last resort. A later `--account <id>` still wins, it is parsed last.
 c() {

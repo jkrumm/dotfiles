@@ -189,15 +189,15 @@ reset; out=$(zrun interactive 'c --mcp ../mcp/paper; echo rc=$?')
 assert_contains "a path is no name" "rc=2" "$out"
 echo "per-model default effort (config/claude-effort.json)"
 reset; out=$(zrun interactive 'cs')
-assert_contains "cs: Sonnet runs at high" "--effort high" "$out"
+assert_contains "cs: Sonnet runs at medium" "--effort medium" "$out"
 reset; out=$(zrun interactive 'cf')
 assert_contains "cf: Fable runs at medium" "--effort medium" "$out"
 reset; out=$(zrun interactive 'c')
 assert_contains "c: the default model (Opus/Fable) runs at medium" "--effort medium" "$out"
 reset; out=$(zrun interactive 'cs --effort low')
-assert_not_contains "an explicit --effort wins" "--effort high" "$out"
+assert_not_contains "an explicit --effort wins" "--effort medium" "$out"
 reset; out=$(zrun interactive 'claude --model sonnet')
-assert_contains "bare claude --model sonnet: high" "--effort high" "$out"
+assert_contains "bare claude --model sonnet: medium" "--effort medium" "$out"
 reset; out=$(zrun interactive 'claude --model haiku')
 assert_not_contains "an unlisted family gets no flag" "--effort" "$out"
 reset; out=$(zrun interactive 'c --account me')

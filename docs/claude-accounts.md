@@ -179,7 +179,7 @@ Known gaps:
 ## Effort per model
 
 Claude Code has one global `effortLevel` and no per-model default, so every launch we control adds `--effort` from
-`config/claude-effort.json` (decided 2026-10-27): **Sonnet high, Opus medium, Fable medium**, no `--model` = `default`
+`config/claude-effort.json` (Sonnet moved from high with 5.6 on 2026-12-21, modelpick `docs/decisions/claude-5-6.md`): **Sonnet, Opus and Fable medium**, no `--model` = `default`
 (the account's default model, Opus or Fable) = medium. It applies on every account because it rides the launch, not
 the config dir: `c`/`ch`/`cs`/`cf` and a bare interactive `claude` (`_claude_effort_args` in `claude-auth.zsh`), and
 `rd work` (`rd_effort_flag` in `remote-dev.sh`). An explicit `--effort` always

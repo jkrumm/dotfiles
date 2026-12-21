@@ -69,7 +69,7 @@ printf '%s\n' "$value" | secrets-run put op://vault/item/field    # or --generat
 
 `config/zsh/claude.zsh`. An open shell keeps what it loaded at startup: `source ~/.zshrc` after an edit.
 
-- `c` / `ch`: Opus on the Max subscription, effort medium / high. `cs`: Sonnet high. `cf`: Fable medium, on the account every other pick holds back. Bare `claude` picks the account with `claude-account pick`.
+- `c` / `ch`: Opus on the Max subscription, effort medium / high. `cs`: Sonnet medium. `cf`: Fable medium, on the account every other pick holds back. Bare `claude` picks the account with `claude-account pick`.
 - `oc`: OpenCode, through the inference gateway on the mini (IU direct on the MacBook).
 - The full table, `CLAUDE_ACCOUNT_PICKED`, the orchestrator principal and the token fallback: `config/zsh/AGENTS.md`. Model-choice rationale: `brain/wiki/engineering/model-routing.md`.
 

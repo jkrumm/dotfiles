@@ -30,7 +30,7 @@ The factory takes an Issue for one repo and its lead builds, reviews, deploys an
 ## The seat
 
 File no seat. The factory seats the Issue itself: the light row (haiku, high) when its rule names the Issue, else the lead row
-(sonnet, high), and a light lead that struggles is moved up. A filed seat always wins, so naming one switches that off.
+(sonnet, medium), and a light lead that struggles is moved up. A filed seat always wins, so naming one switches that off.
 
 | Seat | File it when | Per started Issue, 7 days to 2026-11-30 |
 |-|-|-|

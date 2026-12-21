@@ -27,7 +27,7 @@ usage_die() { err_line "$@"; exit 2; } # a malformed command line: exit 2, nothi
 die()  { err_line "$@"; exit 1; }
 note() { printf '\033[2m%s\033[0m\n' "$*"; }
 # " --effort '<level>'" for a spawned agent: RD_EFFORT wins, then the factory role's effort ($2),
-# else the per-model default from config/claude-effort.json (Sonnet high, Opus/Fable medium); empty
+# else the per-model default from config/claude-effort.json (Sonnet, Opus and Fable medium); empty
 # when none applies.
 rd_effort_flag() { # <model> [role-effort]
   local level

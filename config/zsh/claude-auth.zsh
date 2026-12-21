@@ -224,7 +224,7 @@ _claude_marker_valid() {
   [[ ${want:A} == "${CLAUDE_CONFIG_DIR:+${CLAUDE_CONFIG_DIR:A}}" || ( -z $want && -z ${CLAUDE_CONFIG_DIR-} ) ]]
 }
 
-# `--effort <level>` for a session start (config/claude-effort.json: Sonnet high, Opus/Fable medium), printed one word
+# `--effort <level>` for a session start (config/claude-effort.json: Sonnet, Opus and Fable medium), printed one word
 # per line; nothing when the args already set an effort, the model family is unlisted or the table is unreadable.
 _CLAUDE_EFFORT_TABLE=${${(%):-%x}:A:h:h}/claude-effort.json
 _claude_effort_args() {
