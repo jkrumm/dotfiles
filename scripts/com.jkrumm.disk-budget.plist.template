@@ -14,12 +14,12 @@
     <string>com.jkrumm.disk-budget</string>
     <string>--owner</string><string>dotfiles</string>
     <string>--every</string><string>86400</string>
-    <string>--timeout</string><string>3600</string>
+    <string>--timeout</string><string>4200</string>
     <string>--</string>
     <string>__DOTFILES_DIR__/scripts/disk-budget.ts</string>
     <string>check</string>
   </array>
-  <!-- --timeout 3600: the scans of ~ and /private walk some millions of files; a wedged du must not hold
+  <!-- --timeout 4200: the user TMPDIR (up to 900 s) runs first, then the scans of ~ and /private walk some millions of files; a wedged du must not hold
        the job open. jobrun and the script are bun scripts (#!/usr/bin/env bun) and launchd hands agents a
        minimal PATH, so bun's dir and ~/.local/bin (factory) must be on it. -->
   <key>EnvironmentVariables</key>
