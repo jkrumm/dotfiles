@@ -159,6 +159,19 @@ check "fetch marker written" test -n "$(ls "$LAB"/dataset/.fetched-* 2>/dev/null
 run
 check "second run does not fetch again" test ! -s "$STUBS/lab.calls"
 
+# 12. a held lock defers a rating set too (tools and sets take the same gate as apps)
+mkdir -p "$TMP/rating2"
+echo b >"$TMP/rating2/b.txt"
+(cd "$TMP/rating2" && zip -qr "$INBOX/rating-campaign2.zip" .)
+sidecar "$INBOX/rating-campaign2.zip"
+: >"$LAB/run.lock"
+run
+check "lock: rating set deferred in the inbox" test -f "$INBOX/rating-campaign2.zip"
+check "lock: rating set not installed" test ! -e "$LAB/rating/campaign2"
+rm -f "$LAB/run.lock"
+run
+check "lock released: rating set installs" test -f "$LAB/rating/campaign2/b.txt"
+
 # 11. a rating set installs under rating/<campaign>/
 mkdir -p "$TMP/rating"
 echo img >"$TMP/rating/a.txt"

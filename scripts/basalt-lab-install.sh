@@ -36,6 +36,13 @@ valid() {
 
 locked() { [ -e "$LOCK" ]; }
 
+defer_if_locked() { # a swap is refused while a run holds the lock; the zip stays for the next run
+  if ! locked; then return 0; fi
+  say "$(basename "$ZIP") deferred: run.lock is held"
+  drop_stage
+  return 1
+}
+
 drop_stage() {
   if [ -n "$STAGE" ]; then rm -rf "$STAGE"; fi
   STAGE=""
@@ -105,6 +112,7 @@ install_app() { # install_app <arm> <version>: STAGE holds the unpacked zip
   labsha=$(defaults read "$app/Contents/Info" LabSha 2>/dev/null)
   if [ "$short" != "$ver" ]; then reject "$name says version ${short:-none}, the zip name says $ver"; return 0; fi
   if ! valid "$bundle" || ! valid "$build" || ! valid "$labsha"; then reject "Info.plist of $name lacks a bundle id, build or LabSha"; return 0; fi
+  defer_if_locked || return 0
   mkdir -p "$APPS"
   if [ -e "$APPS/$name" ]; then
     rm -rf "${APPS:?}/$name.previous"
@@ -125,6 +133,7 @@ install_app() { # install_app <arm> <version>: STAGE holds the unpacked zip
 
 install_tool() { # install_tool <name> <version>
   local name="$1" ver="$2"
+  defer_if_locked || return 0
   mkdir -p "$LAB_HOME/bin/$name"
   rm -rf "${LAB_HOME:?}/bin/$name/$ver"
   if ! mv "$STAGE" "$LAB_HOME/bin/$name/$ver"; then reject "could not move $name $ver into place"; return 0; fi
@@ -135,6 +144,7 @@ install_tool() { # install_tool <name> <version>
 
 install_rating() { # install_rating <campaign>
   local campaign="$1"
+  defer_if_locked || return 0
   mkdir -p "$LAB_HOME/rating"
   rm -rf "${LAB_HOME:?}/rating/$campaign"
   if ! mv "$STAGE" "$LAB_HOME/rating/$campaign"; then reject "could not move rating set $campaign into place"; return 0; fi
@@ -187,6 +197,7 @@ fetch_dataset() { # once per manifest: lab dataset fetch, then verify, then a ma
   sum=$(shasum -a 256 "$manifest" | cut -d' ' -f1)
   marker="$LAB_HOME/dataset/.fetched-$sum"
   if [ -f "$marker" ]; then return 0; fi
+  if locked; then say "dataset deferred: run.lock is held"; return 0; fi
   mkdir -p "$LAB_HOME/dataset"
   if BASALT_LAB_HOME="$LAB_HOME" "$lab" dataset fetch && BASALT_LAB_HOME="$LAB_HOME" "$lab" dataset verify; then
     : >"$marker"
