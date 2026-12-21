@@ -18,7 +18,7 @@ For uses not covered here or in a skill, run the list command. Before writing a 
 | `secrets-run` | read secrets on the mini | `secrets-run --help` | secrets |
 | `argo` | Argo's API: finance, mail and calendar, documents, tasks, health data | `argo --help` | fin, mail, documents |
 | `paper` | scanner and printer | `paper --help` | documents |
-| `rollhook` | what runs on the VPS, why a deploy failed, rollback (never ssh to the VPS) | `rollhook --help` | [rollhook](../skills/rollhook/SKILL.md) |
+| `rollhook` | what runs on the VPS, is production fine, why a deploy failed, rollback (never ssh to the VPS) | `rollhook --help` | [rollhook](../skills/rollhook/SKILL.md) |
 | `hl` | HomeLab files over S3: list, copy, presign, mount | `hl --help` | none |
 | `jobrun` | run and record a scheduled job | `jobrun --help` | mini-service |
 | `shared-chrome`, `playwright-cli`, `chrome-devtools` | browser | `shared-chrome --help`, `playwright-cli --help`, `chrome-devtools --help` | browse |
