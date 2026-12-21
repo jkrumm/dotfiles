@@ -51,12 +51,20 @@ out="$(run verify email-gateway --sha abc1234)"
 assert_contains "verify uses the read token" "token=tok-read" "$out"
 out="$(run deploy ghcr.io/x/y:1 --wait)"
 assert_contains "deploy uses the operate token" "token=tok-operate" "$out"
+out="$(run deploy ghcr.io/x/y:1 --dry-run)"
+assert_contains "deploy --dry-run uses the read token" "token=tok-read" "$out"
+out="$(run why email-gateway)"
+assert_contains "why uses the read token" "token=tok-read" "$out"
+out="$(run doctor)"
+assert_contains "doctor uses the read token" "token=tok-read" "$out"
+out="$(run status --check)"
+assert_contains "status --check uses the read token" "token=tok-read" "$out"
 out="$(run rollback web --dry-run)"
 assert_contains "rollback uses the operate token" "token=tok-operate" "$out"
 out="$(run logs 7c1e0b2a --follow)"
 assert_contains "logs uses the read token" "token=tok-read" "$out"
 
-for argv in "validate compose.yml" "version" "--help" "status --help" "deploy --help" "help" ""; do
+for argv in "validate compose.yml" "version" "--version" "--help" "status --help" "deploy --help" "help" ""; do
   # shellcheck disable=SC2086
   out="$(run $argv)"
   assert_eq "no secret read for [$argv]" "" "$(reads)"

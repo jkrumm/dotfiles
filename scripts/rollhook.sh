@@ -28,8 +28,12 @@ for arg in "$@"; do
   case "$arg" in -h | --help) exec "$BIN" "$@" ;; esac
 done
 case "$verb" in
-  "" | help | validate | version) exec "$BIN" "$@" ;;
-  deploy | rollback) field=OPERATE_TOKEN ;;
+  "" | help | validate | version | --version) exec "$BIN" "$@" ;;
+  deploy)
+    # A dry run is a read: POST /deploy/check needs no operate token.
+    field=OPERATE_TOKEN
+    for arg in "$@"; do if [ "$arg" = "--dry-run" ]; then field=READ_TOKEN; fi; done ;;
+  rollback) field=OPERATE_TOKEN ;;
   *) field=READ_TOKEN ;;
 esac
 
