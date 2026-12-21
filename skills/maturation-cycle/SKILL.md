@@ -9,8 +9,8 @@ A fast-built system usually has a sound core with mechanisms accreted around it:
 check their effect, finished rollouts still shipped, documents that hide the idea. The stance of a cycle is
 **remove mechanisms, add none**; every delete or merge keeps behaviour, and each exception is named in the target.
 
-**Cost.** Millions of tokens. The first cycle was 7 audits, then 51 rows; the 49 done before its review took 55 lead
-attempts and 71 lead-hours. Run one only when the user asks for it, and say this cost before the first audit starts.
+**Cost.** Millions of tokens: the first cycle was 7 audits and 51 rows (55 lead attempts, 71 lead-hours). Run one only
+when the user asks, and say this cost before the first audit starts.
 
 ## Frame
 
@@ -56,7 +56,7 @@ Each phase ends with its output on disk. Run them in order.
 6. **Synthesise** a target, not a list of findings. It names the end state of: the KPI set (each KPI with its target and
    what acts when it breaks), the domain map (what each domain owns, a few rules each), the agent's surface (brief,
    verbs, always-loaded files, in bytes) and the document set. The plan opens with a verdict, then the table
-   `Area | Today | After the cycle | Held by | Row`, then what the audits found, the program, what is left for a second
+   `Area | Today | After the cycle | Held by | Conditions | Row` ([reference/target.md](reference/target.md)), then what the audits found, the program, what is left for a second
    round, the user's calls with the default each takes, and how the cycle ran.
 
 ## Rules for the target and the rows
@@ -65,11 +65,16 @@ Before the first row is filed, check these on the table and the rows:
 
 - **Every number in the target column belongs to exactly one row's acceptance.** The two that had no row were both missed
   while every row closed done.
-- **Every target names its holder** (a test, a check, a probe, a loop that files a finding), or says
-  `snapshot, no holder`. What a test or check held stayed; sizes only the plan asked for grew back within ten days. Prefer
-  a holder that files a finding to a gate that blocks.
-- **Net lines have a row and a number.** In the first cycle the rows removed 2,173 net source lines and the tree's
-  non-test TypeScript still grew.
+- **Every target names its holder** (a test, a check, a probe, a loop that files a finding). A size or time budget has
+  its check shipped in the same row, or no target: a deleted copy holds itself, a budget grows back (3 of 3 did within ten
+  days). Prefer a holder that files a finding to a gate that blocks.
+- **A time target carries its conditions; a line target its class** (columns in `reference/target.md`). Host-bound
+  numbers belong to the review row only.
+- **Every row's acceptance names the command that proves it** (26 of 31 targets then re-measured mechanically), and
+  its ship carries the master hashes and net lines by class (`reference/target.md`).
+- **A row whose cause is upstream ships the signal** and carries its id, or stays open.
+- **Fix the end commit when the program is filed** (a date or a list of rows) and list every row added later.
+- **Net lines have a row and a number** (the first cycle removed 2,173 net source lines and the tree still grew).
 - **The review's reads exist.** Where the review will report a figure (such as what each loop's findings moved), a row
   makes a read that shows every value of it, early enough to collect them.
 - **One row, one pull request,** each shippable and revertable alone. A row waits (`after`) only where it needs another
@@ -89,12 +94,14 @@ the plan.
 
 Read the review section of [reference/measure.md](reference/measure.md). Measure at the end commit (the last row's) and
 again at least a week later with the committed script: one column alone either credits the cycle with later regrowth
-or hides it. The review ends with what this procedure should change; ship that change to this skill (dotfiles,
+or hides it. The review is scoped to the cycle's paths and rows' commits; the whole tree is context only. It ends with what this
+procedure should change; ship that change to this skill (dotfiles,
 `skills/maturation-cycle/`), or file it as an Issue there.
 
-## The first cycle
+## Earlier cycles
 
-software-factory, 2026-11. Its folder may leave the tree, so read it at a commit:
+The second (free-planning-poker, 2026-12) is the model for a review: `docs/archive/2026-12-maturation/review.md` there.
+The first, software-factory 2026-11: Its folder may leave the tree, so read it at a commit:
 
 ```bash
 git -C ~/SourceRoot/software-factory show 97dc1e054:docs/archive/2026-11-maturation/<file>

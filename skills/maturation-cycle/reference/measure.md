@@ -63,7 +63,10 @@ three; the script prints the rest. A measure that could not be taken stays as a 
 
 ## The review
 
-Measure twice: at the end commit, and at least a week later.
+Measure twice: at the end commit (named by the plan's date or row list), and at least a week later. Measure each commit
+with its own tool versions (the pinned runtime and analyser from its lockfile and config) and record them in the column:
+one end commit's check-fast failed three tests under a newer Bun and passed under its pinned one, so a naive re-measure
+read red. A time target is measured here, with the load printed beside it.
 
 | Column | Holds |
 |-|-|
@@ -76,11 +79,15 @@ Measure twice: at the end commit, and at least a week later.
 
 Then report, each from a command:
 
-- **Net lines** over the commits the rows shipped, source, tests and documents separately, renames counted on both sides
-  (`git show --no-renames --numstat`), generated files and lockfiles left out; beside it, how the whole tree moved.
+- **Net lines** over the commits the rows shipped, from the master hashes and class counts in each ship (see
+  `target.md`; where a ship lacks them, map pre-rebase twins with `git patch-id`), source, tests and documents
+  separately, renames counted on both sides (`git show --no-renames --numstat`), generated files and lockfiles left out.
+  The area table and the rows' commits are the evidence; the whole tree is printed as context only, since other programs
+  move it.
 - **Each KPI and each automated loop's figure,** with every verdict the read stores. A share of "moved" alone does not
   mean the rest did nothing; say what cannot be told apart. Check that what acts on a KPI is not muted.
-- **Rows dropped or changed,** and acceptance lines shipped as not met, from the rows' ship records.
+- **Rows dropped or changed,** rows added late, closes whose cause is upstream without a signal id, and acceptance lines
+  shipped as not met, from the rows' ship records.
 - **Targets no row owned** and targets with no holder.
 - **What it cost:** attempts, hours, money, refusals, what the user was asked.
 - **Left for a second round:** each item checked against the current commit, then filed as a row or declined with a
