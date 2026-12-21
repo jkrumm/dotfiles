@@ -512,14 +512,24 @@ case "$1 $2" in
   "builder prune") echo "Total reclaimed space: 1GB" ;;
   "image prune") echo "Total reclaimed space: 2GB" ;;
   "volume ls") printf '%s\n' "$FAKE_VOLUMES" ;;
+  "ps -a") printf '%s\n' "c1 gifted_lewin" "c2 funny_dirac" "c3 shutterflow-dev-seaweedfs-1" "c4 suspicious_curran" "c5 stuck_one" "c6 clickstack" "c7 brave_data" "c8 calm_always" ;;
+  "inspect -f") case "$4" in
+    c2) echo "$FAKE_NOW $FAKE_NOW no" ;;
+    c4) echo "0001-01-01T00:00:00Z 2020-01-01T00:00:00.5Z no" ;;
+    c7) echo "2020-01-01T00:00:00.5Z 2019-12-31T00:00:00.5Z no keepme_data $HEX1" ;;
+    c8) echo "2020-01-01T00:00:00.5Z 2019-12-31T00:00:00.5Z always" ;;
+    *) echo "2020-01-01T00:00:00.5Z 2019-12-31T00:00:00.5Z no" ;;
+  esac ;;
+  "rm "*) [ "$2" = "$FAKE_CTR_FAIL" ] && { echo "error: busy" >&2; exit 1; }; exit 0 ;;
   "volume rm") [ "$3" = "$FAKE_VOLUME_FAIL" ] && { echo "error: in use" >&2; exit 1; }; exit 0 ;;
   "system df") printf '{"Volumes":[{"Name":"keepme_data","Size":"1.5GB"},{"Name":"%s","Size":"4kB"}]}' "$HEX1" ;;
   *) echo "unexpected docker $*" >> "$FAKE_DOCKER_LOG.bad"; exit 9 ;;
 esac
 DOCKER
 chmod +x "$FAKE/docker"
-export FAKE_DOCKER_LOG="$TMP/docker.log" HEX1
-dsweep() { : > "$FAKE_DOCKER_LOG"; PATH="$FAKE:$PATH" FAKE_VOLUMES="$(printf '%s\n' "$HEX1" keepme_data "$HEX2" "$SHORT")" FAKE_VOLUME_FAIL="${1:-}" bash "$HERE/disk-sweep.sh" docker 2>&1; }
+FAKE_NOW=$(date -u +%Y-%m-%dT%H:%M:%S.0Z)
+export FAKE_DOCKER_LOG="$TMP/docker.log" HEX1 FAKE_NOW
+dsweep() { : > "$FAKE_DOCKER_LOG"; PATH="$FAKE:$PATH" FAKE_VOLUMES="$(printf '%s\n' "$HEX1" keepme_data "$HEX2" "$SHORT")" FAKE_VOLUME_FAIL="${1:-}" FAKE_CTR_FAIL="${2:-}" bash "$HERE/disk-sweep.sh" docker 2>&1; }
 out20=$(dsweep); rc20=$?
 printf '%s\n' "$out20" | sed 's/^/    | /'
 check "docker: exit 0" test "$rc20" -eq 0
@@ -530,6 +540,12 @@ check "docker: a named volume (and a 63-char name) is never removed" sh -c '! gr
 check "docker: volume prune is never run" sh -c '! grep -q "volume prune" "$1" && [ ! -e "$1.bad" ]' _ "$FAKE_DOCKER_LOG"
 check "docker: unused named volumes are listed with their size" sh -c 'printf "%s" "$1" | grep -q "unused named volume kept: keepme_data (1.5GB)"' _ "$out20"
 check "docker: summary counts 2 removed, 2 named kept" sh -c 'printf "%s" "$1" | grep -q "2 unused anonymous volume(s) removed, 2 unused named volume(s) kept"' _ "$out20"
+check "docker: old auto-named containers (exited, and created never run) are removed by id" sh -c 'grep -qx "rm c1" "$1" && grep -qx "rm c4" "$1" && grep -qx "rm c5" "$1"' _ "$FAKE_DOCKER_LOG"
+check "docker: a recent, a compose, a restart-policy and an anonymous-volume container stay" sh -c '! grep -qE "^rm c(2|3|6|7|8)$" "$1"' _ "$FAKE_DOCKER_LOG"
+check "docker: containers go without -v, container prune is never run" sh -c '! grep -qE "^rm -v|container prune|-v c" "$1"' _ "$FAKE_DOCKER_LOG"
+check "docker: summary counts 3 containers removed" sh -c 'printf "%s" "$1" | grep -q "3 stopped auto-named container(s) idle over 7 days removed"' _ "$out20"
+out20c=$(dsweep "" c5); rc20c=$?
+check "docker: a container that cannot be removed fails the step" sh -c '[ "$1" -ne 0 ] && printf "%s" "$2" | grep -q "1 could not be removed"' _ "$rc20c" "$out20c"
 out20b=$(dsweep "$HEX2"); rc20b=$?
 check "docker: an anonymous volume that cannot be removed fails the step" sh -c '[ "$1" -ne 0 ] && printf "%s" "$2" | grep -q "1 anonymous volume(s) could not be removed"' _ "$rc20b" "$out20b"
 

@@ -13,7 +13,10 @@
 # dangling records are eligible and the cap is not honoured — 24 GB survived a 15 GB cap), dangling
 # images go, and so do tagged images no container uses that were built over 48 h ago (the VPS cron's
 # rule, owner-ruled 2026-11-21 after 20 GB sat there; an image a container references, running or
-# stopped, is never eligible). Volumes: only anonymous ones (a 64-hex name), removed by name; a named
+# stopped, is never eligible). Stopped containers: only auto-named ones (adjective_surname, what a bare `docker run` leaves) idle
+# for CONTAINER_MAX_AGE_DAYS, removed by id and without -v: they pin their images, so a playwright run held 7 GB for weeks
+# (2026-12-21). A container with a restart policy or an anonymous volume stays (its volume would turn dangling and the volume
+# step would delete it); compose containers stay. Volumes: only anonymous ones (a 64-hex name), removed by name; a named
 # volume holds data (a database) and is only listed with its size. Never `volume prune` or `container prune`.
 #
 # WHY colima-trim FOLLOWS docker. Pruned space stays inside the VM's data disk until fstrim
@@ -35,6 +38,7 @@ SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 BUILDCACHE_MAX="${DISK_SWEEP_BUILDCACHE_MAX:-5GB}"
 IMAGE_MAX_AGE="${DISK_SWEEP_IMAGE_MAX_AGE:-48h}"
+CONTAINER_MAX_AGE_DAYS="${DISK_SWEEP_CONTAINER_MAX_AGE_DAYS:-7}"
 NPM_MAX_GB="${DISK_SWEEP_NPM_MAX_GB:-3}"
 GO_MAX_MB="${DISK_SWEEP_GO_MAX_MB:-512}"
 SCCACHE_MAX_GB="${DISK_SWEEP_SCCACHE_MAX_GB:-5}"
@@ -93,6 +97,34 @@ count_stale_left() {
   echo "$n"
 }
 
+# Stopped containers nobody named: the auto-generated adjective_surname of a bare `docker run`, exited (or never started) for
+# CONTAINER_MAX_AGE_DAYS. Removed by id, without -v. The name test cannot tell a `--name a_b` container from a generated one, so
+# two more gates keep a deliberate one: a restart policy, or any anonymous (64-hex) volume, leaves the container alone. A compose
+# container has a dash in its name. What is lost is a writable layer only. Sets CTR_SUMMARY; non-zero when a removal failed.
+docker_containers() {
+  local rows id name times finished created restart mounts stamp cutoff m anon removed=0 failed=0
+  CTR_SUMMARY=""
+  rows=$(with_timeout 60 docker ps -a --filter status=exited --filter status=created --format '{{.ID}} {{.Names}}' 2>&1) \
+    || { CTR_SUMMARY="container list FAILED: $(tail -n 1 <<<"$rows")"; return 1; }
+  cutoff=$(date -u -v-"${CONTAINER_MAX_AGE_DAYS}"d +%Y-%m-%dT%H:%M:%S 2>/dev/null || date -u -d "${CONTAINER_MAX_AGE_DAYS} days ago" +%Y-%m-%dT%H:%M:%S)
+  while read -r id name; do
+    [[ $name =~ ^[a-z]+_[a-z]+$ ]] || continue
+    times=$(with_timeout 30 docker inspect -f '{{.State.FinishedAt}} {{.Created}} {{or .HostConfig.RestartPolicy.Name "no"}} {{range .Mounts}}{{.Name}} {{end}}' "$id" 2>/dev/null) || continue
+    read -r finished created restart mounts <<<"$times"
+    [ "$restart" = "no" ] || continue
+    anon=0
+    for m in $mounts; do [[ $m =~ ^[0-9a-f]{64}$ ]] && anon=1; done
+    [ "$anon" -eq 0 ] || continue
+    # A container that never ran has FinishedAt 0001-01-01: its creation time is its age.
+    stamp=$finished; [[ $stamp == 0001-* ]] && stamp=$created
+    [ -n "$stamp" ] && [[ "${stamp%%.*}" < "$cutoff" ]] || continue
+    if with_timeout 60 docker rm "$id" >/dev/null 2>&1; then removed=$((removed + 1)); else failed=$((failed + 1)); fi
+  done <<<"$rows"
+  CTR_SUMMARY="$removed stopped auto-named container(s) idle over ${CONTAINER_MAX_AGE_DAYS} days removed"
+  if [ "$failed" -gt 0 ]; then CTR_SUMMARY="$CTR_SUMMARY, $failed could not be removed"; return 1; fi
+  return 0
+}
+
 # Unused volumes. Only ANONYMOUS ones (a 64-hex name, what `docker run -v /path` leaves behind) are removed, one by one and by
 # name: `volume prune --all` and a name-blind `volume prune` are never run, because a named volume holds data (a database).
 # Unused named volumes are only listed, with their size, so the owner can see what a down stack left. "Unused" is docker's own
@@ -129,15 +161,19 @@ step_docker() {
     || { echo "docker: builder prune failed: $(tail -n 1 <<<"$cache")"; return 1; }
   dangling=$(with_timeout "$TOOL_TIMEOUT" docker image prune -f 2>&1) \
     || { echo "docker: image prune failed: $(tail -n 1 <<<"$dangling")"; return 1; }
+  # Stopped one-off containers go first: they are what keeps their images "in use" below.
+  local crc=0
+  docker_containers || crc=$?
   # Tagged images no container uses and that were built more than IMAGE_MAX_AGE ago (the VPS cron's rule). An image any container
   # references, running or stopped, is never eligible; neither is a tagged image younger than the age.
   images=$(with_timeout "$TOOL_TIMEOUT" docker image prune -a -f --filter "until=$IMAGE_MAX_AGE" 2>&1) \
     || { echo "docker: unused image prune failed: $(tail -n 1 <<<"$images")"; return 1; }
   local vrc=0
   docker_volumes || vrc=$?
+  [ "$vrc" -eq 0 ] && vrc=$crc
   after=$(free_kb "$HOME")
   # The VM keeps the blocks until colima-trim, so the host figure is expected to read ~0 here.
-  echo "docker: build cache capped at $BUILDCACHE_MAX (reclaimed $(docker_total "$cache")), dangling images removed (reclaimed $(docker_total "$dangling")), unused images older than $IMAGE_MAX_AGE removed (reclaimed $(docker_total "$images")), $VOL_SUMMARY, $(delta "$before" "$after")"
+  echo "docker: build cache capped at $BUILDCACHE_MAX (reclaimed $(docker_total "$cache")), dangling images removed (reclaimed $(docker_total "$dangling")), $CTR_SUMMARY, unused images older than $IMAGE_MAX_AGE removed (reclaimed $(docker_total "$images")), $VOL_SUMMARY, $(delta "$before" "$after")"
   return "$vrc"
 }
 
