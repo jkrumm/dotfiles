@@ -785,6 +785,13 @@ describe("macwhisper-export", () => {
     expect(attendeesOf(["Koch, Ada", "Meyer, Ada", "Koch, Bea"], ["Ada", "Bea"], {})).toEqual(["Koch, Ada", "Meyer, Ada", "Bea"])
   })
 
+  test("a missing epx is a miss, not a failed run", () => {
+    const w = world(RECENT)
+    const r = w.run({ MACWHISPER_TEAMS: join(w.root, "no-such-epx") })
+    expect(r.rc).toBe(0)
+    expect(r.out).toContain("joined: none found (epx teams calls failed:")
+  })
+
   test("a miss keeps the names the folder already holds", () => {
     const w = world(RECENT)
     w.put("flow.json", flowJson([OWN, UNKNOWN]))

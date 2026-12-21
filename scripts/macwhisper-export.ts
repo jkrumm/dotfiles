@@ -682,9 +682,10 @@ function joinedFor(m: Meeting, library: string[], prev: Meta | null): Joined {
 function lookupCall(m: Meeting): { call: TeamsCall } | { reason: string } {
   const from = utcMs(m.date)
   const to = from + Math.max(60, m.durationS ?? 0) * 1000
-  const r = readTeams(new Date(from - TEAMS_PAD_MS).toISOString(), new Date(to + TEAMS_PAD_MS).toISOString())
-  if (r.rc !== 0) return { reason: `epx teams calls failed: ${why(r)}` }
   try {
+    // spawnSync throws for a program that is not there; that is a miss too.
+    const r = readTeams(new Date(from - TEAMS_PAD_MS).toISOString(), new Date(to + TEAMS_PAD_MS).toISOString())
+    if (r.rc !== 0) return { reason: `epx teams calls failed: ${why(r)}` }
     return callFor(m, JSON.parse(r.stdout) as TeamsCall[], ownerName())
   } catch {
     return { reason: "epx teams calls failed: it answered nothing usable" }
