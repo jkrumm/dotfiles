@@ -208,7 +208,8 @@ class Client:
             raise Failure(f"{name}: unexpected answer")
         return value
 
-    def pages(self, name: str, parameters: Mapping[str, Any], limit: int = REPLY_PAGES) -> list[dict[str, Any]]:
+    def pages(self, name: str, parameters: Mapping[str, Any], limit: int = REPLY_PAGES) -> tuple[list[dict[str, Any]], bool]:
+        """Every page up to limit; True when pages were left unread (the caller says so in its output)."""
         items: list[dict[str, Any]] = []
         token = None
         for _ in range(limit):
@@ -216,8 +217,8 @@ class Client:
             items += [v for v in page.get("value") or [] if isinstance(v, dict)]
             token = self.m._skip_token(page.get("@odata.nextLink"))
             if not token:
-                break
-        return items
+                return items, False
+        return items, True
 
 
 # ------------------------------------------------------------------------------------------------------------ shapes
@@ -265,9 +266,11 @@ def _values(page: Mapping[str, Any]) -> list[dict[str, Any]]:
 def cmd_thread(c: Client, team: str, channel: str, message: str, system: bool) -> dict[str, Any]:
     ids = {"teamId": team, "channelId": channel, "chatMessageId": message}
     root = c.tool("get-channel-message", ids)
-    replies = c.pages("list-channel-message-replies", ids)
-    return {"team": team, "channel": channel, "root": message_row(c.m, root),
-            "replies": _rows(c.m, replies, system=system)}
+    replies, cut = c.pages("list-channel-message-replies", ids)
+    found = {"team": team, "channel": channel, "root": message_row(c.m, root), "replies": _rows(c.m, replies, system=system)}
+    if cut:
+        found["truncated"] = f"only the first {REPLY_PAGES} reply pages were read"
+    return found
 
 
 def cmd_channel(c: Client, team: str, channel: str, top: int, replies: bool, system: bool) -> dict[str, Any]:
@@ -276,7 +279,10 @@ def cmd_channel(c: Client, team: str, channel: str, top: int, replies: bool, sys
     if replies:
         for post in posts:
             ids = {"teamId": team, "channelId": channel, "chatMessageId": post["id"]}
-            post["replies"] = _rows(c.m, c.pages("list-channel-message-replies", ids), system=system)
+            replies, cut = c.pages("list-channel-message-replies", ids)
+            post["replies"] = _rows(c.m, replies, system=system)
+            if cut:
+                post["truncated"] = f"only the first {REPLY_PAGES} reply pages were read"
     return {"team": team, "channel": channel, "posts": posts}
 
 
@@ -293,10 +299,19 @@ def cmd_chat(c: Client, chat: str, top: int, since: str | None, system: bool) ->
 
 
 def cmd_chats(c: Client, top: int, search: str | None) -> dict[str, Any]:
-    page = c.tool("list-chats", {"top": top, "expand": ["members", "lastMessagePreview"],
-                                 "orderby": ["lastMessagePreview/createdDateTime desc"]})
+    """The newest chats; with search, the chats Graph's topic filter returns (at most MAX_TOP) plus the newest chats
+    with a member of that name. list-chats has no paging the server honours (skipToken returns the same page, skip is
+    refused), so a match outside both can be missed: the output says what was searched."""
+    parameters: dict[str, Any] = {"top": top, "expand": ["members", "lastMessagePreview"],
+                                  "orderby": ["lastMessagePreview/createdDateTime desc"]}
+    chats = _values(c.tool("list-chats", parameters))
+    if search:
+        quoted = search.replace("'", "''")
+        by_topic = _values(c.tool("list-chats", {**parameters, "top": MAX_TOP, "filter": f"contains(topic, '{quoted}')"}))
+        seen = {x.get("id") for x in chats}
+        chats += [x for x in by_topic if x.get("id") not in seen]
     rows = []
-    for chat in _values(page):
+    for chat in chats:
         members = [x.get("displayName") for x in chat.get("members") or [] if isinstance(x, dict)]
         preview = chat.get("lastMessagePreview") if isinstance(chat.get("lastMessagePreview"), dict) else {}
         sender = (preview.get("from") or {}).get("user") or {}
@@ -306,7 +321,10 @@ def cmd_chats(c: Client, top: int, search: str | None) -> dict[str, Any]:
         haystack = " ".join(str(v) for v in (row["topic"], *members)).lower()
         if not search or search.lower() in haystack:
             rows.append(row)
-    return {"chats": rows}
+    found: dict[str, Any] = {"chats": rows}
+    if search:
+        found["searched"] = f"topic via Graph's filter (at most {MAX_TOP}), member names over the newest {top}; for a person, try search"
+    return found
 
 
 def cmd_search(c: Client, words: str, size: int) -> dict[str, Any]:

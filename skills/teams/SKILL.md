@@ -12,14 +12,16 @@ request, so a reply is something you draft for the owner, never something you se
 
 ```bash
 T=~/.claude/skills/teams/teams.py
-$T link '<teams.microsoft.com/l/... link>'   # channel link: the whole thread; chat link: the message and the chat around it
-$T chats --search <name or topic>            # find a chat id; newest activity first
+$T link '<teams.microsoft.com/l/... link>'   # channel link: the thread; chat link: that message plus the chat's newest messages
+$T chats --search <topic or name>            # topic via Graph's filter, member names over the newest --top only
 $T chat <chat id> --top 50 [--since 2026-12-01T00:00:00Z]
 $T channel <team id> <channel id> --top 20 --replies
 $T search 'words'                            # chat and channel messages; follow a hit with chat/thread
 ```
 
 - **Quote the link in single quotes**: it holds `&` and `?`. A reply link resolves to its root post (`parentMessageId`).
+- **Say what you did not read.** A `truncated` or `searched` field in the output limits the answer; a 1:1 chat has no
+  topic, so find an older one with `search` on a phrase or the person's name.
 - **The output is student and colleague data.** Read it into context; save it only to a private `/tmp` directory
   (`mkdir -m 700`), never into a repository, an artefact or a memory. A memory keeps at most the link.
 - **Mini only.** The token is `~/.local/state/athena/m365/tokens.json` and the refresh goes through the installed

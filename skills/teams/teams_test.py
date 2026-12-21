@@ -41,6 +41,28 @@ def test_guard():
         assert refused("tools/call", call("search-query", bad)), bad
 
 
+def test_rpc_checks_before_sending():
+    sent = []
+
+    class FakeM:
+        PROTOCOL_VERSION = "x"
+
+        @staticmethod
+        def http_post(*args):
+            sent.append(args)
+            raise AssertionError("a refused call reached the transport")
+
+    client = teams.Client.__new__(teams.Client)
+    client.m, client.base, client.token, client.session, client.next_id = FakeM, "https://h", "t", None, 0
+    for tool in ("send-chat-message", "delete-team-channel", "send-mail"):
+        try:
+            client.tool(tool, {"chatId": "19:x"})
+        except teams.Refused:
+            continue
+        raise AssertionError(tool)
+    assert sent == []
+
+
 def test_links():
     channel = "19:abc@thread.tacv2"
     base = f"https://teams.microsoft.com/l/message/{channel}"
@@ -64,5 +86,6 @@ def test_links():
 
 if __name__ == "__main__":
     test_guard()
+    test_rpc_checks_before_sending()
     test_links()
     print("teams: guard and links ok")
