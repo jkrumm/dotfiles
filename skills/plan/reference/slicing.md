@@ -44,6 +44,12 @@ when no owner question is left. The kinds table is in [kinds.md](kinds.md), the 
    reached into a second repo, and no row mounted six finished parts in the app). Send a correction back to the drafter
    that wrote the row; it keeps its reading. A private home with rows in public repos takes keys without the private
    repo's name, since public rows cite them in `not`.
+10. **A row that builds a page carries the look and the bar.** Its `change` names the bands between the shell header
+    and the content and what sits in each (controls, tabs, title), the text of a card or the columns of a table; its
+    `acceptance` is the shot round on real data with no P1 open on the page, from the detector and the reviewer. A
+    "Known findings" list is where a finding inside a third-party part goes, never an exit for the page's own. The
+    first Draw page landed with 8 P1 open under a polish row that only asked for the round, and the owner called it
+    "slopped out" two days later (argo/draw, 2026-12-21).
 
 ## 7. Seat each row
 
