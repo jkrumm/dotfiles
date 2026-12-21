@@ -249,9 +249,11 @@ describe("the user TMPDIR", () => {
   test("without tmpdir_cap_gib it is reported, not signalled", () => {
     resetState()
     const dir = join(tmp, "user-tmpdir")
+    bytes(join(dir, "scratch"), 1024)
     const { rc, out } = run(yaml(row("~/fine", "other", 5)), { DISK_BUDGET_TMPDIR: dir })
     expect(rc).toBe(0)
-    expect(out).toContain("user TMPDIR " + dir)
+    expect(out).toContain("disk-budget: user TMPDIR " + dir + " ")
+    expect(out).toContain("GiB (du -xk")
     expect(status().tmpdir.signal).toBeNull()
     expect(logged().some((c) => c.includes("user TMPDIR"))).toBe(false)
   })
