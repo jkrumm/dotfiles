@@ -42,6 +42,13 @@ case " $* " in
 esac
 STUB
 chmod +x "$TMP/stubbin/codesign"
+cat >"$TMP/stubbin/ditto" <<'STUB'
+#!/bin/bash
+# Passes through to the real ditto. $STUBS/lock-on-unpack makes a run take the lock while the zip unpacks.
+if [ -e "$STUBS/lock-on-unpack" ] && [ "$1" = "-x" ]; then : >"$HOME/BasaltLab/run.lock"; fi
+exec /usr/bin/ditto "$@"
+STUB
+chmod +x "$TMP/stubbin/ditto"
 export PATH="$TMP/stubbin:$PATH"
 
 INBOX="$BASALT_LAB_INBOX"
@@ -171,6 +178,17 @@ check "lock: rating set not installed" test ! -e "$LAB/rating/campaign2"
 rm -f "$LAB/run.lock"
 run
 check "lock released: rating set installs" test -f "$LAB/rating/campaign2/b.txt"
+
+# 13. a run takes the lock while the zip unpacks: the swap is refused by the re-check, nothing moves
+mkdir -p "$TMP/rating3"
+echo c >"$TMP/rating3/c.txt"
+(cd "$TMP/rating3" && zip -qr "$INBOX/rating-campaign3.zip" .)
+sidecar "$INBOX/rating-campaign3.zip"
+touch "$STUBS/lock-on-unpack"
+run
+rm -f "$STUBS/lock-on-unpack" "$LAB/run.lock"
+check "lock during unpack: zip deferred in the inbox" test -f "$INBOX/rating-campaign3.zip"
+check "lock during unpack: nothing installed" test ! -e "$LAB/rating/campaign3"
 
 # 11. a rating set installs under rating/<campaign>/
 mkdir -p "$TMP/rating"
