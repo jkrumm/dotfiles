@@ -73,6 +73,25 @@ changes via `launcher/battery-limit.sh`, so the pause logic lives in one place).
 
 The managed keys are data in `dotfiles-private/libreget/download.json`; `scripts/libreget-settings.sh` merges only those keys into the app's settings file (the app keeps the rest). It quits and relaunches LibreGet around the write, backs the file up once a day, and `--check` only reads. Standalone, never in `make setup`, and refused on the mini.
 
+## Basalt Lab delivery — `make basalt-lab-setup`
+
+The dev host pushes Basalt Lab builds into `~/Inbox/mini/basalt-lab/` with `macbook-file put`; `com.jkrumm.basalt-lab-install` (WatchPaths on that folder, then every 300 s) installs them. No dialog and no click: the delivery spike (basalt-native-lab `docs/spikes/delivery.md`) found no quarantine flag on a file that arrives this way.
+
+| Inbox file | Installed to |
+|-|-|
+| `app-<arm>-<version>.zip` | `~/Applications/Basalt Lab/<Name>.app`; the old copy is kept as `.previous`; `installed.json` is rewritten |
+| `tool-<name>-<version>.zip` | `~/BasaltLab/bin/<name>/<version>`; the `current` link moves to it |
+| `rating-<campaign>.zip` | `~/BasaltLab/rating/<campaign>/` |
+
+Each zip goes with `<zip>.sha256`, sent last: a zip without one waits. Installed, the zip and its sidecar move to `basalt-lab/done/`. Refused, they move to `basalt-lab/rejected/` with a `.why` file. Deferred, they stay: `~/BasaltLab/run.lock` exists (a run is reading the files), or the zip is still growing.
+
+- An app's Team ID is pinned at the first install (`~/BasaltLab/team-id`); another Team ID is refused.
+- An app's `CFBundleShortVersionString` must equal the version in its zip name.
+- A running app keeps its old copy until it restarts: the installer never quits an app.
+- The quarantine state is recorded in `installed.json`, not stripped.
+- The dataset is fetched and verified once per manifest (`~/BasaltLab/bin/lab/current/dataset/manifest.json`), marked `~/BasaltLab/dataset/.fetched-<sha256>`.
+- Log: `~/Library/Logs/basalt-lab-install.log`. Test: `make basalt-lab-install-test`. Teardown: `make basalt-lab-teardown` (the installed apps and `~/BasaltLab` stay).
+
 ## Runner mode — `make runner-mode-setup`
 
 The MacBook as a test runner for the software factory: while eligible it stays awake and offers step slots. `com.jkrumm.runner-mode`

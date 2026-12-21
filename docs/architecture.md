@@ -267,6 +267,7 @@ rows to the list below (original text: this file's git history), and un-hide the
 `com.jkrumm.claude-accounts-poll` (KeepAlive, the same poller as on the mini) ·
 `com.jkrumm.db-tunnel` (KeepAlive) ·
 `com.jkrumm.host-agent` (KeepAlive, the mini's collector with `host.name=macbook`; `make agent-setup`, `docs/host-agent.md`) ·
+`com.jkrumm.basalt-lab-install` (WatchPaths on `~/Inbox/mini/basalt-lab`, every 300 s: installs pushed Basalt Lab apps, tools and rating sets; `docs/macbook.md` §Basalt Lab delivery) ·
 `com.jkrumm.runner-mode` (KeepAlive, 10 s tick: keeps the MacBook awake and offers factory step slots at home on mains or when switched on; `docs/macbook.md` §Runner mode) ·
 `com.jkrumm.opbackup` (hourly guard; runs through `~/.local/libexec/herdr-core-launcher`, the Full Disk Access umbrella for `op`) ·
 `com.jkrumm.smb-keepalive` (60 s +

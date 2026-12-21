@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.jkrumm.basalt-lab-install</string>
+  <!-- MacBook only (make basalt-lab-setup): installs what the dev host pushes into the inbox. docs/macbook.md §Basalt Lab delivery. -->
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>__DOTFILES_DIR__/scripts/basalt-lab-install.sh</string>
+  </array>
+  <key>WatchPaths</key>
+  <array>
+    <string>__HOME__/Inbox/mini/basalt-lab</string>
+  </array>
+  <key>StartInterval</key><integer>300</integer>
+  <key>RunAtLoad</key><true/>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <key>StandardOutPath</key><string>__HOME__/Library/Logs/basalt-lab-install.log</string>
+  <key>StandardErrorPath</key><string>__HOME__/Library/Logs/basalt-lab-install.err</string>
+</dict>
+</plist>

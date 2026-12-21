@@ -8,3 +8,5 @@ scripts/claude-account-sync	claude-account-link
 scripts/paper-link	paper-link
 scripts/runner-mode	runner-mode-setup
 scripts/com.jkrumm.runner-mode	runner-mode-setup
+scripts/basalt-lab-install	basalt-lab-setup
+scripts/com.jkrumm.basalt-lab-install	basalt-lab-setup

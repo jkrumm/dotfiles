@@ -141,6 +141,7 @@ setup:
 	@$(MAKE) --no-print-directory _setup-tinycast
 	@$(MAKE) --no-print-directory _setup-appearance-sync
 	@$(MAKE) --no-print-directory runner-mode-setup
+	@$(MAKE) --no-print-directory basalt-lab-setup
 	@$(MAKE) --no-print-directory _setup-rules
 	@$(MAKE) --no-print-directory _setup-agents
 	@$(MAKE) --no-print-directory _setup-output-styles
@@ -1148,6 +1149,27 @@ runner-mode-teardown: ## MacBook only: unload the agent, remove the link and sto
 runner-mode-test: ## Hermetic suite for scripts/runner-mode.sh (pmset, ioreg, sudo, colima and friends stubbed)
 	@shellcheck -S warning $(DOTFILES_DIR)/scripts/runner-mode.sh $(DOTFILES_DIR)/scripts/runner-mode.test.sh
 	@/bin/bash $(DOTFILES_DIR)/scripts/runner-mode.test.sh
+
+# Basalt Lab delivery (MacBook only): a LaunchAgent installs what the dev host pushes into ~/Inbox/mini/basalt-lab/
+# (apps, tools, rating sets) and fetches the dataset once. docs/macbook.md §Basalt Lab delivery.
+BASALT_LAB_LABEL := com.jkrumm.basalt-lab-install
+.PHONY: basalt-lab-setup basalt-lab-teardown basalt-lab-install-test
+basalt-lab-setup: ## MacBook only: link the installer and load its agent (skipped on the mini)
+	@if [ "$$(tr -d '[:space:]' < "$(HOME)/.config/secrets/backend" 2>/dev/null || true)" = "cache" ]; then \
+		echo "    · basalt-lab-install is MacBook-only — skipped"; exit 0; fi; \
+	chmod +x "$(DOTFILES_DIR)/scripts/basalt-lab-install.sh"; \
+	mkdir -p "$(LAUNCHAGENTS)" "$(HOME)/Library/Logs" "$(HOME)/Inbox/mini/basalt-lab" || exit 1; \
+	$(MAKE) --no-print-directory _render-plists PLISTS="$(BASALT_LAB_LABEL)" || exit 1; \
+	bash "$(DOTFILES_DIR)/scripts/agent-refresh.sh" "$(BASALT_LAB_LABEL)" \
+		"$(DOTFILES_DIR)/scripts/basalt-lab-install.sh" || exit 1
+basalt-lab-teardown: ## MacBook only: unload the installer agent and remove its plist (installed apps, ~/BasaltLab and the inbox stay)
+	@PLIST="$(LAUNCHAGENTS)/$(BASALT_LAB_LABEL).plist"; \
+	launchctl unload "$$PLIST" 2>/dev/null || true; \
+	rm -f "$$PLIST"; \
+	echo "  ✓ basalt-lab-install torn down (installed apps, ~/BasaltLab and the inbox stay)"
+basalt-lab-install-test: ## Hermetic suite for scripts/basalt-lab-install.sh (temp HOME, codesign stubbed)
+	@shellcheck -S warning $(DOTFILES_DIR)/scripts/basalt-lab-install.sh $(DOTFILES_DIR)/scripts/basalt-lab-install.test.sh
+	@/bin/bash $(DOTFILES_DIR)/scripts/basalt-lab-install.test.sh
 
 # ~/SourceRoot/brain continuous sync through GitHub, every 5 minutes, on BOTH
 # machines. The script picks its role off the secrets-backend marker: `cache`
@@ -3866,6 +3888,7 @@ MINI_APPS_IDLE_LABEL := com.jkrumm.mini-apps-idle
 CHECK_SERIAL += mini-apps-test
 # runner mode: hermetic, every system tool stubbed
 CHECK_SERIAL += runner-mode-test
+CHECK_SERIAL += basalt-lab-install-test
 mini-apps-test: ## bun test for the apps page endpoint and the idle stop
 	@bun test $(DOTFILES_DIR)/mini-apps/
 # setup reloads the endpoint (bootout, then bootstrap): launchd keeps the definition from the first load.
@@ -4661,6 +4684,9 @@ help:
 	@echo "  make runner-mode-setup        MacBook-only: runner mode (stay awake, offer factory step slots)"
 	@echo "  make runner-mode-teardown     MacBook-only: unload runner mode and stop its steps VM"
 	@echo "  make runner-mode-test         Hermetic suite for scripts/runner-mode.sh"
+	@echo "  make basalt-lab-setup         MacBook only: install Basalt Lab builds from the inbox"
+	@echo "  make basalt-lab-teardown      MacBook only: unload the Basalt Lab installer"
+	@echo "  make basalt-lab-install-test  Hermetic suite for scripts/basalt-lab-install.sh"
 	@echo ""
 	@echo "  make brain-sync-setup         Load the 5-minute brain vault sync through GitHub (role auto-detected)"
 	@echo "  make brain-sync-teardown      Unload + remove the brain-sync LaunchAgent"
