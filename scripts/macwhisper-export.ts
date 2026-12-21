@@ -15,25 +15,34 @@
 // fetched from the MacBook (`macbook-file get`) into a private state folder and sent through `agw audio meeting`, which returns
 // named, interleaved turns (enrolled voices by name, the rest "Speaker <n>"). The owner is the mic track, named by MEETING_OWNER_NAME
 // (default Johannes) and sent as `--owner`; `--people` are the voice-library names of who joined the meeting's Teams call (read from
-// Teams' cache on the MacBook). The mic file is deleted right after the flow; the app track and the flow's JSON stay 14 days after
+// Microsoft 365 through `epx teams calls`, on this host). The mic file is deleted right after the flow; the app track and the flow's JSON stay 14 days after
 // the export. A flow that fails leaves the note as MacWhisper has it (`speakers: pending`); a meeting with no finished MacWhisper
 // session has no such text, so its note waits for a flow that works and the next run retries.
 // `name <meeting-id> <label> <name>` enrolls a voice and redoes the note;
 // `fix <meeting-id> --absent A,B --present C,D --label X=Name` stores who is in the meeting (sent as --exclude and --people) and redoes it.
 //
 // A note's frontmatter: `start` (the UTC instant), `durationMin`, `unnamed` (the Speaker labels), `app`, `people` (the named
-// speakers, the owner left out), `tags`, `joined` (the people sent as `--people`), `record`, `source`, `speakers`, `session`.
+// speakers, the owner left out), `tags`, `joined` (the people sent as `--people`), `attendees` (everyone in the matched Teams call,
+// owner included, by voice-library name where one maps, else display name), `record`, `source`, `speakers`, `session`.
 // A note whose speaker flow returned a record (`record: model`) carries that record's Summary, Decisions and Actions in place of
 // MacWhisper's summary. <state>/reached holds the time the MacBook last answered: a missing note then means "not recorded", not "away".
 //
 // Test seams: MACWHISPER_SSH (it gets the SQL on stdin), MACWHISPER_AGW and MACWHISPER_FILES (macbook-file) replace the
 // programs, MACWHISPER_VAULT the vault, MACWHISPER_STATE the state directory, MACWHISPER_BELL_SETTLE_MS the 60 s,
-// MACWHISPER_TEAMS (given from and to, prints the calls) the Teams reader.
+// MACWHISPER_TEAMS (given `teams calls --from <iso> --to <iso>`, prints the calls) `epx`.
 import { createHash } from "node:crypto"
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { basename, dirname, join } from "node:path"
-import type { TeamsCall } from "./teams-participants.ts"
+
+/** One call of `epx teams calls`: who joined, and the calendar's subject and invitees (none for an ad-hoc call). */
+export interface TeamsCall {
+  start: string
+  end: string
+  people: string[]
+  subject?: string | null
+  invitees?: { name: string; email: string; response: string }[]
+}
 
 const HOST = "iumac"
 const DIR = "Records/Meetings"
@@ -58,6 +67,8 @@ const SETTLE_MS = 10 * 60_000
 const BELL_SETTLE_MS = Math.max(1, Number(process.env.MACWHISPER_BELL_SETTLE_MS) || 60_000)
 /** A history read takes under a second on a quiet host and over a minute on an overloaded one. */
 const GIT_TIMEOUT_MS = 5 * 60_000
+/** How far the Teams window reaches past the recording: a call can start before it and end after it. */
+const TEAMS_PAD_MS = 10 * 60_000
 /** A finished meeting still not exported this long after its last edit fails the run. */
 const STALE_MS = 24 * 3_600_000
 const SSH_OPTS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8"]
@@ -101,6 +112,8 @@ export interface Meeting {
   /** UTC, as MacWhisper stores it: `2026-11-30 09:45:12.179`. */
   date: string
   title: string
+  /** Whether the title is the owner's, MacWhisper's or the calendar's; else the Teams call's subject replaces it. */
+  titled: boolean
   app: string
   durationS: number | null
   summary: string | null
@@ -110,6 +123,8 @@ export interface Meeting {
   session: string
   /** The voice-library names of the Teams call's people sent to the flow; set once the flow ran. */
   joined?: string[]
+  /** Everyone in the meeting's Teams call, the owner included: the library name where one maps, else the display name. */
+  attendees?: string[]
   /** The two audio files, relative to MacWhisper's media folder; null when it holds none. */
   micFile: string | null
   appFile: string | null
@@ -293,6 +308,7 @@ export function renderNote(m: Meeting): string {
     `people: ${flowList(peopleIn(m.lines.flatMap((l) => (l.speaker ? [l.speaker] : []))))}`,
     "tags: [meeting]",
     ...(m.joined?.length ? [`joined: ${flowList(m.joined)}`] : []),
+    ...(m.attendees?.length ? [`attendees: ${flowList(m.attendees)}`] : []),
     ...(m.record ? ["record: model"] : []),
     `source: macwhisper:${m.id}`,
     `speakers: ${m.speakers}`,
@@ -462,11 +478,13 @@ function transcripts(due: Listed[]): Meeting[] {
     const s = m.session === null ? undefined : bySession.get(m.session)
     if (m.session !== null && !s) return []
     const mine = lines.filter((l) => l.session === m.session).sort((a, b) => a.orderIndex - b.orderIndex || a.startMs - b.startMs)
-    const title = [s?.userTitle, m.title, m.calendarTitle, s?.aiTitle].map((t) => String(t ?? "").trim()).find(Boolean)
+    const named = [s?.userTitle, m.title, m.calendarTitle].map((t) => String(t ?? "").trim()).find(Boolean)
+    const title = named || String(s?.aiTitle ?? "").trim()
     const meeting: Meeting = {
       id: m.id,
       date: m.date,
-      title: title ?? `${m.app} meeting`,
+      title: title || `${m.app} meeting`,
+      titled: !!named,
       app: m.app,
       durationS: typeof m.duration === "number" ? m.duration : null,
       summary: String(s?.summary ?? "").trim() || null,
@@ -523,7 +541,7 @@ function privateDir(path: string): void {
 }
 
 /** exportedAt: when the folder's meeting was first exported (the 14 days count from here); joined: the names the flow was sent as --people; exclude and people: `fix --absent` and `fix --present`. */
-interface Meta { exportedAt: string; joined: string[]; exclude?: string[]; people?: string[] }
+interface Meta { exportedAt: string; joined: string[]; attendees?: string[]; subject?: string; exclude?: string[]; people?: string[] }
 
 function readMeta(dir: string): Meta | null {
   try {
@@ -570,13 +588,9 @@ function voiceLibrary(): Library {
   return libraryMemo
 }
 
-/** The reader of the Teams cache: MACWHISPER_TEAMS (a program, given from and to) in tests, else teams-participants.ts on the MacBook. */
+/** `epx teams calls` (the owner's Microsoft 365 grant, read-only); MACWHISPER_TEAMS replaces the program in tests. */
 function readTeams(from: string, to: string): ReturnType<typeof run> {
-  if (process.env.MACWHISPER_TEAMS) return run([process.env.MACWHISPER_TEAMS, from, to])
-  // Teams' container needs Full Disk Access, which sshd lacks: `hc exec` runs the reader as a child of the MacBook's Herdr
-  // core, which holds it (docs/tcc.md). The script goes over stdin, so the MacBook needs no checkout.
-  const remote = `"$HOME/.local/bin/hc" exec -i --cwd /var/empty --timeout 240 /opt/homebrew/bin/bun run - '${from}' '${to}'`
-  return run(["ssh", ...SSH_OPTS, HOST, remote], 300_000, readFileSync(join(import.meta.dir, "teams-participants.ts"), "utf8"))
+  return run([process.env.MACWHISPER_TEAMS ?? "epx", "teams", "calls", "--from", from, "--to", to])
 }
 
 /** Whether a name is the owner's: it carries every word of the owner label, in either order. */
@@ -598,22 +612,35 @@ export function callFor(meeting: Pick<Meeting, "date" | "durationS">, calls: Tea
   return { call }
 }
 
-/**
- * The voice-library names of the people in a call, the owner left out: an alias (by display name) wins, else the given name
- * ("Last, First" or "First Last") when it is a library name. Each name once, in the call's order.
- */
+/** A display name's voice-library name: an alias wins, else the given name ("Last, First" or "First Last") when the library has it. */
+function libraryName(person: string, known: Map<string, string>, aliases: Record<string, string>): string | undefined {
+  const aliased = aliases[person.trim().toLowerCase()]
+  const given = (person.slice(person.indexOf(",") + 1).trim().split(/\s+/)[0] ?? "").toLowerCase()
+  return known.get(aliased ? aliased.toLowerCase() : given)
+}
+
+const byLowerCase = (library: string[]) => new Map(library.map((name) => [name.toLowerCase(), name] as const))
+
+/** The voice-library names of the people in a call, the owner left out. Each name once, in the call's order. */
 export function mapPeople(people: string[], library: string[], aliases: Record<string, string>, owner: string): string[] {
-  const known = new Map(library.map((name) => [name.toLowerCase(), name] as const))
+  const known = byLowerCase(library)
   // One rule, on the name that would be sent: a library name that is a word of the owner label is the owner's. A colleague
   // who shares the owner's given name has another library name, through an alias.
   const own = new Set(owner.toLowerCase().split(/\s+/))
   const names = people.flatMap((person) => {
-    const aliased = aliases[person.trim().toLowerCase()]
-    const given = (person.slice(person.indexOf(",") + 1).trim().split(/\s+/)[0] ?? "").toLowerCase()
-    const name = aliased ? known.get(aliased.toLowerCase()) : known.get(given)
+    const name = libraryName(person, known, aliases)
     return name && !own.has(name.toLowerCase()) ? [name] : []
   })
   return [...new Set(names)]
+}
+
+/** Everyone in a call, the owner included: the library name where one maps, else the display name. Two people who map to one
+ * library name keep their display names, so nobody disappears from the list. */
+export function attendeesOf(people: string[], library: string[], aliases: Record<string, string>): string[] {
+  const known = byLowerCase(library)
+  const mapped = people.map((person) => ({ person, name: libraryName(person, known, aliases) }))
+  const shared = (name: string) => mapped.filter((m) => m.name === name).length > 1
+  return [...new Set(mapped.map(({ person, name }) => (name && !shared(name) ? name : person)))]
 }
 
 /** The alias file, `people.json` in the state folder: {"Teams display name": "LibraryName"}. Missing or unreadable is no aliases. */
@@ -629,29 +656,39 @@ function aliasesOf(): Record<string, string> {
   }
 }
 
-type Joined = { people: string[]; note: string }
+/** The names sent as --people, what the Teams call said about the meeting, and the log line. */
+type Joined = { people: string[]; attendees: string[]; subject: string; note: string }
 
 /**
- * Who joined the meeting's Teams call, as voice-library names. Nothing found is an empty list and its reason, never a guess;
- * a past call's people do not change, so a miss keeps the `kept` names the folder already holds.
+ * Who joined the meeting's Teams call. Nothing found is an empty list and its reason, never a guess; a past call's people do
+ * not change, so a miss keeps what the folder already holds. The names `fix --present` stored replace --people, not the call.
  */
-function joinedFor(m: Meeting, library: string[], kept: string[]): Joined {
+function joinedFor(m: Meeting, library: string[], prev: Meta | null): Joined {
+  const stored = { attendees: prev?.attendees ?? [], subject: prev?.subject ?? "" }
+  const kept = prev?.joined ?? []
+  const set = prev?.people
+  const found = lookupCall(m)
+  const call = "call" in found ? { attendees: attendeesOf(found.call.people, library, aliasesOf()), subject: found.call.subject?.trim() ?? "" } : stored
+  if (set) return { ...call, people: set, note: `joined: set by fix (${set.join(", ")})` }
   const miss = (reason: string): Joined =>
-    kept.length ? { people: kept, note: `joined: ${reason}, kept the earlier names (${kept.join(", ")})` } : { people: [], note: `joined: none found (${reason})` }
-  const from = utcMs(m.date)
-  const r = readTeams(new Date(from).toISOString(), new Date(from + Math.max(60, m.durationS ?? 0) * 1000).toISOString())
-  if (r.rc !== 0) return miss(`Teams cache unreadable (${why(r)})`)
-  let calls: TeamsCall[]
-  try {
-    calls = JSON.parse(r.stdout) as TeamsCall[]
-  } catch {
-    return miss("the Teams reader answered nothing usable")
-  }
-  const found = callFor(m, calls, ownerName())
+    ({ ...call, people: kept, note: kept.length ? `joined: ${reason}, kept the earlier names (${kept.join(", ")})` : `joined: none found (${reason})` })
   if ("reason" in found) return miss(found.reason)
   const people = mapPeople(found.call.people, library, aliasesOf(), ownerName())
   if (!people.length) return miss(`${found.call.people.length} in the call, none in the voice library`)
-  return { people, note: `joined: ${people.length} of ${found.call.people.length} in the Teams call are in the voice library (${people.join(", ")})` }
+  return { ...call, people, note: `joined: ${people.length} of ${found.call.people.length} in the Teams call are in the voice library (${people.join(", ")})` }
+}
+
+/** The meeting's Teams call, or why there is none. */
+function lookupCall(m: Meeting): { call: TeamsCall } | { reason: string } {
+  const from = utcMs(m.date)
+  const to = from + Math.max(60, m.durationS ?? 0) * 1000
+  const r = readTeams(new Date(from - TEAMS_PAD_MS).toISOString(), new Date(to + TEAMS_PAD_MS).toISOString())
+  if (r.rc !== 0) return { reason: `epx teams calls failed: ${why(r)}` }
+  try {
+    return callFor(m, JSON.parse(r.stdout) as TeamsCall[], ownerName())
+  } catch {
+    return { reason: "epx teams calls failed: it answered nothing usable" }
+  }
 }
 
 /** Fetches one of MacWhisper's media files into `dir`. */
@@ -673,7 +710,7 @@ function fetchMedia(remote: string, dir: string): "ok" | "unreachable" | "missin
 type Flow = { kind: "ok"; turns: Line[]; unnamed: string[]; record: ModelRecord | null; joined: string[] } | { kind: "failed" } | { kind: "waiting" }
 
 /** The speaker flow for one meeting. A run still going is "waiting": the same idempotency key picks it up next time. */
-function runFlow(m: Meeting): Flow {
+function runFlow(m: Meeting, joined: Joined): Flow {
   const { micFile, appFile } = m
   if (!micFile || !appFile) return { kind: "failed" }
   const dir = stateDir(m.id)
@@ -691,8 +728,6 @@ function runFlow(m: Meeting): Flow {
       if (got === "missing") return { kind: "failed" }
     }
     const prev = readMeta(dir)
-    const joined = prev?.people ? { people: prev.people, note: "joined: set by fix (" + prev.people.join(", ") + ")" } : joinedFor(m, voiceLibrary().names, prev?.joined ?? [])
-    console.log(joined.note)
     const exclude = prev?.exclude ?? []
     const peopleFlag = joined.people.length ? ["--people", joined.people.join(",")] : []
     const excludeFlag = exclude.length ? ["--exclude", exclude.join(",")] : []
@@ -708,7 +743,7 @@ function runFlow(m: Meeting): Flow {
     )
     if (flow.rc === 10) return { kind: "waiting" }
     // fix may have stored a correction while this flow ran: keep the stored one, not the copy read before the flow.
-    writeFileSync(join(dir, "meta.json"), JSON.stringify({ ...readMeta(dir), exportedAt: prev?.exportedAt ?? new Date().toISOString(), joined: joined.people } satisfies Meta))
+    writeFileSync(join(dir, "meta.json"), JSON.stringify({ ...readMeta(dir), exportedAt: prev?.exportedAt ?? new Date().toISOString(), joined: joined.people, attendees: joined.attendees, subject: joined.subject } satisfies Meta))
     if (flow.rc !== 0) {
       console.log(`speaker flow failed (${why(flow)})`)
       return { kind: "failed" }
@@ -785,10 +820,15 @@ function main(only?: string): void {
   const unchanged = new Set<string>() // a redo whose note would not change keeps the note it has, and is no commit
   let flows = 0
   for (const m of meetings) {
-    if (m.micFile && m.appFile) {
-      if (flows >= MAX_FLOWS) continue
+    const audio = !!(m.micFile && m.appFile)
+    if (audio && flows >= MAX_FLOWS) continue
+    const joined = joinedFor(m, voiceLibrary().names, readMeta(stateDir(m.id)))
+    console.log(joined.note)
+    m.attendees = joined.attendees
+    if (!m.titled && joined.subject) m.title = joined.subject
+    if (audio) {
       flows++
-      const flow = runFlow(m)
+      const flow = runFlow(m, joined)
       if (flow.kind === "waiting") continue
       if (flow.kind === "ok") Object.assign(m, { lines: flow.turns, unnamed: flow.unnamed, record: flow.record, joined: flow.joined, speakers: flow.unnamed.length ? "partial" : "named" })
     }

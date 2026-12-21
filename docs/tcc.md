@@ -71,8 +71,6 @@ flags one that is ad-hoc signed (`codesign -dv`) or on a versioned path. A flagg
 
 **A LaunchAgent that reads protected folders without a grant of its own: run the reading step through the core.** Its program is `jobrun` and python3, neither of which holds Full Disk Access, so the reading steps run as `hc exec` children of the herdr core and take the bundle's grant (proved 2026-11-14 with `com.jkrumm.icloud-photos-export`, retired 2026-11-22; used by `com.jkrumm.disk-budget` for `du` below `~`). The job checks `scripts/lib/core-up.sh` before any `hc` call, so a core that is not up at its run time fails that run. The fallback, if `hc exec` ever stops inheriting the grant, is the launcher pattern above (`ProgramArguments` = launcher, then the script) plus one Full Disk Access click on the mini.
 
-**A mini job that reads a protected folder on the MacBook: the same, over ssh.** sshd holds no grant, so `ssh iumac` alone answers `Operation not permitted`; `ssh iumac 'hc exec …'` runs the reader as a child of the MacBook's core and takes its grant. `com.jkrumm.macwhisper-export` reads Teams' cache this way (`scripts/teams-participants.ts`: participant names and call times only); with the MacBook's core down or the grant gone it logs `joined: none found` and the export goes on.
-
 Mini, 2026-10-31 (68 agents; the unified log of the last 7 days holds no `AUTHREQ_PROMPTING` from any of them, only from the scratch cores of this work):
 
 | Program | Why flagged | Class |

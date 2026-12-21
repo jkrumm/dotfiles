@@ -4,8 +4,7 @@ import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirS
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { acquireLock } from "./jobrun.ts"
-import { callFor, flowWaitS, mapPeople, safeTitle } from "./macwhisper-export.ts"
-import type { TeamsCall } from "./teams-participants.ts"
+import { attendeesOf, callFor, flowWaitS, mapPeople, safeTitle, type TeamsCall } from "./macwhisper-export.ts"
 
 const MINUTE = 60_000
 const DAY = 24 * 60 * MINUTE
@@ -141,8 +140,8 @@ function world(specs: Spec[] = OLD, drop?: [string, string]) {
     // The SQL arrives on stdin; the remote command is ignored and sqlite3 reads the fixture.
     MACWHISPER_SSH: stub("ssh", `echo ssh >> '${sshLog}'\nsqlite3 -readonly -list -noheader '${db}'`),
     // `macbook-file get <path> <dir>`: refuses an existing name, as the real one does.
-    // The Teams reader on the MacBook: a test writes the calls it prints to teams.json, none by default.
-    MACWHISPER_TEAMS: stub("teams", `cat '${root}/teams.json'`),
+    // `epx teams calls`: a test writes the calls it prints to teams.json, none by default.
+    MACWHISPER_TEAMS: stub("teams", `echo "$@" >> '${root}/epx.log'\ncat '${root}/teams.json'`),
     MACWHISPER_FILES: stub("macbook-file", `echo "$2" >> '${root}/files.log'\n[ -e "$3/$(basename "$2")" ] && exit 1\necho audio > "$3/$(basename "$2")"`),
     // The vault port commits the named paths in one commit; the flow and the library answer from files; `fail` and `pending` make the flow fail or run on.
     MACWHISPER_AGW: stub(
@@ -733,7 +732,7 @@ describe("macwhisper-export", () => {
     expect(r.out).toContain("joined: 2 of 4 in the Teams call are in the voice library (Fabi, Mirjam)")
     expect(flowLog(w)).toContain("--people Fabi,Mirjam --format json")
     expect(JSON.parse(readFileSync(join(w.folder(MEETING_4), "meta.json"), "utf8")).joined).toEqual(["Fabi", "Mirjam"])
-    expect(w.note()).toContain('tags: [meeting]\njoined: ["Fabi", "Mirjam"]\nsource:')
+    expect(w.note()).toContain('tags: [meeting]\njoined: ["Fabi", "Mirjam"]\nattendees: ["Krumm, Johannes", "Fabi", "Mirjam", "Note Bot"]\nsource:')
   })
 
   test("no call: no --people, the reason is logged, joined is left out of the note", () => {
@@ -746,12 +745,44 @@ describe("macwhisper-export", () => {
     expect(w.note()).not.toContain("joined:")
   })
 
-  test("an unreadable Teams cache is a reason too, and the flow runs as it did before", () => {
+  test("a failing epx is a reason too, and the flow runs as it did before", () => {
     const w = world(RECENT)
     const r = w.run({ MACWHISPER_TEAMS: w.stub("teams-down", "echo 'operation not permitted' >&2; exit 1") })
     expect(r.rc).toBe(0)
-    expect(r.out).toContain("joined: none found (Teams cache unreadable (rc 1: operation not permitted))")
+    expect(r.out).toContain("joined: none found (epx teams calls failed: rc 1: operation not permitted)")
     expect(flowLog(w)).not.toContain("--people")
+  })
+
+  test("epx is asked for the recording and ten minutes around it; everyone in the call is listed as attendees", () => {
+    const w = world(RECENT)
+    w.put("flow.json", flowJson([OWN, UNKNOWN]))
+    w.put("library.json", JSON.stringify({ status: "done", output: { people: ["Johannes", "Fabi"].map((name) => ({ name, clips: 1 })) } }))
+    w.put("teams.json", JSON.stringify([callAround(ENDED)]))
+    alias(w)
+    expect(w.run().rc).toBe(0)
+    expect(w.note()).toContain('joined: ["Fabi"]\nattendees: ["Johannes", "Fabi", "Koch, Mirjam", "Note Bot"]\n')
+    const [, from, to] = /^teams calls --from (\S+) --to (\S+)$/m.exec(readFileSync(join(w.root, "epx.log"), "utf8")) ?? []
+    expect(Date.parse(to as string) - Date.parse(from as string)).toBe(20 * MINUTE + 125_000)
+  })
+
+  test("the call's subject titles a meeting before MacWhisper's own AI title, and after a user's", () => {
+    const subject = "Athena daily"
+    const w = world([{ n: "1", date: ago(60 * MINUTE), aiTitle: "Guessed", done: 1 }])
+    w.put("teams.json", JSON.stringify([{ ...callAround(ENDED), subject }]))
+    expect(w.run().rc).toBe(0)
+    expect(w.note()).toContain('title: "Athena daily"\n')
+
+    const named = world([{ n: "1", date: ago(60 * MINUTE), aiTitle: "Guessed", done: 1 }])
+    const db = new Database(named.db)
+    db.run("UPDATE recordedmeeting SET title = 'Mine'")
+    db.close()
+    named.put("teams.json", JSON.stringify([{ ...callAround(ENDED), subject }]))
+    expect(named.run().rc).toBe(0)
+    expect(named.note()).toContain('title: "Mine"\n')
+  })
+
+  test("two people who map to one library name keep their display names", () => {
+    expect(attendeesOf(["Koch, Ada", "Meyer, Ada", "Koch, Bea"], ["Ada", "Bea"], {})).toEqual(["Koch, Ada", "Meyer, Ada", "Bea"])
   })
 
   test("a miss keeps the names the folder already holds", () => {
