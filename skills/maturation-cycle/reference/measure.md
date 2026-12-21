@@ -19,7 +19,7 @@ found by trying sets, and two counts could not be re-run at all.
   --ignore-scripts`): without them fallow's dependency findings can be wrong.
 - A count of mechanisms (loops, env names, interfaces) has no standard definition. Write its pattern into the script with
   a comment saying what it misses, and compare one result with a listing by hand. The first cycle's `measure.sh` is
-  inside its `review.md` (see `SKILL.md`, "The first cycle").
+  inside its `review.md` (see `SKILL.md`, "Earlier cycles").
 - Pin the analyser: record its version and commit its config. The config changes the result (entry points, ignored
   files, rules turned off), so measure each commit with the config it carried and say so.
 - A number from a live system is a command with its window and the UTC time it ran. Save the raw output to a snapshot
@@ -64,9 +64,9 @@ three; the script prints the rest. A measure that could not be taken stays as a 
 ## The review
 
 Measure twice: at the end commit (named by the plan's date or row list), and at least a week later. Measure each commit
-with its own tool versions (the pinned runtime and analyser from its lockfile and config) and record them in the column:
-one end commit's check-fast failed three tests under a newer Bun and passed under its pinned one, so a naive re-measure
-read red. A time target is measured here, with the load printed beside it.
+with its own tool versions (the pinned runtime and analyser from its lockfile and config) and record them in the Tools
+column: one end commit's check-fast failed three tests under a newer Bun and passed under its pinned one, so a naive
+re-measure read red. A time target is measured here, with the load printed beside it.
 
 | Column | Holds |
 |-|-|
@@ -75,6 +75,7 @@ read red. A time target is measured here, with the load printed beside it.
 | Target | the plan's number, and its holder |
 | End | at the end commit |
 | Now | at the review's commit |
+| Tools | the runtime and analyser versions used for End and for Now |
 | Result | met, partly, missed, or met and grown back |
 
 Then report, each from a command:
