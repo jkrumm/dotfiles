@@ -1058,6 +1058,7 @@ caddy-dns-build:
 	[ "$$LIVE_VER" = "$$CADDY_VER" ] \
 		&& echo "    ✓ caddy version unchanged ($$LIVE_VER)" \
 		|| { echo "  ✗ caddy version changed: $$CADDY_VER → $$LIVE_VER"; exit 1; }; \
+	go clean -modcache >/dev/null 2>&1 && echo "    ✓ go module cache cleared (xcaddy's download-only cache; ~/go stays under its disk cap)" || echo "    · go clean -modcache failed (non-fatal; the disk sweep's pkg-caches step clears it)"; \
 	sudo brew services restart caddy >/dev/null 2>&1 \
 		&& echo "    ✓ caddy service restarted with the new binary" \
 		|| { echo "  ✗ caddy service restart failed — the new binary is installed but the running process is still the old one. Fix: sudo brew services restart caddy"; exit 1; }

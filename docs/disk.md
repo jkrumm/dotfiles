@@ -35,7 +35,7 @@ Caps are ceilings set above what each path measures today. `system_gib` (34) is 
 | `~/.local/state/basalt-upgrade-rehearsal` | basalt-ui | 2 | build | the owner: rehearsal trees and tarballs from the upgrade; no sweep step |
 | `~/.npm` | dotfiles | 3 | cache | sweep: pkg-caches (_cacache over 3 GB; _npx installs over 7 days old) |
 | `~/.bun` | dotfiles | 3 | cache | sweep: pkg-caches (bun cache entries no tree clones); counts unshared bytes only, the rest belongs to the rows of the trees that clone it |
-| `~/go` | dotfiles | 1 | cache | sweep: pkg-caches (module cache over 512 MB, refilled by make caddy-dns-build; the cap leaves no room for a kept cache); bin/ is a few MB |
+| `~/go` | dotfiles | 1 | cache | sweep: pkg-caches (module cache over 512 MB); make caddy-dns-build clears the module cache after its build; bin/ is a few MB |
 | `~/tmp` | dotfiles | 6 | cache | the owner's scratch |
 | `~/IuRoot` | dotfiles | 46 | data | sweep: idle-worktrees (node_modules, .venv under worktrees/); the owner: .archive, clones |
 | `/opt/homebrew` | dotfiles | 42 | data | sweep: pkg-caches; Postgres data ~25 (postgresql@16 and @18 under /opt/homebrew/var), the rest is Homebrew's own |

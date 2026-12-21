@@ -47,7 +47,7 @@ rows:
   - { path: ~/.local/state/basalt-upgrade-rehearsal, owner: basalt-ui, cap_gib: 2, class: build, enforced_by: "the owner: rehearsal trees and tarballs from the upgrade; no sweep step" }
   - { path: ~/.npm, owner: dotfiles, cap_gib: 3, class: cache, enforced_by: "sweep: pkg-caches (_cacache over 3 GB; _npx installs over 7 days old)" }
   - { path: ~/.bun, owner: dotfiles, cap_gib: 3, class: cache, measure: private, enforced_by: "sweep: pkg-caches (bun cache entries no tree clones); counts unshared bytes only, the rest belongs to the rows of the trees that clone it" }
-  - { path: ~/go, owner: dotfiles, cap_gib: 1, class: cache, enforced_by: "sweep: pkg-caches (module cache over 512 MB, refilled by make caddy-dns-build; the cap leaves no room for a kept cache); bin/ is a few MB" }
+  - { path: ~/go, owner: dotfiles, cap_gib: 1, class: cache, enforced_by: "sweep: pkg-caches (module cache over 512 MB); make caddy-dns-build clears the module cache after its build; bin/ is a few MB" }
   - { path: ~/tmp, owner: dotfiles, cap_gib: 6, class: cache, enforced_by: "the owner's scratch" }
   - { path: ~/IuRoot, owner: dotfiles, cap_gib: 46, class: data, enforced_by: "sweep: idle-worktrees (node_modules, .venv under worktrees/); the owner: .archive, clones" }
   - { path: /opt/homebrew, owner: dotfiles, cap_gib: 42, class: data, enforced_by: "sweep: pkg-caches; Postgres data ~25 (postgresql@16 and @18 under /opt/homebrew/var), the rest is Homebrew's own" }
