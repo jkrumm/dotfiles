@@ -395,7 +395,10 @@ function check(file: string): number {
   let tmpSignal: "filed" | "open" | null = null
   if (!tmpPath) console.error("disk-budget: no user TMPDIR to measure (getconf DARWIN_USER_TEMP_DIR failed)")
   else if (!existsSync(tmpPath)) console.log("disk-budget: user TMPDIR " + tmpPath + " absent")
-  else if (tmpKib === undefined) console.error("disk-budget: could not measure the user TMPDIR " + tmpPath + " (du stalled, or the run budget is spent); no value this run, not a failure")
+  else if (tmpKib === undefined) {
+    keep("tmpdir:" + tmpPath)
+    console.error("disk-budget: could not measure the user TMPDIR " + tmpPath + " (du stalled, or the run budget is spent); no value this run, not a failure")
+  }
   else {
     const measured = gib(tmpKib)
     const cap = budget.tmpdir_cap_gib
