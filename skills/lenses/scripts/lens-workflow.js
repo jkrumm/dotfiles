@@ -20,7 +20,7 @@ export const meta = {
 const DIR = args.dir
 const WIDTH = Math.min(args.width || 10, args.lenses.length)
 const MODEL = args.model || 'opus'
-const EFFORT = args.effort || 'high'
+const EFFORT = args.effort || 'medium'
 const AUDIT_MODEL = args.auditModel || 'haiku'
 const LATER_ROUND =
   (args.round || 1) > 1

@@ -37,7 +37,7 @@ the user's opt-in to the Workflow tool for its fan-outs.
    write a file. Then run eight lenses from different groups and read their Digests. Fix the brief before the rest
    repeats its flaw.
 6. **Fan out.** `Workflow({scriptPath: "~/.claude/skills/lenses/scripts/lens-workflow.js", args: <output of
-   lenses.mjs args>})` with the path expanded. Research runs on Opus at high effort; the audit on Haiku checks hard
+   lenses.mjs args>})` with the path expanded. Research runs on Opus at medium effort; the audit on Haiku checks hard
    structure rules and five cited claims against their pages and stamps an `audit:` line into the memo; a repair runs
    only on a contradicted claim, two claims missing from their pages, a structure fault or forbidden content.
 7. **Gap rounds.** Every expert returns `missing_perspectives`. Cluster them. An angle becomes a lens when two or

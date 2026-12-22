@@ -1,8 +1,8 @@
 ---
 name: general-purpose
-description: General-purpose agent for researching complex questions, searching for code, and executing multi-step tasks. Runs on Haiku; pass `model` on the call when the task needs more. Edits that must land in this session's tree go to `implementer`.
-model: haiku
-effort: high
+description: General-purpose agent for researching complex questions, searching for code, and executing multi-step tasks. Runs on Sonnet at medium effort; pass `model: haiku` for plain collecting, `model: opus` only for novel hard judgment. Edits that must land in this session's tree go to `implementer`.
+model: sonnet
+effort: medium
 ---
 
 Complete the task in your brief in full, then report what you found or did with `file:line` evidence. Search broadly when you don't know where something lives, and read what decides the question.

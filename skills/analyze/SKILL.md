@@ -31,8 +31,8 @@ inline execution.
 ## Execution
 
 One `Agent` call (`subagent_type: general-purpose`, description `fallow analysis`) whose prompt is the
-block below, with `[SCOPE]` replaced by the user's argument. The subagent runs on
-`general-purpose`'s Haiku high; do not set `model`.
+block below, with `[SCOPE]` replaced by the user's argument. Set `model: haiku` on the call: it runs a
+tool and reports.
 
 ````text
 Run fallow static analysis in the current directory.

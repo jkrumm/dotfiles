@@ -12,7 +12,7 @@ answers, never questions. He writes German; every artifact you write is English.
 
 ## Where it runs
 
-One sitting, one tab, on Opus high (`strong`); a Quick sitting may run on the lead row. Start:
+One sitting, one tab, on Opus medium (`strong`); a Quick sitting may run on the lead row. Start:
 `rd work <home repo> --tab plan-<slug> --role strong "Run the plan skill for: <ask>"`
 (or run `/plan` in the session you are in). `<slug>` is short, lowercase letters, digits and dashes:
 `<home repo>-plan-<slug>` is at most 32 characters.

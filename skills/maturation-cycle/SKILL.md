@@ -49,8 +49,8 @@ Each phase ends with its output on disk. Run them in order.
    the test suite is the oracle, so tests and code never change in one unreviewed step; gate on the findings a change
    introduces, not on a score.
 4. **Audit.** Read [reference/audit-brief.md](reference/audit-brief.md): the area list and the brief every agent gets.
-   One read-only agent per area, all in parallel. An audit is judgment work, so raise `model` above the default seat of
-   `general-purpose` and say why; `Explore` locates code and does not audit it.
+   One read-only agent per area, all in parallel. An audit is judgment work: `general-purpose` runs it on its own seat
+   (Sonnet medium), and `Explore` locates code and does not audit it.
 5. **Verify.** Open the cited lines for each claim a row or a target rests on. An audit report is a claim, and an
    "unverified" in it stays unverified until you look.
 6. **Synthesise** a target, not a list of findings. It names the end state of: the KPI set (each KPI with its target and

@@ -36,10 +36,11 @@ File no seat. The factory seats the Issue itself: the light row (haiku, high) wh
 |-|-|-|
 | none | the default, also for a large feature whose facts carry exact paths and acceptance. Example: "add `--json` to `factory read seats`, paths and acceptance in the brief" | lead row 2.84 dollars, 36 min; light row 0.41 dollars, 20 min |
 | `{"role":"lead","moveUp":true}` | you doubt the lead row finishes it alone; it starts on the lead row and a struggling lead hands over to opus. Example: "a refactor across a shared module with flaky tests" | |
-| `{"tier":"opus","effort":"high"}` | a design other rows build on, or novel hard logic where a wrong first attempt is costly to undo. Example: "the seat record schema three later rows read", with `Seat: opus because ...` in the facts | 33.05 dollars, 334 min |
+| `{"tier":"opus","effort":"medium"}` | a design other rows build on, or novel hard logic where a wrong first attempt is costly to undo. Example: "the seat record schema three later rows read", with `Seat: opus because ...` in the facts | 33.05 dollars, 334 min |
 
 A mechanical sweep the light rule would not name (one pattern over many files, proven by a check) files `{"role":"light","moveUp":true}`.
 
+- Never file Sonnet at high: where Sonnet medium is not enough, Opus is the better step at a similar cost.
 - Size is no reason for opus. When a row looks too hard for the lead row, first sharpen its facts or split it.
 - Opus-seated Issues are about a third of the spend. Say why in the
   facts, one sentence (`Seat: opus because ...`).

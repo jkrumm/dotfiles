@@ -183,9 +183,9 @@ Claude Code has one global `effortLevel` and no per-model default, so every laun
 (the account's default model, Opus or Fable) = medium. It applies on every account because it rides the launch, not
 the config dir: `c`/`ch`/`cs`/`cf` and a bare interactive `claude` (`_claude_effort_args` in `claude-auth.zsh`), and
 `rd work` (`rd_effort_flag` in `remote-dev.sh`). An explicit `--effort` always
-wins; an unlisted family (Haiku) gets no flag. `settings.json` `effortLevel` stays `high` in all three accounts on
-purpose: it is what a spawn without the flag runs at, and those are the headless runs (the e2e). Custom
-subagents pin their own (`agents/*.md` `effort: high`). A mid-session `/model` switch keeps the session's effort.
+wins; an unlisted family (Haiku) gets no flag. `settings.json` `effortLevel` is `medium` in all three accounts (high until
+2026-12-22): it is what a session without the flag runs at, a bare `--resume` or the e2e. Opus 5.6 codes no better at high than at
+medium on FrontierCode 2.0, so `ch` is for a hard question, not a default. Custom subagents pin their own effort (`agents/*.md`), and it stays when a call raises `model`. A mid-session `/model` switch keeps the session's effort.
 
 ## Operate
 
