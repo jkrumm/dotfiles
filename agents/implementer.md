@@ -60,6 +60,7 @@ preamble, no echoed file contents, no restating the brief.
 
 - **Changed** — `path` — one clause on what and why. One line each.
 - **Validated** — exact command(s) run, pass/fail.
+- **Not verified** — anything in the brief you did not do, run or read, and why. Omit if none.
 - **Assumptions** — underspecified points you resolved, and how. Omit if none.
 - **Pre-existing failures** you did not cause. Omit if none.
 - **Noticed** — worth a follow-up, not touched. Omit if none.
