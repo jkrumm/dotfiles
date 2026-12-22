@@ -110,7 +110,7 @@ The MacBook as a test runner for the software factory: while eligible it stays a
 | not eligible, not absent | releases `caffeinate`; the VM stops once it runs no container, after 30 min at the latest |
 | absent (`auto`, no input for 48 h) | holds `caffeinate` while the steps drain (a container runs, 30 min at the latest), then releases it: the Mac sleeps on its own. The next keypress serves again |
 
-**Slots:** 6 after 10 min without input, 2 while the Mac is in use (the owner's split of 2026-12-22: a little while he works, a lot while he does not; the steps VM has 10 CPUs and 16 GiB) (also docked with the lid closed), 0 unless the state is `serving`.
+**Slots:** up to 12 after 10 min without input, 4 while the Mac is in use (the owner's split of 2026-12-22; 12 is a cap: the factory grants a step only where its memory and cores fit in the steps VM, 10 CPUs and 16 GiB, so 6 to 8 run) (also docked with the lid closed), 0 unless the state is `serving`.
 
 **No root.** A closed lid keeps the Mac awake only where macOS does so itself: docked (`ioreg`'s
 `AppleClamshellCausesSleep = No`), but that key also answers
@@ -141,7 +141,7 @@ and tinycast-extensions. Adding a key is compatible; renaming or removing one bu
 ```json
 {"schema":2,"at":"<ISO time>","mode":"on|off|auto","state":"serving|blocked|off","eligible":true,"reasons":["<word>"],
  "home":true,"power":"ac|battery","lidClosed":false,"idleSeconds":0,
- "vm":{"profile":"steps","running":true,"cpus":8,"memoryGiB":16,"docker":"unix://<home>/.colima/steps/docker.sock","arch":"aarch64"},
+ "vm":{"profile":"steps","running":true,"cpus":10,"memoryGiB":16,"docker":"unix://<home>/.colima/steps/docker.sock","arch":"aarch64"},
  "slots":{"offered":4,"inUse":1,"why":"idle|in-use|draining|off"},"factoryLastSeen":"<ISO time>|null"}
 ```
 
