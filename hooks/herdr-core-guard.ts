@@ -261,13 +261,14 @@ function emitDeny(reason: string): never {
 
 // ── Main ─────────────────────────────────────────────────────────────────────
 
+/** The deny reason for this call (a shell command or a file write), or null. */
+export function check(input: HookInput): string | null {
+  if (input.tool_name === "Bash") return findViolation((input.tool_input?.command ?? "").trim());
+  if (["Write", "Edit", "MultiEdit"].includes(input.tool_name)) return findFileViolation(input.tool_input?.file_path ?? "");
+  return null;
+}
+
 if (import.meta.main) {
-  const input: HookInput = JSON.parse(await Bun.stdin.text());
-  const violation =
-    input.tool_name === "Bash"
-      ? findViolation((input.tool_input?.command ?? "").trim())
-      : ["Write", "Edit", "MultiEdit"].includes(input.tool_name)
-        ? findFileViolation(input.tool_input?.file_path ?? "")
-        : null;
-  if (violation) emitDeny(violation);
+  const reason = check(JSON.parse(await Bun.stdin.text()));
+  if (reason) emitDeny(reason);
 }

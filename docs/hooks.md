@@ -22,13 +22,14 @@ persistent change.
 
 The hook receives a JSON payload on stdin describing the event and its context.
 
-The seven Bash guards (protect-branches, docker-makefile, broad-kill-guard, review-bypass-guard, herdr-core-guard, launchd-env-guard, test-slot) carry `"onFailure": "block"`: a crash or timeout that escapes a guard stops every shell of every session, the REPL tool's included, until it is fixed with the Edit tool. `test-slot.ts` catches its own errors and exits 0, so it still fails open by design. The Write|Edit|MultiEdit guard stays fail open on purpose, so the Edit and Write tools still work when a guard is broken and remain the repair path. Revert: delete the seven keys with the Edit tool.
+A Bash call runs one hook, `bash-guard.ts`: it imports the seven guards (protect-branches, docker-makefile, broad-kill-guard, review-bypass-guard, herdr-core-guard, launchd-env-guard, test-slot) and runs them in that order in one process. The first deny wins with that guard's message; a guard that throws is a deny naming it; only test-slot, last, rewrites. A new Bash guard exports `check()` and joins its list, not the settings matcher. It carries `"onFailure": "block"`: a crash or timeout that escapes it (a guard that does not import, a payload it cannot read) stops every shell of every session, the REPL tool's included, until it is fixed with the Edit tool. `test-slot.ts` catches its own errors and exits 0, so it still fails open by design. The Write|Edit|MultiEdit guard stays fail open on purpose, so the Edit and Write tools still work when a guard is broken and remain the repair path. Revert: delete the key with the Edit tool.
 
-The template registers eleven more of this repo's hooks alongside it — symlinked
+The hooks, the guards behind `bash-guard.ts` included — symlinked
 live from `dotfiles/hooks/`, so an edit takes effect on the next tool call (a *new* hook needs one `make setup` to link it and merge its template entry into `settings.json`):
 
 | Hook | Event | Does |
 |-|-|-|
+| `bash-guard.ts` | PreToolUse (Bash) | the one Bash entry: runs the seven guards below (the Bash rows from here to `test-slot.ts`) in one process |
 | `protect-branches.ts` | PreToolUse (Bash) | blocks pushes to protected branches (`config/pr-required-repos.json`) |
 | `docker-makefile.ts` | PreToolUse (Bash) | blocks raw `docker` where a Makefile exists; tokenizes the command so a *mention* is not an invocation. Factory sessions only (`FACTORY_SESSION`): also denies, from a git worktree, a `make` target whose recipe runs `docker compose up` or `docker run -d` (the target, its prerequisites and `$(MAKE)` calls, three levels) and the raw command; `factory slot run` and run-and-exit containers pass (`rules/run-on-mini.md`) |
 | `broad-kill-guard.ts` | PreToolUse (Bash) | denies pattern kills: `pkill -f`, `pkill` without `-P`/`-g`, `killall`, `kill`/`xargs kill`/`pkill -P` fed by `pgrep` or `ps`, and a PID or group that belongs to another agent's session, on the shared OpenCode service told apart by `OPENCODE_SESSION_ID` (incidents 2026-11-01: one `pgrep -f` loop SIGTERMed eight agent sessions; 2026-12-16: a lead killed other leads' `factory land` runs by the PIDs a pattern listed); and an unbounded CPU burner (`while :; do :; done`, `yes >/dev/null`) with no `timeout` before it or before the `sh -c` that runs it (incident 2026-12-20: two loops per core, load 185) |
@@ -75,7 +76,7 @@ Run `make hooks-test` (`bun test hooks/`) after any hook edit.
 
 ## Under OpenCode
 
-`oc` runs the seven Bash guards and the Write/Edit one: `config/opencode/plugins/claude-guards.js` feeds each hook the Claude Code payload from the PreToolUse groups of `~/.claude/settings.json` and throws on a deny. A hook added to a Bash or Write|Edit matcher in the template reaches OpenCode on the next call; `claude-guards.test.ts` fails until the new hook is named there. What does not run, and why: `docs/opencode.md` §Parity.
+`oc` runs the Bash dispatcher and the Write/Edit guard: `config/opencode/plugins/claude-guards.js` feeds each hook the Claude Code payload from the PreToolUse groups of `~/.claude/settings.json` and throws on a deny. A hook added to a Bash or Write|Edit matcher in the template reaches OpenCode on the next call; `claude-guards.test.ts` fails until the new hook is named there. What does not run, and why: `docs/opencode.md` §Parity.
 
 ## Debug Logs
 

@@ -599,29 +599,33 @@ function rewriteSegments(
 
 // ── Main ─────────────────────────────────────────────────────────────────────
 
-if (import.meta.main) {
+/** The `hookSpecificOutput` that moves a test run into its slot, or null. Fails open: never block a command because the hook broke. */
+export function check(input: HookInput): Record<string, unknown> | null {
   try {
-    const input: HookInput = JSON.parse(await Bun.stdin.text());
-    if (input.tool_name !== "Bash") process.exit(0);
-    const command = input.tool_input?.command ?? "";
-    const result = rewrite(command, {
+    if (input.tool_name !== "Bash") return null;
+    const result = rewrite(input.tool_input?.command ?? "", {
       cwd: input.cwd ?? process.cwd(),
       env: process.env,
       cores: cpus().length,
       hasFactory: Bun.which("factory") !== null,
     });
-    if (!result) process.exit(0);
-    process.stdout.write(
-      JSON.stringify({
-        hookSpecificOutput: {
-          hookEventName: "PreToolUse",
-          updatedInput: { ...input.tool_input, command: result.command },
-          ...(result.quick ? { additionalContext: QUICK_NOTE } : {}),
-        },
-      }),
-    );
+    if (!result) return null;
+    return {
+      hookEventName: "PreToolUse",
+      updatedInput: { ...input.tool_input, command: result.command },
+      ...(result.quick ? { additionalContext: QUICK_NOTE } : {}),
+    };
   } catch {
-    // fail open: never block a command because the hook broke
+    return null;
+  }
+}
+
+if (import.meta.main) {
+  try {
+    const output = check(JSON.parse(await Bun.stdin.text()));
+    if (output) process.stdout.write(JSON.stringify({ hookSpecificOutput: output }));
+  } catch {
+    // fail open: a bad payload
   }
   process.exit(0);
 }

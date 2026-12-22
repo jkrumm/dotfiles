@@ -601,18 +601,17 @@ export function requiresPR(dir: string, { prRequired, directToMain }: RepoConfig
 
 // ── Main ─────────────────────────────────────────────────────────────────────
 
-if (import.meta.main) {
-  const input: HookInput = JSON.parse(await Bun.stdin.text());
-
-  if (input.tool_name !== "Bash") process.exit(0);
+/** The deny reason for this call, or null. */
+export async function check(input: HookInput): Promise<string | null> {
+  if (input.tool_name !== "Bash") return null;
 
   const command = (input.tool_input?.command ?? "").trim();
   const push = inspectPush(command);
-  if (push.kind === "none") process.exit(0);
+  if (push.kind === "none") return null;
 
   const cwd = input.cwd ?? process.cwd();
   if (hasUnresolvableGitDir(command, cwd)) {
-    deny(
+    return (
       [
         "git push with an unresolvable --git-dir / GIT_DIR is blocked in Claude Code.",
         "",
@@ -625,10 +624,10 @@ if (import.meta.main) {
   const config = await loadRepoConfig();
   const enforced = repoDirectories(command, cwd).filter((dir) => requiresPR(dir, config));
   const enforceDir = enforced[0];
-  if (!enforceDir) process.exit(0);
+  if (!enforceDir) return null;
 
   if (push.kind === "hard-force") {
-    deny(
+    return (
       [
         "git push --force is blocked in Claude Code.",
         "",
@@ -640,7 +639,7 @@ if (import.meta.main) {
   }
 
   if (push.kind === "all-refs") {
-    deny(
+    return (
       [
         "git push --all / --mirror is blocked in Claude Code.",
         "",
@@ -651,7 +650,7 @@ if (import.meta.main) {
   }
 
   if (push.kind === "protected-ref") {
-    deny(
+    return (
       [
         `Pushing to a protected branch is blocked in Claude Code — ${enforceDir} requires a PR.`,
         "",
@@ -670,7 +669,7 @@ if (import.meta.main) {
     .find(({ branch }) => branch !== null && PROTECTED.includes(branch));
   if (onProtected) {
     const { dir, branch: current } = onProtected;
-    deny(
+    return (
       [
         `Pushing to protected branch '${current}' is blocked in Claude Code — ${dir} requires a PR.`,
         "",
@@ -681,6 +680,13 @@ if (import.meta.main) {
       ].join("\n")
     );
   }
+
+  return null;
+}
+
+if (import.meta.main) {
+  const reason = await check(JSON.parse(await Bun.stdin.text()));
+  if (reason) deny(reason);
 }
 
 // git commit on a protected branch is intentionally allowed — local commits are safe.

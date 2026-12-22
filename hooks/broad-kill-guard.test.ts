@@ -12,7 +12,7 @@ import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { type Caller, findViolation, parseProcesses, readEnv, readProcesses } from "./broad-kill-guard";
 
-const HOOK = `${import.meta.dir}/broad-kill-guard.ts`;
+const HOOK = `${import.meta.dir}/${process.env.GUARD_ENTRY || "broad-kill-guard.ts"}`;
 
 const denied = (cmd: string) => expect(findViolation(cmd)).not.toBeNull();
 const allowed = (cmd: string) => expect(findViolation(cmd)).toBeNull();

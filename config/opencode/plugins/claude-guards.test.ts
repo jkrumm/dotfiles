@@ -124,8 +124,8 @@ describe("claude-guards plugin", () => {
     });
   });
 
-  test("every denying guard's message reaches the thrown error when several deny", async () => {
-    await expect(shell("pkill -f x; hc server restart")).rejects.toThrow(/full command line[\s\S]*restarts, stops or starts the core/);
+  test("the first denying guard's message reaches the thrown error when several deny", async () => {
+    await expect(shell("pkill -f x; hc server restart")).rejects.toThrow(/full command line/);
   });
 
   test("a shell workdir is the guards' cwd", async () => {
@@ -226,17 +226,9 @@ describe("claude-guards fail closed", () => {
 describe("the guard list follows the settings template", () => {
   // The plugin runs whatever the Bash and Write|Edit matchers name. This fails when the
   // template gains a hook there, so a new one is a decision: a guard OpenCode now runs
-  // (add it below, with its test above), or a hook to SKIP in claude-guards.js.
+  // (add it below, with its test above), or a hook to SKIP in claude-guards.js. A Bash guard
+  // joins bash-guard.ts, not the matcher.
   const NOT_GUARDS = ["nested-agents.ts"];
-  const GUARDS = [
-    "broad-kill-guard.ts",
-    "docker-makefile.ts",
-    "herdr-core-guard.ts",
-    "launchd-env-guard.ts",
-    "protect-branches.ts",
-    "review-bypass-guard.ts",
-    "test-slot.ts",
-  ];
 
   const names = (tool: string) => {
     const groups = JSON.parse(TEMPLATE).hooks.PreToolUse as { matcher: string; hooks: { command: string }[] }[];
@@ -246,7 +238,7 @@ describe("the guard list follows the settings template", () => {
   };
 
   test("Bash", () => {
-    expect(names("Bash").filter((n) => !NOT_GUARDS.includes(n)).sort()).toEqual(GUARDS);
+    expect(names("Bash").filter((n) => !NOT_GUARDS.includes(n))).toEqual(["bash-guard.ts"]);
   });
 
   test("Write and Edit", () => {

@@ -1324,16 +1324,15 @@ export function deny(reason: string): never {
 
 // ── Main ─────────────────────────────────────────────────────────────────────
 
-if (import.meta.main) {
-  const input: HookInput = JSON.parse(await Bun.stdin.text());
-
-  if (input.tool_name !== "Bash") process.exit(0);
+/** The deny reason for this call, or null. */
+export async function check(input: HookInput): Promise<string | null> {
+  if (input.tool_name !== "Bash") return null;
 
   const command = (input.tool_input?.command ?? "").trim();
 
   const worktreeReason = longRunningInWorktree(command, input.cwd ?? process.cwd(), Boolean(process.env.FACTORY_SESSION));
   if (worktreeReason) {
-    deny(
+    return (
       [
         worktreeReason,
         "",
@@ -1344,7 +1343,7 @@ if (import.meta.main) {
     );
   }
 
-  if (!shouldBlock(command)) process.exit(0);
+  if (!shouldBlock(command)) return null;
 
   // Find a project that drives docker through its Makefile. Every candidate is
   // checked, so a scratch directory in the chain cannot switch the gate off.
@@ -1353,7 +1352,7 @@ if (import.meta.main) {
     .map((dir) => findGitRoot(dir) ?? dir)
     .find((dir) => makefileDrivesDocker(dir));
 
-  if (!root) process.exit(0);
+  if (!root) return null;
 
   // Makefile exists — deny and suggest targets
   const targets = getMakeTargets(root);
@@ -1362,7 +1361,7 @@ if (import.meta.main) {
       ? `Available targets: ${targets.join(", ")}`
       : "Run `make` or `make help` to see available targets.";
 
-  deny(
+  return (
     [
       "Raw docker/docker-compose commands are blocked when a Makefile exists.",
       "",
@@ -1374,4 +1373,9 @@ if (import.meta.main) {
       "If no target fits your need, ask the user rather than running docker directly.",
     ].join("\n")
   );
+}
+
+if (import.meta.main) {
+  const reason = await check(JSON.parse(await Bun.stdin.text()));
+  if (reason) deny(reason);
 }

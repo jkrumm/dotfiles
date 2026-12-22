@@ -5,7 +5,7 @@
 import { describe, expect, test } from "bun:test";
 import { findViolation } from "./launchd-env-guard";
 
-const HOOK = `${import.meta.dir}/launchd-env-guard.ts`;
+const HOOK = `${import.meta.dir}/${process.env.GUARD_ENTRY || "launchd-env-guard.ts"}`;
 
 const denied = (cmd: string) => expect(findViolation(cmd)).not.toBeNull();
 const allowed = (cmd: string) => expect(findViolation(cmd)).toBeNull();

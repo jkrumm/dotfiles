@@ -17,7 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { inspectGit, inspectPush, loadRepoConfig, repoDirectories, stepsWithCwds } from "./protect-branches";
 
-const HOOK = join(import.meta.dir, "protect-branches.ts");
+const HOOK = join(import.meta.dir, process.env.GUARD_ENTRY || "protect-branches.ts");
 const REAL_CONFIG = join(import.meta.dir, "..", "config", "pr-required-repos.json");
 
 describe("inspectGit — the subcommand is not always at index 1", () => {

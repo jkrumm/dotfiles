@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { findViolation, gitRepoResolver } from "./review-bypass-guard";
 
-const HOOK = `${import.meta.dir}/review-bypass-guard.ts`;
+const HOOK = `${import.meta.dir}/${process.env.GUARD_ENTRY || "review-bypass-guard.ts"}`;
 
 const denied = (cmd: string) => expect(findViolation(cmd)).not.toBeNull();
 const allowed = (cmd: string) => expect(findViolation(cmd)).toBeNull();

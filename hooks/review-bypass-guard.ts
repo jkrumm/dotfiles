@@ -364,11 +364,15 @@ function deny(reason: string): never {
 
 // ── Main ─────────────────────────────────────────────────────────────────────
 
-if (import.meta.main) {
-  if (!process.env.FACTORY_SESSION) process.exit(0);
-  const input: HookInput = JSON.parse(await Bun.stdin.text());
-  if (input.tool_name !== "Bash") process.exit(0);
+/** The deny reason for this call, or null. Judges factory sessions only. */
+export function check(input: HookInput): string | null {
+  if (!process.env.FACTORY_SESSION || input.tool_name !== "Bash") return null;
+  return findViolation((input.tool_input?.command ?? "").trim(), { cwd: input.cwd ?? process.cwd() });
+}
 
-  const violation = findViolation((input.tool_input?.command ?? "").trim(), { cwd: input.cwd ?? process.cwd() });
-  if (violation) deny(violation);
+if (import.meta.main) {
+  // Exits before reading stdin in the owner's sessions, so even a bad payload passes there.
+  if (!process.env.FACTORY_SESSION) process.exit(0);
+  const reason = check(JSON.parse(await Bun.stdin.text()));
+  if (reason) deny(reason);
 }

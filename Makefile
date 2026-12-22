@@ -1413,6 +1413,9 @@ _setup-hooks:
 		SRC="$(DOTFILES_DIR)/hooks/hermes-notify.ts" \
 		DST="$(CLAUDE_DIR)/hooks/hermes-notify.ts"
 	@$(MAKE) --no-print-directory _link \
+		SRC="$(DOTFILES_DIR)/hooks/bash-guard.ts" \
+		DST="$(CLAUDE_DIR)/hooks/bash-guard.ts"
+	@$(MAKE) --no-print-directory _link \
 		SRC="$(DOTFILES_DIR)/hooks/protect-branches.ts" \
 		DST="$(CLAUDE_DIR)/hooks/protect-branches.ts"
 	@$(MAKE) --no-print-directory _link \
@@ -1735,6 +1738,9 @@ claude-accounts-setup: ## Create/refresh extra Claude account dirs (symlinks to 
 	@chmod +x $(DOTFILES_DIR)/scripts/claude-account-sync.sh
 	@mkdir -p "$(HOME)/.local/bin"
 	@$(MAKE) --no-print-directory claude-account-link
+	@# The rendered settings name this hook with onFailure=block: link it before any render can.
+	@mkdir -p "$(CLAUDE_DIR)/hooks"
+	@$(MAKE) --no-print-directory _link SRC="$(DOTFILES_DIR)/hooks/bash-guard.ts" DST="$(CLAUDE_DIR)/hooks/bash-guard.ts"
 	@chmod +x $(DOTFILES_DIR)/scripts/claude-relogin.sh $(DOTFILES_DIR)/scripts/claude-login-browser.sh
 	@$(MAKE) --no-print-directory _link \
 		SRC="$(DOTFILES_DIR)/scripts/claude-relogin.sh" \
@@ -2254,6 +2260,7 @@ status:
 	@$(MAKE) --no-print-directory _check DST="$(CLAUDE_DIR)/hooks/session-env.ts"
 	@$(MAKE) --no-print-directory _check DST="$(CLAUDE_DIR)/hooks/hc-session-label.ts"
 	@$(MAKE) --no-print-directory _check DST="$(CLAUDE_DIR)/hooks/hermes-notify.ts"
+	@$(MAKE) --no-print-directory _check DST="$(CLAUDE_DIR)/hooks/bash-guard.ts"
 	@$(MAKE) --no-print-directory _check DST="$(CLAUDE_DIR)/hooks/protect-branches.ts"
 	@$(MAKE) --no-print-directory _check DST="$(CLAUDE_DIR)/hooks/docker-makefile.ts"
 	@$(MAKE) --no-print-directory _check DST="$(CLAUDE_DIR)/hooks/broad-kill-guard.ts"
@@ -3137,6 +3144,8 @@ authorized-keys-sync-test:
 .PHONY: hooks-test
 hooks-test:
 	@bun test $(DOTFILES_DIR)/hooks/
+	@# The guards' process tests again, spawning the dispatcher instead of each guard's own entry.
+	@GUARD_ENTRY=bash-guard.ts bun test $(addprefix $(DOTFILES_DIR)/hooks/,$(addsuffix .test.ts,protect-branches docker-makefile broad-kill-guard review-bypass-guard herdr-core-guard launchd-env-guard test-slot))
 
 CHECK_SERIAL += opencode-plugins-test
 .PHONY: opencode-plugins-test opencode-guard-probe

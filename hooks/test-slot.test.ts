@@ -10,7 +10,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isQuick, rewrite, splitChain, testRunner } from "./test-slot";
 
-const HOOK = `${import.meta.dir}/test-slot.ts`;
+const HOOK = `${import.meta.dir}/${process.env.GUARD_ENTRY || "test-slot.ts"}`;
 
 const base = { cwd: "/tmp", env: {} as Record<string, string | undefined>, cores: 12, hasFactory: true };
 const run = (command: string, over: Partial<typeof base> = {}) => rewrite(command, { ...base, ...over });
@@ -571,8 +571,8 @@ describe("testRunner", () => {
 });
 
 describe("hook process", () => {
-  const spawn = (payload: unknown, env: Record<string, string> = {}) => {
-    const r = Bun.spawnSync(["bun", HOOK], {
+  const spawn = (payload: unknown, env: Record<string, string> = {}, entry?: string) => {
+    const r = Bun.spawnSync(["bun", entry ? `${import.meta.dir}/${entry}` : HOOK], {
       stdin: new TextEncoder().encode(typeof payload === "string" ? payload : JSON.stringify(payload)),
       stdout: "pipe",
       stderr: "pipe",
@@ -582,7 +582,8 @@ describe("hook process", () => {
   };
 
   test("garbage input fails open, silently", () => {
-    expect(spawn("not json")).toEqual({ code: 0, out: "" });
+    // The guard's own entry: through bash-guard the other guards block a bad payload, as their entries do.
+    expect(spawn("not json", {}, "test-slot.ts")).toEqual({ code: 0, out: "" });
   });
 
   test("non-Bash tools are ignored", () => {

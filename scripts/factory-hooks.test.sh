@@ -82,7 +82,7 @@ for d in fresh stale; do
     "$(jq -c --slurpfile f "$HOOKS_JSON" '[. as $s | $f[0].hooks | keys[] as $e | ([$s.hooks[$e][]? | select(any(.hooks[]?; (.command // "") | contains("factory hook")))] | length)]' "$f")" \
     "$(jq -c '[.hooks | keys[] as $e | (.[$e] | length)]' "$HOOKS_JSON")"
   # existing hooks untouched
-  for h in protect-branches docker-makefile model-discipline iu-model-guard session-env machine-role; do
+  for h in bash-guard model-discipline iu-model-guard session-env machine-role; do
     is "$d: existing hook $h still registered" \
       "$(jq -r --arg h "$h" '[.hooks[][]?.hooks[]?.command | select(contains($h))] | length > 0' "$f")" "true"
   done
@@ -95,7 +95,7 @@ out=$(render "$TMP/nofactory" "$TMP/no-such-factory"); rc=$?
 is "missing hooks.json: the render succeeds" "$rc" 0
 case "$out" in *"factory hooks not installed: $TMP/no-such-factory/integrations/claude-code/hooks.json missing"*) ok "missing hooks.json: warning printed";; *) bad "missing hooks.json: no warning in '$out'";; esac
 is "missing hooks.json: no factory hook rendered" "$(jq -r '[.hooks[][]?.hooks[]?.command | select(contains("factory hook"))] | length' "$TMP/nofactory/settings.json")" 0
-is "missing hooks.json: the other hooks are there" "$(jq -r '[.hooks[][]?.hooks[]?.command | select(contains("protect-branches"))] | length > 0' "$TMP/nofactory/settings.json")" true
+is "missing hooks.json: the other hooks are there" "$(jq -r '[.hooks[][]?.hooks[]?.command | select(contains("bash-guard"))] | length > 0' "$TMP/nofactory/settings.json")" true
 
 # 3. Every enabled registry account gets the template through claude-accounts-setup's per-dir render.
 echo "registry: claude-accounts-setup renders settings for every account dir"

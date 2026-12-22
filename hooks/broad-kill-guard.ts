@@ -608,16 +608,20 @@ function deny(reason: string): never {
 
 // ── Main ─────────────────────────────────────────────────────────────────────
 
-if (import.meta.main) {
-  const input: HookInput = JSON.parse(await Bun.stdin.text());
-  if (input.tool_name !== "Bash") process.exit(0);
+/** The deny reason for this call, or null. */
+export function check(input: HookInput): string | null {
+  if (input.tool_name !== "Bash") return null;
 
-  const violation = findViolation((input.tool_input?.command ?? "").trim(), {
+  return findViolation((input.tool_input?.command ?? "").trim(), {
     pid: process.pid,
     processes: readProcesses,
     session: input.session_id,
     args: readArgs,
     env: readEnv,
   });
-  if (violation) deny(violation);
+}
+
+if (import.meta.main) {
+  const reason = check(JSON.parse(await Bun.stdin.text()));
+  if (reason) deny(reason);
 }

@@ -24,37 +24,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "~/.claude/hooks/protect-branches.ts",
-            "onFailure": "block"
-          },
-          {
-            "type": "command",
-            "command": "~/.claude/hooks/docker-makefile.ts",
-            "onFailure": "block"
-          },
-          {
-            "type": "command",
-            "command": "~/.claude/hooks/broad-kill-guard.ts",
-            "onFailure": "block"
-          },
-          {
-            "type": "command",
-            "command": "~/.claude/hooks/review-bypass-guard.ts",
-            "onFailure": "block"
-          },
-          {
-            "type": "command",
-            "command": "~/.claude/hooks/herdr-core-guard.ts",
-            "onFailure": "block"
-          },
-          {
-            "type": "command",
-            "command": "~/.claude/hooks/launchd-env-guard.ts",
-            "onFailure": "block"
-          },
-          {
-            "type": "command",
-            "command": "~/.claude/hooks/test-slot.ts",
+            "command": "~/.claude/hooks/bash-guard.ts",
             "onFailure": "block"
           }
         ]

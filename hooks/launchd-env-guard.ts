@@ -45,9 +45,13 @@ export function findViolation(command: string, depth = 0): string | null {
   return null;
 }
 
+/** The deny reason for this call, or null. */
+export function check(input: HookInput): string | null {
+  return input.tool_name === "Bash" ? findViolation((input.tool_input?.command ?? "").trim()) : null;
+}
+
 if (import.meta.main) {
-  const input: HookInput = JSON.parse(await Bun.stdin.text());
-  const violation = input.tool_name === "Bash" ? findViolation((input.tool_input?.command ?? "").trim()) : null;
+  const violation = check(JSON.parse(await Bun.stdin.text()));
   if (violation) {
     process.stdout.write(
       JSON.stringify({

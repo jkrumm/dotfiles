@@ -4,6 +4,10 @@ Hooks are symlinked live into `~/.claude/hooks/`, so a change applies on the nex
 
 The Bash and Write|Edit guards also run under OpenCode (`config/opencode/plugins/claude-guards.js`, `docs/opencode.md` §Parity): they must keep reading the Claude Code payload on stdin and answering with `hookSpecificOutput` (`permissionDecision: "deny"` or `updatedInput`), and a hook that crashes blocks the call there.
 
+## bash-guard
+
+`hooks/bash-guard.ts` is the only Bash entry in the settings: it calls each guard's `check()` in order, in one process. A new Bash guard joins its list, never the matcher. A guard's `check()` returns its deny reason and never exits the process (`process.exit` would skip every later guard). `make hooks-test` runs the guards' process tests through their own entry and again through the dispatcher.
+
 ## broad-kill-guard
 
 `hooks/broad-kill-guard.ts` denies pattern kills (`pkill -f`, `killall`, `kill` fed by `pgrep` or `ps`) because they reach other agents' sessions, and a literal PID or process group that sits in another agent's process tree (a claude, opencode or codex above it that is not the caller's). On the shared OpenCode service (`oc`) one server is above every session, so there `OPENCODE_SESSION_ID` in the target's environment decides; macOS withholds that of Apple's own binaries, which pass. Kill by pid, and only what the session started. It also denies an unbounded CPU burner (an empty `while :; do :; done`, `yes >/dev/null`) with no `timeout` in front of it or of the `sh -c` that runs it (a loop that script backgrounds needs its own, or a `wait`): a loop with no timeout kept a host at load 185 when its cleanup was refused (2026-12-20). Bound it with `timeout N`.
