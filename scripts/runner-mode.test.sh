@@ -196,6 +196,8 @@ echo "draining"
 world; rm_ on >/dev/null; tick
 echo a1 >"$W/containers"; rm_ off >/dev/null; : >"$CALLS"; tick
 eq "a running container keeps the VM" 0 "$(calls '^colima stop')"
+eq "and keeps the Mac awake on mains power" 1 "$(caff '^caffeinate ')"
+echo "Battery Power" >"$W/power"; : >"$CALLS"; tick; eq "not on battery" 0 "$(caff '^caffeinate ')"; echo "AC Power" >"$W/power"
 eq "draining" '{"offered":0,"inUse":1,"why":"draining"}' "$(field .slots)"
 NOW=$((NOW + 1801)); tick
 eq "stopped after 30 min anyway" 1 "$(calls '^colima stop --profile steps$')"

@@ -364,10 +364,11 @@ caffeinate_off() {
   CAFF_PID=""
 }
 
-# Absent keeps the Mac awake while the steps drain: the VM runs with containers left (or unknown), DRAIN_MAX at most.
-# Every other ineligible reason releases at once. <containers> <ineligible-since>
+# A Mac that stays where it is, at home on mains power (`off`, absent), is kept awake while the steps drain: the VM runs with
+# containers left (or unknown), DRAIN_MAX at most. Battery or away means he is taking it: released at once.
+# <containers> <ineligible-since>
 hold_for_drain() {
-  case " $REASONS " in *" absent "*) ;; *) return 1 ;; esac
+  [ "$POWER" = ac ] && [ "$HOME_STATE" != false ] || return 1
   [ "$VM_RUNNING" = true ] && [ "$1" != 0 ] && [ $(($(now) - $2)) -lt "$DRAIN_MAX" ]
 }
 
