@@ -87,9 +87,9 @@ eq "the steps VM is started with its own profile" 1 "$(calls "colima start --pro
 eq "eligible" true "$(field .eligible)"
 eq "serving" '"serving"' "$(field .state)"
 eq "in use: 4 slots" '{"offered":4,"inUse":0,"why":"in-use"}' "$(field .slots)"
-echo 601 >"$W/idle"; eq "idle 10 min: 12 slots" '{"offered":12,"inUse":0,"why":"idle"}' "$(field .slots)"
+echo 601 >"$W/idle"; eq "idle 10 min: 8 slots" '{"offered":8,"inUse":0,"why":"idle"}' "$(field .slots)"
 echo 5 >"$W/idle"; echo Yes >"$W/lid"; echo No >"$W/lid-sleeps"; eq "lid closed but typing (docked): 4 slots" 4 "$(field .slots.offered)"
-echo 601 >"$W/idle"; eq "lid closed and idle: 12 slots" 12 "$(field .slots.offered)"
+echo 601 >"$W/idle"; eq "lid closed and idle: 8 slots" 8 "$(field .slots.offered)"
 echo 5 >"$W/idle"
 printf 'a1\nb2\n' >"$W/containers"; eq "inUse counts containers" 2 "$(field .slots.inUse)"
 : >"$CALLS"; tick

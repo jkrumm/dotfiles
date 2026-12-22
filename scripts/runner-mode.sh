@@ -29,7 +29,7 @@ SOCKET="unix://$HOME/.colima/$PROFILE/docker.sock"
 
 IDLE_SECONDS_FULL=600   # input idle this long = nobody is using it
 ABSENT_AFTER=172800     # auto: input idle this long (48 h) = the owner is away, so the Mac may sleep
-SLOTS_IDLE=12   # a cap: the factory's own memory and core checks of the steps VM decide how many fit (6 to 8 of about 2 GiB)
+SLOTS_IDLE=8    # a cap: the factory's own memory and core checks of the steps VM decide how many fit
 SLOTS_IN_USE=4
 HOME_GRACE=60           # an unreadable gateway keeps the last home answer this long
 LID_PROOF=120           # awake this long with the lid closed = the lid does not put it to sleep
