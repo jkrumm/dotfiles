@@ -14,7 +14,7 @@ Pick the first row that matches the repo or artifact. Rows are mutually exclusiv
   `DESIGN.md` and the owner's verdicts and his pending marks for the page (on a factory host: `factory mark list --repo <repo> --state open`) first. The block also governs restraint on app screens and
   dashboards. No skill is named here.
 - These supersede `/dataviz`, `/frontend-design`, `visx-charts.md` and the memoization advice
-  in `reference/react-best-practices/`. Charts are TanStack Charts (`@tanstack/charts`).
+  in `~/SourceRoot/dotfiles/reference/react-best-practices/`. Charts are TanStack Charts (`@tanstack/charts`).
 - The React Compiler is on only where the repo's build config loads `babel-plugin-react-compiler`; there: no manual `useMemo`, `useCallback` or `memo` for performance.
 
 ## basalt-ui 1.x (today: image-gateway)
