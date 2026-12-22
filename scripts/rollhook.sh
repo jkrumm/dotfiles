@@ -6,6 +6,7 @@
 #   read token     status, jobs, logs, verify, why, doctor, health, deploy --dry-run   op://vps/rollhook/READ_TOKEN
 #   operate token  deploy, rollback   op://vps/rollhook/OPERATE_TOKEN
 #   no secret      validate, version, --version, help, --help, an empty call, an unknown verb (the binary refuses it)
+# `ship` builds the local tree and deploys it past CI: refused here (exit 2) unless the caller brings a push token of its own.
 # `serve` and `token` are the server's verbs and are refused here (exit 2): a token is minted in the container, never by an agent.
 # The server is https://rollhook.<DOMAIN> with DOMAIN from op://vps/config/DOMAIN, never written in a file. A value already in
 # ROLLHOOK_URL or ROLLHOOK_TOKEN wins (a token of another scope, a test server); nothing is printed or written.
@@ -29,6 +30,8 @@ for arg in "$@"; do
 done
 case "$verb" in
   "" | help | validate | version | --version) exec "$BIN" "$@" ;;
+  ship)
+    [ -n "${ROLLHOOK_TOKEN:-}" ] || { echo "rollhook: 'ship' deploys the local tree past CI and this launcher holds no push token for it: a deploy here is a push to master" >&2; exit 2; } ;;
   deploy)
     # A dry run is a read: POST /deploy/check needs no operate token.
     field=OPERATE_TOKEN

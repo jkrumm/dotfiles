@@ -82,6 +82,12 @@ out="$(ROLLHOOK_BIN="$TMP/bin" ROLLHOOK_SECRETS_RUN=/bin/false bash "$LAUNCH" st
 assert_eq "a secret that cannot be read exits 2" "2" "$rc"
 assert_contains "and names the ref, never a value" "op://vps/config/DOMAIN" "$out"
 
+out="$(run ship web 2>&1)"; rc=$?
+assert_eq "ship without a token of the caller is refused with exit 2" "2" "$rc"
+assert_eq "ship reads no secret" "" "$(reads)"
+out="$(ROLLHOOK_TOKEN=mine run ship web)"
+assert_eq "ship runs with the caller's token" "args=ship web url=https://rollhook.example.test token=mine" "$out"
+
 for v in serve token; do
   out="$(run $v create --scope read 2>&1)"; rc=$?
   assert_eq "$v is refused with exit 2" "2" "$rc"

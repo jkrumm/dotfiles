@@ -12,7 +12,7 @@ Verbs, live from the CLI (if you see the command and not its output, run it):
 
 !`rollhook --help 2>&1 || echo "rollhook is not on this machine"`
 
-(`serve` and `token` run on the server; the launcher refuses them.)
+(`serve` and `token` run on the server, and `ship` deploys the local tree past CI; the launcher refuses all three.)
 
 ## Which verb for which question
 
