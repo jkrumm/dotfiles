@@ -4511,7 +4511,7 @@ agent-uninstall:
 # ----------------------------------------------------------------------------
 # Lock at boot (dev host only)
 #
-# FileVault OFF + automatic login is what lets the mini reboot itself after a
+# Automatic login is what lets the mini reboot itself after a
 # power cut with the login keychain unlocked (Claude Code's Max credential lives
 # there and is only reachable from a GUI-session process). The cost is that a
 # fresh boot lands on an unlocked desktop. This agent locks it immediately.
@@ -4522,9 +4522,8 @@ agent-uninstall:
 # that silently sleeps the display and leaves the machine unlocked is worse than
 # no plist — it reads as done.
 #
-# Read the honest scope in docs/remote-dev.md: this stops someone walking up and
-# using the desktop. It does NOT stop Mac Sharing Mode, which is a FileVault
-# question, not a lock-screen one.
+# Scope: this stops someone walking up and using the desktop, nothing more
+# (docs/remote-dev.md).
 # ----------------------------------------------------------------------------
 .PHONY: lock-at-boot-setup lock-at-boot-teardown lock-at-boot-check
 lock-at-boot-setup:
@@ -4556,8 +4555,6 @@ lock-at-boot-setup:
 		     echo "    it for the current shell first:"; \
 		     echo "      setopt histignorespace"; \
 		     echo "       sysadminctl -screenLock immediate -password 'YOUR-PASSWORD'"; \
-		     echo "    (the argv exposure itself is moot here — that same password"; \
-		     echo "     already sits in /etc/kcpassword by design)"; \
 		     echo ""; \
 		     echo "    Then: make lock-at-boot-setup"; \
 		     exit 1;; \

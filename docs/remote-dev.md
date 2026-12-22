@@ -542,34 +542,22 @@ healthy — which is why `make doctor` grades exit codes.
 
 ## Unattended boot posture (mini only)
 
-Everything here is user-scoped and starts at login. Three settings make a power
-cut survivable with no human:
+Everything here is user-scoped and starts at login. Two settings, plus the
+screen lock below, make a power cut survivable with no human:
 
 ```
-fdesetup status   → FileVault is Off
-autoLoginUser     → jkrumm          (/etc/kcpassword, written by System Settings)
-pmset -g custom   → autorestart 1
+sysadminctl -autologin status → Automatic login user
+pmset -g custom               → autorestart 1
 ```
 
 **`autorestart 1` is not optional and its absence is silent** — without it the
-machine does not power on at all after a cut. **Auto-login is also what makes Max
-auth work headlessly**: a real password login, so the keychain comes up unlocked
-(`claude auth status` → `loggedIn: true, max`). `claude setup-token` is therefore
-not required.
+machine does not power on at all after a cut. **Auto-login is needed so the
+keychain comes up unlocked**, which is what makes Max auth work headlessly: a
+real password login (`claude auth status` → `loggedIn: true, max`), so
+`claude setup-token` is not required. `lock-at-boot` locks the screen right
+after it; `make lock-at-boot-check` shows the live state.
 
-| Path | With FileVault off |
-|-|-|
-| Boot the desktop and use it | closed by `lock-at-boot` |
-| Pull the SSD, read it elsewhere | protected — volume key fused to the Secure Enclave |
-| Boot from external media | protected — needs a LocalPolicy on the internal SSD |
-| recoveryOS Terminal | admin-password gate |
-| **Mac Sharing Mode (Share Disk, Thunderbolt)** | **open — the real hole** |
-
-`/etc/kcpassword` holds the login password under a reversible XOR, so physical
-possession yields root and every ref in `headless.refs` / `headless.iu.refs`.
-"Encrypted at rest" still holds for the secrets cache but is weaker than it reads
-— the age key is on the same disk. Activation Lock and Find My cover only the
-opportunistic case (unsellable, remotely erasable).
+What physical access means for this machine is in dotfiles-private.
 
 ### `lock-at-boot`
 
@@ -596,12 +584,6 @@ autorestart, screenLock, agent presence, live lock and keychain state.
   machine. `pmset displaysleepnow` is the one that works.
 - Resuming over Screen Sharing does not start a new session, so unlocking from
   the MacBook does not re-fire the agent.
-
-It does nothing about Mac Sharing Mode (a FileVault question), and must not stand
-in for the two things that shrink the blast radius: re-deriving what
-`headless.iu.refs` really needs to hold, and a written theft runbook (Tailscale
-device removal, `op://mini/github/token` revoke, Claude session revoke, IU
-credential rotation, Find My → Erase Mac).
 
 ## human-queue — the present-human channel
 

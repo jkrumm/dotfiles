@@ -653,9 +653,11 @@ Rationale, knobs, applier: `docs/devhost-health.md`, [[mac-host-monitoring]].
 
 ## Unattended boot posture (mini only)
 
-Three settings survive a power cut with no human: FileVault **off**, automatic
-login **on**, `pmset -a autorestart 1` (**its absence is silent** — the machine
-never powers back on). Auto-login is also what makes Max auth work headlessly.
-`make lock-at-boot-setup` closes the resulting screen-lock-≠-keychain-lock
-window (`make lock-at-boot-check` reports both plus live state). Full posture,
-the physical-possession trade and `docs/remote-dev.md` own the rationale.
+Two settings bring the mini back from a power cut with no human: automatic
+login **on** and `pmset -a autorestart 1` (**its absence is silent** — the
+machine never powers back on). Auto-login is needed so the keychain is unlocked,
+which is what makes Max auth work headlessly. `make lock-at-boot-setup` locks
+the screen right after that login (`make lock-at-boot-check` reports the
+settings plus live state). Rationale: `docs/remote-dev.md`.
+
+What physical access means for this machine is in dotfiles-private.
