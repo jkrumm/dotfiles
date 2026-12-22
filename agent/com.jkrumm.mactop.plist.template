@@ -6,7 +6,7 @@
   <!-- mactop (brew) reads Apple Silicon power, SoC temperatures, thermal state and memory pressure without sudo and serves them as
        Prometheus metrics on 127.0.0.1:9101; host-agent scrapes it every 30 s (agent/config.mini.yaml, docs/host-agent.md §mactop).
        --headless is what lets it run without a terminal (alone it exits on "open /dev/tty"); its JSON samples go to /dev/null.
-       Mini only: make agent-setup loads it on the cache backend. -->
+       Both Macs: make agent-setup and agent-reload load it. -->
   <key>ProgramArguments</key>
   <array>
     <string>/opt/homebrew/bin/mactop</string>

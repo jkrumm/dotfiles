@@ -26,7 +26,7 @@ the ClickStack alerts below covered the mini; the heartbeat keeps running beside
   The rule is a mount-point include (`^/System/Volumes/Data$`, `^/Volumes/[^/]+$`) plus `apfs` and `hfs`.
 - **Not scraped on purpose.** `system.network.connections` (one `lsof` run per scrape), the per-process scraper (one series per process),
   `icmp_check` (linewatch probes the line and exports through this agent), Docker (the mini's services are launchd-native), `host_metrics`
-  temperature (Linux only; the mini's comes from mactop, below).
+  temperature (Linux only; the Macs' comes from mactop, below).
 - **OTLP in.** An app sends traces, metrics and logs to `127.0.0.1:4417` with no key. The agent adds `host.name`, adds
   `deployment.environment.name` when the app set none, and leaves the app's own `service.name` alone. Only the agent holds the key. Each app
   moves to it in its own later change: linewatch and `basalt-reference` (its plist sets `OTEL_EXPORTER_OTLP_ENDPOINT`) have.

@@ -457,7 +457,7 @@ report() {
     state=away
   elif [ "$ELIGIBLE" != true ]; then
     state=off
-  elif [ "$IDLE" -lt "$IDLE_SECONDS_FULL" ]; then
+  elif [ "$IDLE_KNOWN" != true ] || [ "$IDLE" -lt "$IDLE_SECONDS_FULL" ]; then
     state=in_use
   else
     state=idle

@@ -381,6 +381,14 @@ rm "$W/containers"; echo "11:22:33:44:55:66" >"$W/gateway"; NOW=$((NOW + 90)); t
 eq "away" '["away","away","0"]' "$(post '[.state,.reason,.offered]')"
 rm_ off >/dev/null; tick; eq "off" '["off","mode-off"]' "$(post '[.state,.reason]')"
 world; rm_ on >/dev/null
+stub ioreg 'case "$*" in *AppleClamshellState*) echo "\"AppleClamshellState\" = No" ;; esac'
+tick; eq "an unreadable idle time reads as in use" '"in_use"' "$(post .state)"
+stub ioreg 'case "$*" in
+  *AppleClamshellState*) echo "  |   \"AppleClamshellCausesSleep\" = $(cat "$W/lid-sleeps")"
+    echo "  |   \"AppleClamshellState\" = $(cat "$W/lid")" ;;
+  *) echo "    | |     \"HIDIdleTime\" = $(( $(cat "$W/idle") * 1000000000 ))" ;;
+esac'
+world; rm_ on >/dev/null
 RUNNER_MODE_MAX_TICKS=3 RUNNER_MODE_INTERVAL=0 rm_ watch >"$TMP/tick.log" 2>&1; settle
 eq "one post in 30 s, however many ticks" 1 "$(wc -l <"$CALLS.posts" | tr -d ' ')"
 world; touch "$W/collector-dead"; rm_ on >/dev/null; : >"$CALLS"; tick
