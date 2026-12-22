@@ -1,6 +1,5 @@
 ---
 description: TanStack Start SSR + integration patterns — server functions, middleware, auth, hydration, query-router coordination
-paths: ["**/routeTree.gen.ts", "**/routes/**/*.ts", "**/routes/**/*.tsx", "**/router.tsx"]
 source: DeckardGer/tanstack-agent-skills@b2fc14c (2026-09-09)
 ---
 

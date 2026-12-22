@@ -1,6 +1,5 @@
 ---
 description: TanStack Query (React Query) — query keys, caching, mutations, error handling, prefetching, SSR, performance
-paths: ["**/routeTree.gen.ts", "**/routes/**/*.ts", "**/routes/**/*.tsx", "**/router.tsx"]
 source: DeckardGer/tanstack-agent-skills@b2fc14c (2026-09-09)
 ---
 

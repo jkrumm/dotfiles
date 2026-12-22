@@ -1,6 +1,5 @@
 ---
 description: React and Next.js performance optimization — 70 rules across async, bundle, server, client, re-render, rendering, JS perf, and advanced patterns
-paths: ["**/*.tsx", "**/*.jsx"]
 source: vercel-labs/agent-skills@1a2c79d (2026-10-27)
 ---
 

@@ -14,7 +14,7 @@ Pick the first row that matches the repo or artifact. Rows are mutually exclusiv
   `DESIGN.md` and the owner's verdicts and his pending marks for the page (on a factory host: `factory mark list --repo <repo> --state open`) first. The block also governs restraint on app screens and
   dashboards. No skill is named here.
 - These supersede `/dataviz`, `/frontend-design`, `visx-charts.md` and the memoization advice
-  in `react-best-practices.md`. Charts are TanStack Charts (`@tanstack/charts`).
+  in `reference/react-best-practices/`. Charts are TanStack Charts (`@tanstack/charts`).
 - The React Compiler is on only where the repo's build config loads `babel-plugin-react-compiler`; there: no manual `useMemo`, `useCallback` or `memo` for performance.
 
 ## basalt-ui 1.x (today: image-gateway)
@@ -34,7 +34,12 @@ Pick the first row that matches the repo or artifact. Rows are mutually exclusiv
 
 ## Non-basalt React app (e.g. modelpick, visx)
 
-- `tanstack-*.md`, `react-best-practices.md` and `visx-charts.md` apply as written.
+- `visx-charts.md` applies as written. So do these four, which no path loads: Read the ones
+  that cover the code before writing it.
+  - `~/SourceRoot/dotfiles/reference/react-best-practices/README.md`
+  - `~/SourceRoot/dotfiles/reference/tanstack-query/README.md`
+  - `~/SourceRoot/dotfiles/reference/tanstack-router/README.md`
+  - `~/SourceRoot/dotfiles/reference/tanstack-start/README.md`
 - `web-platform.md` applies as written; for a native capability it does not cover (popover, anchor
   positioning, scroll-driven animation, dates, sanitization) look it up with `npx -y modern-web-guidance@latest search "<query>"`, then `retrieve "<id>"` for a hit.
 

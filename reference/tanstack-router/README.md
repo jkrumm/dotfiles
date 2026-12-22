@@ -1,6 +1,5 @@
 ---
 description: TanStack Router — type-safe routing, search params, loaders, code splitting, navigation patterns
-paths: ["**/routeTree.gen.ts", "**/routes/**/*.ts", "**/routes/**/*.tsx", "**/router.tsx"]
 source: DeckardGer/tanstack-agent-skills@b2fc14c (2026-09-09)
 ---
 

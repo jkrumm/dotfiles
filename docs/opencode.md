@@ -58,8 +58,7 @@ The guard list is not written down in the plugin: it is the PreToolUse groups of
 
 Agents: `agent/{implementer,verifier,browser,reviewer}.md` are rendered from `agents/` (frontmatter differs; a Claude `model` alias maps through `OPEN_SEAT` in `scripts/opencode-agents.py`, haiku → Terra low, sonnet → Sol low, opus → Sol medium, so a subagent does not inherit the lead's model;
 body is verbatim, so `browser` carries the playwright-cli and `chrome-devtools` CLI instructions for the shared Chrome; `review-verifier`, `Explore`, `general-purpose` and `writer` are Claude Code only and skipped via `SKIP` in the script; `reviewer` is rendered read-only (no `agent` tool; bash, edit, write and patch denied by name; a note that `review-verifier` is absent) on the sonnet rung, Sol low, so an OpenCode lead's review runs in a second context on a stronger model than its own, through the `task` tool as the review skill says). Instructions are the four always-on rules plus the repo's own `.claude/rules/*.md` — every lazy rule
-(`code-style`, `typescript`, `dockerfile`, `elysia`, `react-*`,
-`tanstack-*`, `visx-charts`, `makefile-conventions`) is **not** listed
+(`code-style`, `typescript`, `dockerfile`, `elysia`, `visx-charts`, `makefile-conventions`) is **not** listed
 because OpenCode ignores `paths:` and would load them on every turn of every repo;
 a repo that wants one ships it in its own `.claude/rules/`.
 
