@@ -53,12 +53,12 @@ runs from a plain process with stdin on `/dev/null` and serves about 190 series 
 | LaunchAgent | `com.jkrumm.mactop` (`agent/com.jkrumm.mactop.plist.template`), KeepAlive, `ThrottleInterval` 10 s, log `~/Library/Logs/mactop.err`; loaded by `make agent-setup` on the mini only |
 | Endpoint | `127.0.0.1:9101`, registered as `ports` in `config/mini/services.yaml`; sampling interval 10 s |
 | Scrape | `prometheus/mactop` in `agent/config.mini.yaml`, every 30 s; the wrapper merges that file over `config.yaml` on the `cache` backend, so the MacBook's agent has no target and logs no scrape error |
-| Series kept | fifteen series from the nine metrics below (power has three components, `mactop_memory_gb` five types); `metric_relabel_configs` drops the rest (per-core usage, about 170 SMC sensors, DRAM bandwidth, Thunderbolt, fans, the other power components), and a `filter` processor drops the receiver's own `up` and `scrape_*` series, which relabeling cannot reach |
+| Series kept | sixteen series from the nine metrics below (power has four components, `mactop_memory_gb` five types); `metric_relabel_configs` drops the rest (per-core usage, about 170 SMC sensors, DRAM bandwidth, Thunderbolt, fans, the other power components), and a `filter` processor drops the receiver's own `up` and `scrape_*` series, which relabeling cannot reach |
 | Resource | `host.name=mini`, `service.name=host-agent`, `service.namespace=infra`, `deployment.environment.name=prod` like the other host metrics; the scrape's `service.instance.id`, `server.*` and `url.scheme` are deleted |
 
 | Metric | Unit and values | Attribute |
 |-|-|-|
-| `mactop_power_watts` | watts | `component`: `system` (the whole machine), `cpu`, `gpu` |
+| `mactop_power_watts` | watts | `component`: `total` (the whole machine), `system` (what remains beside the processor and memory: processor + memory + system = total), `cpu`, `gpu` |
 | `mactop_soc_temp_celsius` | degrees Celsius, SoC (CPU) | |
 | `mactop_gpu_temp_celsius` | degrees Celsius, GPU | |
 | `mactop_thermal_state` | 0 nominal, 1 fair, 2 serious, 3 critical (`NSProcessInfo.thermalState`) | |
