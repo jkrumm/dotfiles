@@ -35,6 +35,10 @@ HOME_GRACE=60           # an unreadable gateway keeps the last home answer this 
 LID_PROOF=120           # awake this long with the lid closed = the lid does not put it to sleep
 TICK_GAP=60             # two ticks further apart than this: the Mac slept in between
 DRAIN_MAX=1800          # the VM stops this long after becoming ineligible, containers or not
+DRAIN_AWAY=300          # away from home: the factory gave those steps up within a minute, so the VM only costs battery
+STOP_GRACE=120          # auto: an empty VM is kept this long, so a short loss of power or Wi-Fi costs no VM start
+POWER_SETTLE=60         # auto: mains power must have held this long after a stretch on battery
+WEAK_WATTS=60           # auto: a charger below this drops out under a step's load (20 W did, 2026-12-22)
 VM_RETRY=300            # pause after a failed VM start
 BLOCKED_NOTIFY_AFTER=120
 NOTIFY_EVERY=86400
@@ -90,6 +94,9 @@ power() {
     *) echo battery ;; # unreadable counts as battery: `auto` stays off
   esac
 }
+
+# The charger's rated watts; empty when macOS names none.
+charger_watts() { pmset -g ac 2>/dev/null | sed -n 's/^ *Wattage = \([0-9][0-9]*\)W.*/\1/p' | head -n 1; }
 
 gateway_mac() {
   local gw mac
@@ -206,7 +213,7 @@ vm_start() {
 
 # --- evaluation ------------------------------------------------------------------
 
-# Sets MODE POWER HOME_STATE ELIGIBLE VM_* JOB STATE_NOW REASONS SLOTS SLOTS_WHY LID LID_SLEEPS IDLE
+# Sets MODE POWER HOME_STATE ELIGIBLE VM_* JOB STATE_NOW REASONS SLOTS SLOTS_WHY LID LID_SLEEPS IDLE POWER_BLOCK
 evaluate() {
   MODE=$(mode)
   POWER=$(power)
@@ -219,8 +226,23 @@ evaluate() {
   esac
 }
 
+# POWER_BLOCK: why `auto` offers nothing although it is on mains power. `on` is the owner's word and asks for neither.
+read_power_block() {
+  local watts battery
+  POWER_BLOCK=""
+  [ "$MODE" = auto ] && [ "$POWER" = ac ] || return 0
+  watts=$(charger_watts)
+  battery=$(age_of "$STATE/battery-at")
+  if [ -n "$watts" ] && [ "$watts" -lt "$WEAK_WATTS" ]; then
+    POWER_BLOCK=weak-charger
+  elif [ -n "$battery" ] && [ "$battery" -lt "$POWER_SETTLE" ]; then
+    POWER_BLOCK=power-settling
+  fi
+}
+
 observe() { # what status and the blocked check read, after evaluate
   read_lid
+  read_power_block
   vm_read
   JOB=$(vm_job)
   [ "$ELIGIBLE" = true ] && [ "$JOB" = stop ] && VM_RUNNING=false # going down: nothing to offer until it is back
@@ -237,6 +259,7 @@ observe() { # what status and the blocked check read, after evaluate
   [ "$MODE" != off ] && [ "$POWER" = battery ] && reasons+=(battery)
   if [ "$ELIGIBLE" = true ]; then
     [ "$LID_SLEEPS" = true ] && reasons+=(lid-closed)
+    [ -n "$POWER_BLOCK" ] && reasons+=("$POWER_BLOCK")
     if [ "$VM_RUNNING" != true ]; then
       if [ -n "$JOB" ]; then reasons+=(vm-starting); else reasons+=(vm-down); fi
     fi
@@ -247,7 +270,7 @@ observe() { # what status and the blocked check read, after evaluate
 
   if [ "$ELIGIBLE" != true ]; then
     STATE_NOW=off
-  elif [ "$VM_RUNNING" = true ] && [ "$LID_SLEEPS" = false ]; then
+  elif [ "$VM_RUNNING" = true ] && [ "$LID_SLEEPS" = false ] && [ -z "$POWER_BLOCK" ]; then
     STATE_NOW=serving
   else
     STATE_NOW=blocked
@@ -348,10 +371,22 @@ hold_for_drain() {
   [ "$VM_RUNNING" = true ] && [ "$1" != 0 ] && [ $(($(now) - $2)) -lt "$DRAIN_MAX" ]
 }
 
+# How long an ineligible VM is kept: <containers> decides between the empty VM's grace and the drain.
+stop_after() {
+  case "$1 $MODE $REASONS" in
+    "0 auto "*absent*) echo 0 ;;
+    "0 auto "*) echo "$STOP_GRACE" ;;
+    "0 "*) echo 0 ;;
+    *" auto "*away*) echo "$DRAIN_AWAY" ;;
+    *) echo "$DRAIN_MAX" ;;
+  esac
+}
+
 tick() {
   local count since age kind pid at
   track_lid
   evaluate
+  [ "$POWER" = battery ] && write_file "$STATE/battery-at" "$(now)"
   observe
   # Idle sleep only: no root, so nothing here holds a closed, undocked lid.
   if [ "$ELIGIBLE" = true ]; then
@@ -386,7 +421,7 @@ tick() {
       # A stop that just failed is not repeated every tick.
       if [ "${kind:-}" = stop ] && [ $(($(now) - ${at:-0})) -lt "$VM_RETRY" ]; then
         :
-      elif [ "$count" = 0 ] || [ $(($(now) - since)) -ge "$DRAIN_MAX" ]; then
+      elif [ $(($(now) - since)) -ge "$(stop_after "$count")" ]; then
         vm_run stop stop --profile "$PROFILE"
       fi
     fi
@@ -400,6 +435,9 @@ tick() {
       case " $REASONS " in
         *" vm-down "*)
           notify_once vm-down "The steps VM does not start. See ~/Library/Logs/runner-mode-colima.log"
+          ;;
+        *" weak-charger "*)
+          notify_once weak-charger "This charger gives $(charger_watts) W; steps need $WEAK_WATTS W or more"
           ;;
       esac
     fi

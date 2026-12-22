@@ -106,8 +106,9 @@ The MacBook as a test runner for the software factory: while eligible it stays a
 | While | It does |
 |-|-|
 | eligible | `caffeinate -ims` (no idle sleep); starts the Colima profile `steps` (10 CPU, 16 GiB, Rosetta, only `~/.factory-steps` mounted), never the `default` profile |
+| on a charger below 60 W, or under 1 min back on mains power (`auto`) | `blocked`, 0 slots, awake, the VM stays. A 20 W charger dropped out under a step's load four times in ten minutes (2026-12-22), and each drop put the closed Mac to sleep. A weak charger notifies once a day |
 | lid closed and undocked | nothing holds the Mac: it sleeps; `blocked`, 0 slots, the VM stays for the reopen |
-| not eligible, not absent | releases `caffeinate`; the VM stops once it runs no container, after 30 min at the latest |
+| not eligible, not absent | 0 slots and `caffeinate` released at once. The VM stops once it has been empty and unwanted for 2 min (at once for `off`), so a short loss of power or Wi-Fi costs no VM start; with a step running after 30 min at the latest, after 5 min away from home (the factory has given that step up and runs it elsewhere) |
 | absent (`auto`, no input for 48 h) | holds `caffeinate` while the steps drain (a container runs, 30 min at the latest), then releases it: the Mac sleeps on its own. The next keypress serves again |
 
 **Slots:** up to 8 after 10 min without input, 4 while the Mac is in use (the owner's split of 2026-12-22; a cap: the factory grants a step only where its memory and cores fit in the steps VM, 10 CPUs and 16 GiB). The slots scale, the VM does not: a new size needs a VM restart, which ends the running steps (also docked with the lid closed), 0 unless the state is `serving`.
@@ -145,8 +146,8 @@ and tinycast-extensions. Adding a key is compatible; renaming or removing one bu
  "slots":{"offered":4,"inUse":1,"why":"idle|in-use|draining|off"},"factoryLastSeen":"<ISO time>|null"}
 ```
 
-- `state`: `serving` = eligible, the VM runs and no closed lid is about to sleep the Mac; `blocked` = eligible but one of these is missing; `off` = not eligible.
-- `reasons`: `mode-off`, `away`, `home-unset`, `battery`, `lid-closed`, `vm-down`, `vm-starting`, `factory-unseen` (information only: no probe for 15 min).
+- `state`: `serving` = eligible, the VM runs and no closed lid is about to sleep the Mac, on power that holds; `blocked` = eligible but one of these is missing; `off` = not eligible.
+- `reasons`: `mode-off`, `away`, `home-unset`, `battery`, `weak-charger`, `power-settling`, `lid-closed`, `vm-down`, `vm-starting`, `factory-unseen` (information only: no probe for 15 min).
 - `home` is `null` while no home network is recorded. `slots.inUse` counts the running containers in the steps VM.
 
 ## Light/dark — `com.jkrumm.appearance-sync`

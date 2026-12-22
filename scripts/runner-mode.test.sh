@@ -15,6 +15,7 @@ mkdir -p "$STUB" "$W"
 stub() { printf '#!/bin/bash\nW=%q; CALLS=%q\n%s\n' "$W" "$CALLS" "$2" >"$STUB/$1"; chmod +x "$STUB/$1"; }
 stub pmset 'case "$*" in
   "-g ps") echo "Now drawing from '"'"'$(cat "$W/power")'"'"'" ;;
+  "-g ac") cat "$W/charger" 2>/dev/null ;;
   *) echo "pmset $*" >>"$CALLS" ;;
 esac'
 stub ioreg 'case "$*" in
@@ -139,8 +140,44 @@ echo "11:22:33:44:55:66" >"$W/gateway"; : >"$CALLS"; NOW=$((NOW + 10)); tick
 eq "away: off" '["off",false]' "$(field '[.state,.eligible]')"
 eq "reason away" '["away"]' "$(field .reasons)"
 eq "0 slots" 0 "$(field .slots.offered)"
-eq "idle VM stopped" 1 "$(calls '^colima stop --profile steps$')"
+eq "the empty VM outlives a short loss" 0 "$(calls '^colima stop')"
+NOW=$((NOW + 121)); tick
+eq "and stops after 2 min" 1 "$(calls '^colima stop --profile steps$')"
 eq "default profile never touched" 0 "$(grep colima "$CALLS" | grep -vc -- '--profile steps' | tr -d ' ')"
+
+echo "taken away while a step runs"
+world; rm_ home set >/dev/null; tick
+echo a1 >"$W/containers"; echo "Battery Power" >"$W/power"; echo "11:22:33:44:55:66" >"$W/gateway"; : >"$CALLS"; tick
+eq "0 slots at once" 0 "$(field .slots.offered)"
+eq "caffeinate released at once" 0 "$(caff '^caffeinate ')"
+NOW=$((NOW + 290)); tick; eq "the VM runs for the steps' last minutes" 0 "$(calls '^colima stop')"
+NOW=$((NOW + 11)); tick; eq "stopped after 5 min, containers or not" 1 "$(calls '^colima stop --profile steps$')"
+
+echo "on battery at home while a step runs"
+world; rm_ home set >/dev/null; tick
+echo a1 >"$W/containers"; echo "Battery Power" >"$W/power"; : >"$CALLS"; tick
+NOW=$((NOW + 1790)); tick; eq "the step gets its 30 min" 0 "$(calls '^colima stop')"
+NOW=$((NOW + 11)); tick; eq "then the VM stops" 1 "$(calls '^colima stop --profile steps$')"
+
+echo "a power blip"
+world; rm_ home set >/dev/null; tick
+echo "Battery Power" >"$W/power"; : >"$CALLS"; tick
+eq "battery: 0 slots" '["battery"]' "$(field .reasons)"
+echo "AC Power" >"$W/power"; NOW=$((NOW + 10)); tick
+eq "back on power: not yet" '["blocked",0,"power-settling"]' "$(field '[.state,.slots.offered,.reasons[0]]')"
+NOW=$((NOW + 50)); tick
+eq "serving after a minute of power" '["serving",4]' "$(field '[.state,.slots.offered]')"
+eq "the VM never stopped" 0 "$(calls '^colima stop')"
+
+echo "a weak charger"
+world; rm_ home set >/dev/null; tick
+printf ' Wattage = 20W\n Current = 1650mA\n' >"$W/charger"; tick
+eq "20 W: blocked" '["blocked",0,"weak-charger"]' "$(field '[.state,.slots.offered,.reasons[0]]')"
+NOW=$((NOW + 121)); tick; eq "20 W: notified" 1 "$(calls 'notify .*gives 20 W')"
+eq "20 W: the VM stays" 0 "$(calls '^colima stop')"
+rm_ on >/dev/null; eq "mode on serves anyway" '"serving"' "$(field .state)"; rm_ auto >/dev/null
+printf ' Wattage = 86W\n' >"$W/charger"; eq "86 W: serving" '"serving"' "$(field .state)"
+echo "No adapter attached." >"$W/charger"; eq "no figure: serving" '"serving"' "$(field .state)"
 
 echo "a Wi-Fi blip"
 world; rm_ home set >/dev/null; tick
