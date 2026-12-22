@@ -57,10 +57,23 @@ that carries the tree of a green pull request head) and jobs a change cannot aff
 11. **Steps off the mini.** The mini is the host Issues queue for, so every step that needs no Mac, secret or mini service
     gets `steps.<name>.remote: true`; the schema page "steps" says what the step image holds. Green on `ubuntu-latest` is
     not the proof, the step image is. Whether a project's steps may leave the mini is the owner's admission.
-12. **JUnit.** A check target writes JUnit files into `$FACTORY_JUNIT_DIR` when that variable is set (schema page, "Test
-    results"). Without them the factory cannot measure a repo's flake rate or its failed-run minutes.
+12. **JUnit.** Every test step writes JUnit files into `$FACTORY_JUNIT_DIR` when that variable is set (schema page, "Test
+    results"; a script runner too: basalt-ui's `unit-fast` left no row). Without them the factory cannot measure a repo's flake rate or its failed-run minutes.
 13. **A release commit carries `[skip ci]`**, or the release triggers the gate it just passed. The exception is a push that builds `CHANGELOG.md` onto a site (release.md, cutting a release, item 6).
 14. **Apple.** Every xcodebuild, archive or simulator run goes through the shared Apple slot (skill `apple-signing`).
+
+## Cheap steps
+
+Figures: CPU seconds on the mini, prototypes of 2026-12-22. `/review` holds each line.
+
+- **A test run migrates one database, empties and reuses it, never on the host's server.** For 30 resets: `DELETE` 0.25 s,
+  `TRUNCATE` 1.5, a template copy 3.2, a migration 4.5. Copy a template only where the schema differs.
+- **A CLI loads a command's module when it runs:** one CLI's start fell from 400 to 75 CPU ms, and its tests start it often.
+- **A gate parses the tree once:** three generators parsing apart took 24 s, one process 12.
+- **A test that installs packages runs locally only when its subject changed, in CI always:** always-on files of 3 to 21 s
+  each ran on every commit of a suite that cost 33 CPU hours a week.
+- **A poll never repeats work whose input did not change:** a stamp check took one sync pass from 2.7 s to 0.3.
+- **A slot step is named `<project> <step>`** (`factory slot run --name`): the ledger and `steps:` are keyed by it.
 
 ## A new repo's check workflow
 

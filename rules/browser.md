@@ -33,6 +33,14 @@ read.
   under test. Raise workers with that sum, inside the slot.
 - **The build saves memory, flags do not.** Shell against Chrome headless for three page loads: 288 against 503 MiB, 7 against 15
   processes, 1.6 against 4.0 s CPU. Disabling site isolation changed nothing.
+- **Cache the hashed assets, never the pages,** in the test server's headers: a shot run fell from 27–32 to 24–25 CPU s,
+  138 of 138 pictures byte-identical. Held by `/review`, as are the three below.
+- **One load serves both colour schemes; a new width gets a new load.** Switched in place, the scheme matched a fresh load on
+  4 of 4 routes, the width differed on 1 of 4. A load costs 0.6–1.3 CPU s, a picture 0.05–0.18.
+- **Wait for a signal of the page, never a fixed sleep:** sleeps took 3 of one route's 33 CPU s, the page still working.
+- **A browser step can leave the mini:** `project.yaml` `steps:` with `needs: [browser]`, a `dockerfile` on Playwright's
+  pinned image, `platforms: [linux/arm64, linux/amd64]` (arm64 alone when it compares with the mini's pictures), `vars` for
+  its inputs, `returns` for its pictures. Then the MacBook and the VPS can take it.
 - **Measure with `footprint -p`** summed over the browser's process tree. `ps` RSS counts shared pages once per process and
   read 2.9 GiB for 1.1 GiB of Chrome; `memory_pressure`'s free percentage hides 9 GiB sitting in the compressor.
 
@@ -46,5 +54,5 @@ read.
 - A test or a check on the research Chrome (`127.0.0.1:9222`). It loads untrusted pages; the shared Chrome reaches tailnet apps.
   They stay two processes.
 - Input sent to a "verify you are human" check. An interactive check is the owner's, through agw's handoff.
-- Lightpanda, Kitesurf, a hosted browser or another driver. Each was evaluated on 2026-11-16 and rejected (`docs/browser.md`
+- Lightpanda, Kitesurf, a hosted browser, another engine or driver. Each evaluated one was rejected (`docs/browser.md`
   §Evaluated); reopen one with a measurement on the mini.

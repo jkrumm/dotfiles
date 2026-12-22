@@ -88,7 +88,9 @@ The tab cap in agw's browser leg (`MAX_TABS`) is machine-wide, because every rea
 
 ## Evaluated
 
-All on 2026-11-16. **To reopen a verdict, bring a measurement taken on the mini.**
+Two rounds, 2026-11-16 and 2026-12-22. **To reopen a verdict, bring a measurement taken on the mini.**
+
+### 2026-11-16
 
 | Candidate | Verdict | Why |
 |-|-|-|
@@ -100,6 +102,18 @@ All on 2026-11-16. **To reopen a verdict, bring a measurement taken on the mini.
 | WebKit or Firefox as the light engine, Servo, Ladybird, Blitz, Obscura | no | Not lighter than headless Chromium in the one comparison found, or not able to render a client-side app yet |
 | Disabling site isolation | no | Measured above: no change |
 | Hosted readers (Jina Reader, Firecrawl) in place of Tavily Extract | open | Tavily Extract basic recovered 30 % of script-rendered text in the one independent benchmark, Jina 70 %, Firecrawl 79 % ([krabarena, 2026-10-29](https://krabarena.com/claims/js-rendered-pages-firecrawl-keenable-and-jina-recover-70-79-of-render-only-text)). Decide on agw's own telemetry (Issue 1592) |
+
+### 2026-12-22: alternatives for the test browser
+
+Playwright's headless shell stays the test browser. Prototypes on the mini traced the cost of browser checks to page loads, fixed waits and test selection rather than the engine. One route's 33 CPU-second screenshot run spent 8 on loads and 3 on sleeps; picturing a finished page costs 0.05 to 0.18 CPU seconds. `rules/browser.md` §In a suite says what a suite does about it. Candidates below were researched 2026-12-22.
+
+| Candidate | Verdict | Why |
+|-|-|-|
+| [Obscura](https://github.com/h4ckf0r0day/obscura) | no | Its own layout and paint code, not Chromium; the README says rendering may differ. A suite on it judges another product |
+| [Browserbase](https://www.browserbase.com/pricing) | no | Hosted only, no on-prem: moves the cost to a bill (100 browser hours at $20 a month, then $0.12 an hour) and adds a network |
+| [Skyvern](https://github.com/Skyvern-AI/skyvern) | no | Drives Playwright with vision-LLM calls: adds model cost and an answer that can differ between runs |
+| [CEF](https://github.com/chromiumembedded/cef) | no | A framework for embedding Chromium in an application: the same engine, and no test runner |
+| [Ardia](http://ardia.dev/) | no | A Chromium desktop browser with a CLI and MCP server for agents ([repo](https://github.com/ardia-browser/ardia)); no Playwright integration documented on the pages read |
 
 ### Kitesurf
 

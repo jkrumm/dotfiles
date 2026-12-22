@@ -84,7 +84,7 @@ One Bun, 1.5.0 (checked 2026-12-19).
 
 ## CI
 
-Before writing or changing a workflow, a check tier or a test step, read `ci.md` beside this file (triggers, runners, timeouts, shards, caches, JUnit, and where a repo's CI time goes).
+Before writing or changing a workflow, a check tier, a test step, a gate script, a poll or a CLI's startup, read `ci.md` beside this file (triggers, runners, timeouts, shards, caches, JUnit, what keeps a step cheap).
 
 ## Releases and release notes
 
