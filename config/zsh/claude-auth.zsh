@@ -34,7 +34,7 @@
 #
 # In both cases `claude` does not error. It reports `Not logged in`, silently
 # falls back to **API Usage Billing**, and still lists healthy in
-# `claude agents`. That is why this is a hard gate before FileVault goes off.
+# `claude agents`. That is why this is a hard gate before the mini boots unattended.
 #
 # THE FIX. `claude setup-token` mints a long-lived OAuth token that is honoured
 # via `CLAUDE_CODE_OAUTH_TOKEN` with no keychain involved. It is stored as

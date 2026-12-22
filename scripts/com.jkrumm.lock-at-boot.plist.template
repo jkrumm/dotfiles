@@ -4,7 +4,7 @@
 <dict>
   <key>Label</key><string>com.jkrumm.lock-at-boot</string>
   <!-- Locks the screen immediately after the unattended auto-login.
-       FileVault is OFF and automatic login is ON so the mini reboots itself
+       The mini is set up to come back by itself: it logs in on its own
        after a power cut (see docs/remote-dev.md). That is what makes the login
        keychain reachable — Claude Code's Max OAuth credential lives there and
        is only readable from a GUI-session process — but it also means a fresh
