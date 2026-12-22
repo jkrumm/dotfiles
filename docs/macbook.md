@@ -113,8 +113,9 @@ The MacBook as a test runner for the software factory: while eligible it stays a
 **Slots:** 6 after 10 min without input, 2 while the Mac is in use (the owner's split of 2026-12-22: a little while he works, a lot while he does not; the steps VM has 10 CPUs and 16 GiB) (also docked with the lid closed), 0 unless the state is `serving`.
 
 **No root.** A closed lid keeps the Mac awake only where macOS does so itself: docked (`ioreg`'s
-`AppleClamshellCausesSleep = No`), or where `pmset -g` reads `SleepDisabled 1`: ioreg still answers `Yes` there, and until 2026-12-22 that
-blocked a Mac in use on its external display. Do not add a sudo rule for `pmset -a disablesleep`: the MDM empties `/etc/sudoers.d`
+`AppleClamshellCausesSleep = No`), but that key also answers
+`Yes` while the owner works on an external display (2026-12-22). So the proof is the loop itself: a lid closed for 2 min with no gap
+over 60 s between two ticks is a Mac that stays awake, and it serves; a gap starts the 2 min anew. Do not add a sudo rule for `pmset -a disablesleep`: the MDM empties `/etc/sudoers.d`
 within a minute, and that control is not worked around. A VM that does not start notifies (after 2 min, at most once a day).
 Logs: `~/Library/Logs/runner-mode{,-colima}.log`.
 

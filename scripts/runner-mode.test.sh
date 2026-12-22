@@ -15,7 +15,6 @@ mkdir -p "$STUB" "$W"
 stub() { printf '#!/bin/bash\nW=%q; CALLS=%q\n%s\n' "$W" "$CALLS" "$2" >"$STUB/$1"; chmod +x "$STUB/$1"; }
 stub pmset 'case "$*" in
   "-g ps") echo "Now drawing from '"'"'$(cat "$W/power")'"'"'" ;;
-  -g) echo " SleepDisabled		$(cat "$W/sleep-disabled" 2>/dev/null || echo 0)" ;;
   *) echo "pmset $*" >>"$CALLS" ;;
 esac'
 stub ioreg 'case "$*" in
@@ -121,7 +120,10 @@ eq "reason lid-closed" true "$(field '.reasons|index("lid-closed") != null')"
 eq "no slots" 0 "$(field .slots.offered)"
 eq "the VM stays for the reopen" 0 "$(calls '^colima stop')"
 eq "no notification" 0 "$(calls '^notify')"
-echo 1 >"$W/sleep-disabled"; eq "sleep disabled by pmset: a closed lid serves" '"serving"' "$(field .state)"; rm "$W/sleep-disabled"
+for _ in 1 2 3; do NOW=$((NOW + 50)); tick; done
+eq "awake for 2 min with the lid closed: serving" '"serving"' "$(field .state)"
+NOW=$((NOW + 61)); eq "no tick for a minute: blocked again" 0 "$(field .slots.offered)"
+tick; eq "a gap in the ticks starts the proof anew" '"blocked"' "$(field .state)"
 echo No >"$W/lid"; eq "serving again once opened" '"serving"' "$(field .state)"
 echo Yes >"$W/lid"; stub ioreg 'case "$*" in *AppleClamshellState*) echo "\"AppleClamshellState\" = Yes" ;; esac'
 eq "an unreadable lid answer counts as sleeping" 0 "$(field .slots.offered)"

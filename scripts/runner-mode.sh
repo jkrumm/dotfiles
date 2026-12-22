@@ -32,6 +32,8 @@ ABSENT_AFTER=172800     # auto: input idle this long (48 h) = the owner is away,
 SLOTS_IDLE=6
 SLOTS_IN_USE=2
 HOME_GRACE=60           # an unreadable gateway keeps the last home answer this long
+LID_PROOF=120           # awake this long with the lid closed = the lid does not put it to sleep
+TICK_GAP=60             # two ticks further apart than this: the Mac slept in between
 DRAIN_MAX=1800          # the VM stops this long after becoming ineligible, containers or not
 VM_RETRY=300            # pause after a failed VM start
 BLOCKED_NOTIFY_AFTER=120
@@ -115,7 +117,8 @@ at_home() {
 }
 
 # LID: the lid is closed. LID_SLEEPS: and that puts the Mac to sleep (no dock); an unreadable answer counts as sleeping.
-# `SleepDisabled 1` (pmset disablesleep) wins: such a Mac never sleeps on its lid, while ioreg still answers CausesSleep = Yes.
+# ioreg answers CausesSleep = Yes even while the owner works on an external display (2026-12-22), so a Mac that kept ticking
+# with its lid closed (track_lid) is awake by proof: a sleeping one leaves a gap between two ticks.
 read_lid() {
   local out
   out=$(ioreg -r -k AppleClamshellState -d 4 2>/dev/null)
@@ -123,7 +126,24 @@ read_lid() {
   LID_SLEEPS=false
   case "$out" in *'"AppleClamshellState" = Yes'*) LID=true ;; *) return 0 ;; esac
   case "$out" in *'"AppleClamshellCausesSleep" = No'*) return 0 ;; esac
-  [ "$(pmset -g 2>/dev/null | awk '$1 == "SleepDisabled" { print $2; exit }')" = 1 ] || LID_SLEEPS=true
+  local shut last
+  shut=$(age_of "$STATE/lid-closed-since")
+  last=$(age_of "$STATE/last-tick")
+  [ "${shut:-0}" -ge "$LID_PROOF" ] && [ "${last:-999}" -le "$TICK_GAP" ] || LID_SLEEPS=true
+}
+
+# The agent's tick only: since when the lid is closed without a gap in the ticks.
+track_lid() {
+  local last
+  last=$(age_of "$STATE/last-tick")
+  write_file "$STATE/last-tick" "$(now)"
+  case "$(ioreg -r -k AppleClamshellState -d 4 2>/dev/null)" in
+    *'"AppleClamshellState" = Yes'*) ;;
+    *) rm -f "$STATE/lid-closed-since"; return 0 ;;
+  esac
+  if [ ! -e "$STATE/lid-closed-since" ] || [ "${last:-999}" -gt "$TICK_GAP" ]; then
+    write_file "$STATE/lid-closed-since" "$(now)"
+  fi
 }
 
 idle_seconds() {
@@ -330,6 +350,7 @@ hold_for_drain() {
 
 tick() {
   local count since age kind pid at
+  track_lid
   evaluate
   observe
   # Idle sleep only: no root, so nothing here holds a closed, undocked lid.
