@@ -3,12 +3,13 @@
 
 Emits one TSV line per `<name>.test` reverse-proxy site block, sorted by name:
 
-    <name>\t<port>\t<host_rewrite 0|1>\t<paths>
+    <name>\t<port>\t<host_rewrite 0|1>\t<paths>\t<try_duration>
 
 `<paths>` is `-` for a door that forwards everything, else the comma-joined path
 matchers the proxy sits behind (`audio.test` forwards only its API paths). The
 generator must carry them into the tailnet door, otherwise the restriction would
-silently vanish there.
+silently vanish there. `<try_duration>` is the proxy's `lb_try_duration` in
+nanoseconds (`-` when unset), carried into the tailnet door for the same reason.
 
 This exists so that `config/Caddyfile` is the SINGLE registry of dev apps.
 Before it there were two lists — the Caddyfile's `*.test` blocks and
@@ -338,14 +339,14 @@ def host_rewrite_port(handler: dict) -> int | None:
     return dial_port(values[0])
 
 
-def extract(config: dict) -> tuple[list[tuple[str, int, int, str]], list[str]]:
+def extract(config: dict) -> tuple[list[tuple[str, int, int, str, str]], list[str]]:
     """Walk every route; return (rows, skipped).
 
     Everything here is deliberately defensive — an unrecognised block is
     SKIPPED and reported, never guessed at. A wrong port in a generated proxy
     is worse than a missing door.
     """
-    apps: dict[str, tuple[int, int, str]] = {}
+    apps: dict[str, tuple[int, int, str, str]] = {}
     skipped: list[str] = []
 
     servers = ((config.get("apps") or {}).get("http") or {}).get("servers") or {}
@@ -404,12 +405,14 @@ def extract(config: dict) -> tuple[list[tuple[str, int, int, str]], list[str]]:
             port = ports[0]
             rewrite = 1 if host_rewrite_port(proxy) == port else 0
 
-            if name in apps and apps[name] != (port, rewrite, paths):
+            hold = str((proxy.get("load_balancing") or {}).get("try_duration") or "-")
+
+            if name in apps and apps[name] != (port, rewrite, paths, hold):
                 skipped.append(f"{host}: duplicate block disagrees with earlier one")
                 continue
-            apps[name] = (port, rewrite, paths)
+            apps[name] = (port, rewrite, paths, hold)
 
-    rows = sorted((n, p, r, w) for n, (p, r, w) in apps.items())
+    rows = sorted((n, *row) for n, row in apps.items())
     return rows, sorted(skipped)
 
 
@@ -453,7 +456,7 @@ def main() -> int:
         )
         return 2
 
-    sys.stdout.write("".join(f"{n}\t{p}\t{r}\t{w}\n" for n, p, r, w in rows))
+    sys.stdout.write("".join(f"{n}\t{p}\t{r}\t{w}\t{h}\n" for n, p, r, w, h in rows))
     return 0
 
 

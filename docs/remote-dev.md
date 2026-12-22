@@ -249,6 +249,10 @@ landing page. The generator refuses a name that is or sits under `DEV_DOMAIN`, t
 excluded app, or a duplicate. The A record pointing `<fqdn>` at the host's tailnet IP is a DNS-only step; the IP
 never enters git. Covered by `make caddy-tailnet-test`.
 
+**Held door.** A `lb_try_duration` in a `.test` block is copied to every tailnet name of that app: Caddy retries a
+refused connection, writes included, for that long. Only `argo-live.test` has it (8 s), because every Argo deploy
+restarts the API. After changing it, run `make caddy-tailnet` (it reloads Caddy).
+
 | Door | URL | Scope |
 |-|-|-|
 | Local | `https://<name>.test` | this machine only (`bind 127.0.0.1`; dnsmasq wildcards `*.test` → 127.0.0.1) |

@@ -47,42 +47,55 @@ class DevHostHasCaddy(unittest.TestCase):
 class Registry(unittest.TestCase):
     def test_plain_port_row_is_unchanged(self):
         rows, skipped = run("foo.test {\n\treverse_proxy localhost:7001\n}\n")
-        self.assertEqual(rows, [("foo", 7001, 0, "-")])
+        self.assertEqual(rows, [("foo", 7001, 0, "-", "-")])
         self.assertEqual(skipped, [])
+
+    def test_held_door_carries_its_try_duration(self):
+        rows, skipped = run(
+            "held.test {\n\treverse_proxy localhost:7001 {\n\t\tlb_try_duration 8s\n\t}\n}\n"
+            "plain.test {\n\treverse_proxy localhost:7002\n}\n"
+        )
+        self.assertEqual(rows, [("held", 7001, 0, "-", "8000000000"), ("plain", 7002, 0, "-", "-")])
+        self.assertEqual(skipped, [])
+
+    def test_tracked_caddyfile_holds_only_argo_live(self):
+        with open(TRACKED, encoding="utf-8") as fh:
+            rows, _ = run(fh.read())
+        self.assertEqual([(r[0], r[4]) for r in rows if r[4] != "-"], [("argo-live", "8000000000")])
 
     def test_host_rewrite_row_is_unchanged(self):
         rows, _ = run("foo.test {\n\treverse_proxy localhost:7001 {\n\t\theader_up Host localhost:7001\n\t}\n}\n")
-        self.assertEqual(rows, [("foo", 7001, 1, "-")])
+        self.assertEqual(rows, [("foo", 7001, 1, "-", "-")])
 
     def test_redir_sibling_of_an_unrestricted_proxy_is_not_a_restriction(self):
         rows, skipped = run("foo.test {\n\tredir / /map/ 302\n\treverse_proxy localhost:7001\n}\n")
-        self.assertEqual(rows, [("foo", 7001, 0, "-")])
+        self.assertEqual(rows, [("foo", 7001, 0, "-", "-")])
         self.assertEqual(skipped, [])
 
     def test_audio_door_carries_its_paths(self):
         rows, skipped = run(
             block("\t@door path /v1/audio/* /audio/*\n\thandle @door {\n\t\treverse_proxy localhost:7792\n\t}\n\thandle {\n\t\trespond 404\n\t}")
         )
-        self.assertEqual(rows, [("x", 7792, 0, "/v1/audio/*,/audio/*")])
+        self.assertEqual(rows, [("x", 7792, 0, "/v1/audio/*,/audio/*", "-")])
         self.assertEqual(skipped, [])
 
     def test_tracked_caddyfile_audio_row(self):
         with open(TRACKED, encoding="utf-8") as fh:
             rows, _ = run(fh.read())
-        self.assertIn(("audio", 7792, 0, "/v1/audio/*,/audio/*"), rows)
+        self.assertIn(("audio", 7792, 0, "/v1/audio/*,/audio/*", "-"), rows)
 
     def test_second_path_restricted_door_carries_its_own_paths(self):
         rows, skipped = run(
             "agw-image.test {\n\t@door path /door/image/*\n\thandle @door {\n\t\treverse_proxy localhost:7791\n\t}\n\thandle {\n\t\trespond 404\n\t}\n}\n"
             + block("\t@door path /v1/audio/* /audio/*\n\thandle @door {\n\t\treverse_proxy localhost:7792\n\t}\n\thandle {\n\t\trespond 404\n\t}")
         )
-        self.assertEqual(rows, [("agw-image", 7791, 0, "/door/image/*"), ("x", 7792, 0, "/v1/audio/*,/audio/*")])
+        self.assertEqual(rows, [("agw-image", 7791, 0, "/door/image/*", "-"), ("x", 7792, 0, "/v1/audio/*,/audio/*", "-")])
         self.assertEqual(skipped, [])
 
     def test_tracked_caddyfile_agw_image_row(self):
         with open(TRACKED, encoding="utf-8") as fh:
             rows, _ = run(fh.read())
-        self.assertIn(("agw-image", 7791, 0, "/door/image/*"), rows)
+        self.assertIn(("agw-image", 7791, 0, "/door/image/*", "-"), rows)
 
     def assertRefused(self, caddyfile: str, reason: str):
         rows, skipped = run(caddyfile)

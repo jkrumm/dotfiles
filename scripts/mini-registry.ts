@@ -399,7 +399,7 @@ export function parseContainers(ps: string, stats: string): Container[] {
   return out
 }
 
-// `caddy-registry.py` lines: `<door>\t<port>\t<rewrite>\t<paths>`.
+// `caddy-registry.py` lines: `<door>\t<port>\t<rewrite>\t<paths>\t<try_duration>`.
 export function parseDoorPorts(out: string): Map<string, number> {
   const ports = new Map<string, number>()
   for (const line of out.split("\n")) {

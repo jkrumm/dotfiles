@@ -149,7 +149,11 @@ agw-gateway.test {
 # dashboard and the browser OTLP relay, so this door needs no path logic. `argo.test` above is the Vite dev server.
 argo-live.test {
 	import local
-	reverse_proxy localhost:7737
+	# Every deploy restarts the API: hold a refused connection (writes too) instead of answering 502. This door only:
+	# the others front dev servers, where a quick 502 is the useful answer. The tailnet door copies it.
+	reverse_proxy localhost:7737 {
+		lb_try_duration 8s
+	}
 }
 
 # audio — agent-workflows' audio process (com.jkrumm.agent-workflows-audio, :7792, loopback): the

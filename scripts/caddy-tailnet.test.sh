@@ -60,6 +60,11 @@ audio.test {
 off.test {
 	reverse_proxy localhost:7004
 }
+held.test {
+	reverse_proxy localhost:7005 {
+		lb_try_duration 8s
+	}
+}
 EOF
 printf '# format: registry-v2\nexclude off\n' > "$TMP/ports"
 printf 'DEV_DOMAIN=dev.example.com\nCF_TOKEN_FILE=%s\n' "$TMP/token" > "$TMP/conf"
@@ -160,6 +165,18 @@ dies "wildcard name"          "*.example.org plain"           "lowercase DNS nam
 dies "missing app column"     "web.example.org"               "expected '<fqdn> <app-name>'"
 dies "extra column"           "web.example.org plain more"    "expected '<fqdn> <app-name>'"
 dies "duplicate fqdn"         "$(printf 'web.example.org plain\nweb.example.org rew')" "listed twice"
+
+echo "held door"
+
+printf 'h.example.org held\np.example.org plain\n' > "$TMP/hosts"; gen "$TMP/hosts"
+# the block of one upstream port, in the wildcard block and in the extra doors
+door() { grep -A2 -F "reverse_proxy localhost:$1" "$OUT"; }
+[ "$(grep -c 'lb_try_duration 8000000000ns' "$OUT")" = 2 ] \
+  && ok "the held app holds on both its names, no other door does" || bad "lb_try_duration count: $(grep -c lb_try_duration "$OUT")"
+has "it sits in the held app's proxy" "lb_try_duration 8000000000ns" "$(door 7005)"
+lacks "an ordinary door has none" "lb_try_duration" "$(door 7001)"
+caddy validate --config "$OUT" --adapter caddyfile >/dev/null 2>&1 \
+  && ok "caddy validate accepts the held door" || bad "caddy validate rejects the held door"
 
 echo "apps page control: wake and door log"
 

@@ -163,6 +163,7 @@ APP_PORT=()
 APP_REWRITE=()   # 1 = rewrite upstream Host to localhost:PORT (derived from the registry)
 APP_PATHS=()     # comma-joined path matchers the door is restricted to; "-" = forward everything
 APP_EXCLUDED=()  # 1 = no door at all
+APP_HOLD=()      # the registry's lb_try_duration in nanoseconds; "-" = a refused upstream is a 502 at once
 
 # Capture the extractor's stderr rather than letting it stream past. It reports
 # `.test` blocks it refused to guess about (a block with two reverse_proxy
@@ -181,12 +182,13 @@ if ! registry=$(python3 "$REGISTRY_PY" --caddyfile "$CADDYFILE" 2>"$skipped_file
 fi
 skipped_blocks=$(cat "$skipped_file")
 
-while IFS=$'\t' read -r name port rewrite paths; do
+while IFS=$'\t' read -r name port rewrite paths hold; do
   [[ -n ${name:-} ]] || continue
   APP_NAME+=("$name")
   APP_PORT+=("$port")
   APP_REWRITE+=("$rewrite")
   APP_PATHS+=("${paths:--}")
+  APP_HOLD+=("${hold:--}")
   APP_EXCLUDED+=(0)
 done <<< "$registry"
 
@@ -210,6 +212,7 @@ if [[ -f "$APPS_FILE" ]]; then
     APP_PORT+=("$l_port")
     APP_REWRITE+=("$([[ ${l_flag:-} == rewrite ]] && echo 1 || echo 0)")
     APP_PATHS+=("-")
+    APP_HOLD+=("-")
     APP_EXCLUDED+=(0)
   done < "$APPS_FILE"
 fi
@@ -595,11 +598,16 @@ emit_app_upstream() {
   done
   echo "${indent}	}"
   echo "${indent}}"
-  if (( APP_REWRITE[i] )); then
-    # Escape hatch for a dev server that checks Host on dev-only endpoints
-    # and can't be allowlisted — same shape as fpp.test in config/Caddyfile.
+  # The upstream's options, from the registry. The Host rewrite is the escape
+  # hatch for a dev server that checks Host on dev-only endpoints and can't be
+  # allowlisted (fpp.test in config/Caddyfile); lb_try_duration holds a request
+  # while the upstream restarts (argo-live.test).
+  local opts=()
+  if (( APP_REWRITE[i] )); then opts+=("header_up Host localhost:${APP_PORT[$i]}"); fi
+  if [[ ${APP_HOLD[$i]} != "-" ]]; then opts+=("lb_try_duration ${APP_HOLD[$i]}ns"); fi
+  if (( ${#opts[@]} )); then
     echo "${indent}reverse_proxy localhost:${APP_PORT[$i]} {"
-    echo "${indent}	header_up Host localhost:${APP_PORT[$i]}"
+    printf "${indent}	%s\n" "${opts[@]}"
     echo "${indent}}"
   else
     echo "${indent}reverse_proxy localhost:${APP_PORT[$i]}"
