@@ -6,13 +6,18 @@
 # lane has finished: they fail beside another suite.
 # CHECK_KEEP_GOING (set by `make -k`) runs every suite and lists every failure.
 #
-# Order only, never the set: the serial suites that were red on the last run here go first (a lead re-runs check after a
+# Order: the serial suites that were red on the last run here go first (a lead re-runs check after a
 # fix and used to wait through the whole lane for the same suite), then the ones named like a file changed since the
 # merge base, then the rest, the quickest first (a red run costs the time to its first red suite, so a red that is
 # found in seconds is cheaper than one found after the long suites; list order breaks a tie, a suite with no
 # recorded time counts as 0). The last red run is kept in the checkout's git dir, the seconds each serial suite took
 # on its last green finish in the repo's common git dir, shared by every worktree (CHECK_RED_FILE, CHECK_TIMES_FILE
 # and CHECK_CHANGED_FILES, a newline list, override them for the suite).
+#
+# Selection (the set): a suite is skipped when scripts/check-select.py finds its recorded inputs unchanged since a
+# green run of it; a suite with no record, one with a record older than 14 days, one red on the last run and one in
+# CHECK_ALWAYS runs. CHECK_ALL or CI set runs every suite. A green suite is stamped with the digest taken before it
+# started. CHECK_STORE overrides the store (the suite of this script; docs/check-selection.md).
 #
 # usage: check-run.sh <make> "<serial targets>" "<slow targets>" ["<alone targets>"]
 set -u
@@ -49,6 +54,53 @@ if [ -z "${CHECK_CHANGED_FILES+x}" ] && [ -n "${gd:-}" ]; then
 fi
 last_red=""
 [ -z "$red_file" ] || [ ! -f "$red_file" ] || last_red=$(tr '\n' ' ' <"$red_file")
+
+skip_dir="${CHECK_STORE:-}"
+if [ -z "$skip_dir" ] && [ -n "${gd:-}" ]; then
+  skip_dir="$(git -C "$here" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/check-record"
+fi
+digests=" "
+# A store with no record yet selects nothing; a selector that fails runs everything.
+if [ -n "$skip_dir" ] && [ -d "$skip_dir" ]; then
+  all_flag=""
+  [ -z "${CHECK_ALL:-}${CI:-}" ] || all_flag=--all
+  if picked=$(python3 -I "$here/check-select.py" select --root "$(dirname "$here")" --store "$skip_dir" \
+    ${all_flag:+"$all_flag"} --force "$last_red ${CHECK_ALWAYS:-}" ${serial[@]+"${serial[@]}"} ${slow[@]+"${slow[@]}"}); then
+    skip=" "
+    nskip=0
+    while read -r verb t digest; do
+      if [ "$verb" = skip ]; then
+        skip="$skip$t "
+        nskip=$((nskip + 1))
+      elif [ "$digest" != - ]; then
+        digests="$digests$t=$digest "
+      fi
+    done <<<"$picked"
+    keep_serial=() keep_slow=()
+    for t in ${serial[@]+"${serial[@]}"}; do
+      case "$skip" in *" $t "*) ;; *) keep_serial+=("$t") ;; esac
+    done
+    for t in ${slow[@]+"${slow[@]}"}; do
+      case "$skip" in *" $t "*) ;; *) keep_slow+=("$t") ;; esac
+    done
+    nall=$((${#serial[@]} + ${#slow[@]}))
+    serial=(${keep_serial[@]+"${keep_serial[@]}"})
+    slow=(${keep_slow[@]+"${keep_slow[@]}"})
+    [ "$nskip" = 0 ] || echo "  · skipped $nskip of $nall suites: recorded inputs unchanged since a green run (ALL=1 runs every one)"
+  else
+    echo "  · selection failed: every suite runs" >&2
+  fi
+fi
+unset CHECK_ALL CHECK_ALWAYS
+
+# Called for a suite that finished green.
+stamp() {
+  local digest
+  case "$digests" in *" $1="*) ;; *) return 0 ;; esac
+  digest="${digests#* "$1"=}"
+  mkdir -p "$skip_dir/green/$1" 2>/dev/null && : >"$skip_dir/green/$1/${digest%% *}" 2>/dev/null
+  return 0
+}
 
 # 0 red last run, 1 named like a changed file (rd-test: rd.sh, rd/…, rd-foo.ts), 2 the rest.
 rank_of() {
@@ -152,7 +204,7 @@ while :; do
     case "$seen" in *" $t "*) continue ;; esac
     if [ -f "$dir/$t.rc" ]; then
       seen="$seen$t "
-      [ "$(cat "$dir/$t.rc")" = 0 ] || failed="$failed $t"
+      if [ "$(cat "$dir/$t.rc")" = 0 ]; then stamp "$t"; else failed="$failed $t"; fi
     else
       open=1
     fi
@@ -173,6 +225,7 @@ while :; do
       cat "$dir/s.$t.log"
       if [ "$(cat "$dir/s.$t.rc")" = 0 ]; then
         printf '%s %s\n' "$t" "$(cat "$dir/s.$t.secs")" >>"$dir/times"
+        stamp "$t"
       else
         failed="$failed $t"
       fi

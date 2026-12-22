@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.jkrumm.check-record</string>
+  <!-- Nightly: every `make check` suite one at a time in a private clone of the main checkout's HEAD, recording the
+       files each reads; files one factory signal when a suite is red, marked a selection fault when `make check`
+       skipped it. See scripts/check-select.py and docs/check-selection.md. -->
+  <key>ProgramArguments</key>
+  <array>
+    <string>__HOME__/.local/bin/jobrun</string>
+    <string>com.jkrumm.check-record</string>
+    <string>--owner</string><string>dotfiles</string>
+    <string>--every</string><string>86400</string>
+    <string>--timeout</string><string>7200</string>
+    <string>--</string>
+    <string>__DOTFILES_DIR__/scripts/check-select.py</string>
+    <string>record</string>
+    <string>--signal</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>__HOME__/.local/bin:__HOME__/.bun/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <key>LANG</key><string>en_US.UTF-8</string>
+  </dict>
+  <key>Nice</key><integer>10</integer>
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key><integer>2</integer>
+    <key>Minute</key><integer>30</integer>
+  </dict>
+  <key>RunAtLoad</key><false/>
+  <key>StandardOutPath</key><string>__HOME__/Library/Logs/check-record.log</string>
+  <key>StandardErrorPath</key><string>__HOME__/Library/Logs/check-record.log</string>
+</dict>
+</plist>

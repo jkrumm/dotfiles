@@ -1,0 +1,31 @@
+# Which suites `make check` runs
+
+`make check` skips a suite whose recorded inputs are unchanged since a green run of it (`scripts/check-select.py`,
+called by `scripts/check-run.sh`). `ALL=1` or `CI` runs every suite, and so does a suite with no record, a record
+older than 14 days, a red last run, or a place in `CHECK_ALWAYS` (Makefile: suites that read outside the repo or
+walk it through git's index).
+
+## What is compared
+
+A record lists the files a suite read and the directories it listed, taken from access times. The digest of a suite
+covers the content of those files, the Makefile and the two check scripts, and the entry names of every listed
+directory and of every input's parent directories: a test for existence leaves no access time, so a file added or
+removed beside an input selects the suite. A change to the Makefile selects every suite.
+
+The store is `check-record/` in the repo's common git dir, shared by all worktrees: `<suite>.json` (the record),
+`green/<suite>/<digest>` (content that ran green), `skips.log`, `last-full.json`, `logs/`.
+
+## The nightly run
+
+`com.jkrumm.check-record` (02:30, mini; `make check-record` runs it now, `SUITES="a-test b-test"` for some) runs
+every suite one at a time under `nice` in a private clone of the main checkout's HEAD
+(`~/.local/state/dotfiles-check/clone`), so no other process moves an access time. It renews the records, stamps the
+green suites and files one signal when a suite is red. A red suite loses its record, so the next check runs it.
+It is a **selection fault** when `make check` skipped that suite in the last 24 hours or its old record would skip it
+on this content: add the missing input to the digest or put the suite in `CHECK_ALWAYS`.
+
+## What a record cannot see
+
+A file read for the first time because of an edit is in the record only after the next nightly run. A tool outside
+the repo that changes (a `brew upgrade`) selects nothing. A test for existence in a directory the suite reads
+nothing from is not covered. The nightly run finds each of these.

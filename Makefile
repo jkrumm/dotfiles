@@ -164,6 +164,7 @@ setup:
 	@$(MAKE) --no-print-directory ui-sdk-watch-setup
 	@$(MAKE) --no-print-directory door-check-setup
 	@$(MAKE) --no-print-directory doctor-signals-setup
+	@$(MAKE) --no-print-directory check-record-setup
 	@$(MAKE) --no-print-directory browser-reap-setup
 	@$(MAKE) --no-print-directory photos-analysis-off
 	@$(MAKE) --no-print-directory host-churn-setup
@@ -879,11 +880,40 @@ CHECK_KEEP_GOING = $(findstring k,$(firstword -$(MAKEFLAGS)))
 CHECK_JOBS ?= 4
 
 .PHONY: check check-slow check-run-test
-check: ## All local validation: hermetic suites only (the live architecture-map probe runs in `make doctor` / `verify`)
-	@CHECK_KEEP_GOING='$(CHECK_KEEP_GOING)' CHECK_JOBS='$(CHECK_JOBS)' /bin/bash $(DOTFILES_DIR)/scripts/check-run.sh "$(MAKE)" "$(CHECK_SERIAL)" "$(CHECK_SLOW)" "$(CHECK_ALONE)"
+check: ## All local validation: hermetic suites whose recorded inputs changed (ALL=1: every one; the live architecture-map probe runs in `make doctor` / `verify`)
+	@CHECK_ALL='$(ALL)' CHECK_ALWAYS='$(CHECK_ALWAYS)' CHECK_KEEP_GOING='$(CHECK_KEEP_GOING)' CHECK_JOBS='$(CHECK_JOBS)' /bin/bash $(DOTFILES_DIR)/scripts/check-run.sh "$(MAKE)" "$(CHECK_SERIAL)" "$(CHECK_SLOW)" "$(CHECK_ALONE)"
 
 check-slow: ## The CHECK_SLOW suites in parallel (wall time = the longest one), every failure listed
-	@CHECK_KEEP_GOING=1 /bin/bash $(DOTFILES_DIR)/scripts/check-run.sh "$(MAKE)" "" "$(CHECK_SLOW)"
+	@CHECK_ALL='$(ALL)' CHECK_KEEP_GOING=1 /bin/bash $(DOTFILES_DIR)/scripts/check-run.sh "$(MAKE)" "" "$(CHECK_SLOW)"
+
+# Suites that read outside this repo (other repos' registries, the installed CLIs) or walk it through git's index:
+# no record of their reads can say they are unchanged.
+CHECK_ALWAYS := cli-refs-check mini-registry-lint context-load-check
+
+.PHONY: check-suites check-record check-select-test check-record-setup check-record-teardown
+check-suites: ## Every suite of `make check`, one line (scripts/check-select.py reads it)
+	@echo $(CHECK_SERIAL) $(CHECK_SLOW) $(CHECK_ALONE)
+
+check-record: ## Every suite one at a time in a private clone of HEAD: record what each reads, stamp the green ones (SUITES="a b" for some; ~20 min)
+	@/usr/bin/nice -n 10 python3 -I $(DOTFILES_DIR)/scripts/check-select.py record --root $(DOTFILES_DIR) $(SUITES)
+
+check-select-test: ## Hermetic suite for scripts/check-select.py (a temp repo, fake suites)
+	@python3 $(DOTFILES_DIR)/scripts/check-select.test.py
+
+CHECK_SERIAL += check-select-test
+
+check-record-setup:
+	@BACKEND=$$(tr -d '[:space:]' < "$(HOME)/.config/secrets/backend" 2>/dev/null || echo ""); \
+	if [ "$$BACKEND" != "cache" ]; then \
+		echo "    · not the dev host (backend=$${BACKEND:-unset}) — check-record skipped"; exit 0; fi; \
+	mkdir -p "$(LAUNCHAGENTS)" "$(HOME)/Library/Logs"; \
+	$(MAKE) --no-print-directory _render-plists PLISTS="com.jkrumm.check-record" PLIST_DIR="$(DOTFILES_DIR)/scripts" || exit 1; \
+	echo "    ↳ nightly at 02:30 → every check suite, recorded; one signal when one is red; log: ~/Library/Logs/check-record.log"
+check-record-teardown:
+	@PLIST="$(LAUNCHAGENTS)/com.jkrumm.check-record.plist"; \
+	launchctl unload "$$PLIST" 2>/dev/null || true; \
+	rm -f "$$PLIST" "$(JOBRUN_STATE_DIR)/com.jkrumm.check-record.json"; \
+	echo "  ✓ check-record torn down (unloaded, plist and jobrun state removed)"
 
 check-run-test: ## Hermetic suite for check-run.sh (the lanes of `make check`)
 	@shellcheck -S warning $(DOTFILES_DIR)/scripts/check-run.sh $(DOTFILES_DIR)/scripts/check-run.test.sh
@@ -4759,6 +4789,7 @@ help:
 	@echo "  make disk-budget-teardown       Unload + remove the disk-budget agent"
 	@echo "  make ui-sdk-watch-setup         Load the Monday 06:30 UI SDK watch (npm latest + shadcn default base; one basalt-ui signal per trigger; -run, -teardown)"
 	@echo "  make ui-sdk-watch-test          Hermetic suite for ui-sdk-watch.ts (fake registry, shadcn and factory)"
+	@echo "  make check-record-setup         Load the nightly 02:30 full check that records what each suite reads (-teardown; make check-record runs it now)"
 	@echo "  make doctor-signals-setup       Load the daily 06:45 doctor run: one factory signal per FAIL (-run files now, -teardown)"
 	@echo "  make disk-sweep-fstrim-teardown Unload + remove the 4-hourly fstrim agent"
 	@echo "  make storage-status             Shares, mounts, free space, mirror and backup age (ARGS=--json; docs/storage.md §Status)"
