@@ -76,7 +76,7 @@ Import `Output` from `alchemy/Output`. The complete working example is free-plan
 
 ## Previews and caching in one place
 
-Worker-served assets ignore Zone Cache Rules, and there is nothing to purge. Cache headers live in `public/_headers`.
+Worker-served assets ignore Zone Cache Rules, and there is nothing to purge. Cache headers live in `public/_headers`. Never put `immutable` on the hashed files: the rule also covers the 404 (or the SPA's HTML) an edge answers for a new file during a rollout, and the browser keeps it. Use `public, max-age=60, stale-while-revalidate=31536000`.
 A zone redirect rule needs ruleset permission on every deploy, so a www redirect is a second five-line Worker (pilot finding).
 
 ## Domain cutover
