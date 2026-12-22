@@ -2,7 +2,7 @@ DOTFILES_DIR := $(shell pwd)
 # Setup writes DOTFILES_DIR into host links and LaunchAgent plists, so a linked worktree
 # refuses the write goals (scripts/deploy-guard.sh names the main checkout's make -C line).
 # Parse-time, so no recipe runs before the refusal.
-_HOST_WRITE_GOAL := $(firstword $(filter setup %-setup _setup-% _link _render-plists,$(MAKECMDGOALS)))
+_HOST_WRITE_GOAL := $(firstword $(filter setup %-setup agent-reload _agent-converge _setup-% _link _render-plists,$(MAKECMDGOALS)))
 ifneq ($(_HOST_WRITE_GOAL),)
 _HOST_WRITE_RC := $(shell bash $(DOTFILES_DIR)/scripts/deploy-guard.sh $(DOTFILES_DIR) $(_HOST_WRITE_GOAL); echo $$?)
 ifneq ($(_HOST_WRITE_RC),0)
@@ -141,6 +141,8 @@ setup:
 	@$(MAKE) --no-print-directory _setup-tinycast
 	@$(MAKE) --no-print-directory _setup-appearance-sync
 	@$(MAKE) --no-print-directory runner-mode-setup
+	@# Warn only: on the MacBook it reads two refs with Touch ID, which a setup without the owner cannot answer.
+	@$(MAKE) --no-print-directory agent-setup || echo "    ✗ agent-setup failed — rerun: make agent-setup"
 	@$(MAKE) --no-print-directory basalt-lab-setup
 	@$(MAKE) --no-print-directory _setup-rules
 	@$(MAKE) --no-print-directory _setup-agents
@@ -4489,40 +4491,49 @@ OCB_VERSION        ?= 0.165.0
 HOST_AGENT_ENV     := $(HOME)/.config/host-agent/agent.env
 
 .PHONY: agent-setup agent-status agent-uninstall
+# agent-reload is agent-setup without the secrets read: what the MacBook's dotfiles-sync runs after a pull.
+.PHONY: agent-reload
 agent-setup:
-	@HOST_AGENT_VERSION="$(HOST_AGENT_VERSION)" OCB_VERSION="$(OCB_VERSION)" bash $(DOTFILES_DIR)/scripts/host-agent-install.sh
 	@BACKEND=$$(tr -d '[:space:]' < "$(HOME)/.config/secrets/backend" 2>/dev/null || echo ""); \
 	if [ "$$BACKEND" = "op" ]; then \
 		echo "    → reading the ClickStack endpoint and key into $(HOST_AGENT_ENV) (mode 600; a LaunchAgent cannot answer 1Password's prompt; a rotated key is picked up by re-running this)"; \
 		mkdir -p "$(dir $(HOST_AGENT_ENV))"; \
 		( umask 077; \
 		  E=$$(secrets-run read op://mini/agent-workflows/OTEL_EXPORTER_OTLP_ENDPOINT) && K=$$(secrets-run read op://vps/argo/HYPERDX_API_KEY_PROD) \
-		  && printf 'AGENT_OTLP_ENDPOINT=%s\nAGENT_OTLP_API_KEY=%s\n' "$$E" "$$K" > "$(HOST_AGENT_ENV)" ) \
-		|| { rm -f "$(HOST_AGENT_ENV)"; echo "  ✗ could not read the two refs through secrets-run"; exit 1; }; \
-		launchctl kickstart -k "gui/$$(id -u)/com.jkrumm.host-agent" >/dev/null 2>&1 || true; \
-	elif [ "$$BACKEND" != "op" ] && [ "$$BACKEND" != "cache" ]; then \
+		  && printf 'AGENT_OTLP_ENDPOINT=%s\nAGENT_OTLP_API_KEY=%s\n' "$$E" "$$K" > "$(HOST_AGENT_ENV).new" \
+		  && mv "$(HOST_AGENT_ENV).new" "$(HOST_AGENT_ENV)" ) \
+		|| { rm -f "$(HOST_AGENT_ENV).new"; echo "  ✗ could not read the two refs through secrets-run"; exit 1; }; \
+	elif [ "$$BACKEND" != "cache" ]; then \
 		echo "  ✗ unknown secrets backend '$$BACKEND'"; exit 1; \
 	fi
+	@$(MAKE) --no-print-directory agent-reload
+	@$(MAKE) --no-print-directory agent-status
+
+agent-reload:
+	@if [ "$$(tr -d '[:space:]' < "$(HOME)/.config/secrets/backend" 2>/dev/null)" = "op" ] && [ ! -f "$(HOST_AGENT_ENV)" ]; then \
+		echo "    · host-agent is not set up here — run make agent-setup once (it needs 1Password)"; exit 0; \
+	fi; \
+	$(MAKE) --no-print-directory _agent-converge
+
+.PHONY: _agent-converge
+_agent-converge:
+	@HOST_AGENT_VERSION="$(HOST_AGENT_VERSION)" OCB_VERSION="$(OCB_VERSION)" bash $(DOTFILES_DIR)/scripts/host-agent-install.sh
 	@if [ -f "$(HOST_AGENT_ENV)" ] && [ "$$(stat -f '%Lp' "$(HOST_AGENT_ENV)")" != "600" ]; then \
 		echo "  ✗ $(HOST_AGENT_ENV) is not mode 600 — refusing to run with a readable credential file"; exit 1; \
 	fi
+	@command -v mactop >/dev/null 2>&1 || { echo "  ✗ mactop not found — brew install mactop"; exit 1; }
 	@mkdir -p "$(HOME)/.local/state/host-agent" "$(LAUNCHAGENTS)"
-	@$(MAKE) --no-print-directory _render-plists PLISTS="com.jkrumm.host-agent" PLIST_DIR="$(DOTFILES_DIR)/agent"
-	@if launchctl list 2>/dev/null | awk '$$3=="com.jkrumm.host-agent"{f=1} END{exit !f}'; then \
-		echo "    ✓ com.jkrumm.host-agent loaded"; \
-	else \
-		echo "  ✗ com.jkrumm.host-agent not loaded — check ~/Library/Logs/host-agent.err"; exit 1; \
-	fi
-	@if [ "$$(tr -d '[:space:]' < "$(HOME)/.config/secrets/backend" 2>/dev/null)" = "cache" ]; then \
-		command -v mactop >/dev/null 2>&1 || { echo "  ✗ mactop not found — brew install mactop"; exit 1; }; \
-		$(MAKE) --no-print-directory _render-plists PLISTS="com.jkrumm.mactop" PLIST_DIR="$(DOTFILES_DIR)/agent" || exit 1; \
-		if launchctl list 2>/dev/null | awk '$$3=="com.jkrumm.mactop"{f=1} END{exit !f}'; then \
-			echo "    ✓ com.jkrumm.mactop loaded (the mini's power, temperature and pressure source)"; \
+	@$(MAKE) --no-print-directory _render-plists PLISTS="com.jkrumm.mactop com.jkrumm.host-agent" PLIST_DIR="$(DOTFILES_DIR)/agent"
+	@for f in "$(HOST_AGENT_ENV)" "$(DOTFILES_DIR)/agent/host-agent-wrapper.sh"; do [ ! -f "$$f" ] || set -- "$$@" "$$f"; done; \
+	bash "$(DOTFILES_DIR)/scripts/agent-refresh.sh" com.jkrumm.host-agent "$$@" \
+		"$(DOTFILES_DIR)/agent/config.yaml" "$(DOTFILES_DIR)/agent/config.mini.yaml"
+	@for label in com.jkrumm.mactop com.jkrumm.host-agent; do \
+		if launchctl list 2>/dev/null | awk -v l="$$label" '$$3==l{f=1} END{exit !f}'; then \
+			echo "    ✓ $$label loaded"; \
 		else \
-			echo "  ✗ com.jkrumm.mactop not loaded — check ~/Library/Logs/mactop.err"; exit 1; \
+			echo "  ✗ $$label not loaded — check ~/Library/Logs/$${label#com.jkrumm.}.err"; exit 1; \
 		fi; \
-	fi
-	@$(MAKE) --no-print-directory agent-status
+	done
 
 # Read-only: the doctor's host-agent section.
 agent-status:
@@ -4535,7 +4546,7 @@ agent-uninstall:
 	MPLIST="$(LAUNCHAGENTS)/com.jkrumm.mactop.plist"; \
 	launchctl unload "$$MPLIST" 2>/dev/null || true; \
 	rm -f "$$MPLIST"; \
-	echo "  ✓ host-agent (and on the mini mactop) unloaded + plist removed"; \
+	echo "  ✓ host-agent and mactop unloaded + plists removed"; \
 	echo "    · binary, queue and env file left untouched (~/.local/bin/host-agent, ~/.local/state/host-agent, $(HOST_AGENT_ENV))"
 
 # ----------------------------------------------------------------------------
@@ -4810,7 +4821,7 @@ help:
 	@echo "  make drift-check-setup          Dev-host only: seed the drift stamps, retire the old drift agent (drift now rides the heartbeat daily)"
 	@echo "  make drift-check-teardown       Unload + remove the retired drift agent"
 	@echo "  make drift-findings            The factory's mini-drift probe: FACTORY-FINDING lines for aged brew-upgrade and collie drift"
-	@echo "  make agent-setup                Both machines: build the pinned host-agent collector, install + load it (host metrics + loopback OTLP → ClickStack; the mini also loads mactop)"
+	@echo "  make agent-setup                Both machines: build the pinned host-agent collector, install + load it (host metrics + loopback OTLP → ClickStack, plus mactop)"
 	@echo "  make agent-status               host-agent health (LaunchAgent, receiver, export errors, queue)"
 	@echo "  make agent-uninstall            Unload + remove the host-agent LaunchAgent (leaves binary, queue, env file alone)"
 	@echo "  make lock-at-boot-setup         Dev-host only: lock the screen right after the unattended auto-login"

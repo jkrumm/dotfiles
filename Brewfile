@@ -95,9 +95,11 @@ brew "leptonica"
 brew "libheif"
 # Library for reading RAW files from digital photo cameras
 brew "libraw"
+# Open source programming language (host-agent is built from agent/manifest.yaml)
+brew "go"
 # Web based real-time log viewer
 brew "logdy"
-# Apple Silicon Monitor Top written in Go Lang (Mac mini only: com.jkrumm.mactop serves its power, temperature and pressure metrics to host-agent)
+# Apple Silicon Monitor Top written in Go Lang (com.jkrumm.mactop serves its power, temperature and pressure metrics to host-agent)
 brew "mactop"
 # Modern and intuitive terminal-based text editor
 brew "micro"

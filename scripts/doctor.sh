@@ -206,20 +206,17 @@ section_host_agent() {
   kb=$(du -sk "$queue" 2>/dev/null | awk '{print $1}')
   if [ "${kb:-0}" -gt 204800 ]; then warn "host-agent queue" "$((kb / 1024)) MiB on disk — ClickStack unreachable for long?"; else info "host-agent queue" "$((${kb:-0} / 1024)) MiB on disk"; fi
 
-  # The mini only (the cache backend loads com.jkrumm.mactop): mactop serves the metrics the collector scrapes, and a
-  # scrape that fails logs to the same err file.
-  if [ "$(tr -d '[:space:]' < "$HOME/.config/secrets/backend" 2>/dev/null)" = "cache" ]; then
-    local mactop_count
-    mactop_count=$(curl -s -m 5 http://127.0.0.1:9101/metrics 2>/dev/null | grep -c '^mactop_power_watts{component="system"}' || true)
-    if [ "${mactop_count:-0}" -ge 1 ]; then ok "mactop" "127.0.0.1:9101 serves its metrics"; else bad "mactop" "127.0.0.1:9101 serves nothing — make agent-setup, check ~/Library/Logs/mactop.err"; fi
-    last=$(grep 'Failed to scrape Prometheus endpoint' "$errlog" 2>/dev/null | tail -n 1 || true)
-    ts=$(printf '%s' "$last" | sed -n 's/^\([0-9T:-]*\)\.[0-9]*\([+-][0-9]\{4\}\).*/\1\2/p')
-    epoch=$([ -n "$ts" ] && date -j -f '%Y-%m-%dT%H:%M:%S%z' "$ts" +%s 2>/dev/null || true)
-    if [ -n "$epoch" ] && [ $(( $(date +%s) - epoch )) -lt 600 ]; then
-      warn "host-agent mactop scrape" "failing within the last 10 min: $(printf '%s' "$last" | cut -c1-140)"
-    else
-      ok "host-agent mactop scrape" "no scrape failure in the last 10 min"
-    fi
+  # mactop serves the metrics the collector scrapes, and a scrape that fails logs to the same err file.
+  local mactop_count
+  mactop_count=$(curl -s -m 5 http://127.0.0.1:9101/metrics 2>/dev/null | grep -c '^mactop_power_watts{component="system"}' || true)
+  if [ "${mactop_count:-0}" -ge 1 ]; then ok "mactop" "127.0.0.1:9101 serves its metrics"; else bad "mactop" "127.0.0.1:9101 serves nothing — make agent-setup, check ~/Library/Logs/mactop.err"; fi
+  last=$(grep 'Failed to scrape Prometheus endpoint' "$errlog" 2>/dev/null | tail -n 1 || true)
+  ts=$(printf '%s' "$last" | sed -n 's/^\([0-9T:-]*\)\.[0-9]*\([+-][0-9]\{4\}\).*/\1\2/p')
+  epoch=$([ -n "$ts" ] && date -j -f '%Y-%m-%dT%H:%M:%S%z' "$ts" +%s 2>/dev/null || true)
+  if [ -n "$epoch" ] && [ $(( $(date +%s) - epoch )) -lt 600 ]; then
+    warn "host-agent mactop scrape" "failing within the last 10 min: $(printf '%s' "$last" | cut -c1-140)"
+  else
+    ok "host-agent mactop scrape" "no scrape failure in the last 10 min"
   fi
 }
 

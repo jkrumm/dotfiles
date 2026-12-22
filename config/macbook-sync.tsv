@@ -6,6 +6,8 @@ config/herdr-app/	herdr-app-setup
 scripts/herdr-app-	herdr-app-setup
 scripts/claude-account-sync	claude-account-link
 scripts/paper-link	paper-link
+agent/	agent-reload
+scripts/host-agent-install	agent-reload
 scripts/runner-mode	runner-mode-setup
 scripts/com.jkrumm.runner-mode	runner-mode-setup
 scripts/basalt-lab-install	basalt-lab-setup

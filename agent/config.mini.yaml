@@ -1,7 +1,7 @@
-# host-agent on the mini only, merged over config.yaml by the wrapper (a second --config): the mactop scrape.
+# host-agent's mactop scrape, merged over config.yaml by the wrapper (a second --config) on both Macs (the name is from
+# when only the mini ran it).
 # mactop (brew, com.jkrumm.mactop) serves Prometheus metrics on loopback; this keeps sixteen series (nine metrics) of its ~190 and sends them like the
-# other host metrics (host.name=mini, service.name=host-agent). The MacBook never loads this file, so it has no scrape target
-# and logs no scrape error. Metric names and units: docs/host-agent.md §mactop.
+# other host metrics (the machine's host.name, service.name=host-agent). Metric names and units: docs/host-agent.md §mactop.
 
 receivers:
   prometheus/mactop:

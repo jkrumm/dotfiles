@@ -1,8 +1,8 @@
 # host-agent
 
 One small OpenTelemetry Collector per machine sends host metrics to the estate's ClickStack (the VPS) and gives every app on
-the machine a loopback OTLP endpoint. It runs on the Mac mini (`host.name=mini`) and, once `make agent-setup` has run there,
-on the MacBook (`host.name=macbook`). It is the Mac half of vps Issue 2055 (`vps/agent/`, the same ocb manifest). Beszel was retired from the mini on 2026-11-19 (Issue 2101), once
+the machine a loopback OTLP endpoint. It runs on the Mac mini (`host.name=mini`) and on the MacBook (`host.name=macbook`):
+`make setup` calls `make agent-setup` on both, and the MacBook's `ssh iumac dotfiles-sync` rebuilds and reloads it (`make agent-reload`, no 1Password). It is the Mac half of vps Issue 2055 (`vps/agent/`, the same ocb manifest). Beszel was retired from the mini on 2026-11-19 (Issue 2101), once
 the ClickStack alerts below covered the mini; the heartbeat keeps running beside it.
 
 | | |
@@ -13,7 +13,7 @@ the ClickStack alerts below covered the mini; the heartbeat keeps running beside
 | Receiver | OTLP on **127.0.0.1:4416** (gRPC) and **127.0.0.1:4417** (HTTP), registered as `ports` in `config/mini/services.yaml`; the on-demand dev ClickStack publishes 4318 and 4319 |
 | Exporter | `otlp_http` to the authed ClickStack endpoint (`op://mini/agent-workflows/OTEL_EXPORTER_OTLP_ENDPOINT`, key `op://vps/argo/HYPERDX_API_KEY_PROD` as the `authorization` header), `sending_queue` on disk under `~/.local/state/host-agent/queue`, retries never give up (every 5xx but 501 counts as retryable, see the patch below) |
 | Logs | `~/Library/Logs/host-agent.{log,err}` (rotated by `log-rotate`, which derives its list from our plists) |
-| Verbs | `make agent-setup` (build if the pin or manifest changed, render + load, then the status) · `make agent-status` (the doctor's host-agent section) · `make agent-uninstall` |
+| Verbs | `make agent-setup` (read the two refs on the MacBook, then `agent-reload`, then the status) · `make agent-reload` (build if the pin or manifest changed, render, restart if a config or the env file changed; on a MacBook with no env file it does nothing) · `make agent-status` (the doctor's host-agent section) · `make agent-uninstall` |
 
 ## What it does
 
@@ -31,13 +31,13 @@ the ClickStack alerts below covered the mini; the heartbeat keeps running beside
   `deployment.environment.name` when the app set none, and leaves the app's own `service.name` alone. Only the agent holds the key. Each app
   moves to it in its own later change: linewatch and `basalt-reference` (its plist sets `OTEL_EXPORTER_OTLP_ENDPOINT`) have.
 - **Secrets.** The wrapper reads the endpoint and key through `secrets-run` at start: nothing on disk, nothing in the plist. The MacBook's
-  backend is `op`, which a LaunchAgent cannot answer, so `make agent-setup` there reads the two refs once into
+  backend is `op`, which a LaunchAgent cannot answer (the first install needs the owner at Touch ID), so `make agent-setup` there reads the two refs once into
   `~/.config/host-agent/agent.env` (mode 600, refused otherwise, rewritten on every run so a rotated key is picked up); the wrapper reads it as `KEY=value`
   data, never sources it, so a value is written bare, without quotes.
 - **Run from the main checkout.** The plist points at `agent/` in the checkout that ran `make agent-setup`; the doctor fails a program inside
   `/.claude/worktrees/`.
 
-## mactop: power, temperature, thermal state, memory pressure and swap (the mini only)
+## mactop: power, temperature, thermal state, memory pressure and swap (both Macs)
 
 `host_metrics` knows nothing of Apple Silicon's power rails, SoC temperatures, thermal state or memory pressure, reads no swap on macOS (below), and "memory used 75 %" says
 little on a Mac: pressure and swap say whether it is short. [mactop](https://github.com/metaspartan/mactop) (brew, v2.1.7) reads them without sudo
@@ -50,11 +50,11 @@ runs from a plain process with stdin on `/dev/null` and serves about 190 series 
 
 | | |
 |-|-|
-| LaunchAgent | `com.jkrumm.mactop` (`agent/com.jkrumm.mactop.plist.template`), KeepAlive, `ThrottleInterval` 10 s, log `~/Library/Logs/mactop.err`; loaded by `make agent-setup` on the mini only |
+| LaunchAgent | `com.jkrumm.mactop` (`agent/com.jkrumm.mactop.plist.template`), KeepAlive, `ThrottleInterval` 10 s, log `~/Library/Logs/mactop.err`; loaded by `make agent-setup` on both Macs |
 | Endpoint | `127.0.0.1:9101`, registered as `ports` in `config/mini/services.yaml`; sampling interval 10 s |
-| Scrape | `prometheus/mactop` in `agent/config.mini.yaml`, every 30 s; the wrapper merges that file over `config.yaml` on the `cache` backend, so the MacBook's agent has no target and logs no scrape error |
+| Scrape | `prometheus/mactop` in `agent/config.mini.yaml`, every 30 s; the wrapper merges that file over `config.yaml` on both Macs (the file name is from when only the mini ran it) |
 | Series kept | sixteen series from the nine metrics below (power has four components, `mactop_memory_gb` five types); `metric_relabel_configs` drops the rest (per-core usage, about 170 SMC sensors, DRAM bandwidth, Thunderbolt, fans, the other power components), and a `filter` processor drops the receiver's own `up` and `scrape_*` series, which relabeling cannot reach |
-| Resource | `host.name=mini`, `service.name=host-agent`, `service.namespace=infra`, `deployment.environment.name=prod` like the other host metrics; the scrape's `service.instance.id`, `server.*` and `url.scheme` are deleted |
+| Resource | `host.name` (`mini` or `macbook`), `service.name=host-agent`, `service.namespace=infra`, `deployment.environment.name=prod` like the other host metrics; the scrape's `service.instance.id`, `server.*` and `url.scheme` are deleted |
 
 | Metric | Unit and values | Attribute |
 |-|-|-|
@@ -68,7 +68,7 @@ runs from a plain process with stdin on `/dev/null` and serves about 190 series 
 | `mactop_pcore_usage_percent` | percent, 0 to 100, performance cores | |
 | `mactop_memory_gb` | GiB (2.387 against `sysctl vm.swapusage` 2444.38M used, 2026-12-17): swap is `swap_used` and `swap_total`; RAM is `total`, `used`, `compressed` | `type` |
 
-**Swap on macOS comes from `mactop_memory_gb`, not from `host_metrics`.** The `paging` scraper's non-Linux path reads `mem.VirtualMemory()`, whose swap fields macOS leaves at 0 (upstream `pagefile_others.go`, v0.165.0): on the mini `system.paging.usage` is 0 for `used`, `free` and `cached`, and `system.paging.utilization` is NaN (0/0) while `sysctl vm.swapusage` reads 3.8 GiB used (2026-12-17). So a mini or MacBook has no usable `system.paging.*` utilization or usage; read the mini's swap as `mactop_memory_gb{type="swap_used"}` over `{type="swap_total"}` (the swap file's current size, which macOS grows and shrinks) or over `{type="total"}` (RAM). The MacBook runs no mactop and has no swap series. `system.paging.operations` and page faults come from `mem.SwapMemory()` and are unaffected.
+**Swap on macOS comes from `mactop_memory_gb`, not from `host_metrics`.** The `paging` scraper's non-Linux path reads `mem.VirtualMemory()`, whose swap fields macOS leaves at 0 (upstream `pagefile_others.go`, v0.165.0): on the mini `system.paging.usage` is 0 for `used`, `free` and `cached`, and `system.paging.utilization` is NaN (0/0) while `sysctl vm.swapusage` reads 3.8 GiB used (2026-12-17). So a mini or MacBook has no usable `system.paging.*` utilization or usage; read the mini's swap as `mactop_memory_gb{type="swap_used"}` over `{type="swap_total"}` (the swap file's current size, which macOS grows and shrinks) or over `{type="total"}` (RAM). The MacBook runs mactop too (its swap series read the same way). `system.paging.operations` and page faults come from `mem.SwapMemory()` and are unaffected.
 
 The names arrive as mactop writes them: the receiver adds no unit and no suffix. Two traps. The first sample after mactop (re)starts is 0 for every
 series until its first interval ends (10 s), so a restart leaves one row of zeros; read a level, not a single point. And the mini under load reads
@@ -76,7 +76,7 @@ SoC temperatures near 90 °C and pressure level 2 for long stretches (2026-12-17
 
 **Cost.** mactop: 18 MiB footprint, about 1 % of one core. The collector links `prometheusreceiver` and `filterprocessor`: the binary grows from 45 to 118 MB
 and a 100 s run with the scrape held 59 MiB (the earlier 28 to 30 MiB had none); the registry budget is 90 MiB, `memory_limiter` stays at 96 MiB. The MacBook
-builds the same manifest, so it carries the larger binary and an unused receiver. The doctor's host-agent section checks mactop's endpoint and the scrape log on the mini.
+builds the same manifest. The doctor's host-agent section checks mactop's endpoint and the scrape log on both.
 
 ## Retry patch
 
@@ -90,7 +90,7 @@ function changed upstream. The `retry-5xx` marker is part of the build stamp. Ve
 ## Update
 
 Change the version in `agent/manifest.yaml` (every module) **and** `vps/agent/manifest.yaml` (this one is a copy), then `HOST_AGENT_VERSION` and
-`OCB_VERSION` in the Makefile, then `make agent-setup` on each machine: the stamp (version, ocb release, manifest sha) differs, so it builds, installs
+`OCB_VERSION` in the Makefile, then `make agent-setup` on the mini (the MacBook follows on its next `dotfiles-sync`): the stamp (version, ocb release, manifest sha) differs, so it builds, installs
 atomically and restarts the loaded agent. A build needs Go (`brew install go`) and the network.
 
 ## Verified 2026-11-17

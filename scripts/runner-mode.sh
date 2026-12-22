@@ -12,8 +12,11 @@
 # `status --json` is a contract (schema 2) read by software-factory and tinycast-extensions: adding a key is
 # compatible, renaming or removing one bumps the schema.
 #
+# The agent's tick posts its gauges to host-agent's loopback receiver every REPORT_EVERY s (service.name=runner-mode,
+# read by Argo's Machines page): runner.steps.running, runner.slots.offered, runner.state{state,reason}.
+#
 # Runs under /bin/bash 3.2. Test seams (tests only): RUNNER_MODE_NOW (epoch), RUNNER_MODE_INTERVAL,
-# RUNNER_MODE_MAX_TICKS, RUNNER_MODE_BOUND; every tool is found on PATH first.
+# RUNNER_MODE_MAX_TICKS, RUNNER_MODE_BOUND, RUNNER_MODE_COLLECTOR; every tool is found on PATH first.
 set -u
 
 export PATH="${PATH:+$PATH:}$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
@@ -50,6 +53,8 @@ BLOCKED_NOTIFY_AFTER=120
 NOTIFY_EVERY=86400
 FACTORY_UNSEEN_AFTER=900
 VM_BOUND="${RUNNER_MODE_BOUND:-15}" # one colima or docker question
+REPORT_EVERY=30
+COLLECTOR="${RUNNER_MODE_COLLECTOR:-http://127.0.0.1:4417}" # host-agent (docs/host-agent.md)
 
 die() { echo "runner-mode: $*" >&2; exit 1; }
 now() { echo "${RUNNER_MODE_NOW:-$(date +%s)}"; }
@@ -437,6 +442,39 @@ stop_after() {
   esac
 }
 
+# The agent's tick only. What the Mac is used for now: serving (steps run), off (mode off, or nothing offered), away
+# (`auto`, not at home), in_use (no steps, owner at the keyboard), idle. A dead or hung collector costs 2 s at most.
+report() {
+  local age steps="" state now_s
+  now_s=$(now)
+  age=$((now_s - ${REPORTED_AT:-0}))
+  [ "$age" -ge "$REPORT_EVERY" ] || return 0
+  REPORTED_AT=$now_s
+  if [ "$VM_RUNNING" = true ]; then steps=$(vm_containers) || steps=""; else steps=0; fi
+  if [ "${steps:-0}" -gt 0 ]; then
+    state=serving
+  elif [ "$MODE" = auto ] && [ "$HOME_STATE" = false ]; then
+    state=away
+  elif [ "$ELIGIBLE" != true ]; then
+    state=off
+  elif [ "$IDLE" -lt "$IDLE_SECONDS_FULL" ]; then
+    state=in_use
+  else
+    state=idle
+  fi
+  jq -cn --arg t "${now_s}000000000" --arg state "$state" --arg reason "${REASONS// /,}" \
+    --arg steps "$steps" --arg offered "$SLOTS" '
+    def attr(k; v): {key: k, value: {stringValue: v}};
+    def gauge(n; v; a): {name: n, gauge: {dataPoints: [{timeUnixNano: $t, asInt: v, attributes: a}]}};
+    {resourceMetrics: [{resource: {attributes: [attr("service.name"; "runner-mode")]},
+      scopeMetrics: [{scope: {name: "runner-mode"}, metrics: (
+        [gauge("runner.state"; "1"; [attr("state"; $state), attr("reason"; $reason)]),
+         gauge("runner.slots.offered"; $offered; [])]
+        + (if $steps == "" then [] else [gauge("runner.steps.running"; $steps; [])] end))}]}]}' |
+    curl -s -m 2 -o /dev/null -X POST -H 'Content-Type: application/json' --data-binary @- "$COLLECTOR/v1/metrics" \
+      >/dev/null 2>&1 || true
+}
+
 # The agent's tick only, on a running VM: offer nothing until no container runs (RESIZE_DRAIN at most), then stop it; the
 # next tick starts it at the new size. A step cut off goes back to the factory's line by itself.
 resize_tick() {
@@ -536,6 +574,7 @@ tick() {
   summary="${summary/factory-unseen/}"
   [ "$summary" = "$LAST_SUMMARY" ] || log "$summary"
   LAST_SUMMARY=$summary
+  report
 }
 
 # Stopped (agent unload or reload): nothing holds the Mac awake afterwards. The VM is left alone.

@@ -2,21 +2,21 @@
 # Exec'd by com.jkrumm.host-agent (LaunchAgent). Resolves the machine's name and the two secrets at RUNTIME, so neither
 # the ingestion key nor the endpoint sits in the plist or on disk on the mini (doctor's LaunchAgent audit flags a
 # credential in EnvironmentVariables).
-#   cache backend (the mini):  host.name=mini, both values through secrets-run; config.mini.yaml (the mactop scrape) is merged over config.yaml.
+#   cache backend (the mini):  host.name=mini, both values through secrets-run.
 #   op backend (the MacBook):  host.name=macbook; a LaunchAgent cannot answer a biometric prompt, so `make agent-setup`
 #                              wrote them into ~/.config/host-agent/agent.env (mode 600, rewritten on every run), read here.
+# config.mini.yaml (the mactop scrape) is merged over config.yaml on both Macs.
 set -euo pipefail
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
 BACKEND="$(tr -d '[:space:]' < "$HOME/.config/secrets/backend" 2>/dev/null || echo "")"
 STATE="$HOME/.local/state/host-agent"
 
-CONFIG_ARGS=(--config "$(dirname "$0")/config.yaml")
+CONFIG_ARGS=(--config "$(dirname "$0")/config.yaml" --config "$(dirname "$0")/config.mini.yaml")
 
 case "$BACKEND" in
   cache)
     AGENT_HOST_NAME=mini
-    CONFIG_ARGS+=(--config "$(dirname "$0")/config.mini.yaml")
     AGENT_OTLP_ENDPOINT="$(secrets-run read op://mini/agent-workflows/OTEL_EXPORTER_OTLP_ENDPOINT)"
     AGENT_OTLP_API_KEY="$(secrets-run read op://vps/argo/HYPERDX_API_KEY_PROD)"
     ;;

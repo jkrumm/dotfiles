@@ -37,6 +37,8 @@ stub colima 'case "$1" in
 esac
 exit 0'
 stub docker 'cat "$W/containers" 2>/dev/null; exit 0'
+# never the real collector: the body of each post is one line of $CALLS.posts
+stub curl 'echo "curl $*" >>"$CALLS.curl"; cat >>"$CALLS.posts"; [ -f "$W/collector-dead" ] && exit 7; exit 0'
 stub ntfy-mac 'echo "notify $*" >>"$CALLS"'
 stub osascript 'echo "osascript $*" >>"$CALLS"'
 
@@ -54,7 +56,7 @@ calls() { grep -c -- "$1" "$CALLS" 2>/dev/null | tr -d ' '; }
 caff() { for _ in $(seq 20); do grep -q '^caffeinate ' "$CALLS" 2>/dev/null && break; sleep 0.05; done; calls "$1"; }
 
 world() { # ac, lid open (closing it would sleep), active, at home, VM down
-  rm -rf "$W" "$HOME"; mkdir -p "$W" "$HOME"; : >"$CALLS"
+  rm -rf "$W" "$HOME"; mkdir -p "$W" "$HOME"; : >"$CALLS"; rm -f "$CALLS.posts" "$CALLS.curl"
   echo "AC Power" >"$W/power"; echo No >"$W/lid"; echo Yes >"$W/lid-sleeps"; echo 5 >"$W/idle"
   echo "aa:bb:cc:dd:ee:1" >"$W/gateway"
 }
@@ -362,6 +364,40 @@ esac'
 echo "a first start after long idle is large"
 world; rm_ on >/dev/null; echo 1800 >"$W/idle"; tick
 eq "18 GiB" 18 "$(vm)"
+
+echo "the post to host-agent"
+# the newest post: <jq filter over {state, reason, steps, offered}>
+post() { tail -n 1 "$CALLS.posts" | jq -c '.resourceMetrics[0].scopeMetrics[0].metrics
+  | (map({(.name): .gauge.dataPoints[0]}) | add) as $m
+  | {state: ($m["runner.state"].attributes[0].value.stringValue), reason: ($m["runner.state"].attributes[1].value.stringValue),
+     steps: $m["runner.steps.running"].asInt, offered: $m["runner.slots.offered"].asInt}'" | $1"; }
+world; rm_ home set >/dev/null; tick; NOW=$((NOW + 30)); : >"$CALLS.curl"; tick
+eq "posted to the loopback collector within 2 s" 1 "$(grep -c -- '-m 2 .*http://127.0.0.1:4417/v1/metrics$' "$CALLS.curl")"
+eq "as service runner-mode" '"runner-mode"' "$(tail -n 1 "$CALLS.posts" | jq -c '.resourceMetrics[0].resource.attributes[0].value.stringValue')"
+eq "in use" '["in_use","0","4"]' "$(post '[.state,.steps,.offered]')"
+echo 601 >"$W/idle"; tick; eq "idle" '"idle"' "$(post .state)"
+echo a1 >"$W/containers"; tick; eq "serving while a step runs" '["serving","1"]' "$(post '[.state,.steps]')"
+rm "$W/containers"; echo "11:22:33:44:55:66" >"$W/gateway"; NOW=$((NOW + 90)); tick
+eq "away" '["away","away","0"]' "$(post '[.state,.reason,.offered]')"
+rm_ off >/dev/null; tick; eq "off" '["off","mode-off"]' "$(post '[.state,.reason]')"
+world; rm_ on >/dev/null
+RUNNER_MODE_MAX_TICKS=3 RUNNER_MODE_INTERVAL=0 rm_ watch >"$TMP/tick.log" 2>&1; settle
+eq "one post in 30 s, however many ticks" 1 "$(wc -l <"$CALLS.posts" | tr -d ' ')"
+world; touch "$W/collector-dead"; rm_ on >/dev/null; : >"$CALLS"; tick
+eq "a dead collector: the tick goes on" 1 "$(calls '^colima start')"
+# a collector that accepts and never answers, asked by the real curl
+mv "$STUB/curl" "$TMP/curl.stub"
+perl -MIO::Socket::INET -e '$| = 1; my $s = IO::Socket::INET->new(LocalAddr => "127.0.0.1", Listen => 5) or die; print $s->sockport, "\n"; my @c; while (my $c = $s->accept) { push @c, $c }' >"$TMP/port" &
+hung=$!
+for _ in $(seq 50); do [ -s "$TMP/port" ] && break; sleep 0.1; done
+world; rm_ on >/dev/null
+began=$(perl -MTime::HiRes=time -e 'printf "%d", time * 1000')
+RUNNER_MODE_COLLECTOR="http://127.0.0.1:$(cat "$TMP/port")" RUNNER_MODE_MAX_TICKS=1 rm_ watch >"$TMP/tick.log" 2>&1
+took=$(($(perl -MTime::HiRes=time -e 'printf "%d", time * 1000') - began))
+kill "$hung"; wait "$hung" 2>/dev/null; settle
+[ "$took" -ge 1500 ] && [ "$took" -lt 3000 ] && ok "a hung collector: the tick ends in under 3 s" || bad "a hung collector: the tick ends in under 3 s" "($took ms)"
+eq "and the VM start happened" 10 "$(cat "$W/vm" 2>/dev/null)"
+mv "$TMP/curl.stub" "$STUB/curl"
 
 echo "stopping the agent"
 world; rm_ on >/dev/null

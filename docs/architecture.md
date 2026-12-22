@@ -105,8 +105,8 @@ row and `scripts/lib/brew-service.sh` resolves whichever exists.
 | `com.jkrumm.brain-backup` | 03:30 daily | vault backup |
 | `com.jkrumm.brain-web-refresh` | 300s | brain-web rebuild |
 | `com.jkrumm.devhost-health` | 300s | the composite heartbeat → Kuma, under `jobrun --timeout 270` (bounded); also pushes the collie, factory and secrets monitors, runs the daily drift sweep as a side job, appends the rolling pre-hang snapshot (`~/Library/Logs/devhost-snapshots.jsonl`, rotated by `log-rotate`), and pushes one ntfy message per new kernel-panic report (`docs/devhost-health.md` §Forensics: the rolling snapshot and the panic push) |
-| `com.jkrumm.mactop` | KeepAlive | mini only: `mactop --headless` (brew) serving Apple Silicon power, SoC and GPU temperature, thermal state, memory pressure and core and GPU usage as Prometheus metrics on 127.0.0.1:9101 for host-agent to scrape every 30 s; loaded by `make agent-setup`, log `~/Library/Logs/mactop.err`, `docs/host-agent.md` §mactop |
-| `com.jkrumm.host-agent` | KeepAlive | slim OpenTelemetry Collector (`agent/`, both machines): host metrics every 30/60 s plus an OTLP receiver on 127.0.0.1:4416 (gRPC) / :4417 (HTTP), exported with a disk queue to the authed ClickStack (also `jobrun`'s span and metrics per job run), and on the mini the scrape of `com.jkrumm.mactop` (below); `make agent-setup` / `agent-status` / `agent-uninstall`, log `~/Library/Logs/host-agent.{log,err}`, `docs/host-agent.md` |
+| `com.jkrumm.mactop` | KeepAlive | both Macs: `mactop --headless` (brew) serving Apple Silicon power, SoC and GPU temperature, thermal state, memory pressure and core and GPU usage as Prometheus metrics on 127.0.0.1:9101 for host-agent to scrape every 30 s; loaded by `make agent-setup`, log `~/Library/Logs/mactop.err`, `docs/host-agent.md` §mactop |
+| `com.jkrumm.host-agent` | KeepAlive | slim OpenTelemetry Collector (`agent/`, both machines): host metrics every 30/60 s plus an OTLP receiver on 127.0.0.1:4416 (gRPC) / :4417 (HTTP), exported with a disk queue to the authed ClickStack (also `jobrun`'s span and metrics per job run), and the scrape of `com.jkrumm.mactop` (below); `make agent-setup` / `agent-status` / `agent-uninstall`, log `~/Library/Logs/host-agent.{log,err}`, `docs/host-agent.md` |
 | `com.jkrumm.lock-at-boot` | RunAtLoad | screen lock at login |
 | `com.jkrumm.log-rotate` | 900s | copytruncate, 16 MB cap; list derived from our plists; Chrome clone sweep bounded on one clock from script start (background priority, lsof 90 s, removal budget 300 s, `--timeout 840`) after rc=124 under load (issue 870) |
 | `com.jkrumm.fseventsd-watch` | hourly at :10 | restarts a leaking `fseventsd` (memory > 1.5 GB, or CPU >= 150 % for 10 min) with `sudo -n killall fseventsd`, one line of the passwordless root list the owner installs (`make sudoers-install`); `make fseventsd-watch-dry` names what it would do |
@@ -268,9 +268,10 @@ rows to the list below (original text: this file's git history), and un-hide the
 `com.jkrumm.batt-reset` (09:00) · `com.jkrumm.brain-sync` (5 min) ·
 `com.jkrumm.claude-accounts-poll` (KeepAlive, the same poller as on the mini) ·
 `com.jkrumm.db-tunnel` (KeepAlive) ·
-`com.jkrumm.host-agent` (KeepAlive, the mini's collector with `host.name=macbook`; `make agent-setup`, `docs/host-agent.md`) ·
+`com.jkrumm.host-agent` (KeepAlive, the mini's collector with `host.name=macbook`; `make agent-setup`, reloaded by `dotfiles-sync`, `docs/host-agent.md`) ·
+`com.jkrumm.mactop` (KeepAlive, `mactop --headless` for that collector, as on the mini) ·
 `com.jkrumm.basalt-lab-install` (WatchPaths on `~/Inbox/mini/basalt-lab`, every 300 s: installs pushed Basalt Lab apps, tools and rating sets; `docs/macbook.md` §Basalt Lab delivery) ·
-`com.jkrumm.runner-mode` (KeepAlive, 10 s tick: keeps the MacBook awake and offers factory step slots at home on mains or when switched on; `docs/macbook.md` §Runner mode) ·
+`com.jkrumm.runner-mode` (KeepAlive, 10 s tick: keeps the MacBook awake and offers factory step slots at home on mains or when switched on, and posts its state to host-agent every 30 s; `docs/macbook.md` §Runner mode) ·
 `com.jkrumm.opbackup` (hourly guard; runs through `~/.local/libexec/herdr-core-launcher`, the Full Disk Access umbrella for `op`) ·
 `com.jkrumm.smb-keepalive` (60 s +
 network change, `jobrun`, remounts a stale HomeLab Samba share) · `com.jkrumm.tailnet-sshd`

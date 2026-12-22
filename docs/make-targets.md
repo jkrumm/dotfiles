@@ -53,7 +53,7 @@ logs, missing programs and plaintext credentials.
 | `make drift-check-setup` / `-teardown` | Retires the old drift agent (run by `make setup`); drift is now a daily bounded side job of the heartbeat |
 | `make sudoers-install` / `sudoers-check` | The mini's root commands that need no password (`scripts/sudoers.d/factory-host`); install is the owner's, check is read-only and in the doctor. `docs/global-reference.md` §Root commands without a password |
 | `make disk-images-restart` | The mini: end a hung `hdiutil` or `diskutil` call, without a password. `docs/global-reference.md` §Root commands without a password |
-| `make agent-setup` / `agent-status` / `agent-uninstall` | Both machines: build and install the pinned host-agent collector (`agent/`), load `com.jkrumm.host-agent` (and, on the mini, `com.jkrumm.mactop`, which it scrapes); status is the doctor's host-agent section. `docs/host-agent.md` |
+| `make agent-setup` / `agent-reload` / `agent-status` / `agent-uninstall` | Both machines (`make setup` calls `agent-setup`): build and install the pinned host-agent collector (`agent/`), load `com.jkrumm.host-agent` and `com.jkrumm.mactop`, which it scrapes (`agent-reload`: the same without the 1Password read); status is the doctor's host-agent section. `docs/host-agent.md` |
 | `make doctor` | The on-demand read-only view, including drift without pushing |
 
 ### MacBook app settings

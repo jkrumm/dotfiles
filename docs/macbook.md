@@ -103,6 +103,8 @@ The MacBook as a test runner for the software factory: while eligible it stays a
 | `runner-mode home set` / `clear` | Remember the current network as home: the default gateway's MAC address, since macOS redacts the SSID. A full-tunnel VPN hides the gateway, so `auto` then reads as away |
 | `runner-mode status [--json]` | What it offers and why not |
 
+Every 30 s the loop posts gauges to host-agent's loopback receiver (`127.0.0.1:4417`, `service.name=runner-mode`, 2 s at most, failure ignored) for Argo's Machines page: `runner.steps.running`, `runner.slots.offered` and `runner.state{state,reason}`. States: `serving` (steps run), `in_use` (no steps, the owner at the keyboard), `idle`, `off`, `away` (not at home).
+
 | While | It does |
 |-|-|
 | eligible | `caffeinate -ims` (no idle sleep); starts the Colima profile `steps` (10 CPU, 10 or 18 GiB, Rosetta, only `~/.factory-steps` mounted), never the `default` profile |
