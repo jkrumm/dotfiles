@@ -99,21 +99,22 @@ The MacBook as a test runner for the software factory: while eligible it stays a
 
 | Command | Effect |
 |-|-|
-| `runner-mode on` / `off` / `auto` / `off forever` | The mode (default `auto`: at home, on mains power, and used within the last 12 h). `off` ends at the next 06:00 local time; `off forever` stays until changed; `on` and `auto` have no expiry |
+| `runner-mode on` / `off` / `auto` / `off forever` | The mode (default `auto`: at home, on mains power, and used within the last 48 h). `off` ends at the next 06:00 local time; `off forever` stays until changed; `on` and `auto` have no expiry |
 | `runner-mode home set` / `clear` | Remember the current network as home: the default gateway's MAC address, since macOS redacts the SSID. A full-tunnel VPN hides the gateway, so `auto` then reads as away |
 | `runner-mode status [--json]` | What it offers and why not |
 
 | While | It does |
 |-|-|
-| eligible | `caffeinate -ims` (no idle sleep); starts the Colima profile `steps` (8 CPU, 16 GiB, Rosetta, only `~/.factory-steps` mounted), never the `default` profile |
+| eligible | `caffeinate -ims` (no idle sleep); starts the Colima profile `steps` (10 CPU, 16 GiB, Rosetta, only `~/.factory-steps` mounted), never the `default` profile |
 | lid closed and undocked | nothing holds the Mac: it sleeps; `blocked`, 0 slots, the VM stays for the reopen |
 | not eligible, not absent | releases `caffeinate`; the VM stops once it runs no container, after 30 min at the latest |
-| absent (`auto`, no input for 12 h) | holds `caffeinate` while the steps drain (a container runs, 30 min at the latest), then releases it: the Mac sleeps on its own. The next keypress serves again |
+| absent (`auto`, no input for 48 h) | holds `caffeinate` while the steps drain (a container runs, 30 min at the latest), then releases it: the Mac sleeps on its own. The next keypress serves again |
 
-**Slots:** 5 after 10 min without input, 3 while the Mac is in use (raised 2026-12-03 from 4 and 2: the steps VM has 8 CPUs and 16 GiB, the heaviest step peaks at about 5 GiB) (also docked with the lid closed), 0 unless the state is `serving`.
+**Slots:** 6 after 10 min without input, 2 while the Mac is in use (the owner's split of 2026-12-22: a little while he works, a lot while he does not; the steps VM has 10 CPUs and 16 GiB) (also docked with the lid closed), 0 unless the state is `serving`.
 
 **No root.** A closed lid keeps the Mac awake only where macOS does so itself: docked (`ioreg`'s
-`AppleClamshellCausesSleep = No`). Do not add a sudo rule for `pmset -a disablesleep`: the MDM empties `/etc/sudoers.d`
+`AppleClamshellCausesSleep = No`), or where `pmset -g` reads `SleepDisabled 1`: ioreg still answers `Yes` there, and until 2026-12-22 that
+blocked a Mac in use on its external display. Do not add a sudo rule for `pmset -a disablesleep`: the MDM empties `/etc/sudoers.d`
 within a minute, and that control is not worked around. A VM that does not start notifies (after 2 min, at most once a day).
 Logs: `~/Library/Logs/runner-mode{,-colima}.log`.
 

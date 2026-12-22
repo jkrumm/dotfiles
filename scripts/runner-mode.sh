@@ -1,6 +1,6 @@
 #!/bin/bash
 # runner-mode — the MacBook as a software-factory test runner: stays awake and offers step slots when switched on, or at
-# home on mains power (auto: unless no input for 12 h, reason `absent`). No root: the MDM empties /etc/sudoers.d, so a lid closed without a dock puts it to sleep.
+# home on mains power (auto: unless no input for 48 h, reason `absent`). No root: the MDM empties /etc/sudoers.d, so a lid closed without a dock puts it to sleep.
 # MacBook only; installed by `make runner-mode-setup`, run as the KeepAlive agent
 # com.jkrumm.runner-mode (`watch`, one tick every 10 s). The model and the status contract: docs/macbook.md §Runner mode.
 #
@@ -22,15 +22,15 @@ CONFIG="$HOME/.config/runner-mode"
 STATE="$HOME/.local/state/runner-mode"
 STEPS_DIR="$HOME/.factory-steps"
 PROFILE=steps
-VM_CPUS=8
+VM_CPUS=10             # of the Mac's 12; the factory caps each step's cores, so the owner's work keeps its share
 VM_MEMORY_GIB=16
 VM_DISK_GIB=100
 SOCKET="unix://$HOME/.colima/$PROFILE/docker.sock"
 
 IDLE_SECONDS_FULL=600   # input idle this long = nobody is using it
-ABSENT_AFTER=43200      # auto: input idle this long = the owner is away, so the Mac may sleep
-SLOTS_IDLE=5
-SLOTS_IN_USE=3
+ABSENT_AFTER=172800     # auto: input idle this long (48 h) = the owner is away, so the Mac may sleep
+SLOTS_IDLE=6
+SLOTS_IN_USE=2
 HOME_GRACE=60           # an unreadable gateway keeps the last home answer this long
 DRAIN_MAX=1800          # the VM stops this long after becoming ineligible, containers or not
 VM_RETRY=300            # pause after a failed VM start
@@ -115,13 +115,15 @@ at_home() {
 }
 
 # LID: the lid is closed. LID_SLEEPS: and that puts the Mac to sleep (no dock); an unreadable answer counts as sleeping.
+# `SleepDisabled 1` (pmset disablesleep) wins: such a Mac never sleeps on its lid, while ioreg still answers CausesSleep = Yes.
 read_lid() {
   local out
   out=$(ioreg -r -k AppleClamshellState -d 4 2>/dev/null)
   LID=false
   LID_SLEEPS=false
   case "$out" in *'"AppleClamshellState" = Yes'*) LID=true ;; *) return 0 ;; esac
-  case "$out" in *'"AppleClamshellCausesSleep" = No'*) ;; *) LID_SLEEPS=true ;; esac
+  case "$out" in *'"AppleClamshellCausesSleep" = No'*) return 0 ;; esac
+  [ "$(pmset -g 2>/dev/null | awk '$1 == "SleepDisabled" { print $2; exit }')" = 1 ] || LID_SLEEPS=true
 }
 
 idle_seconds() {

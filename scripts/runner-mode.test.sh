@@ -15,6 +15,7 @@ mkdir -p "$STUB" "$W"
 stub() { printf '#!/bin/bash\nW=%q; CALLS=%q\n%s\n' "$W" "$CALLS" "$2" >"$STUB/$1"; chmod +x "$STUB/$1"; }
 stub pmset 'case "$*" in
   "-g ps") echo "Now drawing from '"'"'$(cat "$W/power")'"'"'" ;;
+  -g) echo " SleepDisabled		$(cat "$W/sleep-disabled" 2>/dev/null || echo 0)" ;;
   *) echo "pmset $*" >>"$CALLS" ;;
 esac'
 stub ioreg 'case "$*" in
@@ -83,13 +84,13 @@ rm_ off nope >/dev/null 2>&1; eq "off takes only forever" 1 "$?"
 echo "auto, home, ac"
 world; rm_ home set >/dev/null; tick
 eq "caffeinate held" 1 "$(caff '^caffeinate -ims -w ')"
-eq "the steps VM is started with its own profile" 1 "$(calls "colima start --profile steps --vm-type vz --vz-rosetta --cpus 8 --memory 16 --disk 100 --mount $HOME/.factory-steps:w --activate=false --ssh-config=false")"
+eq "the steps VM is started with its own profile" 1 "$(calls "colima start --profile steps --vm-type vz --vz-rosetta --cpus 10 --memory 16 --disk 100 --mount $HOME/.factory-steps:w --activate=false --ssh-config=false")"
 eq "eligible" true "$(field .eligible)"
 eq "serving" '"serving"' "$(field .state)"
-eq "in use: 3 slots" '{"offered":3,"inUse":0,"why":"in-use"}' "$(field .slots)"
-echo 601 >"$W/idle"; eq "idle 10 min: 5 slots" '{"offered":5,"inUse":0,"why":"idle"}' "$(field .slots)"
-echo 5 >"$W/idle"; echo Yes >"$W/lid"; echo No >"$W/lid-sleeps"; eq "lid closed but typing (docked): 3 slots" 3 "$(field .slots.offered)"
-echo 601 >"$W/idle"; eq "lid closed and idle: 5 slots" 5 "$(field .slots.offered)"
+eq "in use: 2 slots" '{"offered":2,"inUse":0,"why":"in-use"}' "$(field .slots)"
+echo 601 >"$W/idle"; eq "idle 10 min: 6 slots" '{"offered":6,"inUse":0,"why":"idle"}' "$(field .slots)"
+echo 5 >"$W/idle"; echo Yes >"$W/lid"; echo No >"$W/lid-sleeps"; eq "lid closed but typing (docked): 2 slots" 2 "$(field .slots.offered)"
+echo 601 >"$W/idle"; eq "lid closed and idle: 6 slots" 6 "$(field .slots.offered)"
 echo 5 >"$W/idle"
 printf 'a1\nb2\n' >"$W/containers"; eq "inUse counts containers" 2 "$(field .slots.inUse)"
 : >"$CALLS"; tick
@@ -120,6 +121,7 @@ eq "reason lid-closed" true "$(field '.reasons|index("lid-closed") != null')"
 eq "no slots" 0 "$(field .slots.offered)"
 eq "the VM stays for the reopen" 0 "$(calls '^colima stop')"
 eq "no notification" 0 "$(calls '^notify')"
+echo 1 >"$W/sleep-disabled"; eq "sleep disabled by pmset: a closed lid serves" '"serving"' "$(field .state)"; rm "$W/sleep-disabled"
 echo No >"$W/lid"; eq "serving again once opened" '"serving"' "$(field .state)"
 echo Yes >"$W/lid"; stub ioreg 'case "$*" in *AppleClamshellState*) echo "\"AppleClamshellState\" = Yes" ;; esac'
 eq "an unreadable lid answer counts as sleeping" 0 "$(field .slots.offered)"
@@ -180,26 +182,26 @@ eq "status answers anyway" 0 "$got"
 [ $(($(date +%s) - began)) -lt 15 ] && ok "within the time limit" || bad "within the time limit"
 cp "$TMP/docker.ok" "$STUB/docker"
 
-echo "auto, absent: no input for 12 h"
-world; rm_ home set >/dev/null; echo 46800 >"$W/idle"; : >"$CALLS"; tick
+echo "auto, absent: no input for 48 h"
+world; rm_ home set >/dev/null; echo 180000 >"$W/idle"; : >"$CALLS"; tick
 eq "absent: off" '["off",false]' "$(field '[.state,.eligible]')"
 eq "reason absent" '["absent"]' "$(field .reasons)"
 eq "0 slots" 0 "$(field .slots.offered)"
 eq "no VM started" 0 "$(calls '^colima start')"
 eq "no caffeinate" 0 "$(caff '^caffeinate ')"
 
-echo "auto, 11 h without input"
-world; rm_ home set >/dev/null; echo 39600 >"$W/idle"; tick
+echo "auto, 47 h without input"
+world; rm_ home set >/dev/null; echo 169200 >"$W/idle"; tick
 eq "serving as before" '["serving",true]' "$(field '[.state,.eligible]')"
 eq "no absent reason" false "$(field '.reasons|index("absent") != null')"
 
-echo "on, 13 h without input"
-world; rm_ on >/dev/null; echo 46800 >"$W/idle"; tick
+echo "on, 50 h without input"
+world; rm_ on >/dev/null; echo 180000 >"$W/idle"; tick
 eq "on ignores absence" '["serving",true]' "$(field '[.state,.eligible]')"
 
 echo "absent while the steps drain"
 world; rm_ home set >/dev/null; tick
-printf 'a1\n' >"$W/containers"; echo 46800 >"$W/idle"; : >"$CALLS"; tick
+printf 'a1\n' >"$W/containers"; echo 180000 >"$W/idle"; : >"$CALLS"; tick
 eq "absent: off, a container still runs" '["off",1]' "$(field '[.state,.slots.inUse]')"
 eq "caffeinate held while the steps drain" 1 "$(caff '^caffeinate -ims -w ')"
 eq "the VM stays while a container runs" 0 "$(calls '^colima stop')"
@@ -210,13 +212,13 @@ eq "and the VM stopped" 1 "$(calls '^colima stop --profile steps$')"
 
 echo "absent with no container"
 world; rm_ home set >/dev/null; tick
-echo 46800 >"$W/idle"; : >"$CALLS"; tick
+echo 180000 >"$W/idle"; : >"$CALLS"; tick
 eq "0 containers: caffeinate released" 0 "$(caff '^caffeinate ')"
 eq "and the VM stopped" 1 "$(calls '^colima stop --profile steps$')"
 
 echo "absent, then input again"
 world; rm_ home set >/dev/null; tick
-printf 'a1\n' >"$W/containers"; echo 46800 >"$W/idle"; tick
+printf 'a1\n' >"$W/containers"; echo 180000 >"$W/idle"; tick
 echo 5 >"$W/idle"; NOW=$((NOW + 10)); tick
 eq "the next input serves again" '["serving",true]' "$(field '[.state,.eligible]')"
 eq "no absent reason" false "$(field '.reasons|index("absent") != null')"
