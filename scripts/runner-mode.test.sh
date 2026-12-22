@@ -29,10 +29,10 @@ stub sudo 'echo "sudo $*" >>"$CALLS.sudo"; exit 1' # runner mode needs no root: 
 stub caffeinate 'echo "caffeinate $*" >>"$CALLS"'
 stub colima 'case "$1" in
   list) echo "{\"name\":\"default\",\"status\":\"Running\",\"arch\":\"aarch64\",\"cpus\":2,\"memory\":4294967296}"
-        [ -f "$W/vm" ] && echo "{\"name\":\"steps\",\"status\":\"Running\",\"arch\":\"aarch64\",\"cpus\":8,\"memory\":17179869184}" ;;
+        [ -f "$W/vm" ] && echo "{\"name\":\"steps\",\"status\":\"Running\",\"arch\":\"aarch64\",\"cpus\":8,\"memory\":$(( $(cat "$W/vm") * 1073741824 ))}" ;;
   start) echo "colima $*" >>"$CALLS"; [ -f "$W/vm-fails" ] && exit 1
          while [ -f "$W/vm-slow" ]; do sleep 0.1; done
-         touch "$W/vm" ;;
+         echo "$*" | sed "s/.*--memory \([0-9]*\).*/\1/" >"$W/vm" ;;
   stop) echo "colima $*" >>"$CALLS"; rm -f "$W/vm" ;;
 esac
 exit 0'
@@ -84,14 +84,15 @@ rm_ off nope >/dev/null 2>&1; eq "off takes only forever" 1 "$?"
 echo "auto, home, ac"
 world; rm_ home set >/dev/null; tick
 eq "caffeinate held" 1 "$(caff '^caffeinate -ims -w ')"
-eq "the steps VM is started with its own profile" 1 "$(calls "colima start --profile steps --vm-type vz --vz-rosetta --cpus 10 --memory 16 --disk 100 --mount $HOME/.factory-steps:w --activate=false --ssh-config=false")"
+eq "the steps VM is started with its own profile" 1 "$(calls "colima start --profile steps --vm-type vz --vz-rosetta --cpus 10 --memory 10 --disk 100 --mount $HOME/.factory-steps:w --activate=false --ssh-config=false")"
 eq "eligible" true "$(field .eligible)"
 eq "serving" '"serving"' "$(field .state)"
 eq "in use: 4 slots" '{"offered":4,"inUse":0,"why":"in-use"}' "$(field .slots)"
-echo 601 >"$W/idle"; eq "idle 10 min: 8 slots" '{"offered":8,"inUse":0,"why":"idle"}' "$(field .slots)"
-echo 5 >"$W/idle"; echo Yes >"$W/lid"; echo No >"$W/lid-sleeps"; eq "lid closed but typing (docked): 4 slots" 4 "$(field .slots.offered)"
-echo 601 >"$W/idle"; eq "lid closed and idle: 8 slots" 8 "$(field .slots.offered)"
-echo 5 >"$W/idle"
+echo 601 >"$W/idle"; eq "idle 10 min, small VM: 4 slots" '{"offered":4,"inUse":0,"why":"idle"}' "$(field .slots)"
+echo 18 >"$W/vm"; eq "idle 10 min, large VM: 8 slots" '{"offered":8,"inUse":0,"why":"idle"}' "$(field .slots)"
+echo 5 >"$W/idle"; echo 10 >"$W/vm"; echo Yes >"$W/lid"; echo No >"$W/lid-sleeps"; eq "lid closed but typing (docked): 4 slots" 4 "$(field .slots.offered)"
+echo 601 >"$W/idle"; echo 18 >"$W/vm"; eq "lid closed and idle: 8 slots" 8 "$(field .slots.offered)"
+echo 5 >"$W/idle"; echo 10 >"$W/vm"
 printf 'a1\nb2\n' >"$W/containers"; eq "inUse counts containers" 2 "$(field .slots.inUse)"
 : >"$CALLS"; tick
 eq "a second tick starts no second VM" 0 "$(calls '^colima start')"
@@ -100,7 +101,7 @@ echo "contract keys"
 eq "top level" '["at","eligible","factoryLastSeen","home","idleSeconds","lidClosed","mode","power","reasons","schema","slots","state","vm"]' "$(field keys)"
 eq "vm" '["arch","cpus","docker","memoryGiB","profile","running"]' "$(field '.vm|keys')"
 eq "slots" '["inUse","offered","why"]' "$(field '.slots|keys')"
-eq "values" "[2,\"ac\",\"steps\",8,16,\"aarch64\",\"unix://$HOME/.colima/steps/docker.sock\"]" "$(field '[.schema,.power,.vm.profile,.vm.cpus,.vm.memoryGiB,.vm.arch,.vm.docker]')"
+eq "values" "[2,\"ac\",\"steps\",8,10,\"aarch64\",\"unix://$HOME/.colima/steps/docker.sock\"]" "$(field '[.schema,.power,.vm.profile,.vm.cpus,.vm.memoryGiB,.vm.arch,.vm.docker]')"
 eq "never probed" null "$(field .factoryLastSeen)"
 eq "factory-unseen listed" true "$(field '.reasons|index("factory-unseen") != null')"
 rm_ status --json --probe >/dev/null
@@ -271,6 +272,83 @@ printf 'a1\n' >"$W/containers"; echo 180000 >"$W/idle"; tick
 echo 5 >"$W/idle"; NOW=$((NOW + 10)); tick
 eq "the next input serves again" '["serving",true]' "$(field '[.state,.eligible]')"
 eq "no absent reason" false "$(field '.reasons|index("absent") != null')"
+
+vm() { cat "$W/vm" 2>/dev/null; }
+# a serving Mac with the small VM, then idle for <seconds>
+idle_for() { world; rm_ home set >/dev/null; tick; echo "$1" >"$W/idle"; : >"$CALLS"; tick; }
+
+echo "resize: 10 minutes idle"
+idle_for 600
+eq "no restart" 0 "$(calls '^colima')"
+eq "the small VM offers 4" '["serving",4]' "$(field '[.state,.slots.offered]')"
+
+echo "resize: 30 minutes idle, no container"
+idle_for 1800
+eq "the VM stops to grow" 1 "$(calls '^colima stop --profile steps$')"
+eq "reason vm-resizing" '["blocked",0,true]' "$(field '[.state,.slots.offered,(.reasons|index("vm-resizing") != null)]')"
+NOW=$((NOW + 10)); tick
+eq "and starts large" 1 "$(calls '^colima start .*--memory 18 ')"
+NOW=$((NOW + 10)); tick
+eq "large: 8 slots, no reason" '["serving",8,18]' "$(field '[.state,.slots.offered,.vm.memoryGiB]')"
+eq "no resizing left" no "$([ -e "$HOME/.local/state/runner-mode/resizing" ] && echo yes || echo no)"
+
+echo "resize: input back, no container"
+echo 5 >"$W/idle"; : >"$CALLS"
+eq "status offers nothing at once" 0 "$(field .slots.offered)"
+tick; eq "a shrink needs no hour: stops at once" 1 "$(calls '^colima stop --profile steps$')"
+NOW=$((NOW + 10)); tick; NOW=$((NOW + 10)); tick
+eq "restarted small" 10 "$(vm)"
+eq "serving 4" '["serving",4]' "$(field '[.state,.slots.offered]')"
+
+echo "resize: one an hour"
+echo 1800 >"$W/idle"; : >"$CALLS"; NOW=$((NOW + 60)); tick
+eq "no grow within the hour" 0 "$(calls '^colima')"
+eq "the small VM keeps offering 4" 4 "$(field .slots.offered)"
+NOW=$((NOW + 3600)); tick
+eq "grows after the hour" 1 "$(calls '^colima stop')"
+
+echo "resize: input back with a step running"
+idle_for 1800; NOW=$((NOW + 10)); tick
+echo a1 >"$W/containers"; echo 5 >"$W/idle"; : >"$CALLS"; NOW=$((NOW + 10)); tick
+eq "waits for the step, offers nothing" '["blocked",0,1]' "$(field '[.state,.slots.offered,.slots.inUse]')"
+NOW=$((NOW + 200)); tick; eq "still waiting" 0 "$(calls '^colima stop')"
+rm "$W/containers"; NOW=$((NOW + 10)); tick
+eq "stops once the step is done" 1 "$(calls '^colima stop --profile steps$')"
+
+echo "resize: the 5 minute limit"
+idle_for 1800; NOW=$((NOW + 10)); tick
+echo a1 >"$W/containers"; echo 5 >"$W/idle"; : >"$CALLS"; NOW=$((NOW + 10)); tick
+NOW=$((NOW + 299)); tick; eq "not before 5 min" 0 "$(calls '^colima stop')"
+NOW=$((NOW + 1)); tick; eq "after 5 min, step or not" 1 "$(calls '^colima stop --profile steps$')"
+
+echo "resize: a grow waits for the steps, and input drops it"
+world; rm_ home set >/dev/null; tick
+echo a1 >"$W/containers"; echo 1800 >"$W/idle"; : >"$CALLS"; tick
+eq "a grow waits too" '[0,0]' "[$(calls '^colima'),$(field .slots.offered)]"
+echo 5 >"$W/idle"; NOW=$((NOW + 10)); tick
+eq "input back: the grow is dropped" '["serving",4]' "$(field '[.state,.slots.offered]')"
+rm "$W/containers"; echo 1800 >"$W/idle"; NOW=$((NOW + 10)); tick
+eq "and it cost no hour" 1 "$(calls '^colima stop')"
+
+echo "resize: a large start that fails"
+idle_for 1800; touch "$W/vm-fails"; NOW=$((NOW + 10)); tick
+eq "tried large" 1 "$(calls '^colima start .*--memory 18 ')"
+NOW=$((NOW + 10)); tick
+eq "reason vm-down" true "$(field '.reasons|index("vm-down") != null and index("vm-resizing") == null')"
+rm "$W/vm-fails"; : >"$CALLS"; NOW=$((NOW + 301)); tick
+eq "the retry is small" 1 "$(calls '^colima start .*--memory 10 ')"
+NOW=$((NOW + 10)); tick; eq "serving 4 on it" '["serving",4]' "$(field '[.state,.slots.offered]')"
+
+echo "resize: a small start that fails after a shrink"
+idle_for 1800; NOW=$((NOW + 10)); tick
+echo 5 >"$W/idle"; NOW=$((NOW + 10)); tick; touch "$W/vm-fails"; NOW=$((NOW + 10)); tick; NOW=$((NOW + 10)); tick
+eq "reason vm-down" true "$(field '.reasons|index("vm-down") != null')"
+rm "$W/vm-fails"; NOW=$((NOW + 301)); tick; NOW=$((NOW + 10)); tick
+eq "back, small" '[10,"serving"]' "[$(vm),$(field .state)]"
+
+echo "a first start after long idle is large"
+world; rm_ on >/dev/null; echo 1800 >"$W/idle"; tick
+eq "18 GiB" 18 "$(vm)"
 
 echo "stopping the agent"
 world; rm_ on >/dev/null

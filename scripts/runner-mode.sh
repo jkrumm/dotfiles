@@ -23,14 +23,20 @@ STATE="$HOME/.local/state/runner-mode"
 STEPS_DIR="$HOME/.factory-steps"
 PROFILE=steps
 VM_CPUS=10             # of the Mac's 12; the factory caps each step's cores, so the owner's work keeps its share
-VM_MEMORY_GIB=16
+# Two sizes: Virtualization.framework returns no guest memory while a VM runs (lima-vm/lima issue 4220; its balloon is
+# pull request 4828, open), so the size changes only with a restart (`resize_wanted`). 10 GiB holds 4 steps, 18 holds 8.
+VM_MEMORY_SMALL=10      # while the Mac is in use
+VM_MEMORY_LARGE=18      # after GROW_IDLE without input
 VM_DISK_GIB=100
 SOCKET="unix://$HOME/.colima/$PROFILE/docker.sock"
 
 IDLE_SECONDS_FULL=600   # input idle this long = nobody is using it
+GROW_IDLE=1800          # input idle this long = worth a restart into the large VM
+RESIZE_EVERY=3600       # one resize at most this often; a shrink is always allowed
+RESIZE_DRAIN=300        # a resize waits this long at most for the running steps
 ABSENT_AFTER=172800     # auto: input idle this long (48 h) = the owner is away, so the Mac may sleep
 SLOTS_IDLE=8    # a cap: the factory's own memory and core checks of the steps VM decide how many fit
-SLOTS_IN_USE=4
+SLOTS_IN_USE=4  # also the idle offer until the VM is large
 HOME_GRACE=60           # an unreadable gateway keeps the last home answer this long
 LID_PROOF=120           # awake this long with the lid closed = the lid does not put it to sleep
 TICK_GAP=60             # two ticks further apart than this: the Mac slept in between
@@ -166,7 +172,7 @@ vm_read() {
   local line
   VM_RUNNING=false
   VM_CPUS_NOW=$VM_CPUS
-  VM_MEMORY_NOW=$VM_MEMORY_GIB
+  VM_MEMORY_NOW=$VM_MEMORY_SMALL
   VM_ARCH=$(uname -m)
   [ "$VM_ARCH" = arm64 ] && VM_ARCH=aarch64
   line=$(bounded "$VM_BOUND" colima list --json 2>/dev/null | jq -r --arg p "$PROFILE" \
@@ -204,16 +210,58 @@ vm_run() { # <start|stop> <colima args...> — in the background: a start takes 
   log "vm $kind (colima log: $out)"
 }
 
+# The size a start gets: large only when long idle, and small after a failed start, so a large one that does not fit
+# leaves a VM all the same.
+start_memory() {
+  if [ "$IDLE" -ge "$GROW_IDLE" ] && [ ! -e "$STATE/vm-start-failed" ]; then
+    echo "$VM_MEMORY_LARGE"
+  else
+    echo "$VM_MEMORY_SMALL"
+  fi
+}
+
 vm_start() {
   mkdir -p "$STEPS_DIR"
   # --activate=false and --ssh-config=false: the owner's docker context and ~/.ssh/config stay as they are.
-  vm_run start start --profile "$PROFILE" --vm-type vz --vz-rosetta --cpus "$VM_CPUS" --memory "$VM_MEMORY_GIB" \
+  vm_run start start --profile "$PROFILE" --vm-type vz --vz-rosetta --cpus "$VM_CPUS" --memory "$(start_memory)" \
     --disk "$VM_DISK_GIB" --mount "$STEPS_DIR:w" --activate=false --ssh-config=false
+}
+
+# Sets RESIZE: grow | shrink | empty. `$STATE/resizing` ("<kind> <since>", written by the tick) holds a resize from the
+# drain to the VM's return at the new size; a grow that input overtakes before the VM stopped is dropped.
+resize_wanted() {
+  local kind last
+  RESIZE=""
+  [ "$ELIGIBLE" = true ] || return 0
+  read -r kind _ <<<"$(read_file "$STATE/resizing")"
+  case "${kind:-}" in
+    shrink)
+      if [ "$VM_RUNNING" != true ] || [ "$VM_MEMORY_NOW" -gt "$VM_MEMORY_SMALL" ]; then
+        RESIZE=shrink
+        return 0
+      fi
+      ;;
+    grow)
+      if [ "$VM_RUNNING" = true ] && [ "$VM_MEMORY_NOW" -ge "$VM_MEMORY_LARGE" ]; then
+        : # done; input that returned meanwhile is judged below
+      elif [ "$VM_RUNNING" != true ] || [ -n "$JOB" ] || [ "$IDLE" -ge "$GROW_IDLE" ]; then
+        RESIZE=grow
+        return 0
+      fi
+      ;;
+  esac
+  [ "$VM_RUNNING" = true ] && [ -z "$JOB" ] || return 0
+  if [ "$IDLE" -lt "$IDLE_SECONDS_FULL" ]; then
+    [ "$VM_MEMORY_NOW" -le "$VM_MEMORY_SMALL" ] || RESIZE=shrink
+  elif [ "$IDLE" -ge "$GROW_IDLE" ] && [ "$VM_MEMORY_NOW" -lt "$VM_MEMORY_LARGE" ]; then
+    last=$(age_of "$STATE/resized-at")
+    [ -n "$last" ] && [ "$last" -lt "$RESIZE_EVERY" ] || RESIZE=grow
+  fi
 }
 
 # --- evaluation ------------------------------------------------------------------
 
-# Sets MODE POWER HOME_STATE ELIGIBLE VM_* JOB STATE_NOW REASONS SLOTS SLOTS_WHY LID LID_SLEEPS IDLE POWER_BLOCK
+# Sets MODE POWER HOME_STATE ELIGIBLE VM_* JOB RESIZE STATE_NOW REASONS SLOTS SLOTS_WHY LID LID_SLEEPS IDLE POWER_BLOCK
 evaluate() {
   MODE=$(mode)
   POWER=$(power)
@@ -246,6 +294,7 @@ observe() { # what status and the blocked check read, after evaluate
   vm_read
   JOB=$(vm_job)
   [ "$ELIGIBLE" = true ] && [ "$JOB" = stop ] && VM_RUNNING=false # going down: nothing to offer until it is back
+  resize_wanted
 
   local reasons=() seen
   case "$MODE" in
@@ -260,7 +309,9 @@ observe() { # what status and the blocked check read, after evaluate
   if [ "$ELIGIBLE" = true ]; then
     [ "$LID_SLEEPS" = true ] && reasons+=(lid-closed)
     [ -n "$POWER_BLOCK" ] && reasons+=("$POWER_BLOCK")
-    if [ "$VM_RUNNING" != true ]; then
+    if [ -n "$RESIZE" ]; then
+      reasons+=(vm-resizing)
+    elif [ "$VM_RUNNING" != true ]; then
       if [ -n "$JOB" ]; then reasons+=(vm-starting); else reasons+=(vm-down); fi
     fi
     seen=$(age_of "$STATE/factory-seen-epoch")
@@ -270,7 +321,7 @@ observe() { # what status and the blocked check read, after evaluate
 
   if [ "$ELIGIBLE" != true ]; then
     STATE_NOW=off
-  elif [ "$VM_RUNNING" = true ] && [ "$LID_SLEEPS" = false ] && [ -z "$POWER_BLOCK" ]; then
+  elif [ "$VM_RUNNING" = true ] && [ "$LID_SLEEPS" = false ] && [ -z "$POWER_BLOCK$RESIZE" ]; then
     STATE_NOW=serving
   else
     STATE_NOW=blocked
@@ -281,7 +332,8 @@ observe() { # what status and the blocked check read, after evaluate
   if [ "$STATE_NOW" = serving ]; then
     # Input decides, not the lid: docked with the lid shut the owner is still typing.
     if [ "$IDLE" -ge "$IDLE_SECONDS_FULL" ]; then
-      SLOTS=$SLOTS_IDLE
+      SLOTS=$SLOTS_IN_USE
+      [ "$VM_MEMORY_NOW" -lt "$VM_MEMORY_LARGE" ] || SLOTS=$SLOTS_IDLE
       SLOTS_WHY=idle
     else
       SLOTS=$SLOTS_IN_USE
@@ -383,6 +435,25 @@ stop_after() {
   esac
 }
 
+# The agent's tick only, on a running VM: offer nothing until no container runs (RESIZE_DRAIN at most), then stop it; the
+# next tick starts it at the new size. A step cut off goes back to the factory's line by itself.
+resize_tick() {
+  local since count kind at
+  [ -z "$JOB" ] || return 0
+  read -r kind since <<<"$(read_file "$STATE/resizing")"
+  if [ "${kind:-}" != "$RESIZE" ]; then
+    since=$(now)
+    write_file "$STATE/resizing" "$RESIZE $since"
+    log "vm $RESIZE: waiting for the running steps"
+  fi
+  read -r kind _ at <<<"$(read_file "$STATE/vm-job")"
+  [ "${kind:-}" = stop ] && [ $(($(now) - ${at:-0})) -lt "$VM_RETRY" ] && return 0
+  count=$(vm_containers) || count=unknown
+  [ "$count" = 0 ] || [ $(($(now) - since)) -ge "$RESIZE_DRAIN" ] || return 0
+  write_file "$STATE/resized-at" "$(now)"
+  vm_run stop stop --profile "$PROFILE"
+}
+
 # The agent's tick only: "battery", then the time mains power came back. Counted from the return, not from the last tick on
 # battery: a Mac that slept on battery and is plugged in hours later settles too.
 track_power() {
@@ -403,15 +474,18 @@ tick() {
   if [ "$ELIGIBLE" = true ]; then
     caffeinate_on
     rm -f "$STATE/ineligible-since"
+    [ -n "$RESIZE" ] || rm -f "$STATE/resizing"
     if [ "$VM_RUNNING" = true ]; then
       rm -f "$STATE/vm-start-failed"
-      [ -n "$JOB" ] || rm -f "$STATE/vm-job"
+      # A finished start is forgotten; a stop that failed is kept, so it is not repeated every tick.
+      case "$JOB $(read_file "$STATE/vm-job")" in " start "*) rm -f "$STATE/vm-job" ;; esac
+      [ -z "$RESIZE" ] || resize_tick
     elif [ -z "$JOB" ]; then
       # A start we launched is gone and the VM is not running: it failed. Wait before the next one.
       case "$(read_file "$STATE/vm-job")" in
         start\ *)
           write_file "$STATE/vm-start-failed" "$(now)"
-          rm -f "$STATE/vm-job"
+          rm -f "$STATE/vm-job" "$STATE/resizing"
           log "vm start failed (see runner-mode-colima.log)"
           ;;
       esac
@@ -422,7 +496,7 @@ tick() {
       fi
     fi
   else
-    rm -f "$STATE/vm-start-failed"
+    rm -f "$STATE/vm-start-failed" "$STATE/resizing"
     since=$(read_file "$STATE/ineligible-since") || since=""
     [ -n "$since" ] || { since=$(now); write_file "$STATE/ineligible-since" "$since"; }
     count=0

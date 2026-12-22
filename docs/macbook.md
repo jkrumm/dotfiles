@@ -105,13 +105,21 @@ The MacBook as a test runner for the software factory: while eligible it stays a
 
 | While | It does |
 |-|-|
-| eligible | `caffeinate -ims` (no idle sleep); starts the Colima profile `steps` (10 CPU, 16 GiB, Rosetta, only `~/.factory-steps` mounted), never the `default` profile |
+| eligible | `caffeinate -ims` (no idle sleep); starts the Colima profile `steps` (10 CPU, 10 or 18 GiB, Rosetta, only `~/.factory-steps` mounted), never the `default` profile |
 | on a charger below 60 W, or under 1 min back on mains power (`auto`) | `blocked`, 0 slots, awake, the VM stays. A 20 W charger dropped out under a step's load four times in ten minutes (2026-12-22), and each drop put the closed Mac to sleep. A weak charger notifies once a day |
 | lid closed and undocked | nothing holds the Mac: it sleeps; `blocked`, 0 slots, the VM stays for the reopen |
 | not eligible, not absent | 0 slots at once; `caffeinate` is released at once on battery or away, and at home on mains power (`off`) once the steps are done. The VM stops once it has been empty and unwanted for 2 min (at once for `off`), so a short loss of power or Wi-Fi costs no VM start; with a step running after 30 min at the latest, after 5 min away from home (the factory has given that step up and runs it elsewhere) |
 | absent (`auto`, no input for 48 h) | holds `caffeinate` while the steps drain (a container runs, 30 min at the latest), then releases it: the Mac sleeps on its own. The next keypress serves again |
 
-**Slots:** up to 8 after 10 min without input, 4 while the Mac is in use (the owner's split of 2026-12-22; a cap: the factory grants a step only where its memory and cores fit in the steps VM, 10 CPUs and 16 GiB). The slots scale, the VM does not: a new size needs a VM restart, which ends the running steps (also docked with the lid closed), 0 unless the state is `serving`.
+**Slots and VM size:** the MacBook offers 4 steps while in use and up to 8 after 10 minutes without input, once the VM is large (18 GiB). Both are caps: the factory grants a step only where its memory and cores fit in the VM. A `state` other than `serving` offers 0.
+
+| While | VM |
+|-|-|
+| in use | 10 GiB (4 steps of about 2 GiB and headroom) |
+| 30 min without input | restarts at 18 GiB, at most one resize an hour |
+| input returns on the large VM | restarts at 10 GiB, no hourly limit |
+
+The size changes only with a restart, because Virtualization.framework returns no guest memory while a VM runs (lima-vm/lima issues 4220 and 2789; balloon pull request 4828, open with Lima 2.3.1). A resize offers 0 slots (`vm-resizing`) until no container runs, at most 5 minutes, then restarts the VM. A cut-off step rejoins the factory's line by itself. Input during a grow's wait drops the grow; a failed start retries at 10 GiB.
 
 **No root.** A closed lid keeps the Mac awake only where macOS does so itself: docked (`ioreg`'s
 `AppleClamshellCausesSleep = No`), but that key also answers
