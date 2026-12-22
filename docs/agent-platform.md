@@ -69,7 +69,7 @@ Before-the-rewrite design: [[agent-platform-history]].
 | Lane | When | Engine |
 |-|-|-|
 | Issue (`factory issue new`) | work for a repo that should ship on its own | the software factory: its lead builds, reviews, deploys and verifies (`factory issue list` follows it); no factory, no Issue |
-| `@implementer` | edit must land in this session's live tree | native subagent, Haiku high; raise `model` on the call for novel hard logic, and say why |
+| `@implementer` | edit must land in this session's live tree | native subagent, Sonnet low; raise `model` on the call for novel hard logic, and say why |
 | Hermes `rd work` | the owner asks Hermes in chat or by voice for a session | a visible Claude Code session on his Max subscriptions in a Herdr tab: plain `rd work <repo> --role strong` to edit, `--tab` only to read or plan; never `claude -p`, `claude --bg` or a cloud session; only Hermes runs it, no lead or `@implementer` does |
 
 Deleted: `agent-dispatch`, `rd bg`, the "colleague" lane, raw `claude --bg`, <!-- cli-refs: ignore -->

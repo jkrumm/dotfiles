@@ -11,9 +11,9 @@
 # sample; every id was verified live against /openai/v1/models on 2026-09-07.
 # Hermes's own model config lives in ~/SourceRoot/hermes-agent, not here.
 
-iu-anthropic/claude-sonnet-5
-iu-anthropic/claude-opus-5
-iu-anthropic/claude-haiku-4-5
+iu-anthropic/claude-sonnet-5-6
+iu-anthropic/claude-opus-5-6
+iu-anthropic/claude-haiku-5-5
 iu-anthropic/DeepSeek-V4-Flash
 
 iu/glm-5.3-flash

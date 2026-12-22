@@ -70,7 +70,7 @@ probe "replicate" "$HOST/replicate/v1/models" "Authorization: Bearer $KEY"
 # anthropic has no GET list — tiny POST
 acode=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 25 "$ANTHRO/messages" \
   -H "x-api-key: $KEY" -H "anthropic-version: 2023-06-01" -H "Content-Type: application/json" \
-  -d '{"model":"claude-haiku-4-5","max_tokens":1,"messages":[{"role":"user","content":"hi"}]}' 2>/dev/null)
+  -d '{"model":"claude-haiku-5-5","max_tokens":1,"messages":[{"role":"user","content":"hi"}]}' 2>/dev/null)
 printf "  %-12s %s  %s\n" "anthropic" "$acode" "$([[ "$acode" == 200 ]] && echo OK || echo CHECK)"
 
 # --------------------------------------------------- configured-model health
