@@ -228,14 +228,14 @@ evaluate() {
 
 # POWER_BLOCK: why `auto` offers nothing although it is on mains power. `on` is the owner's word and asks for neither.
 read_power_block() {
-  local watts battery
+  local watts since
   POWER_BLOCK=""
   [ "$MODE" = auto ] && [ "$POWER" = ac ] || return 0
   watts=$(charger_watts)
-  battery=$(age_of "$STATE/battery-at")
+  since=$(read_file "$STATE/mains-since") || since=""
   if [ -n "$watts" ] && [ "$watts" -lt "$WEAK_WATTS" ]; then
     POWER_BLOCK=weak-charger
-  elif [ -n "$battery" ] && [ "$battery" -lt "$POWER_SETTLE" ]; then
+  elif [ "$since" = battery ] || { [ -n "$since" ] && [ $(($(now) - since)) -lt "$POWER_SETTLE" ]; }; then
     POWER_BLOCK=power-settling
   fi
 }
@@ -382,11 +382,21 @@ stop_after() {
   esac
 }
 
+# The agent's tick only: "battery", then the time mains power came back. Counted from the return, not from the last tick on
+# battery: a Mac that slept on battery and is plugged in hours later settles too.
+track_power() {
+  if [ "$POWER" = battery ]; then
+    write_file "$STATE/mains-since" battery
+  elif [ "$(read_file "$STATE/mains-since")" = battery ]; then
+    write_file "$STATE/mains-since" "$(now)"
+  fi
+}
+
 tick() {
   local count since age kind pid at
   track_lid
   evaluate
-  [ "$POWER" = battery ] && write_file "$STATE/battery-at" "$(now)"
+  track_power
   observe
   # Idle sleep only: no root, so nothing here holds a closed, undocked lid.
   if [ "$ELIGIBLE" = true ]; then

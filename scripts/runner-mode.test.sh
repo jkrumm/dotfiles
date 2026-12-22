@@ -165,9 +165,17 @@ echo "Battery Power" >"$W/power"; : >"$CALLS"; tick
 eq "battery: 0 slots" '["battery"]' "$(field .reasons)"
 echo "AC Power" >"$W/power"; NOW=$((NOW + 10)); tick
 eq "back on power: not yet" '["blocked",0,"power-settling"]' "$(field '[.state,.slots.offered,.reasons[0]]')"
-NOW=$((NOW + 50)); tick
+NOW=$((NOW + 60)); tick
 eq "serving after a minute of power" '["serving",4]' "$(field '[.state,.slots.offered]')"
 eq "the VM never stopped" 0 "$(calls '^colima stop')"
+
+echo "plugged in after hours of sleep on battery"
+world; rm_ home set >/dev/null; tick
+echo "Battery Power" >"$W/power"; tick
+echo "AC Power" >"$W/power"; NOW=$((NOW + 7200))
+eq "a status before the first tick: not yet" 0 "$(field .slots.offered)"
+tick; eq "the first tick: not yet" '["blocked","power-settling"]' "$(field '[.state,.reasons[0]]')"
+NOW=$((NOW + 60)); tick; eq "a minute later: serving" 4 "$(field .slots.offered)"
 
 echo "a weak charger"
 world; rm_ home set >/dev/null; tick
