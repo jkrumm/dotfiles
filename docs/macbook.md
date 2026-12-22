@@ -150,12 +150,13 @@ and tinycast-extensions. Adding a key is compatible; renaming or removing one bu
 ```json
 {"schema":2,"at":"<ISO time>","mode":"on|off|auto","state":"serving|blocked|off","eligible":true,"reasons":["<word>"],
  "home":true,"power":"ac|battery","lidClosed":false,"idleSeconds":0,
- "vm":{"profile":"steps","running":true,"cpus":10,"memoryGiB":16,"docker":"unix://<home>/.colima/steps/docker.sock","arch":"aarch64"},
+ "vm":{"profile":"steps","running":true,"cpus":10,"memoryGiB":10,"docker":"unix://<home>/.colima/steps/docker.sock","arch":"aarch64"},
  "slots":{"offered":4,"inUse":1,"why":"idle|in-use|draining|off"},"factoryLastSeen":"<ISO time>|null"}
 ```
 
-- `state`: `serving` = eligible, the VM runs and no closed lid is about to sleep the Mac, on power that holds; `blocked` = eligible but one of these is missing; `off` = not eligible.
-- `reasons`: `mode-off`, `away`, `home-unset`, `battery`, `weak-charger`, `power-settling`, `lid-closed`, `vm-down`, `vm-starting`, `factory-unseen` (information only: no probe for 15 min).
+- `state`: `serving` = eligible, the VM runs with no resize under way and no closed lid is about to sleep the Mac, on power that holds; `blocked` = eligible but one of these is missing; `off` = not eligible.
+- `reasons`: `mode-off`, `away`, `home-unset`, `battery`, `weak-charger`, `power-settling`, `lid-closed`, `vm-down`, `vm-starting`, `vm-resizing`, `factory-unseen` (information only: no probe for 15 min).
+- `vm.memoryGiB` is 10, or 18 after a long idle.
 - `home` is `null` while no home network is recorded. `slots.inUse` counts the running containers in the steps VM.
 
 ## Light/dark — `com.jkrumm.appearance-sync`

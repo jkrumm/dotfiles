@@ -162,7 +162,8 @@ track_lid() {
 idle_seconds() {
   local ns
   ns=$(ioreg -c IOHIDSystem -d 4 2>/dev/null | awk '/"HIDIdleTime"/ { print $NF; exit }')
-  [[ "$ns" =~ ^[0-9]+$ ]] || ns=0 # unreadable counts as in use
+  # unreadable counts as in use, and returns 1: no resize starts on a guess
+  [[ "$ns" =~ ^[0-9]+$ ]] || { echo 0; return 1; }
   echo $((ns / 1000000000))
 }
 
@@ -250,7 +251,7 @@ resize_wanted() {
       fi
       ;;
   esac
-  [ "$VM_RUNNING" = true ] && [ -z "$JOB" ] || return 0
+  [ "$VM_RUNNING" = true ] && [ -z "$JOB" ] && [ "$IDLE_KNOWN" = true ] || return 0
   if [ "$IDLE" -lt "$IDLE_SECONDS_FULL" ]; then
     [ "$VM_MEMORY_NOW" -le "$VM_MEMORY_SMALL" ] || RESIZE=shrink
   elif [ "$IDLE" -ge "$GROW_IDLE" ] && [ "$VM_MEMORY_NOW" -lt "$VM_MEMORY_LARGE" ]; then
@@ -266,7 +267,8 @@ evaluate() {
   MODE=$(mode)
   POWER=$(power)
   HOME_STATE=$(at_home)
-  IDLE=$(idle_seconds)
+  IDLE_KNOWN=true
+  IDLE=$(idle_seconds) || IDLE_KNOWN=false
   ELIGIBLE=false
   case "$MODE" in
     on) ELIGIBLE=true ;;

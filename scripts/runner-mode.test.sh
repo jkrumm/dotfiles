@@ -346,6 +346,19 @@ eq "reason vm-down" true "$(field '.reasons|index("vm-down") != null')"
 rm "$W/vm-fails"; NOW=$((NOW + 301)); tick; NOW=$((NOW + 10)); tick
 eq "back, small" '[10,"serving"]' "[$(vm),$(field .state)]"
 
+echo "resize: an unreadable idle time"
+idle_for 1800; NOW=$((NOW + 10)); tick
+stub ioreg 'case "$*" in
+  *AppleClamshellState*) echo "\"AppleClamshellState\" = No" ;;
+esac'
+: >"$CALLS"; NOW=$((NOW + 10)); tick
+eq "no shrink on a guess" 0 "$(calls '^colima')"
+stub ioreg 'case "$*" in
+  *AppleClamshellState*) echo "  |   \"AppleClamshellCausesSleep\" = $(cat "$W/lid-sleeps")"
+    echo "  |   \"AppleClamshellState\" = $(cat "$W/lid")" ;;
+  *) echo "    | |     \"HIDIdleTime\" = $(( $(cat "$W/idle") * 1000000000 ))" ;;
+esac'
+
 echo "a first start after long idle is large"
 world; rm_ on >/dev/null; echo 1800 >"$W/idle"; tick
 eq "18 GiB" 18 "$(vm)"
