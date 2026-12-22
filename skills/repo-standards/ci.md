@@ -73,7 +73,7 @@ Figures: CPU seconds on the mini, prototypes of 2026-12-22. `/review` holds each
 - **A test that installs packages runs locally only when its subject changed, in CI always:** always-on files of 3 to 21 s
   each ran on every commit of a suite that cost 33 CPU hours a week.
 - **A poll never repeats work whose input did not change:** a stamp check took one sync pass from 2.7 s to 0.3.
-- **A slot step is named `<project> <step>`** (`factory slot run --name`): the ledger and `steps:` are keyed by it.
+- **A slot step is named `<project> <step>`** (`factory slot run --name`): the ledger and `steps:` are keyed by it (a naming rule, no figure).
 
 ## A new repo's check workflow
 

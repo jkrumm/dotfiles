@@ -38,9 +38,9 @@ read.
 - **One load serves both colour schemes; a new width gets a new load.** Switched in place, the scheme matched a fresh load on
   4 of 4 routes, the width differed on 1 of 4. A load costs 0.6–1.3 CPU s, a picture 0.05–0.18.
 - **Wait for a signal of the page, never a fixed sleep:** sleeps took 3 of one route's 33 CPU s, the page still working.
-- **A browser step can leave the mini:** `project.yaml` `steps:` with `needs: [browser]`, a `dockerfile` on Playwright's
+- **A browser step can leave the mini** (shot steps took 7.4 CPU h there in 7 days): `project.yaml` `steps:` with `needs: [browser]`, a `dockerfile` on Playwright's
   pinned image, `platforms: [linux/arm64, linux/amd64]` (arm64 alone when it compares with the mini's pictures), `vars` for
-  its inputs, `returns` for its pictures. Then the MacBook and the VPS can take it.
+  its inputs, `returns` for its pictures. Then the MacBook and the VPS can take it, once the owner admits the project.
 - **Measure with `footprint -p`** summed over the browser's process tree. `ps` RSS counts shared pages once per process and
   read 2.9 GiB for 1.1 GiB of Chrome; `memory_pressure`'s free percentage hides 9 GiB sitting in the compressor.
 
