@@ -93,12 +93,17 @@ if [ -n "$skip_dir" ] && [ -d "$skip_dir" ]; then
 fi
 unset CHECK_ALL CHECK_ALWAYS
 
-# Called for a suite that finished green.
+# Called for a suite that finished: green stamps its digest, red takes the stamp of that content away (a red after a
+# green at the same content, ALL=1 or a changed tool, must not be skipped next time).
 stamp() {
   local digest
   case "$digests" in *" $1="*) ;; *) return 0 ;; esac
   digest="${digests#* "$1"=}"
-  mkdir -p "$skip_dir/green/$1" 2>/dev/null && : >"$skip_dir/green/$1/${digest%% *}" 2>/dev/null
+  if [ "$2" = 0 ]; then
+    mkdir -p "$skip_dir/green/$1" 2>/dev/null && : >"$skip_dir/green/$1/${digest%% *}" 2>/dev/null
+  else
+    rm -f "$skip_dir/green/$1/${digest%% *}"
+  fi
   return 0
 }
 
@@ -204,7 +209,8 @@ while :; do
     case "$seen" in *" $t "*) continue ;; esac
     if [ -f "$dir/$t.rc" ]; then
       seen="$seen$t "
-      if [ "$(cat "$dir/$t.rc")" = 0 ]; then stamp "$t"; else failed="$failed $t"; fi
+      stamp "$t" "$(cat "$dir/$t.rc")"
+      [ "$(cat "$dir/$t.rc")" = 0 ] || failed="$failed $t"
     else
       open=1
     fi
@@ -225,10 +231,10 @@ while :; do
       cat "$dir/s.$t.log"
       if [ "$(cat "$dir/s.$t.rc")" = 0 ]; then
         printf '%s %s\n' "$t" "$(cat "$dir/s.$t.secs")" >>"$dir/times"
-        stamp "$t"
       else
         failed="$failed $t"
       fi
+      stamp "$t" "$(cat "$dir/s.$t.rc")"
     done
     run_names=(${left_names[@]+"${left_names[@]}"})
     run_pids=(${left_pids[@]+"${left_pids[@]}"})

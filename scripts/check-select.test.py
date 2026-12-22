@@ -106,6 +106,25 @@ class CheckSelect(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.store, "a-test.json")))
         self.assertNotIn("selection fault (", out.stdout)
 
+    def test_a_red_run_takes_the_green_stamp_away(self):
+        # The suite depends on something no record holds: red at content that was green.
+        self.write("Makefile", MAKEFILE.replace("@/bin/bash scripts/a.sh", "@test ! -e $(HOME)/broken && /bin/bash scripts/a.sh"))
+        self.commit()
+        self.record()
+
+        def check(suites, slow, **env):
+            return self.sh("/bin/bash", "scripts/check-run.sh", "make", suites, slow, CHECK_STORE=self.store, **env)
+
+        broken = os.path.join(self.tmp, "broken")
+        for lanes in (("a-test", ""), ("", "a-test")):
+            if os.path.exists(broken):
+                os.unlink(broken)
+            self.record("a-test")
+            self.assertEqual(self.picked(), [])
+            open(broken, "w").close()
+            self.assertEqual(check(*lanes, CHECK_ALL="1").returncode, 1)
+            self.assertIn("a-test", self.picked())
+
     def test_check_run_skips_stamps_and_runs_everything_with_all(self):
         def check(**env):
             return self.sh("/bin/bash", "scripts/check-run.sh", "make", "a-test glob-test", "exists-test", CHECK_STORE=self.store, **env).stdout
