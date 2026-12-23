@@ -293,6 +293,9 @@ assert_contains "a wrong-typed file row does not blank the render: 6" "Σ6" "$(s
 assert_contains "a wrong-typed file row keeps the account segment" "MAX IU" "$(TX="$TOKTX" SID=tok-1 line1 | plain)"
 printf '{"tok-1":{"at":%s,"total":6,"fmt":"6","files":{"%s":["1","010","3"]}}}\n' "$NOW" "$TOKTX" > "$SLD/token_ledger.json"
 assert_contains "a leading-zero offset is not octal: re-read whole, 6" "Σ6" "$(sigma)"
+printf '[]\n' > "$SLD/token_ledger.json"
+assert_contains "a ledger that is not an object: figure kept, 6" "Σ6" "$(sigma)"
+jq -e 'type == "object"' "$SLD/token_ledger.json" >/dev/null 2>&1 && ok "and rewritten as an object" || bad "the ledger was not rewritten as an object"
 [[ ! -e "$TMP/pwned" ]] && ok "the ledger value was not evaluated" || bad "the ledger value was evaluated" "$TMP/pwned"
 
 echo "git: branch and dirty flag, a status reused for 5 s, unborn, detached, unmerged, not a repo"

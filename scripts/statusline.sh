@@ -465,7 +465,7 @@ if [ -n "$session_id" ] && [ -n "$transcript_path" ] && [ -f "$transcript_path" 
     if [ "$changed" = "1" ]; then
       printf '%s\n' "${_rows[@]}" | jq -Rnc --rawfile ledger "$_ledger_in" --arg sid "$session_id" \
         --argjson now "$_now_s" --argjson total "$total_tokens" --arg fmt "$tokens_fmt" '
-        (($ledger | fromjson?) // {}) as $old
+        ((($ledger | fromjson?) // {}) | if type == "object" then . else {} end) as $old
         | ([inputs | split("\u001f") | {key: .[3], value: [(.[0] | tonumber), (.[1] | tonumber), (.[2] | tonumber)]}]
            | from_entries) as $files
         | $old + {($sid): {at: $now, total: $total, fmt: $fmt, files: $files}}
