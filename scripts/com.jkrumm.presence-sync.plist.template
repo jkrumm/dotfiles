@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.jkrumm.presence-sync</string>
+  <!-- Daily presence sync (scripts/presence-sync, plan row presence-job): factory about list into jkrumm.com's registry (commit
+       and push, which deploys, only on a change) and into each shown repo's GitHub About. Fails on a refused checkout or a
+       repo gh could not edit. -->
+  <key>ProgramArguments</key>
+  <array>
+    <string>__HOME__/.local/bin/jobrun</string>
+    <string>com.jkrumm.presence-sync</string>
+    <string>--owner</string><string>dotfiles</string>
+    <string>--every</string><string>86400</string>
+    <string>--timeout</string><string>600</string>
+    <string>--</string>
+    <string>__DOTFILES_DIR__/scripts/presence-sync</string>
+  </array>
+  <!-- jobrun and the script are bun scripts (#!/usr/bin/env bun) and launchd hands agents a minimal PATH, so bun's dir
+       and ~/.local/bin (factory, the git credential helper) must be on it. -->
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>__HOME__/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <!-- 05:50: before the 06:15 disk budget and the 06:45 doctor. -->
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key><integer>5</integer>
+    <key>Minute</key><integer>50</integer>
+  </dict>
+  <key>RunAtLoad</key><false/>
+  <key>StandardOutPath</key><string>__HOME__/Library/Logs/presence-sync.log</string>
+  <key>StandardErrorPath</key><string>__HOME__/Library/Logs/presence-sync.log</string>
+</dict>
+</plist>

@@ -132,6 +132,7 @@ services:
   - { name: sy-serendipity, repo: sy-serendipity, kind: dev-server, tier: on-demand, door: sy-serendipity, start: "cd ~/SourceRoot/sy-serendipity && bun run dev", memory_mib: 400 }
   - { name: sy-serendipity-codex, repo: sy-serendipity, kind: dev-server, tier: on-demand, door: sy-serendipity-codex, start: "cd ~/SourceRoot/sy-serendipity && PORT=7736 bun run dev", memory_mib: 400 }
   - { name: ui-sdk-watch, repo: dotfiles, kind: launchd, tier: core, label: com.jkrumm.ui-sdk-watch, memory_mib: 50, note: "Mondays 06:30; reads npm latest of @ui-sdk/react and shadcn's default base, one factory signal on basalt-ui per trigger" }
+  - { name: presence-sync, repo: dotfiles, kind: launchd, tier: core, label: com.jkrumm.presence-sync, memory_mib: 180, note: "daily 05:50; factory's project list into jkrumm.com and GitHub About" }
 
 # Breaches that belong to no service above: make targets that run docker as a build tool (rules/run-on-mini.md, Docker as a build tool).
 debt:

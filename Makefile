@@ -164,6 +164,7 @@ setup:
 	@$(MAKE) --no-print-directory disk-sweep-fstrim-setup
 	@$(MAKE) --no-print-directory disk-budget-setup
 	@$(MAKE) --no-print-directory ui-sdk-watch-setup
+	@$(MAKE) --no-print-directory presence-sync-setup
 	@$(MAKE) --no-print-directory door-check-setup
 	@$(MAKE) --no-print-directory doctor-signals-setup
 	@$(MAKE) --no-print-directory check-record-setup
@@ -874,7 +875,7 @@ _setup-git-headless:
 # runs every selected suite and lists all the failures. A suite joins CHECK_SLOW when it runs past ~30 s; every one is hermetic
 # (its own mktemp dir), which is what makes the parallel lane and the early stop safe. A later section adds its suite
 # with `CHECK_SERIAL += <target>`.
-CHECK_SERIAL := mini-registry-lint context-load-check cli-refs-check architecture-check-test colima-mounts-test colima-network-test colima-dns-test colima-mounts-check-test secrets-lint hooks-test swapout-rate-test backup-1password-test opbackup-seed-test brain-backup-test brew-service-test pg-process-type-test launchd-restarts-test agent-refresh-test caddy-registry-test caddy-tailnet-test tailscale-serve-test rd-test log-rotate-test doctor-test fseventsd-watch-test sudoers-test spotlight-test disk-sweep-test disk-budget-test ui-sdk-watch-test doctor-signals-test hc-reap-test browser-reap-test opencode-agents-test claude-project-mcp-test herdr-glance-sync-test claude-account-sync-test herdr-app-keys-test kuma-door-test lenses-test archify-test tcc-check-test herdr-core-test bun-bin-test bun-move-test planned-restart-test host-waste-test host-churn-test vps-steps-trim-test steps-host-check-test github-config-test secrets-rotate-test secrets-seed-test secrets-reseal-request-test op-service-account-test opbackup-auto-test agent-note-test rollhook-test paper-link-test macbook-sync-test authorized-keys-sync-test deploy-guard-test colima-socket-test volume-gate-test cargo-target-seed-test check-run-test
+CHECK_SERIAL := mini-registry-lint context-load-check cli-refs-check architecture-check-test colima-mounts-test colima-network-test colima-dns-test colima-mounts-check-test secrets-lint hooks-test swapout-rate-test backup-1password-test opbackup-seed-test brain-backup-test brew-service-test pg-process-type-test launchd-restarts-test agent-refresh-test caddy-registry-test caddy-tailnet-test tailscale-serve-test rd-test log-rotate-test doctor-test fseventsd-watch-test sudoers-test spotlight-test disk-sweep-test disk-budget-test ui-sdk-watch-test presence-sync-test doctor-signals-test hc-reap-test browser-reap-test opencode-agents-test claude-project-mcp-test herdr-glance-sync-test claude-account-sync-test herdr-app-keys-test kuma-door-test lenses-test archify-test tcc-check-test herdr-core-test bun-bin-test bun-move-test planned-restart-test host-waste-test host-churn-test vps-steps-trim-test steps-host-check-test github-config-test secrets-rotate-test secrets-seed-test secrets-reseal-request-test op-service-account-test opbackup-auto-test agent-note-test rollhook-test paper-link-test macbook-sync-test authorized-keys-sync-test deploy-guard-test colima-socket-test volume-gate-test cargo-target-seed-test check-run-test
 CHECK_ALONE :=
 CHECK_SLOW := devhost-heartbeat-test claude-launcher-test ext-mirror-test smb-keepalive-test jobs-test iumac-gate-test brew-upgrade-test storage-status-test human-queue-test drift-check-test
 # GNU make's idiom for "was -k given": the single-letter flags are the first word of MAKEFLAGS.
@@ -3331,6 +3332,27 @@ ui-sdk-watch-run:
 ui-sdk-watch-test:
 	@bun test $(DOTFILES_DIR)/scripts/ui-sdk-watch.test.ts
 
+# The daily presence sync (scripts/presence-sync, plan row presence-job): `factory about list` into jkrumm.com (push, which
+# deploys, only on a change) and into each shown repo's GitHub About. Dev host only.
+.PHONY: presence-sync-setup presence-sync-teardown presence-sync-run presence-sync-test
+presence-sync-setup:
+	@BACKEND=$$(tr -d '[:space:]' < "$(HOME)/.config/secrets/backend" 2>/dev/null || echo ""); \
+	if [ "$$BACKEND" != "cache" ]; then \
+		echo "    · not the dev host (backend=$${BACKEND:-unset}) — presence-sync skipped"; exit 0; fi; \
+	chmod +x "$(DOTFILES_DIR)/scripts/presence-sync"; \
+	mkdir -p "$(LAUNCHAGENTS)" "$(HOME)/Library/Logs"; \
+	$(MAKE) --no-print-directory _render-plists PLISTS="com.jkrumm.presence-sync" PLIST_DIR="$(DOTFILES_DIR)/scripts" || exit 1; \
+	echo "    ↳ daily at 05:50 → factory's project list into jkrumm.com and GitHub About; log: ~/Library/Logs/presence-sync.log"
+presence-sync-teardown:
+	@PLIST="$(LAUNCHAGENTS)/com.jkrumm.presence-sync.plist"; \
+	launchctl unload "$$PLIST" 2>/dev/null || true; \
+	rm -f "$$PLIST" "$(JOBRUN_STATE_DIR)/com.jkrumm.presence-sync.json"; \
+	echo "  ✓ presence-sync torn down (unloaded, plist and jobrun state removed)"
+presence-sync-run:
+	@bun $(DOTFILES_DIR)/scripts/presence-sync
+presence-sync-test:
+	@bun test $(DOTFILES_DIR)/scripts/presence-sync.test.ts
+
 # The daily door check (scripts/door-check.ts): every agent door's status command in config/doors.yaml, exit codes only; a red
 # door fails the jobrun run. Dev host only: the doors are the mini's. `door-check-run` probes them once now.
 .PHONY: door-check-setup door-check-teardown door-check-run door-check-test
@@ -4814,6 +4836,8 @@ help:
 	@echo "  make ui-sdk-watch-setup         Load the Monday 06:30 UI SDK watch (npm latest + shadcn default base; one basalt-ui signal per trigger; -run, -teardown)"
 	@echo "  make ui-sdk-watch-test          Hermetic suite for ui-sdk-watch.ts (fake registry, shadcn and factory)"
 	@echo "  make check-record-setup         Load the nightly 02:30 full check that records what each suite reads (-teardown; make check-record runs it now)"
+	@echo "  make presence-sync-setup        Load the daily 05:50 presence sync (factory's project list → jkrumm.com and GitHub About; -run, -teardown)"
+	@echo "  make presence-sync-test         Hermetic suite for scripts/presence-sync (fake factory, gh and a local origin)"
 	@echo "  make doctor-signals-setup       Load the daily 06:45 doctor run: one factory signal per FAIL (-run files now, -teardown)"
 	@echo "  make disk-sweep-fstrim-teardown Unload + remove the 4-hourly fstrim agent"
 	@echo "  make storage-status             Shares, mounts, free space, mirror and backup age (ARGS=--json; docs/storage.md §Status)"
