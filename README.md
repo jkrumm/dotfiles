@@ -10,7 +10,7 @@ either end; git always sees the change here.
 The Mac mini is the always-on dev host — agents run there and outlive any
 client. The MacBook is a thin client: the Herdr app shows the mini's
 herdr-core terminals over ssh, `rd` puts work on the mini with no terminal
-needed at all. Full model, including the reverse `mini → iumac` leg and the
+needed at all. Full model, including the way back to the MacBook and the
 secrets/access split between the two: `docs/architecture.md`.
 
 ## Bootstrap
@@ -22,7 +22,7 @@ make setup              # idempotent — safe to re-run after any change
 ```
 
 `make setup` handles: symlinks, Homebrew tools (from `Brewfile`), 1Password
-auth, Keychain API-key caching, MCP registration, `settings.json` merge.
+auth, Keychain API-key caching, `settings.json` merge.
 
 ## Everyday commands
 
