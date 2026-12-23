@@ -25,4 +25,4 @@ He never saw the marks toolbar in the first sitting because he was given the dep
 2. `factory mark hold` takes the repo's marks for this sitting (`--help` for its flags).
 3. His link is the dev door `https://<door>.<dev domain>/<path>`, the door from `config/mini/services.yaml` whose service has a `start` command; it wakes on his first request. The deployed address goes beside it, for his phone.
 4. One line tells him what to do: mark on the page with the toolbar and press Send, or talk it through.
-5. After the tour, `factory mark list --repo <project>` is read beside his words, and each note of either kind becomes a verdict row. A note in three rows goes to `taste.md`.
+5. After the tour, `factory mark list --repo <project>` is read beside his words, and each note of either kind becomes a verdict row. A note in three rows goes to `taste.md`; one about wording goes where `brain/voice.md` sends word verdicts, and the new text through the prose skill.
