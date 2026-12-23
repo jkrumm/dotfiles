@@ -90,11 +90,14 @@ export function publish(cfg: Config, list: Project[]): void {
   const dirty = git("status", "--porcelain", "--", LIST_FILE, SCHEMA_FILE).trim()
   if (dirty) throw new Error(`${cfg.siteDir} has modified registry files: ${dirty.replace(/\n/g, ", ")}`)
   try {
-    git("pull", "--rebase", "--quiet")
+    // Someone's uncommitted work elsewhere in the checkout is set aside and put back, not a reason to stop.
+    git("pull", "--rebase", "--autostash", "--quiet")
   } catch (error) {
     spawnSync("git", ["-C", cfg.siteDir, "rebase", "--abort"])
     throw error
   }
+  // A conflict while putting it back exits 0.
+  if (git("ls-files", "--unmerged").trim()) throw new Error(`${cfg.siteDir}: uncommitted work conflicts with the pull; it is in git stash`)
 
   const listPath = join(cfg.siteDir, LIST_FILE)
   const schemaPath = join(cfg.siteDir, SCHEMA_FILE)
@@ -109,10 +112,16 @@ export function publish(cfg: Config, list: Project[]): void {
   const foreign = ahead.some((subject) => subject !== SUBJECT)
   if (changed) {
     if (foreign) throw new Error(`${cfg.siteDir} holds unpushed commits that are not this job's; a push would deploy them`)
-    writeFileSync(listPath, next)
-    writeFileSync(schemaPath, schema)
-    git("add", "--", LIST_FILE, SCHEMA_FILE)
-    git("commit", "--quiet", "-m", SUBJECT, "--", LIST_FILE, SCHEMA_FILE)
+    try {
+      writeFileSync(listPath, next)
+      writeFileSync(schemaPath, schema)
+      git("add", "--", LIST_FILE, SCHEMA_FILE)
+      git("commit", "--quiet", "-m", SUBJECT, "--", LIST_FILE, SCHEMA_FILE)
+    } catch (error) {
+      // Left modified, the two files would make every later run refuse the checkout.
+      spawnSync("git", ["-C", cfg.siteDir, "checkout", "--quiet", "HEAD", "--", LIST_FILE, SCHEMA_FILE])
+      throw error
+    }
   }
   // Also the commit of an earlier run whose push failed.
   if (!foreign && (changed || ahead.length > 0)) {

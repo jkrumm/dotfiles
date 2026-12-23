@@ -25,6 +25,7 @@ const project = (id: string, extra: Record<string, unknown> = {}) => ({
   ...extra,
 })
 
+const SUBJECT = "chore(registry): refresh projects.json"
 const git = (cwd: string, ...args: string[]) => {
   const r = spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8" })
   if (r.status !== 0) throw new Error(r.stderr)
@@ -126,6 +127,23 @@ describe("sync", () => {
     git(cfg.siteDir, "commit", "--quiet", "--allow-empty", "-m", "wip")
     expect(() => sync(cfg)).toThrow("not this job's")
     expect([commits(), edits()]).toEqual([1, []])
+  })
+
+  test("leaves unrelated uncommitted work in place, and restores the files when the commit fails", () => {
+    answer([project("a")])
+    writeFileSync(join(cfg.siteDir, "page.txt"), "v1\n")
+    git(cfg.siteDir, "add", "page.txt")
+    git(cfg.siteDir, "commit", "--quiet", "-m", SUBJECT)
+    writeFileSync(join(cfg.siteDir, "page.txt"), "wip\n")
+    expect(sync(cfg)).toBe(0)
+    expect(readFileSync(join(cfg.siteDir, "page.txt"), "utf8")).toBe("wip\n")
+    expect(git(cfg.siteDir, "status", "--porcelain")).toBe("M page.txt")
+
+    answer([project("a", { line: "new" })])
+    writeFileSync(join(cfg.siteDir, ".git/hooks/pre-commit"), "#!/bin/sh\nexit 1\n")
+    chmodSync(join(cfg.siteDir, ".git/hooks/pre-commit"), 0o755)
+    expect(() => sync(cfg)).toThrow("git")
+    expect(git(cfg.siteDir, "status", "--porcelain")).toBe("M page.txt")
   })
 
   test("one failing repo does not stop the rest and fails the run", () => {
