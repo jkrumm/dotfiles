@@ -8,6 +8,10 @@ import {
   debtLines, gradeRules, hostRefusal, parseAppleContainers, parseOpenFiles, vmFootprint, parseInspect, pruneActions, parseLaunchctlList, parsePri, parseRegistry, parseTop, refusal, startOrder, stepFor, treePids, validate,
 } from "./mini-registry.ts"
 
+let tracked: ReturnType<typeof loadAll> | undefined
+// The tracked registry is read once per run: each read walks every repo's registry, and under load it outlived the 5 s test deadline.
+const trackedRegistry = () => (tracked ??= loadAll())
+
 const HOME = "/home/u"
 const REGISTRY = `
 services:
@@ -230,7 +234,7 @@ describe("registry parsing", () => {
   })
 
   test("the tracked registry is valid, names every door of the Caddyfile and gives every manual profile a member", () => {
-    const real = loadAll()
+    const real = trackedRegistry()
     expect(real.errors).toEqual([])
     expect(real.services.length).toBeGreaterThan(100)
     expect(real.services.filter((s) => s.tier === "manual" && s.profile === "dev-db").map((s) => s.name)).toContain("mariadb")
@@ -240,7 +244,7 @@ describe("registry parsing", () => {
   })
 
   test("one Colima VM, always on: the work stack is core, so the work profile's down verb never reaches them", () => {
-    const { services } = loadAll()
+    const { services } = trackedRegistry()
     expect(services.filter((s) => s.kind === "vm").map((s) => s.name)).toEqual(["colima-default"])
     // the one VM beside it is the VPN's Apple container, recorded as the second-vm exception
     const apple = services.filter((s) => s.kind === "apple-container")
@@ -472,7 +476,7 @@ describe("verbs", () => {
   })
 
   test("the vps dev databases start and stop one service each, so naming mariadb can not start redis", () => {
-    const real = loadAll().services
+    const real = trackedRegistry().services
     const cmd = (n: string, v: "start" | "stop") => real.find((x) => x.name === n)?.[v]
     expect(cmd("mariadb", "start")).toMatch(/ dev-mariadb-up$/)
     expect(cmd("mariadb", "stop")).toMatch(/ dev-mariadb-down$/)
@@ -549,7 +553,7 @@ describe("process type", () => {
   })
 
   test("the host registry declares the control plane Interactive", () => {
-    const declared = loadAll().services.filter((s) => s.process_type).map((s) => s.name)
+    const declared = trackedRegistry().services.filter((s) => s.process_type).map((s) => s.name)
     for (const n of ["postgres", "software-factory", "factory-door", "kuma-door"]) expect(declared).toContain(n)
   })
 })
@@ -657,7 +661,7 @@ describe("run rules", () => {
   })
 
   test("the tracked registry passes its own rules on a quiet host", () => {
-    const { services, listed, errors } = loadAll()
+    const { services, listed, errors } = trackedRegistry()
     expect(errors).toEqual([])
     expect(listed.length).toBeGreaterThan(0)
     const r = gradeRules(services, snap(), listed)
