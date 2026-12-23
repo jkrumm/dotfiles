@@ -246,10 +246,11 @@ def live($v; $rs; $n): if $v == null then null elif ($rs != null and $rs <= $n) 
          (if .stale then "1" else "0" end), (if .bad then "1" else "0" end), .mark,
          (if .five_old then "1" else "0" end), (if .wk_old then "1" else "0" end)]))
    else [] end) as $rows
-| (if $sid != "" and (($led[$sid]) | type) == "object" then
+| (if $sid != "" and ($led | type) == "object" and (($led[$sid]) | type) == "object" then
      $led[$sid] as $e
      | [["T", ($e.total | tostring), ($e.fmt // "" | tostring)]]
-       + [($e.files // {}) | to_entries[] | ["F", (.value[0] | tostring), (.value[1] | tostring), (.value[2] | tostring), .key]]
+       + [(($e.files // {}) | objects | to_entries[]) | select(.value | type == "array" and length == 3)
+          | ["F", (.value[0] | tostring), (.value[1] | tostring), (.value[2] | tostring), .key]]
    else [] end) as $tok
 | ([$S] + $rows + $tok)[] | join("\u001f")
 '
@@ -278,8 +279,8 @@ _fmt_stored=""
       P) _pool_pct="$_f1" ;;
       A) _account_row "$_f1" "$_f2" "$_f3" "$_f4" "$_f5" "$_f6" "$_f7" "$_f8" ;;
       # the ledger is a file other processes write: only numbers reach the arithmetic, only a count-like fmt is rendered
-      T) [[ "$_f1" =~ ^[0-9]+$ ]] && _tot_stored="$_f1"; [[ "$_f2" =~ ^[0-9.kM]*$ ]] && _fmt_stored="$_f2" ;;
-      F) if [[ "$_f1" =~ ^[0-9]+$ && "$_f2" =~ ^[0-9]+$ && "$_f3" =~ ^[0-9]+$ ]]; then
+      T) [[ "$_f1" =~ ^(0|[1-9][0-9]*)$ ]] && _tot_stored="$_f1"; [[ "$_f2" =~ ^[0-9.kM]*$ ]] && _fmt_stored="$_f2" ;;
+      F) if [[ "$_f1" =~ ^(0|[1-9][0-9]*)$ && "$_f2" =~ ^(0|[1-9][0-9]*)$ && "$_f3" =~ ^(0|[1-9][0-9]*)$ ]]; then
            L_size+=("$_f1"); L_off+=("$_f2"); L_sum+=("$_f3"); L_path+=("$_f4")
          fi ;;
     esac
