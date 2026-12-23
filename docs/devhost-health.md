@@ -65,7 +65,7 @@ now means *the mini is unreachable or its core is dead*. The run is ordered:
 3. **Side monitors**, then the **slow components** (the twenty-three), unchanged and still bounded and budgeted.
 4. **The detail push.** The main monitor gets a second `up` with the full summary: a component FAIL is WARN text there and
    never turns it DOWN, and a liveness DOWN is never overwritten. The component verdict goes to the optional **detail
-   monitor** (`MacMini Dev Host Detail - Push`, URL file `~/.config/uptime-kuma/devhost-detail-push-url`, opt-in like collie:
+   monitor** (`MacMini Dev Host Detail - Push`, URL file `~/.config/uptime-kuma/devhost-detail-push-url`, opt-in:
    no file, no push): its DOWN is what the factory door routes to a lead, so a full disk or a dead login reaches a
    repo, not the owner's phone. The monitor is made in homelab (`make uk-sync`); the file is written once the monitor exists.
    A DOWN titled `No heartbeat in the time window` can follow a delivered `down` push: Kuma's next beat finds the previous
@@ -191,7 +191,7 @@ one pusher behind three monitors froze and all three went DOWN. Now:
   composite loop, and each component gets at most the budget that is left. Once it is spent the remaining components are not run: each contributes
   `WARN: <component> not run (heartbeat budget spent)`: not run is unknown, not failing, so a loaded host never pages on a component it did not check. The
   composite push is always reached. Side monitors: `DEVHOST_SIDE_MONITOR_TIMEOUT` (20 s).
-- **Order:** the liveness push first (above), then the three side monitors (collie, factory, secrets freshness), each
+- **Order:** the liveness push first (above), then the side monitors (factory, secrets freshness), each
   independently, then the component loop, then the detail push. A component hang can starve neither.
 - **Under `jobrun`** (`--every 300 --timeout 270`, owner `dotfiles`; state
   `~/.local/state/jobs/com.jkrumm.devhost-health.json`, removed by `make devhost-health-teardown`):
@@ -240,7 +240,7 @@ worth less than one more named component in the `msg`.
 
 **The line that holds is absence, not independence.** A component that can be
 legitimately *missing* on a good machine gets its own monitor, since folding it
-in would page "dev host DOWN" for a feature this host lacks — collie and secrets
+in would page "dev host DOWN" for a feature this host lacks — secrets
 freshness. Merely *independent* components stay in the composite and SKIP when
 unconfigured: `check_dev_vhosts` without `DEV_DOMAIN`, the service probes without
 their plists, `claude auth` and the obsidian CLI without their binaries.
@@ -325,19 +325,13 @@ the low `maxretries` exists to protect.
   excluded by name — PPID 1 with a SourceRoot cwd is their design. It reports and
   never kills.
 
-### One scheduler, four monitors
+### One scheduler, several monitors
 
-Collie, the software factory and secrets freshness are pushed by this same agent to their **own**
+The software factory and secrets freshness are pushed by this same agent to their **own**
 monitors, before the composite (each bounded at 20 s, each pushing independently). A second LaunchAgent would be pure duplication; only the push target
 differs, and each URL file's absence is silent by design, so a machine without
-collie or without a seeded cache never fails the script.
+a seeded cache never fails the script.
 
-- **Collie's check asserts behaviour, not liveness** — 200 on loopback *and* 403
-  for a spoofed `Host`, both on **`/api/snapshot`**. `/` serves the SPA shell to
-  any Host and always answers 200, so the same probe against `/` reports a
-  healthy guard as broken. The second assertion is the point: collie's hardening
-  lives in a `.env` launchd does not load on its own, so a mis-started bridge
-  passes every liveness probe with its DNS-rebinding guard silently gone.
 - **The factory** (`Software Factory - Push`, URL file `~/.config/uptime-kuma/factory-push-url`,
   override `FACTORY_PUSH_URL_FILE`) relays the factory's own verdict: `GET
   http://127.0.0.1:7793/health` (loopback, no token) carries `heartbeat: { ok, reason,

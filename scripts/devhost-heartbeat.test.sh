@@ -76,7 +76,6 @@ STUB
 chmod +x "$TMP/bin/curl" "$TMP/obsidian" "$TMP/load-sysctl"
 printf 'http://kuma.invalid/api/push/composite\n' > "$TMP/composite-url"
 printf 'http://kuma.invalid/api/push/detail\n' > "$TMP/detail-url"
-printf 'http://kuma.invalid/api/push/collie\n' > "$TMP/collie-url"
 printf 'http://kuma.invalid/api/push/factory\n' > "$TMP/factory-url"
 
 # run_script <env assignments...> — runs the real script; sets RC and ELAPSED (output in $TMP/out.log).
@@ -88,7 +87,6 @@ run_script() {
     DEVHOST_PUSH_URL_FILE="$TMP/composite-url" DEVHOST_DETAIL_PUSH_URL_FILE="$TMP/detail-url" \
     DEVHOST_LIVENESS="" \
     DEVHOST_LOAD_SYSCTL_BIN="$TMP/load-sysctl" \
-    COLLIE_PUSH_URL_FILE="$TMP/collie-url" COLLIE_PLIST="$TMP/none.plist" \
     FACTORY_PUSH_URL_FILE="$TMP/factory-url" FACTORY_HEALTH_URL="http://127.0.0.1:7793/health" \
     SECRETS_FRESHNESS_PUSH_URL_FILE="$TMP/none-secrets-url" \
     CURL_BIN="$TMP/bin/curl" JQ_BIN=/usr/bin/jq \
@@ -118,9 +116,9 @@ assert_contains "msg names the component and the timeout" "check_obsidian timed 
 assert_eq "a DOWN verdict that was delivered exits 0" 0 "$RC"
 (( ELAPSED < 20 )) && ok "bounded runtime (${ELAPSED}s)" || bad "bounded runtime" "took ${ELAPSED}s"
 # side monitors push independently, before the composite, even when a composite component hangs (same run)
-assert_eq "liveness + collie + factory + composite summary + detail = 5 pushes" 5 "$(pushes)"
+assert_eq "liveness + factory + composite summary + detail = 4 pushes" 4 "$(pushes)"
 order=$(/usr/bin/grep -o 'push/[a-z]*' "$TMP/curl.log" | /usr/bin/tr '\n' ' ')
-assert_eq "liveness first, side monitors next, detail last" "push/composite push/collie push/factory push/detail push/composite " "$order"
+assert_eq "liveness first, side monitors next, detail last" "push/composite push/factory push/detail push/composite " "$order"
 assert_contains "the hung component does not turn the composite DOWN" "status=up" "$(/usr/bin/grep 'push/composite' "$TMP/curl.log" | /usr/bin/tail -1)"
 assert_contains "factory relayed up" "status=up" "$(/usr/bin/grep 'push/factory' "$TMP/curl.log")"
 left=0

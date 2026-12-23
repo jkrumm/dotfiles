@@ -50,10 +50,10 @@ script_start=$SECONDS
 # (api.get_monitor(id)["pushToken"]), so wiring a new monitor needs no browser.
 # Read the call site, not the comment above it.
 #
-# Collie is NOT in the loop below for that reason turned around: it genuinely
-# does not fail with the other five, so it got its own monitor rather than an
-# exception. See the side-monitor block above the composite loop at the bottom. Secrets
-# freshness is the second such case, folded in here from its own weekly
+# Secrets
+# freshness is NOT in the loop below for that reason turned around: it does not
+# fail with the others, so it has its own monitor (side-monitor block at the
+# bottom), folded in here from its own weekly
 # LaunchAgent — see that block for why weekly was the wrong cadence.
 #
 # The composite has since grown past "the four that fail together": memory
@@ -62,8 +62,8 @@ script_start=$SECONDS
 # judgement check_git_push and check_dev_vhosts already record, applied
 # repeatedly: each of them CAN fail while the other components are healthy, and
 # for each of them a dedicated Kuma monitor was worth less than one more named
-# component in the msg. The line that still holds is the one collie and secrets
-# freshness are on the far side of — a component that can be ABSENT on a
+# component in the msg. The line that still holds is the one secrets
+# freshness is on the far side of — a component that can be ABSENT on a
 # perfectly good machine gets its own monitor, because folding it in would page
 # "dev host DOWN" for a feature this host does not have.
 #
@@ -112,8 +112,6 @@ source "$(dirname "${BASH_SOURCE[0]}")/recovery-check.sh"
 GIT_CRED_HELPER_BIN="${GIT_CRED_HELPER_BIN:-$HOME/.local/bin/git-credential-secrets-cache}"
 ALF_BIN="${ALF_BIN:-/usr/libexec/ApplicationFirewall/socketfilterfw}"
 CURL_BIN="${CURL_BIN:-/usr/bin/curl}"
-COLLIE_PLIST="${COLLIE_PLIST:-$HOME/Library/LaunchAgents/com.jkrumm.collie.plist}"
-COLLIE_URL="${COLLIE_URL:-http://127.0.0.1:8787}"
 CADDY_BIN="${CADDY_BIN:-/opt/homebrew/bin/caddy}"
 DIG_BIN="${DIG_BIN:-/usr/bin/dig}"
 OPENSSL_BIN="${OPENSSL_BIN:-/usr/bin/openssl}"
@@ -592,7 +590,7 @@ check_boot_path() {
   #
   # A job that is neither loaded nor on disk means the feature was never
   # installed here — but every label in LAUNCHD_KEEPALIVE is one THIS script's
-  # other components already depend on (colima/agent-workflows/hermes/collie are
+  # other components already depend on (colima/agent-workflows/hermes are
   # probed for liveness elsewhere), so absent here is a genuine failure, not a
   # skip.
   local uid label plist want missing="" mismatched="" stale="" path program
@@ -659,40 +657,6 @@ check_git_push() {
   echo "git credential ready"
 }
 
-check_collie() {
-  # Opt-in per machine (`make collie-setup`), so absence is not a failure —
-  # a machine that never wired the phone surface must not page forever.
-  [[ -f "$COLLIE_PLIST" ]] || { echo "collie not installed (skipped)"; return 0; }
-
-  # Two assertions, and the second is the point of this check existing.
-  #
-  # Liveness alone is not enough here. The bridge is remote shell access, and
-  # its hardening lives entirely in a `.env` that launchd does NOT load on its
-  # own — the bridge reads process.env only and systemd's `EnvironmentFile=` has
-  # no launchd equivalent, so any start path that reaches `bun` without sourcing
-  # the .env first brings the bridge up with COLLIE_PUBLIC_HOSTS unset. Upstream's
-  # LaunchAgent (0.21.0+) routes through collie-ctl.sh, which does source it — but
-  # that is upstream's invariant to keep, not ours, and it is one refactor away
-  # from silently inverting. The failure is invisible to every liveness signal:
-  # `launchctl list` reports status 0, the UI works, and the DNS-rebinding guard
-  # is simply gone. So assert the BEHAVIOUR, not the config.
-  #
-  # Both calls are loopback-only. No tailnet hop, no external dependency — a
-  # network wobble must not page this monitor (same reasoning as check_git_push
-  # deliberately not calling GitHub).
-  local code
-  code=$("$CURL_BIN" -s -o /dev/null -w '%{http_code}' --max-time 3 "$COLLIE_URL/" 2>/dev/null) || true
-  [[ "$code" == "200" ]] \
-    || { echo "collie bridge not answering (got ${code:-000}; check: make collie-status)"; return 1; }
-
-  code=$("$CURL_BIN" -s -H 'Host: evil.example.com' -o /dev/null -w '%{http_code}' \
-    --max-time 3 "$COLLIE_URL/api/snapshot" 2>/dev/null) || true
-  [[ "$code" == "403" ]] \
-    || { echo "collie hardening LOST — spoofed Host got ${code:-000}, expected 403 (the .env did not reach the process)"; return 1; }
-
-  echo "collie up (rebind guard active)"
-}
-
 check_dev_vhosts() {
   # The clean dev-vhost door (https://<app>.$DEV_DOMAIN, scripts/caddy-tailnet.sh
   # + `make caddy-dns-build`). Folded into the COMPOSITE monitor below, not a
@@ -703,7 +667,7 @@ check_dev_vhosts() {
   # push monitor wasn't worth it for this one either. Revisit only if it ever
   # pages independently often enough to be noise, same as that comment says.
   #
-  # SKIP silently, exactly like the collie push-URL absence: a machine that
+  # SKIP silently, like an absent push-URL file: a machine that
   # never set DEV_DOMAIN in caddy-tailnet.conf has no clean door and must not
   # fail this heartbeat over a feature it doesn't use.
   [[ -f "$CADDY_TAILNET_CONF" ]] || { echo "dev vhosts not configured (skipped)"; return 0; }
@@ -874,7 +838,7 @@ check_kernel_panics() {
   # EDGE-triggered and already recovered: autorestart brought the host back and
   # every other component is healthy, so grading it FAIL would mark the dev host
   # DOWN and implicate fifteen healthy components in an event that is over. That
-  # is the collie/secrets-freshness argument one step further out — the same
+  # is the secrets-freshness argument one step further out — the same
   # asymmetry check_memory already leans on in the other direction, where the
   # signal PRECEDES the damage and therefore does page.
   #
@@ -943,7 +907,6 @@ com.jkrumm.docker-ondemand|$DOCKER_ONDEMAND_PLIST
 com.jkrumm.agent-workflows-host|$HOME/Library/LaunchAgents/com.jkrumm.agent-workflows-host.plist
 com.jkrumm.agent-workflows-audio|$HOME/Library/LaunchAgents/com.jkrumm.agent-workflows-audio.plist
 ai.hermes.gateway|$HOME/Library/LaunchAgents/ai.hermes.gateway.plist
-com.jkrumm.collie|$HOME/Library/LaunchAgents/com.jkrumm.collie.plist
 com.jkrumm.claude-accounts-poll|$HOME/Library/LaunchAgents/com.jkrumm.claude-accounts-poll.plist"
 
 # check_launchd_restarts lives in its own lib so the classification can be
@@ -1074,7 +1037,7 @@ probe_postgres() {
 check_services() {
   # Always-on services that nothing watched. Each is gated on its own plist,
   # so a machine that never installed one SKIPS it rather than failing — the
-  # collie rule, applied once per service.
+  # absent-is-not-a-failure rule, applied once per service.
   local entry name rest gate probe reason up=0 skipped=0 down=""
   while IFS= read -r entry; do
     [[ -n "$entry" ]] || continue
@@ -1338,23 +1301,6 @@ check_registry() {
 # Each produces its detail through run_bounded and pushes independently; a side
 # monitor's verdict never touches the composite's.
 
-# Collie.
-# Collie is deliberately NOT a component of the composite below. It does not
-# fail with the other five — it is opt-in per machine and can be absent, down or
-# mis-hardened while the dev host is perfectly healthy — so folding it in would
-# mark the dev host DOWN and implicate the core/sshd/tailscaled when nothing is
-# wrong with them. That is the same reasoning that keeps the composite composite,
-# applied in the other direction.
-#
-# One SCHEDULER, two monitors: this agent already runs every 300s, so a second
-# LaunchAgent would be pure duplication. Only the push target differs.
-#
-# The push URL file is optional and its absence is silent by design: a machine
-# that never ran `make collie-setup` has no collie and no monitor, and must not
-# fail this script. Kuma's own missed-heartbeat covers the case where the
-# monitor exists but this stops running.
-
-#
 # A deploy restarts the factory by bootout+bootstrap, so a probe can land in the
 # gap (four deploys in five minutes paged on 2026-11-06). A transport failure is
 # therefore not yet a verdict: a fresh deliberate-restart mark for the job
@@ -1451,7 +1397,7 @@ factory_health_detail() {
 # Software factory.
 # The factory judges its own liveness: GET /health on loopback (no token) carries
 # heartbeat.ok = "the tick advanced and the queue moved within 30 minutes". This
-# only relays that verdict. Opt-in like collie: no URL file, no monitor, silent
+# only relays that verdict. Opt-in: no URL file, no monitor, silent
 # skip (the monitor and the file are made elsewhere, never here).
 
 # Secrets freshness.
@@ -1461,9 +1407,9 @@ factory_health_detail() {
 # through, so those six days are six days of a service coming up
 # credential-less with nothing reporting it. The 300s agent already exists;
 # only the push target differs. Same "one scheduler, two monitors" argument
-# already made and accepted for collie.
+# already made for the factory monitor.
 #
-# It keeps its OWN monitor for the same reason collie does, not as an
+# It keeps its OWN monitor for the same reason the factory monitor does, not as an
 # afterthought: a stale cache does not fail with tailscaled/sshd/the core, so
 # folding it into the composite would mark the dev host DOWN and implicate
 # healthy components for a reseed reminder.
@@ -1505,7 +1451,6 @@ side_monitor() {
   return 0
 }
 
-COLLIE_PUSH_URL_FILE="${COLLIE_PUSH_URL_FILE:-$HOME/.config/uptime-kuma/collie-push-url}"
 FACTORY_PUSH_URL_FILE="${FACTORY_PUSH_URL_FILE:-$HOME/.config/uptime-kuma/factory-push-url}"
 FACTORY_HEALTH_URL="${FACTORY_HEALTH_URL:-http://127.0.0.1:7793/health}"
 SECRETS_FRESHNESS_PUSH_URL_FILE="${SECRETS_FRESHNESS_PUSH_URL_FILE:-$HOME/.config/secrets/freshness-push-url}"
@@ -1620,7 +1565,6 @@ fi
 
 # --- Run --------------------------------------------------------------------
 
-side_monitor collie "$COLLIE_PUSH_URL_FILE" "${COLLIE_PUSH_URL:-}" check_collie
 rm -f "$FACTORY_PROBE_FILE"
 side_monitor factory "$FACTORY_PUSH_URL_FILE" "${FACTORY_PUSH_URL:-}" factory_health_detail
 side_monitor secrets "$SECRETS_FRESHNESS_PUSH_URL_FILE" "${SECRETS_FRESHNESS_PUSH_URL:-}" secrets_freshness_detail
@@ -1745,7 +1689,7 @@ summary=$(printf '%s; ' "${details[@]}"); summary=${summary%; }
 
 # SECOND push: the detail. The liveness push above already told Kuma the mini is alive, so a component FAIL is
 # WARN text on that monitor (never DOWN, and a DOWN verdict from the liveness phase is never overwritten by this).
-# The optional detail monitor (`MacMini Dev Host Detail - Push`, URL file below, opt-in like collie) carries the
+# The optional detail monitor (`MacMini Dev Host Detail - Push`, URL file below, opt-in) carries the
 # component verdict: its DOWN is what the factory door routes to a lead, not a page to the owner. No file, no monitor.
 if [[ -n "$failure" ]]; then echo "✗ $summary" >&2; else echo "✓ $summary"; fi
 detail_push_rc=0
