@@ -280,8 +280,8 @@ def file_signal(commit, red, faults, logs):
     lines += [
         f"Logs: {logs}/<suite>.log. Rerun one: `make <suite>`.",
         "A selection fault means `make check` skipped a suite that is red: find the input its record misses "
-        "(docs/check-selection.md) and add it to the digest or to CHECK_ALWAYS. Green on a rerun alone means a time limit "
-        "that is too tight for the niced run on a loaded host.",
+        "(docs/check-selection.md) and add it to the digest or to CHECK_ALWAYS. Green on a rerun in the check clone "
+        "points at a time limit too tight for the niced run on a loaded host.",
     ]
     factory = os.path.expanduser("~/.local/bin/factory")
     done = subprocess.run(
