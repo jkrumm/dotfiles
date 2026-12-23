@@ -450,6 +450,17 @@ describe("macwhisper-export", () => {
     expect(w.commits()).toBe(2)
   })
 
+  test("a pending note whose track MacWhisper no longer holds is not retried", () => {
+    const w = world(RECENT)
+    w.put("fail", "")
+    w.run()
+    const db = new Database(w.db)
+    db.run("DELETE FROM mediafile WHERE type = 'meetingMicAudio'")
+    db.close()
+    expect(w.run().out).toContain("nothing new")
+    expect(readFileSync(join(w.root, "flow.log"), "utf8").trim().split("\n").length).toBe(1)
+  })
+
   test("a hand-edited pending note is not retried", () => {
     const w = world(RECENT)
     w.put("fail", "")

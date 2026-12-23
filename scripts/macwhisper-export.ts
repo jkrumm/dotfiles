@@ -737,7 +737,7 @@ function runFlow(m: Meeting, joined: Joined): Flow {
   try {
     for (const remote of [appFile, micFile]) {
       const got = fetchMedia(remote, dir)
-      // A refused file is final and the note goes out as MacWhisper has it; any other failure waits, and the 24 h stale check bounds it.
+      // A refused file is final and the note goes out as MacWhisper has it; any other failure waits, bounded by the 24 h stale check for a first export and by the folder's 14 days for a retry.
       if (got === "unreachable") return { kind: "waiting" }
       if (got === "missing") {
         updateMeta(dir, { attempts: MAX_FLOW_ATTEMPTS }) // the audio is gone: a retry would find it gone too
@@ -867,7 +867,7 @@ function main(only?: string): void {
   }
   const index = noteIndex(vault)
   const retry = retryable(vault, index)
-  const due = listed.filter((m) => (only ? m.id === only : retry.has(m.id) || (!done.has(m.id) && now - touchedMs(m) >= settleMs(touchedMs(m), bell))))
+  const due = listed.filter((m) => (only ? m.id === only : (retry.has(m.id) && !!(m.micFile && m.appFile)) || (!done.has(m.id) && now - touchedMs(m) >= settleMs(touchedMs(m), bell))))
   if (only && !due.length) throw new Error("the note was not redone: MacWhisper no longer lists this meeting with a finished transcript")
   if (!due.length) {
     const settling = listed.filter((m) => !done.has(m.id)).length
