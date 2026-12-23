@@ -651,7 +651,7 @@ function aliasesOf(): Record<string, string> {
     const json = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>
     return Object.fromEntries(Object.entries(json).flatMap(([key, name]) => (typeof name === "string" ? [[key.trim().toLowerCase(), name.trim()]] : [])))
   } catch {
-    console.log(`${file}: people.json is not valid JSON, no aliases used`)
+    console.log(`${file}: people.json could not be read as JSON, no aliases used`)
     return {}
   }
 }

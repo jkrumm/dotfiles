@@ -744,7 +744,7 @@ describe("macwhisper-export", () => {
     writeFileSync(join(w.state, "people.json"), '{"Müller, Fabian": "Fabi", "Secret Colleague": ')
     const r = w.run()
     expect(r.rc).toBe(0)
-    expect(r.out).toContain("people.json is not valid JSON")
+    expect(r.out).toContain("people.json could not be read as JSON")
     expect(r.out).not.toContain("Secret Colleague")
     expect(r.out).not.toContain("Müller")
   })
