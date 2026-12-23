@@ -19,10 +19,11 @@ Caps are ceilings set above what each path measures today. `system_gib` (34) is 
 | `~/SourceRoot/argo` | argo | 10 | build | sweep: worktrees; the cap is the main checkout (~6 GiB: screenshots ~3.5, node_modules ~1.6) plus the worktrees, whose cloned node_modules cost ~1.7 GiB once, not per lead |
 | `~/SourceRoot/iris` | iris | 12 | build | sweep: worktrees (build dirs of a closed Issue); each live Apple lead holds ~1-4 GiB (apple/.dd.noindex, Packages/*/.build) beside the main checkout's ~0.7 GiB |
 | `~/SourceRoot/free-planning-poker` | free-planning-poker | 14 | build | sweep: worktrees (node_modules, target and .venv of a closed Issue; its source copy stays); each live lead holds ~1.9 GiB of node_modules beside the main checkout's ~4.6 GiB |
-| `~/SourceRoot/software-factory` | software-factory | 10 | build | sweep: worktrees (target, node_modules and .venv of a closed Issue's worktree); each live lead holds ~0.6 GiB of node_modules beside the main checkout's ~0.6 GiB |
+| `~/SourceRoot/software-factory` | software-factory | 8 | build | sweep: worktrees (target, node_modules and .venv of a closed Issue's worktree); each live lead holds ~0.6 GiB of node_modules beside the main checkout's ~0.6 GiB |
 | `~/SourceRoot/basalt-native-lab` | basalt-native-lab | 60 | build | sweep: worktrees (build dirs of a closed Issue; its source stays); each live lead holds ~5 GiB (core and Tauri target/, .build) beside the main checkout's ~11 GiB; a live lead's build dirs are the owner repo's to prune |
 | `~/SourceRoot/rollhook` | rollhook | 6 | build | sweep: worktrees (node_modules of a closed Issue's worktree; source stays); clones make du read ~8 GiB where the budget measures ~3 |
 | `~/SourceRoot/basalt-ui-draw` | basalt-ui-draw | 6 | build | sweep: worktrees (node_modules and target of a closed Issue's worktree; source stays); each live lead holds ~1.4 GiB of node_modules beside the main checkout's ~1.5 GiB |
+| `~/.software-factory` | software-factory | 5 | build | deploy.sh keeps 3 releases (~1.1 GiB); the hygiene loop removes its throwaway checkouts under data/hygiene after a pass and at boot (they make the peak) |
 | `~/.iris` | iris | 6 | build | the owner: release-hooks worktrees under release-src (one per hook); no sweep step yet |
 | `~/.colima` | dotfiles | 60 | cache | sweep: docker, colima-trim; named volumes are data |
 | `~/Library` | dotfiles | 70 | cache | sweep: sim-runtimes, simulators, lima-cache, bun-transpiler-cache; app state |
@@ -45,7 +46,7 @@ Caps are ceilings set above what each path measures today. `system_gib` (34) is 
 | `/Applications` | dotfiles | 18 | data | the owner |
 | `/Library` | dotfiles | 10 | data | macOS |
 
-Caps 722.0 + system 34.0 = 756.0 GiB; the limit is 85 % of 894 GiB = 759.9 GiB.
+Caps 725.0 + system 34.0 = 759.0 GiB; the limit is 85 % of 894 GiB = 759.9 GiB.
 <!-- /disk-budget:table -->
 
 Classes: `data` is state to keep, `cache` regenerates, `build` is build output and worktrees, `history` is logs, backups and transcripts. The external SSD is not on this volume and has no row: `docs/external-ssd.md`, `docs/storage.md`.
