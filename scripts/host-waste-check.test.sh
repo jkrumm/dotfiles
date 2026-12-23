@@ -25,6 +25,7 @@ case "\$2" in
   pid=,cputime=,comm=)
     n=\$(cat "$TMP/cpu.n" 2>/dev/null || echo 0); echo \$((n + 1)) > "$TMP/cpu.n"
     if [ "\$n" -eq 0 ]; then cat "\$d/pcpu-1.txt"; else cat "\$d/pcpu-2.txt"; fi ;;
+  pid=,ppid=,uid=,etime=,args=) cat "\$d/tmp-orphans.txt" ;;
   pid=,ppid=,etime=,args=) cat "\$d/fsmonitor.txt" ;;
   args=) cat "\$d/args.txt" ;;
 esac
@@ -53,6 +54,13 @@ echo "PID    TIME"
 if [ "\$n" -eq 0 ]; then echo "0      1:00:00"; else echo "0      1:00:40"; fi
 STUB
 printf '#!/bin/sh\necho p1\necho fcwd\necho n/tmp/fake/basalt-ui/.git/fsmonitor--daemon.ipc\n' > "$TMP/lsof"
+cat > "$TMP/footprint" <<STUB
+#!/bin/sh
+d="$TMP/\${STUB_SCENARIO:-calm}"
+mb=\$(awk -v p="\$2" '\$1 == p { print \$2 }' "\$d/footprint.txt" 2>/dev/null)
+echo "proc [\$2]: 64-bit    Footprint: \${mb:-1} MB (16384 bytes per page)"
+STUB
+chmod +x "$TMP/footprint"
 rm -f "$TMP/top.n"
 chmod +x "$TMP"/sleep "$TMP"/ps "$TMP"/tailscale "$TMP"/launchctl "$TMP"/kill "$TMP"/top "$TMP"/lsof
 
@@ -77,7 +85,7 @@ printf 'Ss    /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions
 { for _ in $(seq 1 15); do echo 'sshd-session: jk [postauth]'; echo 'sshd-session: jk@notty'; done; } > "$TMP/busy/args.txt"
 
 run() { local scenario=$1; shift; rm -f "$TMP/ps.n" "$TMP/ts.n" "$TMP/disabled.arg" "$TMP/disabled.all"
-  out=$(env STUB_SCENARIO="$scenario" PS_BIN="$TMP/ps" LAUNCHCTL_BIN="$TMP/launchctl" TAILSCALE_BIN="$TMP/tailscale" \
+  out=$(env STUB_SCENARIO="$scenario" PS_BIN="$TMP/ps" LAUNCHCTL_BIN="$TMP/launchctl" TAILSCALE_BIN="$TMP/tailscale" FOOTPRINT_BIN="$TMP/footprint" TMPDIR="$TMP/tdir/" KILL_BIN="$TMP/kill" \
     HOST_WASTE_SLEEP_BIN="$TMP/sleep" LSOF_BIN="$TMP/lsof" TAILSCALED_WINDOW=10 bash "$HERE/host-waste-check.sh" "$@" 2>&1); rc=$?; }
 
 echo "orphan-sleeps"
@@ -177,16 +185,46 @@ printf '    1     0 10-00:00:00 /sbin/launchd\n  100     1 05:00:00 /opt/homebre
 printf '    1     0 10-00:00:00 /sbin/launchd\n 23336     1 2-00:00:00 /bin/zsh -l\n 7173 23336 13:47:34 /bin/sh -c exec 3<&0; "$@" fsmonitor--daemon run\n 7175  7173 13:47:34 /opt/homebrew/bin/git -c core.fsmonitor= fsmonitor--daemon run\n 7180     1 13:47:34 /opt/homebrew/bin/git -c core.fsmonitor=true fsmonitor--daemon run --detach --ipc-threads=8\n' > "$TMP/busy/fsmonitor.txt"
 run calm fsmonitor
 check "a daemon 5 h old is under the 6 h limit: exit 0" rc_is 0
-check "...and the line says none" has "0 fsmonitor daemons older than 6 h"
+check "...and the line says none" has "0 fsmonitor daemons over 6 h or 300 MB"
 run busy fsmonitor
 check "a daemon 13 h old WARNs (2)" rc_is 2
-check "...counts each git daemon once, not its sh wrapper" has "2 fsmonitor daemons older than 6 h"
+check "...counts each git daemon once, not its sh wrapper" has "2 fsmonitor daemons over 6 h or 300 MB"
 check "...names the pid" has "pid 7175"
 check "...matches a detached daemon (run --detach --ipc-threads=8)" has "pid 7180"
 check "...names the socket, which lies in the repo .git" has "basalt-ui/.git/fsmonitor--daemon.ipc"
 check "...walks the parents up to launchd" has "/bin/zsh -l <- 1 /sbin/launchd"
-out=$(env STUB_SCENARIO=busy PS_BIN="$TMP/ps" LSOF_BIN="$TMP/lsof" FSMONITOR_MAX_AGE=999999 bash "$HERE/host-waste-check.sh" fsmonitor 2>&1); rc=$?
+out=$(env STUB_SCENARIO=busy PS_BIN="$TMP/ps" LSOF_BIN="$TMP/lsof" FSMONITOR_MAX_AGE=999999 FOOTPRINT_BIN="$TMP/footprint" bash "$HERE/host-waste-check.sh" fsmonitor 2>&1); rc=$?
 check "a limit above the daemon's age: exit 0" rc_is 0
+
+echo "fsmonitor, a grown daemon"
+mkdir "$TMP/grown"
+printf '    1     0 10-00:00:00 /sbin/launchd\n  500     1 01:00:00 /opt/homebrew/bin/git -c core.fsmonitor=true fsmonitor--daemon run\n' > "$TMP/grown/fsmonitor.txt"
+printf '500 412\n' > "$TMP/grown/footprint.txt"
+run grown fsmonitor
+check "a daemon 1 h old at 412 MB phys footprint WARNs (2)" rc_is 2
+check "...names the footprint" has "pid 500, up 1 h, 412 MB phys footprint"
+run calm fsmonitor
+check "a daemon under 6 h and 300 MB: exit 0" rc_is 0
+
+echo "tmp-orphans"
+U="$(id -u)"
+printf "  300     1 $U 02:00:00 /private/tmp/oc-young/opencode.exe serve\n  301    77 $U 05-00:00:00 /private/tmp/oc-live/opencode.exe serve\n  302     1 $U 05-00:00:00 /usr/local/bin/tool\n  303     1 65000 05-00:00:00 /private/tmp/root-owned/tool\n" > "$TMP/calm/tmp-orphans.txt"
+run calm tmp-orphans
+check "young, live-parent, outside-tmp and other-user processes: exit 0" rc_is 0
+check "...says 0" has "^0 orphaned temp-folder processes"
+printf "  400     1 $U 05-02:00:00 /private/tmp/oc-root.X/opencode.exe serve --port 1\n  401     1 $U 02:00:00 /private/tmp/oc-young/opencode.exe serve\n  402    77 $U 05-00:00:00 /private/tmp/oc-live/opencode.exe serve\n  403     1 $U 05-00:00:00 /usr/local/bin/tool\n  404     1 $U 02-00:00:00 $TMP/tdir/job/tool run\n  405     1 65000 05-00:00:00 /private/tmp/root-owned/tool\n" > "$TMP/busy/tmp-orphans.txt"
+printf '400 113\n404 40\n' > "$TMP/busy/footprint.txt"
+rm -f "$TMP/kill.log"
+run busy tmp-orphans
+check "two orphans over a day from a temp folder: WARN (2)" rc_is 2
+check "...says 2" has "^2 orphaned temp-folder processes"
+check "...names the /private/tmp one with its age and footprint" has "pid 400, up 122 h, 113 MB phys footprint"
+check "...names the one under TMPDIR" has "pid 404, up 48 h, 40 MB phys footprint"
+check "...not the young one" test -z "$(printf '%s' "$out" | grep 'pid 401')"
+check "...not the one with a live parent" test -z "$(printf '%s' "$out" | grep 'pid 402')"
+check "...not a program outside a temp folder" test -z "$(printf '%s' "$out" | grep 'pid 403')"
+check "...not another user's" test -z "$(printf '%s' "$out" | grep 'pid 405')"
+check "...and it kills nothing" test ! -e "$TMP/kill.log"
 
 echo "usage"
 run calm bogus

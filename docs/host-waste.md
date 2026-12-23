@@ -2,7 +2,7 @@
 
 Issue 1376. A read-only audit on 2026-11-15 found about 2 cores of `system` CPU over 24 h (37 to 40 % kernel time) outside the factory's leads. Each
 consumer below was measured the same way (CPU seconds from `ps` over a window, process counts from `ps`), traced to a cause, and either fixed or
-left with a reason. `make host-waste-check` (also a section of `make doctor`) runs six checks, each at most a yellow WARN line; none can fail the doctor.
+left with a reason. `make host-waste-check` (also a section of `make doctor`) runs seven checks, each at most a yellow WARN line; none can fail the doctor.
 
 | Consumer | Before | After | Cause | Verdict |
 |-|-|-|-|-|
@@ -14,6 +14,7 @@ left with a reason. `make host-waste-check` (also a section of `make doctor`) ru
 | `bun run start` in modelpick | 1 process, 0 CPU | unchanged | `com.jkrumm.modelpick-web`, a registered service | stays |
 | XprotectService, syspolicyd, kernel_task | 5 and 2 CPU-min/h for the first two | unchanged | exec churn, see below | stays |
 | git fsmonitor daemons | 11 `fsmonitor--daemon run` processes older than 6 h, 11 h to 38 h old (2026-12-17) | unchanged: the pin below stops only what passes no `-c` | a Claude session's git wrapper; the socket sits in Claude Code's `bash-edit-diff` temp directory, not in a repo | WARN line, §fsmonitor |
+| Temp-folder orphans | 4 `opencode.exe serve` from `/private/tmp/oc-root.*`, parent 1, 5 days old, LISTEN socket only (2026-12-23), about 500 MB phys footprint | unchanged until ended by hand: `tmp-orphans` names them | a test or tool server whose session ended before its parent was reaped; launchd adopted it | WARN line, §Temp-folder orphans |
 
 ## Orphaned sleeps
 
@@ -75,9 +76,17 @@ Measured that day:
 - A `-c` on a git command line outranks the environment pin. With `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=false`, `git -c core.fsmonitor= config --get core.fsmonitor` prints an empty value and `git -c core.fsmonitor=true` prints `true`. The three env keys in `config/settings.template.json` therefore cover repo and global config and inherited environments, not a git call that passes `-c` itself. Whether a `-c core.fsmonitor=` starts a daemon is not measured.
 - Parent chain of the 13 h daemon: `git fsmonitor--daemon run` ← `/bin/sh -c exec …` (the wrapper) ← `claude --dangerously-skip-permissions …` ← `zsh -l` ← `zsh -l` ← `herdr-core hold` ← `herdr-core --hc` ← launchd.
 
-Read it with `bash scripts/host-waste-check.sh fsmonitor` (WARN, exit 2, one pid, age, socket and parent chain per daemon). Stop one only when its socket is `<repo>/.git/fsmonitor--daemon.ipc` under `~/SourceRoot`: `git -C <repo> fsmonitor--daemon stop`. A temporary-directory daemon has no repo to address; it ends with its session or when its owner stops it.
+Read it with `bash scripts/host-waste-check.sh fsmonitor` (WARN, exit 2, one pid, age, phys footprint, socket and parent chain per daemon; a daemon is named over 6 h or over 300 MB). Memory is `footprint -p`, not RSS: the daemon that held 1.4 GB after 30 hours read 4 MB RSS while its pages were swapped out. Stop one only when its socket is `<repo>/.git/fsmonitor--daemon.ipc` under `~/SourceRoot`: `git -C <repo> fsmonitor--daemon stop`. A temporary-directory daemon has no repo to address; it ends with its session or when its owner stops it.
 
 Revert the pin: delete the three env keys in `config/settings.template.json` and the `fsmonitor = false` line in `config/gitconfig`. The check stays.
+
+## Temp-folder orphans
+
+A process of this user, parent launchd (ppid 1), whose program lies under `/tmp`, `/private/tmp` or `$TMPDIR`, and that is older than a day, is named with its pid, age, phys footprint and program. Such a process is a test or tool server whose session ended before its parent was reaped; nothing reads it.
+
+On 2026-12-23 four `opencode.exe serve` processes from `/private/tmp/oc-root.*` were 5 days old, parent 1, each with only its LISTEN socket and no ESTABLISHED one. Together they held about 500 MB phys footprint (113, 93, 208 and 83 MB). Not measured: which run on 18 December started them.
+
+The check reports and never kills. Ending one is the owner's call, after `lsof -a -p <pid> -i -n -P` shows no ESTABLISHED socket: `kill -TERM <pid>`. Revert the check: delete `check_tmp_orphans` and its `tmp-orphans` dispatch line.
 
 ## Exec churn: XprotectService, syspolicyd, kernel_task
 

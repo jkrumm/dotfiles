@@ -3532,8 +3532,8 @@ spotlight-test:
 # The dev host's steady background waste (issue 1376, docs/host-waste.md): orphaned sleeps, tailscaled CPU, Photos analysis,
 # sshd sessions. `make doctor` shows each as a WARN line; nothing fails. `photos-analysis-off` is the one standing fix and runs in `make setup`.
 .PHONY: host-waste-check host-waste-test photos-analysis-off host-cpu
-host-waste-check: ## The dev host's waste checks, one line each (orphaned sleeps, tailscaled CPU, Photos analysis, sshd sessions, git fsmonitor daemons); a WARN never fails
-	@for c in orphan-sleeps tailscaled mediaanalysisd sshd-sessions bun-clone fsmonitor; do bash $(DOTFILES_DIR)/scripts/host-waste-check.sh $$c || true; done
+host-waste-check: ## The dev host's waste checks, one line each (orphaned sleeps, tailscaled CPU, Photos analysis, sshd sessions, git fsmonitor daemons, temp-folder orphans); a WARN never fails
+	@for c in orphan-sleeps tailscaled mediaanalysisd sshd-sessions bun-clone fsmonitor tmp-orphans; do bash $(DOTFILES_DIR)/scripts/host-waste-check.sh $$c || true; done
 host-waste-test:
 	@shellcheck -S warning $(DOTFILES_DIR)/scripts/host-waste-check.sh $(DOTFILES_DIR)/scripts/host-waste-check.test.sh
 	@/bin/bash $(DOTFILES_DIR)/scripts/host-waste-check.test.sh

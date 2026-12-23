@@ -9,11 +9,12 @@
 #   host-waste-check.sh fix-mediaanalysisd   disable the Photos analysis agents (no sudo; `make photos-analysis-off`)
 #   host-waste-check.sh stop-mediaanalysisd   SIGSTOP the running analysis daemons (the `com.jkrumm.photos-analysis-stop` job, every 5 minutes)
 #   host-waste-check.sh cpu [SECS]     the host-service daemons' CPU over SECS (default 300) as cores, the table `make host-cpu` prints
-#   host-waste-check.sh fsmonitor       git fsmonitor daemons older than 6 h, with each one's socket and parent chain (docs/host-waste.md §fsmonitor)
+#   host-waste-check.sh fsmonitor       git fsmonitor daemons older than 6 h or over 300 MB phys footprint, with each one's socket and parent chain (docs/host-waste.md §fsmonitor)
+#   host-waste-check.sh tmp-orphans     this user's processes, parent launchd, running from a temp folder, older than a day (docs/host-waste.md §Temp-folder orphans)
 #
 # Exit 0 = fine, 2 = WARN (the line says what and how to fix). Nothing here fails: `make doctor` shows a WARN and stays green.
 #
-# Overrides (tests): PS_BIN LAUNCHCTL_BIN TAILSCALE_BIN TOP_BIN KILL_BIN LSOF_BIN HOST_WASTE_SLEEP_BIN TAILSCALED_WINDOW ORPHAN_SLEEP_MAX TAILSCALED_CPU_MAX SSHD_SESSIONS_MAX FSMONITOR_MAX_AGE.
+# Overrides (tests): PS_BIN LAUNCHCTL_BIN TAILSCALE_BIN TOP_BIN KILL_BIN LSOF_BIN HOST_WASTE_SLEEP_BIN TAILSCALED_WINDOW ORPHAN_SLEEP_MAX TAILSCALED_CPU_MAX SSHD_SESSIONS_MAX FSMONITOR_MAX_AGE FSMONITOR_MAX_MB FOOTPRINT_BIN TMP_ORPHAN_MAX_AGE.
 # bash 3.2 (macOS /bin/bash).
 set -uo pipefail
 
@@ -29,11 +30,35 @@ SLEEP_BIN="${HOST_WASTE_SLEEP_BIN:-/bin/sleep}"
 SSHD_SESSIONS_MAX="${SSHD_SESSIONS_MAX:-20}"     # sshd-session processes (a login is two)
 AGENT=com.apple.mediaanalysisd
 FSMONITOR_MAX_AGE="${FSMONITOR_MAX_AGE:-21600}"   # seconds: 6 h
+FSMONITOR_MAX_MB="${FSMONITOR_MAX_MB:-300}"      # MB of phys footprint (footprint -p), not RSS: a swapped-out daemon reads a few MB of RSS
+FOOTPRINT_BIN="${FOOTPRINT_BIN:-/usr/bin/footprint}"
+TMP_ORPHAN_MAX_AGE="${TMP_ORPHAN_MAX_AGE:-86400}"   # seconds: a day
 LSOF_BIN="${LSOF_BIN:-/usr/sbin/lsof}"
 # Issue 4595: photoanalysisd (the coordinator) read 17 % of a core at load 41 and nothing on the host uses what it produces.
 # Disabled first, so the mediaanalysisd line stays the last word of the output.
 OTHER_AGENTS="com.apple.photoanalysisd"
 STAT_BIN="${STAT_BIN:-/usr/bin/stat}"
+
+# etime ([[dd-]hh:]mm:ss) to seconds, as an awk function: awk "$ETIME_FN"'program' puts it ahead of the program.
+ETIME_FN='function secs(t,   d, a, n, i, s) {
+  d = 0
+  if (index(t, "-")) { split(t, a, "-"); d = a[1]; t = a[2] }
+  n = split(t, a, ":"); s = 0
+  for (i = 1; i <= n; i++) s = s * 60 + a[i]
+  return d * 86400 + s
+}'
+
+# Phys footprint of a pid in whole MB, from footprint -p. RSS does not count swapped-out pages: a 1.4 GB daemon read 4 MB RSS.
+# 0 when footprint says nothing.
+phys_mb() {
+  "$FOOTPRINT_BIN" -p "$1" 2>/dev/null | awk '
+    { for (i = 1; i < NF; i++) if ($i == "Footprint:") { v = $(i + 1); u = $(i + 2) } }
+    END {
+      if (v == "") { print 0; exit }
+      if (u ~ /^GB/) mb = v * 1024; else if (u ~ /^MB/) mb = v; else if (u ~ /^KB/) mb = v / 1024; else mb = v / 1048576
+      printf "%d", mb
+    }'
+}
 
 check_orphan_sleeps() {
   local out n
@@ -178,26 +203,23 @@ check_bun_clone() {
 }
 
 # A git fsmonitor daemon should end with the session that started it. One still up hours later is a leak: config/settings.template.json
-# pins core.fsmonitor off for Claude sessions, and this names what is left (docs/host-waste.md §fsmonitor).
+# pins core.fsmonitor off for Claude sessions, and this names what is left (docs/host-waste.md §fsmonitor). A daemon over 300 MB of
+# phys footprint is named at any age: a leaked one whose pages were swapped out reads a few MB of RSS.
 check_fsmonitor() {
-  local ps_out daemons pid hours sock chain report="" n=0
+  local ps_out daemons pid secs_up hours mb sock chain report="" n=0
   ps_out=$("$PS_BIN" -Ao pid=,ppid=,etime=,args=)
   # etime reads [[dd-]hh:]mm:ss; the daemon is the git process, not the sh wrapper it runs under
-  daemons=$(printf '%s\n' "$ps_out" | awk -v max="$FSMONITOR_MAX_AGE" '
-    function secs(t,   d, a, n, i, s) {
-      d = 0
-      if (index(t, "-")) { split(t, a, "-"); d = a[1]; t = a[2] }
-      n = split(t, a, ":"); s = 0
-      for (i = 1; i <= n; i++) s = s * 60 + a[i]
-      return d * 86400 + s
-    }
+  daemons=$(printf '%s\n' "$ps_out" | awk "$ETIME_FN"'
     {
       args = $0; sub(/^[ \t]*[^ \t]+[ \t]+[^ \t]+[ \t]+[^ \t]+[ \t]+/, "", args)
       split(args, w, " "); name = w[1]; sub(/.*\//, "", name)
-      if (name == "git" && args ~ /fsmonitor--daemon run( |$)/ && secs($3) > max) printf "%s %d\n", $1, secs($3) / 3600
+      if (name == "git" && args ~ /fsmonitor--daemon run( |$)/) printf "%s %d\n", $1, secs($3)
     }')
-  while read -r pid hours; do
+  while read -r pid secs_up; do
     [ -n "$pid" ] || continue
+    mb=$(phys_mb "$pid")
+    if [ "$secs_up" -le "$FSMONITOR_MAX_AGE" ] && [ "$mb" -le "$FSMONITOR_MAX_MB" ]; then continue; fi
+    hours=$((secs_up / 3600))
     n=$((n + 1))
     sock=$("$LSOF_BIN" -a -p "$pid" -U -Fn 2>/dev/null | awk '/fsmonitor--daemon\.ipc$/ { print substr($0, 2); exit }')
     chain=$(printf '%s\n' "$ps_out" | awk -v start="$pid" '
@@ -214,10 +236,37 @@ check_fsmonitor() {
         }
         print out
       }')
-    report="$report${report:+; }pid $pid, up $hours h, socket ${sock:-none found}, parents: $chain"
+    report="$report${report:+; }pid $pid, up $hours h, $mb MB phys footprint, socket ${sock:-none found}, parents: $chain"
   done <<<"$daemons"
-  if [ "$n" -eq 0 ]; then echo "0 fsmonitor daemons older than $((FSMONITOR_MAX_AGE / 3600)) h"; return 0; fi
-  echo "$n fsmonitor daemons older than $((FSMONITOR_MAX_AGE / 3600)) h: $report (stop one: git -C <repo> fsmonitor--daemon stop; docs/host-waste.md §fsmonitor)"
+  if [ "$n" -eq 0 ]; then echo "0 fsmonitor daemons over $((FSMONITOR_MAX_AGE / 3600)) h or $FSMONITOR_MAX_MB MB"; return 0; fi
+  echo "$n fsmonitor daemons over $((FSMONITOR_MAX_AGE / 3600)) h or $FSMONITOR_MAX_MB MB: $report (stop one: git -C <repo> fsmonitor--daemon stop; docs/host-waste.md §fsmonitor)"
+  return 2
+}
+
+# A process of this user that launchd adopted and that runs from a temp folder is a leak: a test server or tool whose session
+# ended before its parent was reaped. Found 2026-12-23: four opencode.exe servers from /private/tmp, 5 days old, no client
+# (docs/host-waste.md §Temp-folder orphans). Named with pid, age, phys footprint and program; never killed here.
+check_tmp_orphans() {
+  local me tmp rows pid hours prog mb report="" n=0
+  me=$(id -u)
+  tmp="${TMPDIR:-/tmp}"; tmp="${tmp%/}"
+  rows=$("$PS_BIN" -Ao pid=,ppid=,uid=,etime=,args= | awk -v me="$me" -v tmp="$tmp" -v max="$TMP_ORPHAN_MAX_AGE" "$ETIME_FN"'
+    {
+      if ($2 != 1 || $3 != me) next
+      prog = $5
+      if (prog !~ /^\/(private\/)?tmp\// && (tmp == "" || index(prog, tmp "/") != 1)) next
+      s = secs($4)
+      if (s <= max) next
+      printf "%s %d %s\n", $1, s / 3600, substr(prog, 1, 100)
+    }')
+  while read -r pid hours prog; do
+    [ -n "$pid" ] || continue
+    n=$((n + 1))
+    mb=$(phys_mb "$pid")
+    report="$report${report:+; }pid $pid, up $hours h, $mb MB phys footprint, $prog"
+  done <<<"$rows"
+  if [ "$n" -eq 0 ]; then echo "0 orphaned temp-folder processes (parent launchd, older than $((TMP_ORPHAN_MAX_AGE / 3600)) h)"; return 0; fi
+  echo "$n orphaned temp-folder processes (parent launchd, older than $((TMP_ORPHAN_MAX_AGE / 3600)) h): $report (end one after checking it has no connection; docs/host-waste.md §Temp-folder orphans)"
   return 2
 }
 
@@ -231,5 +280,6 @@ case "${1:-}" in
   sshd-sessions) check_sshd_sessions ;;
   fix-mediaanalysisd) fix_mediaanalysisd ;;
   fsmonitor) check_fsmonitor ;;
-  *) echo "usage: host-waste-check.sh orphan-sleeps|tailscaled|mediaanalysisd|sshd-sessions|bun-clone|fsmonitor|fix-mediaanalysisd|cpu [SECS]" >&2; exit 64 ;;
+  tmp-orphans) check_tmp_orphans ;;
+  *) echo "usage: host-waste-check.sh orphan-sleeps|tailscaled|mediaanalysisd|sshd-sessions|bun-clone|fsmonitor|tmp-orphans|fix-mediaanalysisd|cpu [SECS]" >&2; exit 64 ;;
 esac
