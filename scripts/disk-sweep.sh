@@ -391,18 +391,18 @@ step_node-cache() {
 step_bun-transpiler-cache() {
   local dir=${DISK_SWEEP_BUN_CACHE:-$HOME/Library/Caches/bun}
   [ -d "$dir" ] || { skip bun-transpiler-cache "no bun cache at $dir"; return 0; }
-  local before after list find_err total removed left
+  local before after list find_err total removed left cut=1440 # minutes
   before=$(free_kb "$HOME")
   list=$(mktemp) || { echo "bun-transpiler-cache: FAILED: mktemp"; return 1; }
   find_err=$(mktemp) || { rm -f "$list"; echo "bun-transpiler-cache: FAILED: mktemp"; return 1; }
-  find "$dir" -type f -name '*.pile' -mmin +1440 -print0 > "$list" 2> "$find_err" || true
+  find "$dir" -type f -name '*.pile' -mmin +"$cut" -print0 > "$list" 2> "$find_err" || true
   if grep -qv ': No such file or directory$' "$find_err"; then
     rm -f "$list" "$find_err"; echo "bun-transpiler-cache: FAILED: find over $dir — nothing removed"; return 1
   fi
   rm -f "$find_err"
   total=$(count_listed "$list")
   xargs -0 rm -f -- < "$list" || true # judged by the re-test below, not by rm's exit
-  left=$(count_stale_left "$list" 1440)
+  left=$(count_stale_left "$list" "$cut")
   rm -f "$list"
   after=$(free_kb "$HOME")
   removed=$((total - left))
