@@ -1,16 +1,29 @@
 # colima
 
-`make colima-{start,stop,restart,status}` — never bare `colima stop` or `brew
-services restart colima`, both fight the supervised boot path.
-`colima-restart` applies `COLIMA_CPU`/`COLIMA_MEMORY` (mini **4/5/60**, MacBook
-**2/4/30**; ceilings; disk grows only via recreate; the mini's 5 GiB is the Memory budget in
-`docs/devhost-health.md`, applied by `make colima-restart`, never by hand). On the mini the VM mounts
-only `colima/mounts.mini.txt` (not `$HOME`): a new bind mount elsewhere shows an empty directory, so add its path there
-first. Run `colima-restart` from the main checkout: the plist records the checkout it ran from. The default VM's
+**The mini runs its one Colima VM on demand** (`colima/docker-ondemand.py`, job `com.jkrumm.docker-ondemand`): the activator owns
+`~/.colima/default/docker.sock` (so `/var/run/docker.sock`, the `colima` context and any `DOCKER_HOST` reach it), starts the VM on
+the first request and stops it after 15 minutes with no running container and no connected client. A stopped VM is healthy; a
+failed start answers the client, fails the heartbeat's `colima` probe and backs off 10 minutes after the third time. Log:
+`~/Library/Logs/docker-ondemand.log` (a cold start names the command that woke it).
+
+- **A read that must not wake the VM or count as use** connects to `~/.colima/default/engine.sock` (lima's own socket, renamed),
+  as `make mini-ps` does; `docker-ondemand.py check` reads the state without connecting at all. A client that polls the public
+  socket keeps the VM up for good.
+- **Restart policies:** an idle stop happens with no container running. After a reboot or a VM crash with containers running, the
+  activator starts the VM again by itself.
+
+`make colima-{start,stop,restart,status}`. On the MacBook the VM stays always-on under the supervised brew service: never bare
+`colima stop` or `brew services restart colima` there.
+`colima-restart` applies `COLIMA_CPU`/`COLIMA_MEMORY` (mini **4/5/60**, MacBook **2/4/30**; ceilings; disk grows only via
+recreate; the mini's 5 GiB is the Memory budget in `docs/devhost-health.md`, applied by `make colima-restart`, never by hand). On
+the mini the VM mounts only `colima/mounts.mini.txt` (not `$HOME`): a new bind mount elsewhere shows an empty directory, so add its
+path there first. Run `colima-restart` from the main checkout: the plist records the checkout it ran from. The default VM's
 resolver is **derived at every start** (`colima/vm-dns-guest.sh`, an `after-boot` provision step written by
 `colima/apply-provision.sh`; `colima/vm-dns.sh apply|check` on a running VM; the heartbeat's `colima` probe fails when no name
-resolves in it). The heartbeat's probe also fails when the running VM's mounts differ from `colima/mounts.mini.txt` (`colima/mounts-check.sh`): a list change lands at the next VM start only. **The mini runs one Colima VM, always on** (the import dashboard's nightly sandbox and test containers share it; an out-of-memory kill in the guest is never answered by a second Colima VM, and `docs/devhost-health.md` §Colima revert signal says which kills count; the VPN has its own Apple `container` VM, `rules/run-on-mini.md`), and `make colima-restart` returns before the VM is down. **Network:** the VM is on Colima's shared (NAT) network, with no LAN address of its own: the host reaches containers through Colima's loopback forwards, so a container that needs the home's mDNS or layer 2 segment does not work in it. Full model — the inverted
-`KeepAlive` repair, brew silently regenerating the plist on every `brew
-services start/restart`/`brew upgrade colima`, the `sh.brew.*` rename,
-`kickstart -k` not re-reading the plist, `com.colima.docker-socket` for the
-Raycast Docker extension: `docs/remote-dev.md` → *launchd on the dev host*.
+resolves in it). The probe also fails when the running VM's mounts differ from `colima/mounts.mini.txt` (`colima/mounts-check.sh`):
+a list change lands at the next VM start. An out-of-memory kill in the guest is never answered by a second Colima VM
+(`docs/devhost-health.md` §Colima revert signal says which kills count; the VPN has its own Apple `container` VM,
+`rules/run-on-mini.md`). **Network:** the VM is on Colima's shared (NAT) network, with no LAN address of its own: the host reaches
+containers through Colima's loopback forwards, so a container that needs the home's mDNS or layer 2 segment does not work in it.
+`com.colima.docker-socket`, and the MacBook's supervised boot path (the inverted `KeepAlive` repair, the `sh.brew.*` rename):
+`docs/remote-dev.md` → *launchd on the dev host*.

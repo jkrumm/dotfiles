@@ -871,7 +871,7 @@ _setup-git-headless:
 # runs every selected suite and lists all the failures. A suite joins CHECK_SLOW when it runs past ~30 s; every one is hermetic
 # (its own mktemp dir), which is what makes the parallel lane and the early stop safe. A later section adds its suite
 # with `CHECK_SERIAL += <target>`.
-CHECK_SERIAL := mini-registry-lint context-load-check cli-refs-check architecture-check-test colima-mounts-test colima-dns-test colima-mounts-check-test secrets-lint hooks-test swapout-rate-test backup-1password-test opbackup-seed-test brain-backup-test brew-service-test pg-process-type-test launchd-restarts-test agent-refresh-test caddy-registry-test caddy-tailnet-test tailscale-serve-test rd-test log-rotate-test doctor-test fseventsd-watch-test sudoers-test spotlight-test disk-sweep-test disk-budget-test ui-sdk-watch-test presence-sync-test doctor-signals-test hc-reap-test browser-reap-test opencode-agents-test claude-project-mcp-test herdr-glance-sync-test claude-account-sync-test herdr-app-keys-test kuma-door-test lenses-test archify-test tcc-check-test herdr-core-test bun-bin-test bun-move-test planned-restart-test host-waste-test host-churn-test vps-steps-trim-test steps-host-check-test github-config-test secrets-rotate-test secrets-seed-test secrets-reseal-request-test op-service-account-test opbackup-auto-test agent-note-test rollhook-test paper-link-test macbook-sync-test authorized-keys-sync-test deploy-guard-test colima-socket-test volume-gate-test cargo-target-seed-test check-run-test
+CHECK_SERIAL := mini-registry-lint context-load-check cli-refs-check architecture-check-test colima-mounts-test colima-dns-test colima-ondemand-test colima-mounts-check-test secrets-lint hooks-test swapout-rate-test backup-1password-test opbackup-seed-test brain-backup-test brew-service-test pg-process-type-test launchd-restarts-test agent-refresh-test caddy-registry-test caddy-tailnet-test tailscale-serve-test rd-test log-rotate-test doctor-test fseventsd-watch-test sudoers-test spotlight-test disk-sweep-test disk-budget-test ui-sdk-watch-test presence-sync-test doctor-signals-test hc-reap-test browser-reap-test opencode-agents-test claude-project-mcp-test herdr-glance-sync-test claude-account-sync-test herdr-app-keys-test kuma-door-test lenses-test archify-test tcc-check-test herdr-core-test bun-bin-test bun-move-test planned-restart-test host-waste-test host-churn-test vps-steps-trim-test steps-host-check-test github-config-test secrets-rotate-test secrets-seed-test secrets-reseal-request-test op-service-account-test opbackup-auto-test agent-note-test rollhook-test paper-link-test macbook-sync-test authorized-keys-sync-test deploy-guard-test colima-socket-test volume-gate-test cargo-target-seed-test check-run-test
 CHECK_ALONE :=
 CHECK_SLOW := devhost-heartbeat-test claude-launcher-test ext-mirror-test smb-keepalive-test jobs-test iumac-gate-test brew-upgrade-test storage-status-test human-queue-test drift-check-test
 # GNU make's idiom for "was -k given": the single-letter flags are the first word of MAKEFLAGS.
@@ -2123,15 +2123,19 @@ _setup-colima:
 	@if [ -f "$(HOME)/.colima/default/colima.yaml" ]; then \
 		echo "    · colima resolver step: $$(bash $(DOTFILES_DIR)/colima/apply-provision.sh "$(HOME)/.colima/default/colima.yaml" $(DOTFILES_DIR)/colima/vm-dns-guest.sh) (applies at the next start)"; \
 	fi
-	@# Always-on: brew service (RunAtLoad + KeepAlive) reads the persisted config.
-	@if brew services list 2>/dev/null | grep -E '^colima' | grep -q started; then \
-		echo "    · colima service (started, auto-starts at login)"; \
+	@# The mini runs the VM on demand (colima/docker-ondemand.py); elsewhere the brew service keeps it up.
+	@if [ "$(SECRETS_BACKEND)" = "cache" ]; then \
+		$(MAKE) --no-print-directory _docker-ondemand-setup; \
 	else \
-		brew services start colima >/dev/null 2>&1 \
-			&& echo "    ✓ colima service started (auto-starts at login)" \
-			|| echo "    ✗ colima service failed — run: brew services start colima"; \
+		if brew services list 2>/dev/null | grep -E '^colima' | grep -q started; then \
+			echo "    · colima service (started, auto-starts at login)"; \
+		else \
+			brew services start colima >/dev/null 2>&1 \
+				&& echo "    ✓ colima service started (auto-starts at login)" \
+				|| echo "    ✗ colima service failed — run: brew services start colima"; \
+		fi; \
+		$(MAKE) --no-print-directory _colima-supervise; \
 	fi
-	@$(MAKE) --no-print-directory _colima-supervise
 	@# Pin the docker CLI to the colima context (persists across reboots).
 	@tmp=$$(mktemp); jq '.currentContext = "colima"' "$(HOME)/.docker/config.json" > "$$tmp" \
 		&& mv "$$tmp" "$(HOME)/.docker/config.json"
@@ -2335,12 +2339,18 @@ status:
 	@docker compose version >/dev/null 2>&1 \
 		&& echo "    ✓ docker compose plugin" \
 		|| echo "    ✗ docker compose plugin [run make setup]"
-	@brew services list 2>/dev/null | grep -E '^colima' | grep -q started \
-		&& echo "    ✓ colima service (auto-starts at login)" \
-		|| echo "    ✗ colima service [not started — run: make colima-start]"
-	@colima status >/dev/null 2>&1 \
-		&& echo "    ✓ colima VM running" \
-		|| echo "    ✗ colima VM [not running — run: make colima-start]"
+	@if [ "$(SECRETS_BACKEND)" = "cache" ]; then \
+		out=$$(/usr/bin/python3 $(DOTFILES_DIR)/colima/docker-ondemand.py check) \
+			&& echo "    ✓ $$out (on demand)" \
+			|| echo "    ✗ $$out"; \
+	else \
+		brew services list 2>/dev/null | grep -E '^colima' | grep -q started \
+			&& echo "    ✓ colima service (auto-starts at login)" \
+			|| echo "    ✗ colima service [not started — run: make colima-start]"; \
+		colima status >/dev/null 2>&1 \
+			&& echo "    ✓ colima VM running" \
+			|| echo "    ✗ colima VM [not running — run: make colima-start]"; \
+	fi
 	@echo "  usage-tracker"
 	@if [ ! -f "$(SOURCEROOT)/usage-tracker/package.json" ]; then \
 		echo "    · usage-tracker not cloned — skipping"; \
@@ -2443,8 +2453,35 @@ github-config-dry:
 # bootstrap (kickstart -k does not), which is what _colima-rearm does.
 # GUI: Raycast "Manage Docker" extension + `lazydocker` TUI.
 
+# The mini: the activator owns ~/.colima/default/docker.sock first, so it takes over a running VM, and only then
+# does the always-on brew service go (that stops the VM; the next client starts it).
+.PHONY: _docker-ondemand-setup
+_docker-ondemand-setup:
+	@mkdir -p "$(LAUNCHAGENTS)" "$(HOME)/Library/Logs"
+	@$(MAKE) --no-print-directory _render-plists PLISTS="com.jkrumm.docker-ondemand" PLIST_DIR="$(DOTFILES_DIR)/colima"
+	@if [ -n "$$($(BREW_SERVICE) plist colima 2>/dev/null)" ]; then \
+		brew services stop colima >/dev/null 2>&1 \
+			&& echo "    ✓ always-on colima service removed (the VM starts on demand)" \
+			|| { echo "    ✗ brew services stop colima failed"; exit 1; }; \
+	fi
+
+# Any request to the public socket starts the VM; the stopped activator is loaded again first.
+.PHONY: _docker-ondemand-wake
+_docker-ondemand-wake: _docker-ondemand-setup
+	@out=$$(curl -sS --max-time 360 --unix-socket "$(HOME)/.colima/default/docker.sock" http://docker/_ping 2>&1); \
+	if [ "$$out" = "OK" ]; then echo "  ✓ docker VM up (stops after 15 min without a container or client)"; \
+	else echo "  ✗ docker VM did not start: $$out (~/Library/Logs/docker-ondemand.log)"; exit 1; fi
+
+.PHONY: colima-ondemand-test
+colima-ondemand-test: ## The on-demand activator (colima/docker-ondemand.py) against a fake colima
+	@/usr/bin/python3 $(DOTFILES_DIR)/colima/docker-ondemand.test.py
+
 .PHONY: colima-start
 colima-start:
+	@if [ "$(SECRETS_BACKEND)" = "cache" ]; then $(MAKE) --no-print-directory _docker-ondemand-wake; else $(MAKE) --no-print-directory _colima-service-start; fi
+
+.PHONY: _colima-service-start
+_colima-service-start:
 	@if [ -z "$$($(BREW_SERVICE) plist colima 2>/dev/null)" ]; then \
 		brew services start colima >/dev/null 2>&1 || true; \
 	fi
@@ -2453,7 +2490,7 @@ colima-start:
 
 .PHONY: colima-stop
 colima-stop:
-	@brew services stop colima
+	@if [ "$(SECRETS_BACKEND)" = "cache" ]; then colima stop; else brew services stop colima; fi
 
 # Apply current COLIMA_CPU/MEMORY to the persisted config, converge the plist,
 # then bootout + bootstrap so launchd runs the converged definition. Restarts
@@ -2468,11 +2505,16 @@ colima-restart:
 		fi; \
 		echo "    resolver step: $$(bash $(DOTFILES_DIR)/colima/apply-provision.sh "$(HOME)/.colima/default/colima.yaml" $(DOTFILES_DIR)/colima/vm-dns-guest.sh) (colima/vm-dns-guest.sh)"; \
 	fi
-	@if [ -z "$$($(BREW_SERVICE) plist colima 2>/dev/null)" ]; then \
-		brew services start colima >/dev/null 2>&1 || true; \
+	@if [ "$(SECRETS_BACKEND)" = "cache" ]; then \
+		colima stop >/dev/null 2>&1 || true; \
+		$(MAKE) --no-print-directory _docker-ondemand-wake; \
+	else \
+		if [ -z "$$($(BREW_SERVICE) plist colima 2>/dev/null)" ]; then \
+			brew services start colima >/dev/null 2>&1 || true; \
+		fi; \
+		$(MAKE) --no-print-directory _colima-supervise; \
+		$(MAKE) --no-print-directory _colima-rearm FORCE=1; \
 	fi
-	@$(MAKE) --no-print-directory _colima-supervise
-	@$(MAKE) --no-print-directory _colima-rearm FORCE=1
 
 # Make launchd run the converged plist: bootout the loaded job, wait for the
 # label to disappear, bootstrap the file. Idempotent unless FORCE=1 — if launchd
@@ -2607,6 +2649,10 @@ pg-cutover: ## The move onto the one Postgres (detached; drains the queue, rolls
 
 .PHONY: colima-status
 colima-status:
+	@if [ "$(SECRETS_BACKEND)" = "cache" ]; then /usr/bin/python3 $(DOTFILES_DIR)/colima/docker-ondemand.py check; colima list; else $(MAKE) --no-print-directory _colima-service-status; fi
+
+.PHONY: _colima-service-status
+_colima-service-status:
 	@brew services list | grep -E '^colima' || echo "  colima service: not registered"
 	@colima status
 	@# Assert the boot path, not just the running VM. `brew upgrade colima` and
@@ -4699,13 +4745,13 @@ help:
 	@echo "  make devhost-heartbeat-test  Hermetic heartbeat bounded-run / budget / side-monitor suite"
 	@echo "  make recovery-check  Read-only after a boot: resumable vs running-claude terminals (ARGS=--json)"
 	@echo ""
-	@echo "  make colima-start    Start the Docker runtime service (auto-starts at login)"
-	@echo "  make colima-stop     Stop the Docker runtime service"
+	@echo "  make colima-start    Start the Docker VM (mini: on demand anyway; MacBook: the brew service)"
+	@echo "  make colima-stop     Stop the Docker VM"
 	@echo "  make kiri-install|kiri-up|kiri-down|kiri-status|kiri-teardown   The kiri trial (docs/kiri-trial.md): pinned install, daemon, remove; kiri-sample-on|off = the 48-hour sampler"
 	@echo "  make kiri-docker|kiri-compose ARGS=...   docker --context kiri ...;  make kiri-trial STEP=a|b|c-*|d|e|sample   one measurement"
 	@echo "  make container-install|container-measure|container-stop|container-teardown   Apple's container, the trial's second candidate (expanded, never installed)"
-	@echo "  make colima-restart  Apply COLIMA_CPU/MEMORY, converge the plist, bootout+bootstrap (restarts the VM)"
-	@echo "  make colima-status   Show service + VM status"
+	@echo "  make colima-restart  Apply COLIMA_CPU/MEMORY, restart the VM"
+	@echo "  make colima-status   Show VM status"
 	@echo "  make pg-plan         What pg-apply would change on the one Postgres (PG_ARGS passes flags)"
 	@echo "  make pg-apply        Converge the one Postgres onto config/postgres/cluster.yaml"
 	@echo "  make pg-top-statements  The three slowest statements per database over the last week"

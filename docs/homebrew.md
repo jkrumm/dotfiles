@@ -52,7 +52,7 @@ no error:
 | Package | What an upgrade breaks | Visible after |
 |-|-|-|
 | `caddy` | replaces the xcaddy-built binary; `dns.providers.cloudflare` vanishes | ~60 days, when the wildcard cert fails to *renew* |
-| `colima` | regenerates the plist, restoring the inverted `KeepAlive {SuccessfulExit=true}` and the direct `colima start -f` | only after a *dirty* shutdown, when the failed start is never retried — i.e. the power cut this setup exists to survive |
+| `colima` | regenerates the plist, restoring the inverted `KeepAlive {SuccessfulExit=true}` and the direct `colima start -f` (MacBook only: the mini has no colima brew service, `colima/AGENTS.md`) | only after a *dirty* shutdown, when the failed start is never retried — i.e. the power cut this setup exists to survive |
 | `tcc-check` | not a package: `brew-upgrade.sh` asserts that every LaunchAgent program is still classified (`docs/tcc.md`). herdr-core is **not a brew package any more**: it is upstream's `Herdr Core.app`, installed by the official installer and updated only by `make herdr-core-update` (`docs/herdr-core.md`); a Homebrew core has no bundle identity and `hc update` refuses it | a program moved onto a versioned path or ad-hoc signed, its file-access grant silently gone |
 | `1password-cli` | moves op to a new versioned Caskroom path, orphaning the TCC grants keyed on the old one | the next `make secrets-seed`, as a macOS "op möchte auf Daten aus anderen Apps zugreifen" dialog blocking the reseal |
 | `container` | moves the runtime to a new Cellar path, losing its Local Network grant | published ports fail until Allow is clicked on the mini's screen |

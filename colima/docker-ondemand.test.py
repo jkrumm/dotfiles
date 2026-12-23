@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+"""The activator (colima/docker-ondemand.py) against a fake colima whose "VM" is a small HTTP server on the socket."""
+
+import json
+import os
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+DAEMON = os.path.join(HERE, "docker-ondemand.py")
+
+ENGINE = r'''
+import json, os, socketserver, sys
+sock = sys.argv[1]
+class Handler(socketserver.StreamRequestHandler):
+    def handle(self):
+        line = self.rfile.readline().decode()
+        while self.rfile.readline() not in (b"\r\n", b""):
+            pass
+        path = line.split(" ")[1]
+        if path == "/echo":
+            body = self.rfile.read()  # until the client's half close
+        elif path == "/containers/json":
+            count = os.path.join(os.environ["HOME"], "containers")
+            n = int(open(count).read()) if os.path.exists(count) else 0
+            body = json.dumps([{}] * n).encode()
+        else:
+            body = b"OK"
+        self.wfile.write(b"HTTP/1.0 200 OK\r\n\r\n" + body)
+if os.path.lexists(sock):
+    os.unlink(sock)
+class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+    daemon_threads = True
+Server(sock, Handler).serve_forever()
+'''
+
+COLIMA = r'''#!/bin/bash
+echo "$1" >>"$HOME/calls"
+pid="$HOME/.colima/_lima/colima/ha.pid"
+if [ "$1" = start ]; then
+  [ -f "$HOME/broken" ] && { echo "disk image is dirty"; exit 1; }
+  sleep 0.5
+  "$PYTHON" "$HOME/engine.py" "$HOME/.colima/default/docker.sock" >/dev/null 2>&1 &
+  echo $! >"$pid"
+  sleep 0.3
+else
+  [ -f "$pid" ] && kill "$(cat "$pid")" 2>/dev/null
+  rm -f "$pid" "$HOME/.colima/default/docker.sock"
+fi
+exit 0
+'''
+
+
+class OnDemand(unittest.TestCase):
+    def setUp(self):
+        self.home = tempfile.mkdtemp(prefix="od", dir="/tmp")  # a unix socket path is at most 104 bytes
+        for sub in (".colima/default", ".colima/_lima/colima"):
+            os.makedirs(os.path.join(self.home, sub))
+        self.write("engine.py", ENGINE)
+        self.write("colima", COLIMA)
+        os.chmod(self.path("colima"), 0o755)
+        self.env = dict(os.environ, HOME=self.home, PYTHON=sys.executable, DOCKER_ONDEMAND_COLIMA=self.path("colima"),
+                        DOCKER_ONDEMAND_IDLE_SECONDS="2", DOCKER_ONDEMAND_TICK_SECONDS="0.05",
+                        DOCKER_ONDEMAND_POLL_SECONDS="0.2")
+        self.daemon = None
+        self.start_daemon()
+
+    def tearDown(self):
+        self.stop_daemon()
+        pid = self.path(".colima/_lima/colima/ha.pid")
+        if os.path.exists(pid):
+            try:
+                os.kill(int(self.read(pid)), signal.SIGKILL)
+            except (OSError, ValueError):
+                pass
+        shutil.rmtree(self.home, ignore_errors=True)
+
+    def path(self, name):
+        return os.path.join(self.home, name)
+
+    def write(self, name, text):
+        with open(self.path(name), "w") as handle:
+            handle.write(text)
+
+    def read(self, name):
+        with open(self.path(name)) as handle:
+            return handle.read()
+
+    def calls(self):
+        return self.read("calls").split() if os.path.exists(self.path("calls")) else []
+
+    def start_daemon(self):
+        self.daemon = subprocess.Popen([sys.executable, DAEMON, "run"], env=self.env, stdout=subprocess.DEVNULL)
+        state = self.path(".local/state/docker-ondemand/state.json")
+        # it listens before it writes its first state
+        self.wait(lambda: os.path.exists(state) and json.loads(self.read(state))["pid"] == self.daemon.pid)
+
+    def stop_daemon(self):
+        if self.daemon:
+            self.daemon.kill()
+            self.daemon.wait()
+
+    def wait(self, predicate, seconds=10):
+        deadline = time.time() + seconds
+        while not predicate():
+            self.assertLess(time.time(), deadline, "timed out")
+            time.sleep(0.05)
+
+    def request(self, path="/_ping", body=b""):
+        with socket.socket(socket.AF_UNIX) as client:
+            client.settimeout(15)
+            client.connect(self.path(".colima/default/docker.sock"))
+            client.sendall(f"GET {path} HTTP/1.0\r\n\r\n".encode() + body)
+            client.shutdown(socket.SHUT_WR)
+            answer = b""
+            while True:
+                chunk = client.recv(65536)
+                if not chunk:
+                    return answer
+                answer += chunk
+
+    def state(self):
+        return json.loads(self.read(".local/state/docker-ondemand/state.json"))["state"]
+
+    def check(self):
+        return subprocess.run([sys.executable, DAEMON, "check"], env=self.env, capture_output=True, text=True)
+
+    def test_two_callers_start_one_vm_and_a_half_close_keeps_the_answer(self):
+        answers = []
+        threads = [threading.Thread(target=lambda: answers.append(self.request("/echo", b"hello"))) for _ in range(2)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(20)
+        self.assertEqual([a.split(b"\r\n\r\n")[1] for a in answers], [b"hello", b"hello"])
+        self.assertEqual(self.calls().count("start"), 1)
+        self.assertTrue(os.path.islink(self.path(".colima/default/docker.sock")))
+
+    def test_idle_vm_stops_and_the_next_call_starts_it(self):
+        self.request()
+        self.wait(lambda: self.state() == "stopped")
+        self.assertIn("stop", self.calls())
+        self.assertEqual(self.check().returncode, 0, self.check().stdout)
+        self.assertEqual(self.calls().count("start"), 1, "check must not wake the VM")
+        self.assertIn(b"OK", self.request())
+        self.assertEqual(self.calls().count("start"), 2)
+
+    def test_running_container_keeps_the_vm_up(self):
+        self.write("containers", "1")
+        self.request()
+        time.sleep(3)
+        self.assertEqual(self.state(), "up")
+        self.assertNotIn("stop", self.calls())
+
+    def test_failed_start_answers_the_client_and_fails_the_check(self):
+        self.write("broken", "")
+        self.assertIn(b"disk image is dirty", self.request())
+        result = self.check()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("failed to start", result.stdout)
+        os.unlink(self.path("broken"))
+        self.assertIn(b"OK", self.request())
+        self.assertEqual(self.check().returncode, 0)
+
+    def test_containers_from_before_a_reboot_start_the_vm(self):
+        self.write("containers", "1")
+        self.request()
+        self.wait(lambda: json.loads(self.read(".local/state/docker-ondemand/state.json"))["resume"])
+        self.stop_daemon()
+        # a power cut: the VM is gone, its pid file is left
+        os.kill(int(self.read(".colima/_lima/colima/ha.pid")), signal.SIGKILL)
+        self.write(".colima/_lima/colima/ha.pid", "999999")
+        self.start_daemon()
+        self.wait(lambda: self.calls().count("start") == 2 and self.state() == "up")
+
+    def test_a_restarted_daemon_adopts_the_running_vm(self):
+        self.request()
+        self.stop_daemon()
+        self.start_daemon()
+        self.wait(lambda: self.state() == "up")
+        self.assertIn(b"OK", self.request())
+        self.assertEqual(self.calls().count("start"), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

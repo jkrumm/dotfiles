@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.jkrumm.docker-ondemand</string>
+  <!-- The mini's Docker VM on demand (colima/docker-ondemand.py, colima/AGENTS.md). Not under jobrun: a daemon. -->
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/python3</string>
+    <string>-I</string>
+    <string>__DOTFILES_DIR__/colima/docker-ondemand.py</string>
+    <string>run</string>
+  </array>
+  <!-- colima calls limactl and docker by name. -->
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>/opt/homebrew/bin:/opt/homebrew/sbin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <key>KeepAlive</key><true/>
+  <key>RunAtLoad</key><true/>
+  <key>ThrottleInterval</key><integer>10</integer>
+  <!-- The VM's processes must outlive a restart of this job. -->
+  <key>AbandonProcessGroup</key><true/>
+  <key>SoftResourceLimits</key>
+  <dict><key>NumberOfFiles</key><integer>4096</integer></dict>
+  <key>StandardOutPath</key><string>__HOME__/Library/Logs/docker-ondemand.log</string>
+  <key>StandardErrorPath</key><string>__HOME__/Library/Logs/docker-ondemand.log</string>
+</dict>
+</plist>

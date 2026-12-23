@@ -137,12 +137,10 @@ SECRETS_RUN_BIN="${SECRETS_RUN_BIN:-$HOME/.local/bin/secrets-run}"
 OBSIDIAN_BIN="${OBSIDIAN_BIN:-/usr/local/bin/obsidian}"
 PLISTBUDDY_BIN="${PLISTBUDDY_BIN:-/usr/libexec/PlistBuddy}"
 DOCKER_SOCK="${DOCKER_SOCK:-/var/run/docker.sock}"
-# Both halves of colima's supervised boot path, named once so probe_colima and
-# the DEVHOST_SERVICES gate below cannot drift apart. The wrapper path is the
-# checkout path on purpose — it is what `make _colima-supervise` writes into the
-# plist, so anything else in there means brew regenerated it.
-COLIMA_PLIST="${COLIMA_PLIST:-$(brew_service_plist colima 2>/dev/null || brew_service_expected_plist colima)}"
-COLIMA_START_WRAPPER="${COLIMA_START_WRAPPER:-$HOME/SourceRoot/dotfiles/colima/colima-start.sh}"
+# The Docker VM runs on demand (colima/docker-ondemand.py). Neither probe may connect to DOCKER_SOCK: that starts the VM.
+DOCKER_ONDEMAND="${DOCKER_ONDEMAND:-$HOME/SourceRoot/dotfiles/colima/docker-ondemand.py}"
+DOCKER_ONDEMAND_PLIST="${DOCKER_ONDEMAND_PLIST:-$HOME/Library/LaunchAgents/com.jkrumm.docker-ondemand.plist}"
+DOCKER_PUBLIC_SOCK="${DOCKER_PUBLIC_SOCK:-$HOME/.colima/default/docker.sock}"
 # Host half of the default VM's resolver (colima/vm-dns.sh): `check` resolves a name inside the VM.
 COLIMA_VM_DNS="${COLIMA_VM_DNS:-$HOME/SourceRoot/dotfiles/colima/vm-dns.sh}"
 # The mounts colima/mounts.mini.txt names (applied by a VM start only) and the check that compares them with the running VM.
@@ -936,37 +934,12 @@ check_kernel_panics() {
   return 2
 }
 
-# One `label|plist` row for a Homebrew service, under whichever of the two
-# names it currently carries. Both halves have to survive the file being GONE,
-# because that is the state check_boot_path exists to catch:
-#   plist  — the resolved file, else the name brew would write next, so the
-#            "missing" branch has something concrete to name.
-#   label  — the file's own Label; with no file, whichever label launchd
-#            actually has loaded (that is the cached job that dies at reboot),
-#            else the new-form name so the row still asserts.
-brew_row() {
-  local name="$1" want="${2:-}" uid label plist candidate
-  uid=$(/usr/bin/id -u)
-  plist=$(brew_service_plist "$name" 2>/dev/null) || plist=""
-  label=$(brew_service_label "$name" 2>/dev/null) || label=""
-  if [[ -z "$label" ]]; then
-    for candidate in "sh.brew.$name" "homebrew.mxcl.$name"; do
-      if "$LAUNCHCTL_BIN" print "gui/$uid/$candidate" >/dev/null 2>&1; then
-        label="$candidate"; break
-      fi
-    done
-  fi
-  [[ -n "$label" ]] || label="sh.brew.$name"
-  [[ -n "$plist" ]] || plist=$(brew_service_expected_plist "$name")
-  printf '%s|%s|%s\n' "$label" "$plist" "$want"
-}
-
 # label|plist|program — program is the ProgramArguments:0 launchd must be
 # RUNNING (empty = not asserted). A converged file behind a stale loaded job
 # is the `brew services restart` trap: the file looks right, launchd still runs
 # the stock command until bootout + bootstrap.
 LAUNCHD_KEEPALIVE="\
-$(brew_row colima "$COLIMA_START_WRAPPER")
+com.jkrumm.docker-ondemand|$DOCKER_ONDEMAND_PLIST
 com.jkrumm.agent-workflows-host|$HOME/Library/LaunchAgents/com.jkrumm.agent-workflows-host.plist
 com.jkrumm.agent-workflows-audio|$HOME/Library/LaunchAgents/com.jkrumm.agent-workflows-audio.plist
 ai.hermes.gateway|$HOME/Library/LaunchAgents/ai.hermes.gateway.plist
@@ -992,7 +965,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/swapout-rate.sh"
 # not cover are probed.
 DEVHOST_SERVICES="\
 hermes|$HOME/Library/LaunchAgents/ai.hermes.gateway.plist|probe_hermes
-colima|$COLIMA_PLIST|probe_colima
+colima|$DOCKER_ONDEMAND_PLIST|probe_colima
 caddy|$(brew_service_plist caddy system 2>/dev/null || brew_service_expected_plist caddy system)|probe_caddy
 dnsmasq|$(brew_service_plist dnsmasq system 2>/dev/null || brew_service_expected_plist dnsmasq system)|probe_dnsmasq
 kuma-door|$HOME/Library/LaunchAgents/com.jkrumm.kuma-door.plist|probe_kuma_door
@@ -1028,47 +1001,16 @@ probe_hermes() {
 }
 
 probe_colima() {
-  # Ask the docker socket rather than shelling `docker info`: same answer, but
-  # it exercises the exact /var/run/docker.sock → ~/.colima/default/docker.sock
-  # symlink the com.colima.docker-socket LaunchDaemon maintains and that the
-  # Raycast extension, Testcontainers and every IDE depend on. It also needs no
-  # PATH and carries its own timeout — a wedged VM makes `docker info` block,
-  # and a blocked call inside a 300s heartbeat is its own outage.
-  local out
-  out=$("$CURL_BIN" -s --max-time 6 --unix-socket "$DOCKER_SOCK" 'http://localhost/_ping' 2>/dev/null) || true
-  [[ "$out" == "OK" ]] || { echo "colima/docker socket not answering at $DOCKER_SOCK (got ${out:-nothing})"; return 1; }
+  # A stopped VM is healthy: it starts on the first connection (colima/docker-ondemand.py). The activator's own
+  # check covers the rest without waking it: it writes its state, owns the public socket and its last start worked.
+  local out target
+  out=$(PATH="$PATH:/usr/sbin" "$DOCKER_ONDEMAND" check 2>&1) || { echo "${out:-docker-ondemand check failed}"; return 1; }
+  target=$(readlink "$DOCKER_SOCK" 2>/dev/null) || target=""
+  [[ "$target" == "$DOCKER_PUBLIC_SOCK" ]] \
+    || { echo "$DOCKER_SOCK points at '${target:-nothing}', not $DOCKER_PUBLIC_SOCK (make setup: docker-socket daemon)"; return 1; }
+  [[ "$out" == "docker VM up"* ]] || return 0
 
-  # Second assertion: the SUPERVISOR POLICY, which liveness cannot see. This is
-  # the collie lesson applied to colima — a running VM proves nothing about what
-  # happens the next time a start FAILS, and that is the only case that matters
-  # on a headless box after a power cut.
-  #
-  # Homebrew generates this plist with `KeepAlive { SuccessfulExit = true }`,
-  # which retries only on a ZERO exit — inverted, because `colima start -f` exits
-  # non-zero exactly when the VM failed to come up. `make _colima-supervise`
-  # rewrites it to bare `KeepAlive = true` plus colima/colima-start.sh (bounded
-  # retry; bare KeepAlive alone would boot-loop a broken image every 10s).
-  #
-  # It is asserted every run, not trusted from setup, because brew REGENERATES
-  # the plist on every `brew upgrade colima` AND every `brew services
-  # start/restart` — and nothing errors when it does. The VM keeps running, the
-  # ping above stays green, and the revert surfaces only as a failed start that
-  # never gets retried. Same silent-config-revert class as the caddy DNS module
-  # in check_dev_vhosts; scripts/brew-upgrade.sh asserts the same two facts on
-  # the upgrade path.
-  local keepalive program
-  keepalive=$("$PLISTBUDDY_BIN" -c 'Print :KeepAlive' "$COLIMA_PLIST" 2>/dev/null) || keepalive=""
-  program=$("$PLISTBUDDY_BIN" -c 'Print :ProgramArguments:0' "$COLIMA_PLIST" 2>/dev/null) || program=""
-  # The reverted form prints as a multi-line `Dict { SuccessfulExit = true }`.
-  # Flatten it so the failure lands in the Kuma msg as one readable line; the
-  # healthy value is a bare `true` and is untouched by this.
-  keepalive=${keepalive//$'\n'/ }
-  [[ "$keepalive" == "true" ]] \
-    || { echo "colima boot path REVERTED — KeepAlive is '${keepalive:-unreadable}', not bare true, so a failed start is never retried (fix: make _colima-supervise)"; return 1; }
-  [[ "$program" == "$COLIMA_START_WRAPPER" ]] \
-    || { echo "colima boot path REVERTED — ProgramArguments:0 is '${program:-unreadable}', not the bounded-retry wrapper, so a broken image boot-loops every 10s (fix: make _colima-supervise)"; return 1; }
-
-  # Third assertion: a name RESOLVES inside the default VM. A running VM with a live docker socket says nothing
+  # A name RESOLVES inside the default VM. A running VM with a live docker socket says nothing
   # about its resolver: on 2026-11-14 the file colima wrote once at provisioning went stale when a second
   # profile took its gateway address, the VPN container looped on `could not resolve` for five minutes, and
   # everything above stayed green. The failure line names the resolver in the file and the gateway.
@@ -1076,7 +1018,7 @@ probe_colima() {
   [[ -x "$COLIMA_VM_DNS" ]] || return 0
   dns=$("$COLIMA_VM_DNS" check 2>&1) || { echo "${dns:-colima VM resolver check failed}"; return 1; }
 
-  # Fourth: the VM runs the mounts colima/mounts.mini.txt names. A mount added to the list is applied by the next
+  # The VM runs the mounts colima/mounts.mini.txt names. A mount added to the list is applied by the next
   # VM START only: a reboot keeps the old one, and the container shows an EMPTY directory with no error
   # (2026-11-23: the import dashboard's 04:00 and 06:00 runs failed on "bind source path does not exist").
   local mounts

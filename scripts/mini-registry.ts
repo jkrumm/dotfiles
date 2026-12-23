@@ -909,6 +909,13 @@ const INSPECT_FORMAT = "{{.Name}}|{{.Config.Image}}|{{.HostConfig.RestartPolicy.
 
 const COLIMA_VMS: Record<string, string> = { default: "colima" }
 
+// The default VM is on demand: its public socket belongs to the activator, where any request starts the VM and
+// counts as use, so reads and prunes go to the engine's own socket (colima/docker-ondemand.py).
+const dockerHost = (vm: string) => {
+  const engine = join(HOME, ".colima", vm, "engine.sock")
+  return `unix://${existsSync(engine) ? engine : join(HOME, ".colima", vm, "docker.sock")}`
+}
+
 const vzProcs = (procs: Proc[]) => procs.filter((p) => p.cmd.startsWith("com.apple.Virtua"))
 
 function readVms(procs: Proc[], files: Map<number, string[]>, vmNames: string[]): Map<string, { running: boolean; mib: number }> {
@@ -956,7 +963,7 @@ export async function snapshot(services: Service[], { withDoors }: { withDoors: 
   }))
   const containers = new Map<string, Container[]>()
   await Promise.all([...vms].filter(([, v]) => v.running).map(async ([name]) => {
-    const env = { DOCKER_HOST: `unix://${HOME}/.colima/${name}/docker.sock` }
+    const env = { DOCKER_HOST: dockerHost(name) }
     const [ps, stats, ids] = await Promise.all([
       run([docker, "ps", "-a", "--format", '{{.Names}}|{{.Label "com.docker.compose.project"}}|{{.State}}'], env),
       run([docker, "stats", "--no-stream", "--format", "{{.Name}}|{{.MemUsage}}"], env),
@@ -1184,7 +1191,7 @@ async function main(argv: string[]) {
       if (!flag("--apply")) { console.log(`would ${label}`); continue }
       const ok = a.kind === "plist"
         ? (() => { try { rmSync(a.path); return true } catch (e) { console.error(`  ${e instanceof Error ? e.message : e}`); return false } })()
-        : (await run([docker, "rm", a.name], { DOCKER_HOST: `unix://${HOME}/.colima/${a.vm}/docker.sock` })).rc === 0
+        : (await run([docker, "rm", a.name], { DOCKER_HOST: dockerHost(a.vm) })).rc === 0
       console.log(`${ok ? "done" : "FAILED"}: ${label}`)
       if (!ok) failed++
     }

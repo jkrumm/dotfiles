@@ -23,7 +23,7 @@ a second push:
 | kernel panics | newest `panic-*.panic` / `panic-*.ips` (`panic-full-…` and the watchdog form `panic-base+socd-…`) / `Kernel-*.panic` / `Kernel_*.panic` in `/Library/Logs/DiagnosticReports` younger than `DEVHOST_PANIC_MAX_AGE_DAYS` (3) — **WARN**, never FAIL. The message carries the panic headline (the `panicString` before its first newline, without the `panic(cpu N caller 0x…):` prefix), e.g. `kernel panic 0d ago: watchdog timeout: no checkins from watchdogd in 94 seconds (…) (autorestart recovered, report panic-full-….panic)`. The reboot push below is the alert |
 | launchd restarts | delta on `runs` for every KeepAlive job, **excluding a marked restart and `Terminated: 15`** (both deliberate) |
 | boot path | plist on disk + `launchctl print` path match for every KeepAlive job (brew services resolved under either name — `homebrew.mxcl.<x>` / `sh.brew.<x>`, see `scripts/lib/brew-service.sh`) |
-| services | hermes gateway, colima (docker socket, supervised boot path, and a name resolving inside the default VM: `colima/vm-dns.sh check`; its virtiofs mounts against `colima/mounts.mini.txt`, `colima/mounts-check.sh`), caddy, dnsmasq, postgres, the Kuma door (`:8795/healthz`) — each gated on its plist. agent-workflows (host, audio and the inference gateway), brain-web and walkingpad are **not** probed here: Kuma pulls them through the door (`kuma-door/registry.json`), so a second probe would be a duplicate signal. The audio-vs-host version-mismatch comparison went with the probe on purpose: the door proves liveness only, and agent-workflows' own `make verify` covers release parity |
+| services | hermes gateway, colima (the on-demand activator `colima/docker-ondemand.py check`, which never wakes the VM, and the `/var/run/docker.sock` link; only while the VM is up: a name resolving inside it, `colima/vm-dns.sh check`; its virtiofs mounts against `colima/mounts.mini.txt`, `colima/mounts-check.sh`), caddy, dnsmasq, postgres, the Kuma door (`:8795/healthz`) — each gated on its plist. agent-workflows (host, audio and the inference gateway), brain-web and walkingpad are **not** probed here: Kuma pulls them through the door (`kuma-door/registry.json`), so a second probe would be a duplicate signal. The audio-vs-host version-mismatch comparison went with the probe on purpose: the door proves liveness only, and agent-workflows' own `make verify` covers release parity |
 | claude auth | keychain credential, then the token fallback |
 | claude version | `claude --version` matches the last version `make claude-accounts-verify` verified — **WARN** when unverified |
 | AGENTS.md flag | the cached GrowthBook flag `tengu_agents_md_mod` in `~/.claude.json` is true (else Claude Code may not load AGENTS.md) — **WARN** |
@@ -532,6 +532,8 @@ Host free memory (`memory_pressure`): 61 % at 12:21 CET before the restart, 48 %
 rest of the drop is other load.
 
 ### Colima revert signal
+
+**Since issue 10037 the mini's VM runs on demand** (`colima/docker-ondemand.py`): its 5 GiB ceiling is paid only while something uses Docker, so the figures above, taken with it always up, are its cost during use.
 
 **The 2026-12-04 kill (issue 4967): the ceiling stays 3.5 GiB.** 00:04:24 CET, a global OOM (no cgroup limit reached). It was
 not the sandbox or a service: two containers of free-planning-poker's interface harness (`make ui-test`,

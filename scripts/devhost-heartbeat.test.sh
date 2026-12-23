@@ -717,7 +717,10 @@ assert_eq "...and the liveness monitor is never down for it" 0 "$(/usr/bin/grep 
 
 echo "colima probe: a name must resolve inside the default VM (seeded stale resolver)"
 mkdir -p "$TMP/home"
-printf '#!/bin/sh\ncase "$2" in *KeepAlive) echo true ;; *ProgramArguments:0) echo /x/colima-start.sh ;; esac\n' > "$TMP/plistbuddy"
+printf '#!/bin/sh\ncat "%s/ondemand-line"\ncat "%s/ondemand-rc" | { read -r rc; exit "$rc"; }\n' "$TMP" "$TMP" > "$TMP/ondemand-stub"
+ln -sfn "$TMP/public.sock" "$TMP/docker.sock"
+echo "docker VM up, 0 container(s)" > "$TMP/ondemand-line"
+echo 0 > "$TMP/ondemand-rc"
 cat > "$TMP/colima-stub" <<STUB
 #!/bin/sh
 shift 4
@@ -727,13 +730,13 @@ case "\$1" in
   sh) echo 192.168.5.2 ;;
 esac
 STUB
-chmod +x "$TMP/plistbuddy" "$TMP/colima-stub"
-: > "$TMP/colima.plist"
+chmod +x "$TMP/ondemand-stub" "$TMP/colima-stub"
+: > "$TMP/ondemand.plist"
 printf '#!/bin/sh\nexit 0\n' > "$TMP/mounts-check-stub"
 chmod +x "$TMP/mounts-check-stub"
 colima_probe() {
-  run_script DEVHOST_COMPONENTS="check_services" HOME="$TMP/home" COLIMA_PLIST="$TMP/colima.plist" \
-    COLIMA_START_WRAPPER=/x/colima-start.sh PLISTBUDDY_BIN="$TMP/plistbuddy" \
+  run_script DEVHOST_COMPONENTS="check_services" HOME="$TMP/home" DOCKER_ONDEMAND_PLIST="$TMP/ondemand.plist" \
+    DOCKER_ONDEMAND="$TMP/ondemand-stub" DOCKER_SOCK="$TMP/docker.sock" DOCKER_PUBLIC_SOCK="$TMP/public.sock" \
     COLIMA_VM_DNS="$HERE/../colima/vm-dns.sh" COLIMA_BIN="$TMP/colima-stub" COLIMA_MOUNTS_CHECK="$TMP/mounts-check-stub"
 }
 printf 'nameserver 192.168.5.2\n' > "$TMP/guest-resolv.conf"
@@ -774,6 +777,15 @@ printf 'nameserver 192.168.5.2\n' > "$TMP/guest-resolv.conf"
 printf '#!/bin/sh\necho "colima VM mounts differ from colima/mounts.mini.txt: /x is not mounted"\nexit 1\n' > "$TMP/mounts-check-stub"
 colima_probe
 assert_contains "a mount the VM has not applied fails the probe" "colima VM mounts differ" "$(/usr/bin/grep 'push/detail' "$TMP/curl.log")"
+
+echo "colima probe: a stopped VM is healthy, a failed start is not"
+echo "docker VM stopped, 0 container(s)" > "$TMP/ondemand-line"
+colima_probe
+case "$(/usr/bin/grep 'push/detail' "$TMP/curl.log")" in *"colima VM mounts"*) bad "a stopped VM is not inspected" ;; *) ok "a stopped VM is not inspected" ;; esac
+echo "docker VM failed to start (1 times): disk image is dirty" > "$TMP/ondemand-line"
+echo 1 > "$TMP/ondemand-rc"
+colima_probe
+assert_contains "a failed start fails the probe" "docker VM failed to start" "$(/usr/bin/grep 'push/detail' "$TMP/curl.log")"
 
 echo "passed: $pass, failed: $fail"
 (( fail == 0 ))

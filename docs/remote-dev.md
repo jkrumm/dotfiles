@@ -772,9 +772,15 @@ by looking fine.
 
 ### Colima — the Docker runtime
 
+**The mini's VM is on demand** (`colima/docker-ondemand.py`, `colima/AGENTS.md`): no brew service there, `_setup-colima` installs
+`com.jkrumm.docker-ondemand` instead. The activator keeps `~/.colima/default/docker.sock` a link to its own listener and renames
+the socket lima creates there to `engine.sock` (a renamed unix socket stays connectable), so no client changes. It stops the VM
+after 15 minutes without a container or a client and starts it after a reboot only when containers ran before. **The supervised
+brew service described below (plist repair, wrapper, `_colima-rearm`) is the MacBook's.**
+
 `_setup-colima` brews the docker toolchain, creates the VM (`vz` + Rosetta amd64
 + virtiofs), pins the `colima` docker context, registers the brew service and
-installs the `com.colima.docker-socket` LaunchDaemon. Manage with
+installs the `com.colima.docker-socket` LaunchDaemon. On the MacBook, manage with
 `make colima-{start,stop,restart,status}`, never bare `colima stop` (KeepAlive
 undoes it) and never `brew services restart colima`: brew regenerates the stock
 plist and bootstraps that, so the repaired file never reaches launchd — the VM

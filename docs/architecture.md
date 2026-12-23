@@ -93,7 +93,7 @@ row and `scripts/lib/brew-service.sh` resolves whichever exists.
 
 | Label | Schedule | What |
 |-|-|-|
-| `sh.brew.colima` | KeepAlive | Docker VM, bounded-retry wrapper — **supervised boot path**; one VM on the shared (NAT) network, no LAN address of its own (`colima/AGENTS.md` §Network) |
+| `com.jkrumm.docker-ondemand` | KeepAlive | owns the docker socket; starts the one Colima VM on the first request and stops it after 15 idle minutes (`colima/AGENTS.md`); shared (NAT) network, no LAN address |
 | `com.colima.docker-socket` | daemon (root) | `/var/run/docker.sock` symlink at boot |
 | `com.jkrumm.maxvnodes` | daemon (root), RunAtLoad one-shot | `sysctl -w kern.maxvnodes=526336` (2x stock) at boot — the issue 1059 trial, see §kern.maxvnodes trial; `make maxvnodes-status`, rollback `make maxvnodes-teardown` |
 | `sh.brew.caddy` | daemon (root) | local HTTPS + tailnet doors |
@@ -276,7 +276,7 @@ rows to the list below (original text: this file's git history), and un-hide the
 `com.jkrumm.opbackup` (hourly guard; runs through `~/.local/libexec/herdr-core-launcher`, the Full Disk Access umbrella for `op`) ·
 `com.jkrumm.smb-keepalive` (60 s +
 network change, `jobrun`, remounts a stale HomeLab Samba share) · `com.jkrumm.tailnet-sshd`
-(KeepAlive, :2222 door) · `sh.brew.colima` · `sh.brew.sleepwatcher` ·
+(KeepAlive, :2222 door) · `com.jkrumm.docker-ondemand` · `sh.brew.sleepwatcher` ·
 `sh.brew.ntfy-mac` (push notifications) · `cc.chlc.batt` (root daemon, the
 charge limiter). The machine is MDM-managed — Jamf, Okta, Adobe and the cancom
 hardening daemons are corporate, not mapped; `architecture-check.sh` asserts only
