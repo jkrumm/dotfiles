@@ -29,7 +29,8 @@ VM_CPUS=10             # of the Mac's 12; the factory caps each step's cores, so
 # Two sizes: Virtualization.framework returns no guest memory while a VM runs (lima-vm/lima issue 4220; its balloon is
 # pull request 4828, open), so the size changes only with a restart (`resize_wanted`). 10 GiB holds 4 steps, 18 holds 8.
 VM_MEMORY_SMALL=10      # while the Mac is in use
-VM_MEMORY_LARGE=18      # after GROW_IDLE without input
+VM_MEMORY_LARGE=18      # after GROW_IDLE without input, and only where large_room finds the memory
+MEMORY_FREE_GIB=8       # the Mac's memory a large VM leaves for macOS and the owner's apps, beside the other Colima VMs
 VM_DISK_GIB=100
 SOCKET="unix://$HOME/.colima/$PROFILE/docker.sock"
 
@@ -175,18 +176,37 @@ idle_seconds() {
 # --- the steps VM --------------------------------------------------------------
 
 vm_read() {
-  local line
+  local line list status
   VM_RUNNING=false
   VM_CPUS_NOW=$VM_CPUS
   VM_MEMORY_NOW=$VM_MEMORY_SMALL
   VM_ARCH=$(uname -m)
   [ "$VM_ARCH" = arm64 ] && VM_ARCH=aarch64
-  line=$(bounded "$VM_BOUND" colima list --json 2>/dev/null | jq -r --arg p "$PROFILE" \
+  list=$(bounded "$VM_BOUND" colima list --json 2>/dev/null)
+  VM_OTHER_GIB=""
+  [ -n "$list" ] && VM_OTHER_GIB=$(printf '%s\n' "$list" | jq -rs --arg p "$PROFILE" \
+    '[.[] | select(.name != $p and .status == "Running") | .memory] | add // 0 | . / 1073741824 | floor' 2>/dev/null)
+  line=$(printf '%s\n' "$list" | jq -r --arg p "$PROFILE" \
     'select(.name == $p) | "\(.status) \(.cpus) \(.memory / 1073741824 | floor) \(.arch)"' 2>/dev/null | head -n 1)
-  [ -n "$line" ] || return 0
-  local status
-  read -r status VM_CPUS_NOW VM_MEMORY_NOW VM_ARCH <<<"$line"
-  [ "$status" = Running ] && VM_RUNNING=true
+  if [ -n "$line" ]; then
+    read -r status VM_CPUS_NOW VM_MEMORY_NOW VM_ARCH <<<"$line"
+    [ "$status" = Running ] && VM_RUNNING=true
+  fi
+  large_room
+  return 0
+}
+
+# LARGE_OK: the large size fits beside the Mac's other running Colima VMs and still leaves MEMORY_FREE_GIB. ROOM_KNOWN says the
+# figures were read: an unreadable total or profile list starts nothing large and drains nothing on a guess.
+large_room() {
+  local total
+  LARGE_OK=false
+  ROOM_KNOWN=false
+  total=$(sysctl -n hw.memsize 2>/dev/null) || return 0
+  [[ "$total" =~ ^[0-9]+$ ]] || return 0
+  [[ "${VM_OTHER_GIB:-}" =~ ^[0-9]+$ ]] || return 0
+  ROOM_KNOWN=true
+  [ $((total / 1073741824 - VM_OTHER_GIB - VM_MEMORY_LARGE)) -ge "$MEMORY_FREE_GIB" ] && LARGE_OK=true
   return 0
 }
 
@@ -216,10 +236,10 @@ vm_run() { # <start|stop> <colima args...> — in the background: a start takes 
   log "vm $kind (colima log: $out)"
 }
 
-# The size a start gets: large only when long idle, and small after a failed start, so a large one that does not fit
-# leaves a VM all the same.
+# The size a start gets: large only after a long idle and where large_room finds the memory, and small after a failed start,
+# so a large one that does not fit leaves a VM all the same.
 start_memory() {
-  if [ "$IDLE" -ge "$GROW_IDLE" ] && [ ! -e "$STATE/vm-start-failed" ]; then
+  if [ "$IDLE" -ge "$GROW_IDLE" ] && [ "$LARGE_OK" = true ] && [ ! -e "$STATE/vm-start-failed" ]; then
     echo "$VM_MEMORY_LARGE"
   else
     echo "$VM_MEMORY_SMALL"
@@ -250,16 +270,22 @@ resize_wanted() {
     grow)
       if [ "$VM_RUNNING" = true ] && [ "$VM_MEMORY_NOW" -ge "$VM_MEMORY_LARGE" ]; then
         : # done; input that returned meanwhile is judged below
-      elif [ "$VM_RUNNING" != true ] || [ -n "$JOB" ] || [ "$IDLE" -ge "$GROW_IDLE" ]; then
+      elif [ "$LARGE_OK" = true ] && { [ "$VM_RUNNING" != true ] || [ -n "$JOB" ] || [ "$IDLE" -ge "$GROW_IDLE" ]; }; then
         RESIZE=grow
         return 0
       fi
       ;;
   esac
-  [ "$VM_RUNNING" = true ] && [ -z "$JOB" ] && [ "$IDLE_KNOWN" = true ] || return 0
+  [ "$VM_RUNNING" = true ] && [ -z "$JOB" ] || return 0
+  # another profile took the room beside a large VM: it drains and restarts small, whatever the input
+  if [ "$VM_MEMORY_NOW" -gt "$VM_MEMORY_SMALL" ] && [ "$ROOM_KNOWN" = true ] && [ "$LARGE_OK" != true ]; then
+    RESIZE=shrink
+    return 0
+  fi
+  [ "$IDLE_KNOWN" = true ] || return 0
   if [ "$IDLE" -lt "$IDLE_SECONDS_FULL" ]; then
     [ "$VM_MEMORY_NOW" -le "$VM_MEMORY_SMALL" ] || RESIZE=shrink
-  elif [ "$IDLE" -ge "$GROW_IDLE" ] && [ "$VM_MEMORY_NOW" -lt "$VM_MEMORY_LARGE" ]; then
+  elif [ "$IDLE" -ge "$GROW_IDLE" ] && [ "$VM_MEMORY_NOW" -lt "$VM_MEMORY_LARGE" ] && [ "$LARGE_OK" = true ]; then
     last=$(age_of "$STATE/resized-at")
     [ -n "$last" ] && [ "$last" -lt "$RESIZE_EVERY" ] || RESIZE=grow
   fi
@@ -321,6 +347,8 @@ observe() { # what status and the blocked check read, after evaluate
     elif [ "$VM_RUNNING" != true ]; then
       if [ -n "$JOB" ]; then reasons+=(vm-starting); else reasons+=(vm-down); fi
     fi
+    # small only because other Colima VMs take the room, after a long idle
+    [ "$IDLE" -ge "$GROW_IDLE" ] && [ "$ROOM_KNOWN" = true ] && [ "$LARGE_OK" != true ] && [ "$VM_MEMORY_NOW" -lt "$VM_MEMORY_LARGE" ] && reasons+=(memory-shared)
     seen=$(age_of "$STATE/factory-seen-epoch")
     if [ -z "$seen" ] || [ "$seen" -gt "$FACTORY_UNSEEN_AFTER" ]; then reasons+=(factory-unseen); fi
   fi

@@ -29,7 +29,8 @@ stub sudo 'echo "sudo $*" >>"$CALLS.sudo"; exit 1' # runner mode needs no root: 
 stub caffeinate 'echo "caffeinate $*" >>"$CALLS"'
 stub colima 'case "$1" in
   list) echo "{\"name\":\"default\",\"status\":\"Running\",\"arch\":\"aarch64\",\"cpus\":2,\"memory\":4294967296}"
-        [ -f "$W/vm" ] && echo "{\"name\":\"steps\",\"status\":\"Running\",\"arch\":\"aarch64\",\"cpus\":8,\"memory\":$(( $(cat "$W/vm") * 1073741824 ))}" ;;
+        [ -f "$W/vm" ] && echo "{\"name\":\"steps\",\"status\":\"Running\",\"arch\":\"aarch64\",\"cpus\":8,\"memory\":$(( $(cat "$W/vm") * 1073741824 ))}"
+        [ -f "$W/other" ] && echo "{\"name\":\"bigstep\",\"status\":\"$(cat "$W/other-status" 2>/dev/null || echo Running)\",\"arch\":\"aarch64\",\"cpus\":4,\"memory\":$(( $(cat "$W/other") * 1073741824 ))}" ;;
   start) echo "colima $*" >>"$CALLS"; [ -f "$W/vm-fails" ] && exit 1
          while [ -f "$W/vm-slow" ]; do sleep 0.1; done
          echo "$*" | sed "s/.*--memory \([0-9]*\).*/\1/" >"$W/vm" ;;
@@ -41,6 +42,7 @@ stub docker 'cat "$W/containers" 2>/dev/null; exit 0'
 stub curl 'echo "curl $*" >>"$CALLS.curl"; cat >>"$CALLS.posts"; [ -f "$W/collector-dead" ] && exit 7; exit 0'
 stub ntfy-mac 'echo "notify $*" >>"$CALLS"'
 stub osascript 'echo "osascript $*" >>"$CALLS"'
+stub sysctl '[ -f "$W/total-mem" ] && cat "$W/total-mem"; exit 0'
 
 export HOME="$TMP/home"
 export TZ=UTC # the expiry is 06:00 local time; the epochs below are UTC
@@ -59,6 +61,7 @@ world() { # ac, lid open (closing it would sleep), active, at home, VM down
   rm -rf "$W" "$HOME"; mkdir -p "$W" "$HOME"; : >"$CALLS"; rm -f "$CALLS.posts" "$CALLS.curl"
   echo "AC Power" >"$W/power"; echo No >"$W/lid"; echo Yes >"$W/lid-sleeps"; echo 5 >"$W/idle"
   echo "aa:bb:cc:dd:ee:1" >"$W/gateway"
+  echo 34359738368 >"$W/total-mem"
 }
 
 echo "mode and home"
@@ -363,6 +366,34 @@ esac'
 
 echo "a first start after long idle is large"
 world; rm_ on >/dev/null; echo 1800 >"$W/idle"; tick
+eq "18 GiB" 18 "$(vm)"
+
+echo "other Colima VMs and the large size"
+world; rm_ on >/dev/null; echo 8 >"$W/other"; echo 1800 >"$W/idle"; tick
+eq "an 8 GiB profile beside the default 4: the first start is small" 10 "$(vm)"
+: >"$CALLS"; NOW=$((NOW + 10)); tick
+eq "idle 30 min, no room: no grow" 0 "$(calls '^colima stop')"
+eq "small, and the reason: 4 slots, memory-shared" '["serving",4,true]' "$(field '[.state,.slots.offered,(.reasons|index("memory-shared") != null)]')"
+world; rm_ on >/dev/null; echo 8 >"$W/other"; echo Stopped >"$W/other-status"; echo 1800 >"$W/idle"; tick
+eq "a stopped profile is not counted: large" 18 "$(vm)"
+world; rm "$W/total-mem"; rm_ on >/dev/null; echo 1800 >"$W/idle"; tick
+eq "no readable Mac memory: no large start" 10 "$(vm)"
+world; rm_ on >/dev/null; echo 1800 >"$W/idle"; tick
+rm "$W/total-mem"; : >"$CALLS"; tick
+eq "no readable Mac memory does not drain a running large VM" 0 "$(calls '^colima stop')"
+eq "and names no memory-shared" false "$(field '.reasons|index("memory-shared") != null')"
+world; rm_ on >/dev/null; echo 1800 >"$W/idle"; tick
+eq "alone, after 30 min: large" 18 "$(vm)"
+echo 8 >"$W/other"; : >"$CALLS"; tick
+eq "a profile starts beside the large VM: it drains and stops" 1 "$(calls '^colima stop --profile steps$')"
+eq "reason vm-resizing" true "$(field '.reasons|index("vm-resizing") != null')"
+NOW=$((NOW + 10)); tick
+eq "and restarts small" 1 "$(calls '^colima start .*--memory 10 ')"
+eq "10 GiB" 10 "$(vm)"
+rm "$W/other"; NOW=$((NOW + 3600)); : >"$CALLS"; tick
+eq "the other profile gone, idle 30 min: the steps VM drains to grow" 1 "$(calls '^colima stop --profile steps$')"
+NOW=$((NOW + 10)); tick
+eq "and starts large again" 1 "$(calls '^colima start .*--memory 18 ')"
 eq "18 GiB" 18 "$(vm)"
 
 echo "the post to host-agent"

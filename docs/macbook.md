@@ -118,10 +118,12 @@ Every 30 s the loop posts gauges to host-agent's loopback receiver (`127.0.0.1:4
 | While | VM |
 |-|-|
 | in use | 10 GiB (4 steps of about 2 GiB and headroom) |
-| 30 min without input | restarts at 18 GiB, at most one resize an hour |
+| 30 min without input, and the Mac has room (below) | restarts at 18 GiB, at most one resize an hour |
 | input returns on the large VM | restarts at 10 GiB, no hourly limit |
 
 The size changes only with a restart, because Virtualization.framework returns no guest memory while a VM runs (lima-vm/lima issues 4220 and 2789; balloon pull request 4828, open with Lima 2.3.1). A resize offers 0 slots (`vm-resizing`) until no container runs, at most 5 minutes, then restarts the VM. A cut-off step rejoins the factory's line by itself. Input during a grow's wait drops the grow; a failed start retries at 10 GiB.
+
+**Other Colima VMs.** The Mac's memory is shared with the other Colima profiles: the owner's `default` and the Big Step lab's `bigstep` (8 GiB). The large size needs room: the Mac's memory, minus every other running profile's memory, minus 18 GiB, must leave at least 8 GiB (`MEMORY_FREE_GIB`, for macOS and the owner's apps). Without the room a start is small, and `status` names `memory-shared` once input has been idle 30 min. A large VM that another profile starts beside drains and restarts small, like a returning owner; when that profile stops, the grow returns after the idle time, under the hourly limit. The loop starts, stops and resizes only the `steps` profile.
 
 **No root.** A closed lid keeps the Mac awake only where macOS does so itself: docked (`ioreg`'s
 `AppleClamshellCausesSleep = No`), but that key also answers
@@ -157,8 +159,8 @@ and tinycast-extensions. Adding a key is compatible; renaming or removing one bu
 ```
 
 - `state`: `serving` = eligible, the VM runs with no resize under way and no closed lid is about to sleep the Mac, on power that holds; `blocked` = eligible but one of these is missing; `off` = not eligible.
-- `reasons`: `mode-off`, `away`, `home-unset`, `battery`, `weak-charger`, `power-settling`, `lid-closed`, `vm-down`, `vm-starting`, `vm-resizing`, `factory-unseen` (information only: no probe for 15 min).
-- `vm.memoryGiB` is 10, or 18 after a long idle.
+- `reasons`: `mode-off`, `away`, `home-unset`, `battery`, `weak-charger`, `power-settling`, `lid-closed`, `vm-down`, `vm-starting`, `vm-resizing`, `memory-shared` (idle 30 min, the Mac's room taken by other Colima profiles), `factory-unseen` (information only: no probe for 15 min).
+- `vm.memoryGiB` is 10, or 18 after a long idle where the Mac has room (see Other Colima VMs above).
 - `home` is `null` while no home network is recorded. `slots.inUse` counts the running containers in the steps VM.
 
 ## Light/dark — `com.jkrumm.appearance-sync`
