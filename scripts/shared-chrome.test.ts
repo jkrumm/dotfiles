@@ -248,6 +248,9 @@ esac
   })
 
   test("an idle context is closed, an active one stays, and Chrome stops when none is left", async () => {
+    // Chrome may have gone idle between the tests on a loaded host: start it again first.
+    expect(cli("ensure").stdout.toString().trim()).toBe(base)
+    expect(await up()).toBe(true)
     await post("/_fake/context", { id: "idle" })
     await post("/_fake/page", { id: "pi", context: "idle" })
     await post("/_fake/context", { id: "busy" })
@@ -274,7 +277,9 @@ esac
     expect(await up()).toBe(true)
     expect(cli("devtools").exitCode).toBe(0)
     expect(daemonText()).not.toBeNull()
-    expect(cli("stop").stdout.toString().trim()).toBe("stopped")
+    // `stop` logs "stopping the chrome-devtools daemon" first when the daemon is ours: the verdict is its last line.
+    const stopOut = cli("stop").stdout.toString().trim().split("\n")
+    expect(stopOut.at(-1)).toBe("stopped")
     expect(await up()).toBe(false)
     expect(await until(async () => daemonText() === null, 15_000)).toBe(true) // `stop` ends the daemon too
   })
