@@ -133,12 +133,13 @@ out_kt2=$(DISK_SWEEP_TMPDIR="$KT" DISK_SWEEP_LSOF="$FAKE/lsof-dead" bash "$HERE/
 check "ktrace: no open-file set names the cause" sh -c 'printf "%s" "$1" | grep -q "lsof gave no open-file set"' _ "$out_kt2"
 check "ktrace: no open-file set: step fails, nothing removed" sh -c '[ "$1" -ne 0 ] && [ -f "$2/instruments-dead.ktrace" ]' _ "$rc_kt2" "$KT"
 
-# bun-transpiler-cache: a .pile over 3 days goes, nested too; a fresh .pile and a non-.pile file stay; no cache: skipped.
+# bun-transpiler-cache: a .pile over a day goes, nested too; a fresh .pile and a non-.pile file stay; no cache: skipped.
 BC="$TMP/bun-cache-root"; mkdir -p "$BC/@t@/sub"
 echo x > "$BC/@t@/old.pile"; echo x > "$BC/@t@/sub/old2.pile"; echo x > "$BC/@t@/fresh.pile"; echo x > "$BC/@t@/keep.txt"
-old 5 "$BC/@t@/old.pile" "$BC/@t@/sub/old2.pile" "$BC/@t@/keep.txt"
+old 5 "$BC/@t@/old.pile" "$BC/@t@/keep.txt"
+old 2 "$BC/@t@/sub/old2.pile"
 out_bc=$(DISK_SWEEP_BUN_CACHE="$BC" bash "$HERE/disk-sweep.sh" bun-transpiler-cache 2>&1); rc_bc=$?
-check "bun-transpiler-cache: exit 0, two files removed" sh -c '[ "$1" -eq 0 ] && printf "%s" "$2" | grep -q "^bun-transpiler-cache: 2 .pile file(s) not written for 3 days removed"' _ "$rc_bc" "$out_bc"
+check "bun-transpiler-cache: exit 0, two files removed" sh -c '[ "$1" -eq 0 ] && printf "%s" "$2" | grep -q "^bun-transpiler-cache: 2 .pile file(s) not written for a day removed"' _ "$rc_bc" "$out_bc"
 check "bun-transpiler-cache: old .pile files gone, nested too" sh -c '[ ! -e "$1/@t@/old.pile" ] && [ ! -e "$1/@t@/sub/old2.pile" ]' _ "$BC"
 check "bun-transpiler-cache: fresh .pile and other files kept" sh -c '[ -f "$1/@t@/fresh.pile" ] && [ -f "$1/@t@/keep.txt" ]' _ "$BC"
 out_bc2=$(DISK_SWEEP_BUN_CACHE="$TMP/no-bun-cache" bash "$HERE/disk-sweep.sh" bun-transpiler-cache 2>&1); rc_bc2=$?

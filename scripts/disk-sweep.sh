@@ -83,11 +83,11 @@ count_gone() {
   echo "$n"
 }
 
-# Over a NUL-separated path list ($1): how many entries are still on disk and still older than the 3-day cut. An entry
-# node rewrote after the listing is fresh, so it was regenerated, not left behind by a failed removal.
+# Over a NUL-separated path list ($1): how many entries are still on disk and still older than the cut (3 days unless $2 says). An entry
+# node rewrote after the listing is fresh, so it was regenerated, not left behind by a failed removal. $2: the cut in minutes.
 count_stale_left() {
   local p m n=0 cutoff
-  cutoff=$(( $(date +%s) - 4320 * 60 ))
+  cutoff=$(( $(date +%s) - ${2:-4320} * 60 ))
   while IFS= read -r -d '' p; do
     [ -e "$p" ] || continue
     # An entry that vanishes between the test and the stat is gone, not stale; a stat that fails on a present entry is counted.
@@ -386,7 +386,8 @@ step_node-cache() {
 }
 
 # Bun's transpiler cache (~/Library/Caches/bun, .pile files): 262k entries, 16.5 GiB on 2026-12-21, with no step until now.
-# bun rebuilds an entry it lacks on the next transpile, so a file not written for 3 days goes (node-cache's rule).
+# bun rebuilds an entry it lacks on the next transpile, so a file not written for a day goes. 3 days (node-cache's rule)
+# held 7.6 GiB and put ~/Library over its disk cap (2026-12-23); 3.1 GiB of it was over a day old.
 step_bun-transpiler-cache() {
   local dir=${DISK_SWEEP_BUN_CACHE:-$HOME/Library/Caches/bun}
   [ -d "$dir" ] || { skip bun-transpiler-cache "no bun cache at $dir"; return 0; }
@@ -394,22 +395,22 @@ step_bun-transpiler-cache() {
   before=$(free_kb "$HOME")
   list=$(mktemp) || { echo "bun-transpiler-cache: FAILED: mktemp"; return 1; }
   find_err=$(mktemp) || { rm -f "$list"; echo "bun-transpiler-cache: FAILED: mktemp"; return 1; }
-  find "$dir" -type f -name '*.pile' -mmin +4320 -print0 > "$list" 2> "$find_err" || true
+  find "$dir" -type f -name '*.pile' -mmin +1440 -print0 > "$list" 2> "$find_err" || true
   if grep -qv ': No such file or directory$' "$find_err"; then
     rm -f "$list" "$find_err"; echo "bun-transpiler-cache: FAILED: find over $dir — nothing removed"; return 1
   fi
   rm -f "$find_err"
   total=$(count_listed "$list")
   xargs -0 rm -f -- < "$list" || true # judged by the re-test below, not by rm's exit
-  left=$(count_stale_left "$list")
+  left=$(count_stale_left "$list" 1440)
   rm -f "$list"
   after=$(free_kb "$HOME")
   removed=$((total - left))
   if [ "$removed" -lt "$total" ]; then
-    echo "bun-transpiler-cache: FAILED: $removed of $total .pile file(s) not written for 3 days removed from $dir ($((total - removed)) could not be), $(delta "$before" "$after")"
+    echo "bun-transpiler-cache: FAILED: $removed of $total .pile file(s) not written for a day removed from $dir ($((total - removed)) could not be), $(delta "$before" "$after")"
     return 1
   fi
-  echo "bun-transpiler-cache: $removed .pile file(s) not written for 3 days removed from $dir, $(delta "$before" "$after")"
+  echo "bun-transpiler-cache: $removed .pile file(s) not written for a day removed from $dir, $(delta "$before" "$after")"
 }
 
 # Claude Code spills a tool result over its size cap to <project>/<session>/tool-results/ (up to 64 MiB a file, kept for
