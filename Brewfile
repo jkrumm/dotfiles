@@ -156,6 +156,8 @@ brew "yazi"
 brew "oven-sh/bun/bun"
 # Worktree Plus - Enhanced worktree management with automated setup and hooks
 brew "satococoa/tap/wtp"
+# Chromium-based web browser with a vertical tab sidebar (MacBook only)
+cask "ardia" if (File.read(File.expand_path("~/.config/secrets/backend")).strip == "op" rescue false)
 # Multi-track audio editor and recorder
 cask "audacity"
 # Downloads videos and audio from websites
