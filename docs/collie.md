@@ -191,6 +191,12 @@ for why it is a separate monitor rather than a composite component. On a fresh m
 Until step 2 the collie push is skipped silently, which is deliberate: a machine
 that never ran `collie-setup` has no collie and must not fail the heartbeat.
 
+## Idle CPU: measured, not fixed
+
+The bridge uses CPU with no phone connected whenever agents work. A `title`, `status`, `turn` or `foreground` event from any pane pokes a full herd poll after a 200 ms debounce (`bridge/event-poker.ts`). The herdr-core adapter pushes, so the `attention` getter does not gate the poke, and no client count does. Claude Code's title carries a spinner glyph that changes while an agent works, so each working agent emits `title` events several times a second. Measured on the pin (1.32.2) with 45 to 52 watched panes and no phone reading: 130 core events in 60 s, 90 of them `title`; the bridge at 0.34 to 0.45 of one core.
+
+Checked on the pin and on 1.33.2 (`bridge/event-poker.ts` and `bridge/state-engine.ts` are unchanged between them): `COLLIE_POLL_IDLE_MS` relaxes only the safety-net poll; leaving panes out of the watched set still pokes, because an unwatched pane's event routes to topology; `events.subscribe` takes no filter. The fix is upstream: a poke rate limit, and a title compared without its spinner glyph. The draft for the owner to send is the factory report linked to `issue_9822`. Until that lands the cost stays; count it from `factory.host_class_samples`, not by eye.
+
 ## Commands and rules (moved from the root AGENTS.md)
 
 | Command | Does |
