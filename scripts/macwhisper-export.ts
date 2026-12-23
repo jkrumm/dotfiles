@@ -801,18 +801,22 @@ function purge(index: Map<string, string>, now: number): void {
   }
 }
 
-/** The pending notes a scheduled run retries: still `speakers: pending`, edited by nobody, with flows left under MAX_FLOW_ATTEMPTS. */
+/** A note nobody edited: every commit to it is this export's or fix's, and nothing is uncommitted. */
+function untouched(vault: string, path: string): boolean {
+  if (!onlyExports(vault, path)) return false
+  const status = run(["git", "-C", vault, "status", "--porcelain", "--", path], GIT_TIMEOUT_MS)
+  if (status.rc !== 0) throw new Error(`git status failed in ${vault} (${why(status)})`)
+  return !status.stdout.trim()
+}
+
+/** The pending notes a scheduled run retries: still `speakers: pending`, untouched, with flows left under MAX_FLOW_ATTEMPTS. */
 function retryable(vault: string, index: Map<string, string>): Set<string> {
   const out = new Set<string>()
   for (const [id, path] of index) {
     if (!/^speakers: pending$/m.test(frontmatterOf(readFileSync(join(vault, path), "utf8")))) continue
     const meta = readMeta(stateDir(id))
     if (!meta || (meta.attempts ?? 0) >= MAX_FLOW_ATTEMPTS) continue
-    if (!onlyExports(vault, path)) continue
-    // An uncommitted edit is an edit too: the retry would write over it.
-    const status = run(["git", "-C", vault, "status", "--porcelain", "--", path], GIT_TIMEOUT_MS)
-    if (status.rc !== 0) throw new Error(`git status failed in ${vault} (${why(status)})`)
-    if (!status.stdout.trim()) out.add(id)
+    if (untouched(vault, path)) out.add(id)
   }
   return out
 }
@@ -916,7 +920,7 @@ function assertRedoable(id: string): void {
   const vault = vaultDir()
   const path = noteIndex(vault).get(id)
   if (!path || !exported(vault).has(id)) fail("no exported note for this meeting; nothing to correct")
-  if (!onlyExports(vault, path)) fail(`kept ${path}: edited by hand; not corrected`)
+  if (!untouched(vault, path)) fail(`kept ${path}: edited by hand; not corrected`)
 }
 
 /** `name <meeting-id> <label> <name>`: `fix <meeting-id> --label <label>=<name>`. */

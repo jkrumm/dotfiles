@@ -659,6 +659,19 @@ describe("macwhisper-export", () => {
     expect(w.run({}, ["fix", MEETING_4, "--absent", "Ada;Bea"]).rc).toBe(2)
   })
 
+  test("fix and name refuse a note with an uncommitted edit, and write nothing", () => {
+    const w = world(RECENT)
+    w.put("flow.json", flowJson([OWN, BEA]))
+    w.run()
+    const dir = join(w.vault, "Records/Meetings/2026")
+    appendFileSync(join(dir, readdirSync(dir)[0] as string), "\nAn owner's line, not committed.\n")
+    const refused = w.run({}, ["fix", MEETING_4, "--absent", "Bea"])
+    expect(refused.rc).toBe(1)
+    expect(refused.out).toContain("edited by hand; not corrected")
+    expect(readFileSync(join(w.root, "flow.log"), "utf8").match(/audio meeting/g)?.length).toBe(1)
+    expect(w.note()).toContain("An owner's line, not committed.")
+  })
+
   test("fix answers 'audio no longer kept' for a folder past its 14 days", () => {
     const w = world(RECENT)
     w.put("flow.json", flowJson([OWN, BEA]))
