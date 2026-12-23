@@ -25,6 +25,7 @@ DOTFILES_DIR="${DOTFILES_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 MAKEFILE="$DOTFILES_DIR/Makefile"
 # shellcheck source=lib/github-tags.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/github-tags.sh"
+trap gh_tags_cleanup EXIT # replaced by the full cleanup below
 COLLIE_SOURCE=$(makefile_var COLLIE_SOURCE)
 COLLIE_REF=$(makefile_var COLLIE_REF)
 COLLIE_VERSION=$(makefile_var COLLIE_VERSION)
