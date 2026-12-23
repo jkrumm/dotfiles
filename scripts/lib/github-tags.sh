@@ -39,7 +39,9 @@ makefile_var() {
 # A network failure returns 1 and the caller decides. It must never read as
 # drift: "GitHub was unreachable" and "you are five releases behind" are opposite
 # conclusions and only one of them is your problem.
-GH_TAGS_TMPDIR=""
+# Made at source time: remote_tags runs inside $(...), where an assignment is lost and each call left a dir behind
+# (tens of thousands in $TMPDIR, 2026-12-23).
+GH_TAGS_TMPDIR=$(/usr/bin/mktemp -d)
 
 gh_tags_cleanup() {
   [ -n "$GH_TAGS_TMPDIR" ] && /bin/rm -rf "$GH_TAGS_TMPDIR"
@@ -49,7 +51,7 @@ gh_tags_cleanup() {
 remote_tags() {
   local repo="$1"
   local cache
-  [ -n "$GH_TAGS_TMPDIR" ] || GH_TAGS_TMPDIR=$(/usr/bin/mktemp -d)
+  [ -n "$GH_TAGS_TMPDIR" ] || return 1
   cache="$GH_TAGS_TMPDIR/$(echo "$repo" | /usr/bin/tr / _)"
   if [ ! -f "$cache" ]; then
     "$GIT_BIN" ls-remote --tags "https://github.com/$repo" >"$cache" 2>/dev/null || return 1

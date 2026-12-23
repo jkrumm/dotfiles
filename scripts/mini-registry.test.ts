@@ -7,6 +7,9 @@ import {
   canVerb, listenerPids, parseDoorPorts, parseListeners, startDetached, stopListeners,
   debtLines, gradeRules, hostRefusal, parseAppleContainers, parseOpenFiles, vmFootprint, parseInspect, pruneActions, parseLaunchctlList, parsePri, parseRegistry, parseTop, refusal, startOrder, stepFor, treePids, validate,
 } from "./mini-registry.ts"
+import { scratchTmp } from "./lib/test-tmp.ts"
+
+scratchTmp("mini-reg")
 
 let tracked: ReturnType<typeof loadAll> | undefined
 // The tracked registry is read once per run: each read walks every repo's registry, and under load it outlived the 5 s test deadline.

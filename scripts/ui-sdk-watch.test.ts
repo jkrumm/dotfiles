@@ -3,6 +3,9 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { check, defaultBase, events, readPin, type Config, type FetchText } from "./ui-sdk-watch.ts"
+import { scratchTmp } from "./lib/test-tmp.ts"
+
+scratchTmp("ui-sdk")
 
 const REGISTRY = "https://registry.test/@ui-sdk/react"
 const SHADCN = "https://shadcn.test/config.ts"

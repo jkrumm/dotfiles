@@ -4,6 +4,9 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { type JobState, gradeAll } from "./lib/jobs-grade.ts"
 import { HELP, OPTIONS, acquireLock, nextState, parseArgs, wantsHelp, writeAtomic } from "./jobrun.ts"
+import { scratchTmp } from "./lib/test-tmp.ts"
+
+scratchTmp("jobrun")
 
 const SCRIPT = join(import.meta.dir, "jobrun.ts")
 let dir: string

@@ -16,6 +16,7 @@ assert_not_contains() { case "$3" in *"$2"*) bad "$1" "[$3] unexpectedly contain
 
 command -v jq >/dev/null || { echo "✗ jq not found"; exit 2; }
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/claude-relogin-test.XXXXXX")" || exit 2
+export TMPDIR="$TMP" # the script's result files land here and go with it
 cleanup() { rm -rf "$TMP"; }
 trap cleanup EXIT
 mkdir -p "$TMP/bin" "$TMP/home" "$TMP/xdg/secrets"

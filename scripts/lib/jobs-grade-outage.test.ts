@@ -3,6 +3,9 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { type Graded, type JobState, type OutageWindow, HOLD_AFTER_BACK_MS, OUTAGE_SLACK_MS, RESTART_WINDOW_MS, gradeOne, outageHold, parseLineOutages, readOutageWindows, readSpool, reportJobs, restartWindow, summarize } from "./jobs-grade.ts"
+import { scratchTmp } from "./test-tmp.ts"
+
+scratchTmp("outage")
 
 const NOW = Date.parse("2026-11-15T12:00:00Z")
 const MIN = 60_000

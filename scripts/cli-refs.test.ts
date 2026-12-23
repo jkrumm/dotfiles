@@ -3,6 +3,9 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { CLIS, extract, injections, parseRuleRows, parseTable, run, subCommands, UNKNOWN_VERB } from "./cli-refs.ts"
+import { scratchTmp } from "./lib/test-tmp.ts"
+
+scratchTmp("cli-refs")
 
 const SCRIPT = join(import.meta.dir, "cli-refs.ts")
 

@@ -74,12 +74,12 @@ So `du -sh` on a build or private row reads higher than the budget does. A clone
 
 ## Sweeps
 
-`scripts/disk-sweep.sh` runs daily at 04:40 (`make disk-sweep-run` once); `com.jkrumm.disk-sweep-fstrim` runs its `colima-trim`, `bun-tmp` and `ktrace` every 4 h. Each step is one bounded rule and prints a `free space +N MB` line to `~/Library/Logs/disk-sweep.log`.
+`scripts/disk-sweep.sh` runs daily at 04:40 (`make disk-sweep-run` once); `com.jkrumm.disk-sweep-fstrim` runs its `colima-trim`, `bun-tmp`, `ktrace` and `node-cache` every 4 h. Each step is one bounded rule and prints a `free space +N MB` line to `~/Library/Logs/disk-sweep.log`.
 
 | Step | Removes |
 |-|-|
 | `claude-spills` | `tool-results/` spills in `~/.claude/projects` over a day old (up to 64 MiB a file; one runaway command wrote 6.9 GiB in a day, 2026-12-17); transcripts and the rest stay for Claude Code's own sweep |
-| `tmpdir`, `node-cache` | top-level entries over 3 days in `$TMPDIR` and this user's `/private/tmp` that nothing holds open; stale node compile cache |
+| `tmpdir`, `node-cache` | top-level entries over 3 days in `$TMPDIR` and this user's `/private/tmp` that nothing holds open; node compile cache files not written for 3 days, then the oldest past 6 GiB |
 | `bun-tmp` | bun's abandoned extraction dirs in `$TMPDIR` (`.<hex>-<n>.<name>`) over an hour old that nothing holds open. bun 1.4.2 leaves one per warm install of a local tarball (Issue 3993: ~67 GiB in 29 h) |
 | `ktrace` | Instruments traces at the top of `$TMPDIR` (`instruments*.ktrace`, `*.trace` bundles) over an hour old that nothing holds open; basalt-native-lab's sessions wrote 197 GiB of them on 2026-12-21, inside the tmpdir step's 3-day rule |
 | `bun-transpiler-cache` | Bun's transpiler cache (`~/Library/Caches/bun`, `.pile` files) not written for a day; 262k files and 16.5 GiB on 2026-12-21, with no step before; a 3-day cut still held 7.6 GiB on 2026-12-23 |

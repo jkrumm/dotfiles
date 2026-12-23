@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import sys
+import shutil
 import tempfile
 import time
 import unittest
@@ -78,6 +79,7 @@ def git(cwd, *a):
 class Reap(unittest.TestCase):
     def setUp(self):
         self.t = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.t, True)
         self.home = os.path.join(self.t, "home")
         self.bin = os.path.join(self.t, "bin")
         os.makedirs(self.bin)

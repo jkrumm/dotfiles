@@ -3,6 +3,9 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { type Expected, type Graded, type JobState, BOOT_GRACE_S, EPISODE_GAP_MS, HOST_LOAD_PER_CPU, PUSH_UNDELIVERED_RC, awakeSeconds, isHostOverloaded, parseDisabled, cronEvery, judgeAgainstAwake, gradeAll, gradeOne, parseJobrunArgs, readCronStates, readExpected, readRetired, renderTable, REPORT_AFTER_GRADES, REPORT_EVERY_MS, reportJobs, reportPlan, signalFor, summarize, windowSeconds } from "./jobs-grade.ts"
+import { scratchTmp } from "./test-tmp.ts"
+
+scratchTmp("jg")
 
 const NOW = Date.parse("2026-10-16T12:00:00Z")
 const ago = (s: number) => new Date(NOW - s * 1000).toISOString()

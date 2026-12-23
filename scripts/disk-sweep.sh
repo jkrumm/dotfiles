@@ -42,6 +42,7 @@ CONTAINER_MAX_AGE_DAYS="${DISK_SWEEP_CONTAINER_MAX_AGE_DAYS:-7}"
 NPM_MAX_GB="${DISK_SWEEP_NPM_MAX_GB:-3}"
 GO_MAX_MB="${DISK_SWEEP_GO_MAX_MB:-512}"
 SCCACHE_MAX_GB="${DISK_SWEEP_SCCACHE_MAX_GB:-5}"
+NODE_CACHE_MAX_KB="${DISK_SWEEP_NODE_CACHE_MAX_KB:-6291456}" # 6 GiB
 LSOF="${DISK_SWEEP_LSOF:-/usr/sbin/lsof}"
 PGREP="${DISK_SWEEP_PGREP:-pgrep}"
 TOOL_TIMEOUT=600
@@ -357,7 +358,10 @@ step_ktrace() {
 
 # Node's compile cache (NODE_COMPILE_CACHE, under $TMPDIR) is rewritten all day, so the tmpdir step's directory
 # rule never reaches it (2026-11-21: 7.8 GB, touched every minute). Its files go by their own age: a file not written
-# for 3 days is regenerable, and a node process that misses an entry just compiles it again.
+# for 3 days is regenerable, and a node process that misses an entry just compiles it again. Age does not bound it: the
+# key holds the source path, so every worktree and temp install adds entries (2026-12-23: 32 GiB in 1.6M files, all
+# under 3 days; TypeScript alone is 19 MB a copy under bun). Past NODE_CACHE_MAX_KB the oldest written go too.
+# Daily and every 4 h (com.jkrumm.disk-sweep-fstrim).
 step_node-cache() {
   local root=${DISK_SWEEP_TMPDIR:-$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null || true)}
   root=${root%/}
@@ -382,7 +386,18 @@ step_node-cache() {
     echo "node-cache: FAILED: $removed of $total files not written for 3 days removed from $dir ($((total - removed)) could not be), $(delta "$before" "$after")"
     return 1
   fi
-  echo "node-cache: $removed file(s) not written for 3 days removed from $dir, $(delta "$before" "$after")"
+  local over failed=""
+  list=$(mktemp) || { echo "node-cache: FAILED: mktemp"; return 1; }
+  # Newest first, blocks of 512 bytes summed; everything past the cap is listed. An entry that vanishes mid-way is fine.
+  { find "$dir" -type f -print0 2>/dev/null | xargs -0 stat -f '%m %b %N' 2>/dev/null || true; } | sort -rn |
+    awk -v cap=$((NODE_CACHE_MAX_KB * 2)) '{ sum += $2 } sum > cap { sub(/^[0-9]+ [0-9]+ /, ""); print }' |
+    tr '\n' '\0' > "$list" || failed=1
+  over=$(count_listed "$list")
+  xargs -0 rm -f -- < "$list" || failed=1
+  rm -f "$list"
+  after=$(free_kb "$HOME")
+  [ -z "$failed" ] || { echo "node-cache: FAILED: could not cap $dir ($over file(s) listed), $(delta "$before" "$after")"; return 1; }
+  echo "node-cache: $removed file(s) not written for 3 days and $over over the cap removed from $dir, $(delta "$before" "$after")"
 }
 
 # Bun's transpiler cache (~/Library/Caches/bun, .pile files): 262k entries, 16.5 GiB on 2026-12-21, with no step until now.

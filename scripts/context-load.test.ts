@@ -3,6 +3,9 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { BUDGET, alwaysTotal, collectOwn, run } from "./context-load.ts"
+import { scratchTmp } from "./lib/test-tmp.ts"
+
+scratchTmp("context-load")
 
 const SCRIPT = join(import.meta.dir, "context-load.ts")
 const REAL_ROOT = join(import.meta.dir, "..")

@@ -108,7 +108,13 @@ out_nc=$(DISK_SWEEP_TMPDIR="$NC" bash "$HERE/disk-sweep.sh" node-cache 2>&1); rc
 check "node-cache: exit 0" test "$rc_nc" -eq 0
 check "node-cache: old files gone, nested too" sh -c '[ ! -e "$1/old-entry" ] && [ ! -e "$1/sub/old2" ]' _ "$NC/node-compile-cache"
 check "node-cache: fresh file and directories kept" sh -c '[ -f "$1/fresh-entry" ] && [ -d "$1/sub" ]' _ "$NC/node-compile-cache"
-check "node-cache: summary counts two files" sh -c 'printf "%s" "$1" | grep -q "^node-cache: 2 file(s) not written for 3 days removed"' _ "$out_nc"
+check "node-cache: summary counts two files" sh -c 'printf "%s" "$1" | grep -q "^node-cache: 2 file(s) not written for 3 days and 0 over the cap removed"' _ "$out_nc"
+NCC="$TMP/nodecache-cap"; mkdir -p "$NCC/node-compile-cache/sub"
+head -c 65536 /dev/urandom > "$NCC/node-compile-cache/sub/older"; head -c 65536 /dev/urandom > "$NCC/node-compile-cache/newer"
+old 1 "$NCC/node-compile-cache/sub/older"
+out_ncc=$(DISK_SWEEP_TMPDIR="$NCC" DISK_SWEEP_NODE_CACHE_MAX_KB=100 bash "$HERE/disk-sweep.sh" node-cache 2>&1); rc_ncc=$?
+check "node-cache cap: the oldest written goes, the newest stays" sh -c '[ "$1" -eq 0 ] && [ ! -e "$2/sub/older" ] && [ -f "$2/newer" ]' _ "$rc_ncc" "$NCC/node-compile-cache"
+check "node-cache cap: summary counts it" sh -c 'printf "%s" "$1" | grep -q "1 over the cap removed"' _ "$out_ncc"
 out_nc2=$(DISK_SWEEP_TMPDIR="$TMP/no-such-tmp" bash "$HERE/disk-sweep.sh" node-cache 2>&1); rc_nc2=$?
 check "node-cache: no cache dir: skipped, exit 0" sh -c '[ "$1" -eq 0 ] && printf "%s" "$2" | grep -q "node-cache: skipped"' _ "$rc_nc2" "$out_nc2"
 

@@ -56,6 +56,7 @@ cleanup() {
   sleep 1
   scratch_procs | awk '{print $1}' | xargs kill -9 2>/dev/null || true
   rm -rf "$T"
+  gh_tags_cleanup
   echo; echo "scratch torn down ($T)"
 }
 trap cleanup EXIT

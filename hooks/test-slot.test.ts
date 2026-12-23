@@ -9,6 +9,9 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isQuick, rewrite, splitChain, testRunner } from "./test-slot";
+import { scratchTmp } from "../scripts/lib/test-tmp";
+
+scratchTmp("slot");
 
 const HOOK = `${import.meta.dir}/${process.env.GUARD_ENTRY || "test-slot.ts"}`;
 

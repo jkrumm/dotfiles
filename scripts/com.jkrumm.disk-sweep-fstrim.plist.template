@@ -3,11 +3,11 @@
 <plist version="1.0">
 <dict>
   <key>Label</key><string>com.jkrumm.disk-sweep-fstrim</string>
-  <!-- Every 4 h at :15: the sweep's three fast-regrowing steps, colima-trim (fstrim of the Colima data disk) and
-       bun-tmp (abandoned bun extractions, ~2 GB/h under a busy pack test, Issue 3993), ktrace (Instruments traces in $TMPDIR, 197 GiB on 2026-12-21). The trim goes first: a
+  <!-- Every 4 h at :15: the sweep's four fast-regrowing steps, colima-trim (fstrim of the Colima data disk) and
+       bun-tmp (abandoned bun extractions, ~2 GB/h under a busy pack test, Issue 3993), ktrace (Instruments traces in $TMPDIR, 197 GiB on 2026-12-21) and node-cache (Node's compile cache, 32 GiB in under 3 days, capped at 6 GiB). The trim goes first: a
        backlog of extractions can outlast the deadline (2026-12-01: ~2300 of 3000 removed in 30 min), and a killed
        removal just resumes next run. The data disk regrows 20+ GiB within hours of a trim (docs/disk.md, Issue 2315); the daily 04:40
-       sweep is the only other trim. Its log line reads "disk-sweep: 3 steps", apart from the daily run. -->
+       sweep is the only other trim. Its log line reads "disk-sweep: 4 steps", apart from the daily run. -->
   <key>ProgramArguments</key>
   <array>
     <string>__HOME__/.local/bin/jobrun</string>
@@ -20,6 +20,7 @@
     <string>colima-trim</string>
     <string>bun-tmp</string>
     <string>ktrace</string>
+    <string>node-cache</string>
   </array>
   <!-- --timeout 1800: lsof is bounded at 300 s and fstrim at 600 s (scripts/disk-sweep.sh); the job's deadline sits above both and a normal removal. A backlog removal may be cut off; the next run resumes it. -->
   <key>EnvironmentVariables</key>

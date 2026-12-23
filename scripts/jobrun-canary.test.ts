@@ -3,6 +3,9 @@ import { mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { CANARY_FIX, readHealthy } from "./jobrun-canary.ts"
+import { scratchTmp } from "./lib/test-tmp.ts"
+
+scratchTmp("canary")
 
 const cfg = (body: string) => {
   const p = join(mkdtempSync(join(tmpdir(), "canary-")), "c.json")
