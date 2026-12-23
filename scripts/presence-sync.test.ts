@@ -34,6 +34,8 @@ const git = (cwd: string, ...args: string[]) => {
 const file = (name: string, text: string) => writeFileSync(join(dir, name), text)
 const answer = (list: unknown[]) => file("list.json", JSON.stringify(list))
 const siteList = () => JSON.parse(readFileSync(join(cfg.siteDir, "src/data/registry/projects.json"), "utf8"))
+const figuresAt = (hoursAgo: number) => JSON.stringify({ generatedAt: new Date(Date.now() - hoursAgo * 3_600_000).toISOString() }) + "\n"
+const subjects = () => git(join(dir, "origin.git"), "log", "--format=%s", "master").split("\n")
 const commits = () => Number(git(join(dir, "origin.git"), "rev-list", "--count", "master"))
 const edits = () => (existsSync(join(dir, "edits.log")) ? readFileSync(join(dir, "edits.log"), "utf8").trim().split("\n") : [])
 function script(name: string, body: string): string {
@@ -67,6 +69,14 @@ beforeEach(() => {
   git(site, "add", "-A")
   git(site, "commit", "--quiet", "-m", "init")
   git(site, "push", "--quiet", "-u", "origin", "master")
+  // The site's two refresh scripts run <name>.sh from the test dir; without one they change nothing.
+  const refresh = (name: string) => `[ ! -e '${dir}/${name}.sh' ] || . '${dir}/${name}.sh'`
+  writeFileSync(join(site, "package.json"), JSON.stringify({ scripts: { figures: refresh("figures"), activity: refresh("activity") } }))
+  writeFileSync(join(site, "src/data/figures.json"), figuresAt(0))
+  writeFileSync(join(site, "src/data/token-activity.json"), "{}\n")
+  git(site, "add", "-A")
+  git(site, "commit", "--quiet", "-m", "figures")
+  git(site, "push", "--quiet")
   cfg = { siteDir: site, factory, gh, siteUrl: "site", profileRepo: "o/o", npmUrl: "npm" }
   lines = []
   log = spyOn(console, "log").mockImplementation((line: string) => void lines.push(line))
@@ -84,17 +94,17 @@ describe("sync", () => {
     answer([])
     expect(sync(cfg)).toBe(0)
     expect(lines).toEqual(["presence-sync: nothing shown yet"])
-    expect([commits(), edits()]).toEqual([1, []])
+    expect([commits(), edits()]).toEqual([2, []])
   })
 
   test("writes, pushes and edits, then commits nothing when unchanged", () => {
     answer([project("a")])
     expect(sync(cfg)).toBe(0)
-    expect(commits()).toBe(2)
+    expect(commits()).toBe(3)
     expect(edits()).toEqual(["repo edit o/a --description Line of a. --homepage https://a.test --add-topic bun"])
     file("view-a.json", JSON.stringify({ description: "Line of a.", homepageUrl: "https://a.test", repositoryTopics: [{ name: "bun" }] }))
     expect(sync(cfg)).toBe(0)
-    expect([commits(), edits().length]).toEqual([2, 1])
+    expect([commits(), edits().length]).toEqual([3, 1])
     expect(lines.at(-1)).toBe("presence-sync: 1 projects, 0 repos edited")
   })
 
@@ -113,7 +123,7 @@ describe("sync", () => {
     sync(cfg)
     expect(siteList()[0].figures[0]).toMatchObject({ value: 10, text: "10" })
     expect(siteList()[0].release).toBe("1.0.0")
-    expect(commits()).toBe(2)
+    expect(commits()).toBe(3)
   })
 
   test("refuses off master, on modified files and over someone else's unpushed commit", () => {
@@ -122,11 +132,11 @@ describe("sync", () => {
     expect(() => sync(cfg)).toThrow("not master")
     git(cfg.siteDir, "checkout", "--quiet", "master")
     writeFileSync(join(cfg.siteDir, "src/data/registry/projects.json"), "[ ]\n")
-    expect(() => sync(cfg)).toThrow("modified registry files")
+    expect(() => sync(cfg)).toThrow("modified registry or figures files")
     git(cfg.siteDir, "checkout", "--quiet", "--", ".")
     git(cfg.siteDir, "commit", "--quiet", "--allow-empty", "-m", "wip")
     expect(() => sync(cfg)).toThrow("not this job's")
-    expect([commits(), edits()]).toEqual([1, []])
+    expect([commits(), edits()]).toEqual([2, []])
   })
 
   test("leaves unrelated uncommitted work in place, and restores the files when the commit fails", () => {
@@ -154,6 +164,40 @@ describe("sync", () => {
     expect(git(cfg.siteDir, "status", "--porcelain")).toBe("")
   })
 
+  test("commits a refreshed figures file apart from the registry, in one push", () => {
+    answer([project("a")])
+    file("figures.sh", "echo '{\"n\":1}' > src/data/figures.json")
+    expect(sync(cfg)).toBe(0)
+    expect(subjects().slice(0, 2)).toEqual(["chore(figures): refresh the home page's numbers", SUBJECT])
+    expect(git(cfg.siteDir, "show", "--name-only", "--format=", "HEAD")).toBe("src/data/figures.json")
+    expect(commits()).toBe(4)
+    expect(sync(cfg)).toBe(0)
+    expect(commits()).toBe(4)
+  })
+
+  test("a failing figures script keeps its file and the other commits, and fails the run", () => {
+    answer([project("a")])
+    file("figures.sh", "echo broken > src/data/figures.json; echo 'no gh' >&2; exit 3")
+    file("activity.sh", "echo '{\"n\":1}' > src/data/token-activity.json")
+    const before = readFileSync(join(cfg.siteDir, "src/data/figures.json"), "utf8")
+    expect(sync(cfg)).toBe(1)
+    expect(readFileSync(join(cfg.siteDir, "src/data/figures.json"), "utf8")).toBe(before)
+    expect(subjects().slice(0, 2)).toEqual(["chore(figures): refresh the home page's numbers", SUBJECT])
+    expect(git(cfg.siteDir, "status", "--porcelain")).toBe("")
+    expect(edits()).toHaveLength(1)
+    expect(lines.at(-1)).toStartWith("presence-sync: figures: ")
+    expect(lines.at(-1)).toContain("no gh")
+  })
+
+  test("refreshed figures are not pushed over someone else's commit", () => {
+    answer([project("a")])
+    sync(cfg)
+    git(cfg.siteDir, "commit", "--quiet", "--allow-empty", "-m", "wip")
+    file("figures.sh", "echo '{\"n\":1}' > src/data/figures.json")
+    expect(() => sync(cfg)).toThrow("not this job's")
+    expect(git(cfg.siteDir, "status", "--porcelain")).toBe("")
+  })
+
   test("one failing repo does not stop the rest and fails the run", () => {
     answer([project("a"), project("b")])
     file("broken", "a")
@@ -177,8 +221,14 @@ describe("verify", () => {
   test("every surface ok, whatever the numbers and the release say", async () => {
     const moved = { ...entry, release: "9", figures: [{ ...entry.figures[0], value: 99, text: "99" }] }
     expect(await verify(cfg, served([moved]))).toBe(0)
-    expect(lines).toEqual(["github a: ok", "site a: ok", "profile a: ok", "npm a: ok"])
-    expect([commits(), edits()]).toEqual([1, []])
+    expect(lines).toEqual(["github a: ok", "site a: ok", "profile a: ok", "npm a: ok", "figures: 0"])
+    expect([commits(), edits()]).toEqual([2, []])
+  })
+
+  test("figures older than 48 hours differ", async () => {
+    writeFileSync(join(cfg.siteDir, "src/data/figures.json"), figuresAt(50))
+    expect(await verify(cfg, served([entry]))).toBe(1)
+    expect(lines.at(-1)).toBe("figures: 50 differs: older than 48 hours")
   })
 
   test("names each difference", async () => {
@@ -191,6 +241,7 @@ describe("verify", () => {
       "profile a: differs: title missing, line missing",
       "npm a: ok",
       "site gone: differs: served but not in the list",
+      "figures: 0",
     ])
   })
 })

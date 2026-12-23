@@ -4,7 +4,8 @@
 <dict>
   <key>Label</key><string>com.jkrumm.presence-sync</string>
   <!-- Daily presence sync (scripts/presence-sync, plan row presence-job): factory about list into jkrumm.com's registry (commit
-       and push, which deploys, only on a change) and into each shown repo's GitHub About. Fails on a refused checkout or a
+       and push, which deploys, only on a change) the home page's numbers (bun run figures and
+       activity there) and into each shown repo's GitHub About. Fails on a refused checkout, a failed refresh script or a
        repo gh could not edit. -->
   <key>ProgramArguments</key>
   <array>
@@ -12,7 +13,7 @@
     <string>com.jkrumm.presence-sync</string>
     <string>--owner</string><string>dotfiles</string>
     <string>--every</string><string>86400</string>
-    <string>--timeout</string><string>600</string>
+    <string>--timeout</string><string>900</string>
     <string>--</string>
     <string>__DOTFILES_DIR__/scripts/presence-sync</string>
   </array>

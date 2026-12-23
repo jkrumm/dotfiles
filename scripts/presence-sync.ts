@@ -2,13 +2,16 @@
 // presence-sync: the daily job that carries `factory about list` to every surface that repeats it (plan row presence-job).
 //
 //   presence-sync            write the list and its schema into jkrumm.com's src/data/registry/ (commit and push only on a
-//                            change), then set each shown repo's GitHub description, homepage and topics where they differ
+//                            change), refresh the home page's numbers (`bun run figures` and `activity` there, one commit of
+//                            their own, same push), then set each shown repo's GitHub description, homepage and topics where
+//                            they differ
 //   presence-sync --verify   write nothing; one "<surface> <id>: ok|differs: <what>" line per surface and project,
 //                            exit 1 on a difference. Surfaces: GitHub About, jkrumm.com/projects.json, the profile
-//                            README, npm's latest description.
+//                            README, npm's latest description. Also "figures: <age in hours>", a difference past 48.
 //
 // An empty list writes and sets nothing. jkrumm.com deploys on push, so the run refuses a checkout that is off master, has
-// the two files modified, or holds someone else's unpushed commit when there is something to push.
+// one of the four files it writes modified, or holds someone else's unpushed commit when there is something to push. A
+// failing script leaves its file as it was, lets the rest run and fails the job at the end.
 //
 // Environment (tests): PRESENCE_SYNC_SITE_DIR (default ~/SourceRoot/jkrumm.com), PRESENCE_SYNC_FACTORY, PRESENCE_SYNC_GH,
 // PRESENCE_SYNC_SITE_URL, PRESENCE_SYNC_PROFILE_REPO, PRESENCE_SYNC_NPM_URL.
@@ -20,6 +23,13 @@ const REGISTRY_DIR = "src/data/registry"
 const LIST_FILE = `${REGISTRY_DIR}/projects.json`
 const SCHEMA_FILE = `${REGISTRY_DIR}/projects.schema.json`
 const SUBJECT = "chore(registry): refresh projects.json"
+const FIGURES = [
+  { script: "figures", file: "src/data/figures.json" },
+  { script: "activity", file: "src/data/token-activity.json" },
+]
+const FIGURE_FILES = FIGURES.map((f) => f.file)
+const FIGURES_SUBJECT = "chore(figures): refresh the home page's numbers"
+const FIGURES_MAX_AGE_H = 48
 
 export interface Figure {
   label: string
@@ -50,8 +60,8 @@ export interface Config {
 }
 export type FetchText = (url: string) => Promise<string>
 
-function run(cmd: string, args: string[], cwd?: string): string {
-  const r = spawnSync(cmd, args, { cwd, encoding: "utf8", timeout: 120_000, maxBuffer: 16 * 1024 * 1024 })
+function run(cmd: string, args: string[], cwd?: string, timeout = 120_000): string {
+  const r = spawnSync(cmd, args, { cwd, encoding: "utf8", timeout, maxBuffer: 16 * 1024 * 1024 })
   if (r.status !== 0) {
     const why = (r.stderr || r.stdout || r.error?.message || `exit ${r.status}`).trim().slice(-300)
     throw new Error(`${[cmd.split("/").pop(), ...args.slice(0, 3)].join(" ")}: ${why}`)
@@ -82,13 +92,27 @@ export function keepKnown(list: Project[], published: Project[]): Project[] {
   })
 }
 
-// Writes, commits and pushes the two registry files.
-export function publish(cfg: Config, list: Project[]): void {
+// Runs the site's two refresh scripts and returns why each failed one did. A failed script's file is put back.
+function refreshFigures(cfg: Config): string[] {
+  const failures: string[] = []
+  for (const { script, file } of FIGURES) {
+    try {
+      process.stdout.write(run(process.execPath, ["run", script], cfg.siteDir, 240_000))
+    } catch (error) {
+      run("git", ["-C", cfg.siteDir, "restore", "--", file])
+      failures.push((error as Error).message.replace(/\s*\n\s*/g, " | "))
+    }
+  }
+  return failures
+}
+
+// Writes and commits the two registry files and the two figures files, then pushes both commits at once.
+export function publish(cfg: Config, list: Project[]): string[] {
   const git = (...args: string[]) => run("git", ["-C", cfg.siteDir, ...args])
   const branch = git("rev-parse", "--abbrev-ref", "HEAD").trim()
   if (branch !== "master") throw new Error(`${cfg.siteDir} is on ${branch}, not master`)
-  const dirty = git("status", "--porcelain", "--", LIST_FILE, SCHEMA_FILE).trim()
-  if (dirty) throw new Error(`${cfg.siteDir} has modified registry files: ${dirty.replace(/\n/g, ", ")}`)
+  const dirty = git("status", "--porcelain", "--", LIST_FILE, SCHEMA_FILE, ...FIGURE_FILES).trim()
+  if (dirty) throw new Error(`${cfg.siteDir} has modified registry or figures files: ${dirty.replace(/\n/g, ", ")}`)
   try {
     // Someone's uncommitted work elsewhere in the checkout is set aside and put back, not a reason to stop.
     git("pull", "--rebase", "--autostash", "--quiet")
@@ -109,9 +133,12 @@ export function publish(cfg: Config, list: Project[]): void {
   const changed = next !== read(listPath) || schema !== read(schemaPath)
 
   const ahead = git("log", "--format=%s", "@{upstream}..HEAD").split("\n").filter(Boolean)
-  const foreign = ahead.some((subject) => subject !== SUBJECT)
-  if (changed) {
+  const foreign = ahead.some((subject) => subject !== SUBJECT && subject !== FIGURES_SUBJECT)
+  const refuseForeign = () => {
     if (foreign) throw new Error(`${cfg.siteDir} holds unpushed commits that are not this job's; a push would deploy them`)
+  }
+  if (changed) {
+    refuseForeign()
     const previous = [listPath, schemaPath].map((path) => [path, existsSync(path) ? read(path) : null] as const)
     try {
       writeFileSync(listPath, next)
@@ -128,11 +155,23 @@ export function publish(cfg: Config, list: Project[]): void {
       throw error
     }
   }
-  // Also the commit of an earlier run whose push failed.
-  if (!foreign && (changed || ahead.length > 0)) {
-    git("push", "--quiet")
-    console.log("presence-sync: pushed the list to jkrumm.com")
+  const failures = refreshFigures(cfg)
+  const refreshed = git("status", "--porcelain", "--", ...FIGURE_FILES).trim() !== ""
+  if (refreshed) {
+    try {
+      refuseForeign()
+      git("commit", "--quiet", "-m", FIGURES_SUBJECT, "--", ...FIGURE_FILES)
+    } catch (error) {
+      git("restore", "--staged", "--worktree", "--", ...FIGURE_FILES)
+      throw error
+    }
   }
+  // Also the commits of an earlier run whose push failed.
+  if (!foreign && (changed || refreshed || ahead.length > 0)) {
+    git("push", "--quiet")
+    console.log("presence-sync: pushed to jkrumm.com")
+  }
+  return failures
 }
 
 interface About {
@@ -177,7 +216,7 @@ export function sync(cfg: Config): number {
     console.log("presence-sync: nothing shown yet")
     return 0
   }
-  publish(cfg, list)
+  const figureFailures = publish(cfg, list)
   let edited = 0
   let failed = 0
   for (const project of list) {
@@ -195,7 +234,8 @@ export function sync(cfg: Config): number {
     }
   }
   console.log(`presence-sync: ${list.length} projects, ${edited} repos edited`)
-  return failed ? 1 : 0
+  for (const reason of figureFailures) console.error(`presence-sync: figures: ${reason}`)
+  return failed || figureFailures.length ? 1 : 0
 }
 
 // The site serves the list as committed, so only the numbers that move between two runs may differ.
@@ -256,6 +296,17 @@ export async function verify(cfg: Config, fetchText: FetchText): Promise<number>
     for (const id of (await site()).keys()) if (!list.some((p) => p.id === id)) report("site", id, "served but not in the list")
   } catch {
     // Already reported per project.
+  }
+  try {
+    const { generatedAt } = JSON.parse(readFileSync(join(cfg.siteDir, FIGURE_FILES[0]!), "utf8"))
+    const hours = Math.floor((Date.now() - Date.parse(generatedAt)) / 3_600_000)
+    if (Number.isNaN(hours)) throw new Error("figures.json has no generatedAt")
+    const stale = hours >= FIGURES_MAX_AGE_H
+    if (stale) differs++
+    console.log(`figures: ${hours}${stale ? ` differs: older than ${FIGURES_MAX_AGE_H} hours` : ""}`)
+  } catch (error) {
+    differs++
+    console.log(`figures: differs: ${(error as Error).message}`)
   }
   return differs ? 1 : 0
 }

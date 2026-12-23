@@ -3333,7 +3333,7 @@ ui-sdk-watch-test:
 	@bun test $(DOTFILES_DIR)/scripts/ui-sdk-watch.test.ts
 
 # The daily presence sync (scripts/presence-sync, plan row presence-job): `factory about list` into jkrumm.com (push, which
-# deploys, only on a change) and into each shown repo's GitHub About. Dev host only.
+# deploys), the home page's figures and each shown repo's GitHub About. Dev host only.
 .PHONY: presence-sync-setup presence-sync-teardown presence-sync-run presence-sync-test
 presence-sync-setup:
 	@BACKEND=$$(tr -d '[:space:]' < "$(HOME)/.config/secrets/backend" 2>/dev/null || echo ""); \
