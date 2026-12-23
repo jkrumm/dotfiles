@@ -50,11 +50,10 @@ script_start=$SECONDS
 # (api.get_monitor(id)["pushToken"]), so wiring a new monitor needs no browser.
 # Read the call site, not the comment above it.
 #
-# Secrets
-# freshness is NOT in the loop below for that reason turned around: it does not
-# fail with the others, so it has its own monitor (side-monitor block at the
-# bottom), folded in here from its own weekly
-# LaunchAgent — see that block for why weekly was the wrong cadence.
+# Secrets freshness is not a composite component: a stale cache does not fail
+# with the others, so it has its own monitor. It runs from this script instead
+# of its old weekly LaunchAgent; see the side-monitor block at the bottom for
+# why weekly was the wrong cadence.
 #
 # The composite has since grown past "the four that fail together": memory
 # pressure, launchd restart counts, always-on service liveness, `claude auth`,

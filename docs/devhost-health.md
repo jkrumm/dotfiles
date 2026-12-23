@@ -6,7 +6,7 @@ one-line gotchas live in §Heartbeat components below and in `docs/make-targets.
 ## The heartbeat
 
 `scripts/devhost-health-check.sh` runs every 300 s via the
-`com.jkrumm.devhost-health` LaunchAgent, wrapped in `jobrun` (below), and pushes **three** Uptime Kuma
+`com.jkrumm.devhost-health` LaunchAgent, wrapped in `jobrun` (below), and pushes **four** Uptime Kuma
 monitors. `MacMini Dev Host - Push` is the **liveness** monitor: it says the mini is reachable and its core is alive,
 never "healthy" and never "slow" (next section). The **twenty-three** components below (sshd moved to the liveness phase) grade the host's health and ride
 a second push:
@@ -637,7 +637,7 @@ entry → stale, exit 1; point `GIT_BIN` at `/usr/bin/false` → every pin check
 
 ## Heartbeat components (moved from the root AGENTS.md)
 
-`scripts/devhost-health-check.sh` (`jobrun --timeout 270`) pushes **three** Uptime Kuma monitors.
+`scripts/devhost-health-check.sh` (`jobrun --timeout 270`) pushes **four** Uptime Kuma monitors.
 `MacMini Dev Host - Push` is **liveness only** (tailnet Running, sshd listening, core socket answering: pushed first, within ~15 s; a slow or hung component is WARN text, never DOWN); the **23 components** below ride a second push (WARN text there, and the optional `MacMini Dev Host Detail - Push` monitor carries their verdict): tailscale,
 core, git push credential, dev vhosts, memory, swapouts, kernel panics (WARN), launchd restarts, boot path,
 services (6), claude auth, claude version, AGENTS.md flag, obsidian, research chrome (WARN-only, gated on its plist), disk, external volume (WARN-only, silent until `config/external-volume.json` says attached), ext mirror (FAIL when a share has not synced clean for 36 h), runaways,

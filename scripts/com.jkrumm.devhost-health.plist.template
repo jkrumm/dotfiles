@@ -5,7 +5,7 @@
   <key>Label</key><string>com.jkrumm.devhost-health</string>
   <!-- Remote-dev readiness heartbeat for the Mac mini (herdr-core + sshd +
        tailscaled), pushed to the `MacMini Dev Host - Push` monitor (plus the
-       collie, factory and secrets-freshness side monitors).
+       factory and secrets-freshness side monitors).
        Push rather than probe: the ACL has no tag:homelab → tag:mac grant, so
        Uptime Kuma cannot reach the mini. See scripts/devhost-health-check.sh.
        Runs under jobrun: the script exits non-zero only when a Kuma push was not
