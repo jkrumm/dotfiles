@@ -5,51 +5,33 @@
 # Line 1: Auth (MAX/IU) · Model · Effort | Context (usable) | Session tokens | Cache hit | Duration
 #         | accounts: <id> <5h>/<wk> per enabled account (own = bold, live), ∑<pool>% (more than one account)
 # Line 2: CWD · Git branch & dirty flag
+#
+# What a render costs (docs/statusline.md, Cost): one jq reads stdin, settings.json, usage_accounts.json and the token
+# ledger; a transcript is read only from the byte it had reached; git is asked once per worktree every 5 s; the rest is
+# shell builtins. A render with nothing new starts two processes: that jq and the transcript size check.
 
-input=$(cat)
+shopt -s extglob
+
+reset="\033[0m"
+
+# ── Stdin (read by the shell, no cat) ──────────────────────────────────────────
+IFS= read -r -d '' input
 
 # ── Auth mode (MAX subscription vs IU direct API) ───────────────────────────────
-# `c()` exports ANTHROPIC_BASE_URL="" (Max subscription); `ca()` exports it set to
-# the IU unified endpoint. Inherited live by this subprocess — no log lookup needed.
+# ANTHROPIC_BASE_URL is set to the IU unified endpoint by ca(), empty for c() (Max subscription).
 if [ -n "$ANTHROPIC_BASE_URL" ]; then
   auth_mode="IU"
 else
   auth_mode="MAX"
 fi
 
-# ── One jq pass over stdin ─────────────────────────────────────────────────────
-# Unit separator, not tab: tab is IFS whitespace, so `read` would collapse an
-# empty field and shift every later one.
-IFS=$'\x1f' read -r model effort thinking cwd context_size used_percentage \
-  session_id transcript_path duration_ms \
-  rl_5h rl_5h_reset rl_wk cache_requests cache_hit cache_warm rl_wk_reset feed_model feed_cwd < <(
-  echo "$input" | jq -r '[
-    .model.display_name // "Unknown",
-    .effort.level // "auto",
-    (.thinking.enabled | tostring),
-    .workspace.current_dir // "~",
-    .context_window.context_window_size // 200000,
-    (.context_window.used_percentage // 0 | floor),
-    .session_id // "",
-    .transcript_path // "",
-    (.cost.total_duration_ms // 0 | floor),
-    (.rate_limits.five_hour.used_percentage // "" | if . == "" then . else round end),
-    .rate_limits.five_hour.resets_at // "",
-    (.rate_limits.seven_day.used_percentage // "" | if . == "" then . else round end),
-    .prompt_cache.requests // 0,
-    .prompt_cache.hit_ratio // "",
-    (.prompt_cache.warm | tostring),
-    .rate_limits.seven_day.resets_at // "",
-    .model.display_name // "",
-    .workspace.current_dir // ""
-  ] | map(tostring) | join("\u001f")'
-)
-
-# ── Claude account (docs/claude-accounts.md) ───────────────────────────────────
+# ── Render caches and the claude-account record (docs/claude-accounts.md) ─────
 # `claude-account` is the one resolver, but it is a Bun process: a render only READS the small file it leaves
 # per CLAUDE_CONFIG_DIR ("<id> <badge>"); it is rewritten in the background (missing file, and inside the 60 s
 # usage throttle below). The badge is empty unless more than one account is enabled.
 _SL_DIR="${CLAUDE_SL_DIR:-/tmp/claude_sl}"   # render caches; CLAUDE_SL_DIR is the test seam (scripts/statusline.test.sh)
+_USAGE_ACCOUNTS="$_SL_DIR/usage_accounts.json"   # every account, rewritten below from claude-account
+_TOKEN_LEDGER="$_SL_DIR/token_ledger.json"       # per transcript file: size seen, bytes summed, tokens (all sessions)
 _CA_PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH"
 _ca_key="${CLAUDE_CONFIG_DIR:-default}"
 _ca_file="$_SL_DIR/account_v2_${_ca_key//\//_}"
@@ -59,6 +41,8 @@ account_badge=""
 # Both reach `echo -e` and the jq filter: anything off-pattern is dropped, never rendered.
 [[ "$account_id" =~ ^([a-z][a-z0-9-]{0,15}|\?)$ ]] || account_id=""
 [[ "$account_badge" =~ ^[A-Z][A-Z0-9-]{0,15}$ ]] || account_badge=""
+_own_id=""
+[[ "$account_id" =~ ^[a-z][a-z0-9-]{0,15}$ ]] && _own_id="$account_id"
 
 # Resolve id + badge into $_ca_file; with "record" also feeds the quota cache (args: the rate_limits flags).
 _ca_resolve() {
@@ -85,138 +69,63 @@ if [ ! -e "$_ca_file" ]; then
   fi
 fi
 
-# ── Model ──────────────────────────────────────────────────────────────────────
-# Effort comes from stdin: it is per-model since 2.1.251, so settings.json's
-# effortLevel is not what the session runs at.
-[ "$thinking" = "false" ] && effort="${effort} ·no-think"
-
-# ── Working directory ──────────────────────────────────────────────────────────
-# Show just the project name (last path segment). For worktrees, the last segment
-# is the project (wtp's layout: <repo>.worktrees/<branch>/<repo>), so basename
-# collapses both regular repos and worktree checkouts to the same display.
-if [ "$cwd" = "$HOME" ]; then
-  cwd_display="~"
-else
-  cwd_display=$(basename "$cwd")
-fi
-
-# ── Context window ─────────────────────────────────────────────────────────────
-# Usable = where auto-compaction fires: autoCompactWindow (env wins, then settings), capped at the
-# model window; unset -> window minus the ~30k autocompact buffer.
-compact_window="${CLAUDE_CODE_AUTO_COMPACT_WINDOW:-$(jq -r '.autoCompactWindow // empty' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" 2>/dev/null)}"
-case "$compact_window" in *[kK]) compact_window=$((${compact_window%[kK]} * 1000)) ;; *[mM]) compact_window=$((${compact_window%[mM]} * 1000000)) ;; esac
-if [[ "$compact_window" =~ ^[0-9]+$ ]] && [ "$compact_window" -gt 0 ] && [ "$compact_window" -lt "$context_size" ]; then
-  usable_size=$compact_window
-else
-  usable_size=$((context_size - 30000))
-fi
-usable_k=$((usable_size / 1000))
-used_tokens=$((used_percentage * context_size / 100))
-used_k=$((used_tokens / 1000))
-
-if [ "$usable_size" -gt 0 ]; then
-  usable_pct=$((used_tokens * 100 / usable_size))
-else
-  usable_pct=0
-fi
-
-if [ "$usable_pct" -lt 50 ]; then
-  color="\033[32m"   # green
-elif [ "$usable_pct" -lt 75 ]; then
-  color="\033[33m"   # yellow
-else
-  color="\033[31m"   # red
-fi
-reset="\033[0m"
-pct_colored=$(printf "${color}%d%%${reset}" "$usable_pct")
-
-# ── Session tokens (main loop + all subagents, cache reads excluded) ───────────
-# Subagent transcripts carry the *same* sessionId as their parent (usage-tracker's
-# claude-code collector relies on this — see collectors/claude-code.ts) and live
-# alongside the main transcript at <project>/<sessionId>/subagents/*.jsonl. Sum
-# usage across all of them for a true per-session total, not just the main loop.
-# cache_read_input_tokens is the FULL accumulated prior context re-read from
-# cache on *every* turn (Anthropic prompt-caching docs), so summing it across a
-# transcript counts the same tokens again and again — it also doesn't count
-# toward Anthropic's rate/quota limits for most models. Only input_tokens +
-# output_tokens + cache_creation_input_tokens are genuinely new per turn.
-tokens_fmt=""
-if [ -n "$session_id" ] && [ -n "$transcript_path" ] && [ -f "$transcript_path" ]; then
-  subagents_dir="$(dirname "$transcript_path")/${session_id}/subagents"
-  shopt -s nullglob
-  sub_files=("$subagents_dir"/*.jsonl)
-  shopt -u nullglob
-
-  # Cheap size signature to skip re-parsing multi-MB transcripts on every render.
-  main_size=$(stat -f%z "$transcript_path" 2>/dev/null || echo 0)
-  sub_size=0
-  if [ ${#sub_files[@]} -gt 0 ]; then
-    sub_size=$(stat -f%z "${sub_files[@]}" 2>/dev/null | awk '{s+=$1} END{print s+0}')
-  fi
-  sig="${main_size}:${#sub_files[@]}:${sub_size}"
-
-  _tok_cache_dir="$_SL_DIR"
-  _tok_cache="${_tok_cache_dir}/tokens_${session_id}.json"
-  mkdir -p "$_tok_cache_dir"
-
-  cached_sig=""
-  cached_total=""
-  if [ -f "$_tok_cache" ]; then
-    cached_sig=$(jq -r '.sig // empty' "$_tok_cache" 2>/dev/null)
-    cached_total=$(jq -r '.total // empty' "$_tok_cache" 2>/dev/null)
-  fi
-
-  if [ "$cached_sig" = "$sig" ] && [ -n "$cached_total" ]; then
-    total_tokens="$cached_total"
+# ── Helpers (pure shell: no process per call) ───────────────────────────────────
+_pct_color() {   # sets _pc from a 0-100 figure: green < 50, yellow < 75, red
+  if [ "$1" -lt 50 ]; then _pc="\033[32m"; elif [ "$1" -lt 75 ]; then _pc="\033[33m"; else _pc="\033[31m"; fi
+}
+_num() {         # sets _n: a coloured figure ("\033[39m" resets only the colour, so the bold of the own entry survives)
+  if [ -n "$1" ]; then _pct_color "$1"; _n="${_pc}$1\033[39m"; else _n="-"; fi
+}
+# $1 id ("" = unknown) $2 5h $3 wk $4 stale(1) $5 login failed(1) $6 own(1) $7 mode mark $8 5h sample stale(1) $9 wk sample stale(1): sets _seg
+_account_entry() {
+  local label="${1:+$1$7 }" body n5 nw
+  if [ "$4" = "1" ] || [ "$5" = "1" ]; then
+    body="\033[90m${label}${2:--}/${3:--}"
+    [ "$5" = "1" ] && body="${body} ✗login"
+    body="${body}\033[39m"
   else
-    total_tokens=$(jq '. as $l | select($l.type=="assistant" and $l.message.usage != null) | ($l.message.usage.input_tokens // 0) + ($l.message.usage.output_tokens // 0) + ($l.message.usage.cache_creation_input_tokens // 0)' "$transcript_path" "${sub_files[@]}" 2>/dev/null | awk '{s+=$1} END{print s+0}')
-    printf '{"sig":"%s","total":%d}' "$sig" "$total_tokens" > "$_tok_cache"
+    if [ "$8" = "1" ]; then n5="\033[90m${2:--}\033[39m"; else _num "$2"; n5="$_n"; fi
+    if [ "$9" = "1" ]; then nw="\033[90m${3:--}\033[39m"; else _num "$3"; nw="$_n"; fi
+    body="${label}${n5}/${nw}"
   fi
-
-  if [ "$total_tokens" -ge 1000000 ]; then
-    tokens_fmt=$(LC_NUMERIC=C awk "BEGIN {printf \"%.1fM\", $total_tokens/1000000}")
-  elif [ "$total_tokens" -ge 1000 ]; then
-    tokens_fmt=$(LC_NUMERIC=C awk "BEGIN {printf \"%.0fk\", $total_tokens/1000}")
+  if [ "$6" = "1" ]; then _seg="\033[1m${body}@CD@${reset}"; else _seg="${body}${reset}"; fi
+}
+# One row of the usage file (jq): $1 id $2 5h $3 wk $4 stale $5 login failed $6 mode mark $7 5h stale $8 wk stale.
+# The own row takes the session's live figures (stdin, or the pre-first-response fallback) and is bold.
+_account_row() {
+  local id="$1" o5="$2" ow="$3" ostale="$4" obad="$5" omark="$6" o5old="$7" owold="$8" own=0
+  [[ "$id" =~ ^[a-z][a-z0-9-]{0,15}$ ]] || return 0
+  if [ "$id" = "$_own_id" ]; then
+    own=1
+    if [ "$_own_live" = "1" ]; then o5="$_5h_pct"; ow="$_wk_pct"; ostale=0; obad=0; o5old=0; owold=0; _own_done=1; fi
+  fi
+  if [ -z "$o5$ow" ] && [ "$obad" != "1" ]; then return 0; fi
+  _account_entry "$id" "$o5" "$ow" "$ostale" "$obad" "$own" "$omark" "$o5old" "$owold"
+  accounts_part="${accounts_part:+$accounts_part · }${_seg}"
+}
+# A hit ratio (0-1, or already a percentage) as a whole percent, rounded half up: sets _hit
+_ratio_to_pct() {
+  local r="$1" i f micro
+  _hit=0
+  [[ "$r" =~ ^([0-9]*)(\.([0-9]*))?$ ]] || return 0
+  i="${BASH_REMATCH[1]:-0}"
+  f="${BASH_REMATCH[3]}000000"; f="${f:0:6}"
+  micro=$(( 10#$i * 1000000 + 10#$f ))
+  [ "$micro" -le 1000000 ] && micro=$(( micro * 100 ))
+  _hit=$(( (micro + 500000) / 1000000 ))
+}
+# Token count as 1.2M, 12k or the plain number: sets tokens_fmt (awk only where the count has a unit)
+_fmt_tokens() {
+  if [ "$1" -ge 1000000 ]; then
+    tokens_fmt=$(LC_NUMERIC=C awk "BEGIN {printf \"%.1fM\", $1/1000000}")
+  elif [ "$1" -ge 1000 ]; then
+    tokens_fmt=$(LC_NUMERIC=C awk "BEGIN {printf \"%.0fk\", $1/1000}")
   else
-    tokens_fmt="$total_tokens"
+    tokens_fmt="$1"
   fi
-fi
+}
 
-# ── Duration ───────────────────────────────────────────────────────────────────
-duration_s=$((duration_ms / 1000))
-hours=$((duration_s / 3600))
-minutes=$(((duration_s % 3600) / 60))
-if [ "$hours" -ge 1 ]; then
-  duration="${hours}h ${minutes}min"
-else
-  duration="${minutes}min"
-fi
-
-# ── Subscription usage ─────────────────────────────────────────────────────────
-# Primary: stdin `rate_limits` (Max only, present from the first API response on).
-# Fallback until then: the session's own row of usage_accounts.json (refreshed below). A window whose sample is
-# over 30 min old, or missing, shows no figure. Never on the IU lane, which has no subscription windows.
-_USAGE_ACCOUNTS="$_SL_DIR/usage_accounts.json"   # every account, rewritten below from claude-account
-_now_s=$(date +%s)
-
-_5h_pct="$rl_5h"
-_5h_reset="$rl_5h_reset"
-_wk_pct="$rl_wk"
-login_warn=""
-
-if [ -z "$_5h_pct" ] && [ "$auth_mode" = "MAX" ] && [ -f "$_USAGE_ACCOUNTS" ]; then
-  # A resolved session reads its own row; an unresolved one reads the default account's row.
-  if [ -n "$account_id" ] && [ "$account_id" != "?" ]; then _fb_key="$account_id"
-  else _fb_key=$(jq -r '.default_account // ""' "$_USAGE_ACCOUNTS" 2>/dev/null); fi
-  IFS=$'\x1f' read -r _5h_pct _5h_reset _wk_pct _fb_ok < <(jq -r --arg a "$_fb_key" '.accounts[$a] // {} | [
-    (.five_hour.utilization // "" | if . == "" then . else round end),
-    .five_hour.resets_at_epoch // "",
-    (.seven_day.utilization // "" | if . == "" then . else round end),
-    (if .auth_ok == false then "0" else "1" end)
-  ] | map(tostring) | join("\u001f")' "$_USAGE_ACCOUNTS" 2>/dev/null)
-  if [ "$_fb_ok" = "0" ]; then login_warn="\033[33m⚠ claude.ai login${reset}"; fi
-fi
-
+# ── Usage refresh (background, once a minute) and the quota feed helpers ────────
 # Accounts refresh: a background step, at most once a minute on Max (usage_accounts.stamp), so the render itself
 # spawns nothing. Each claude-account read is bounded to 20 s; the file is replaced atomically, so a failed read
 # keeps the last good one. _USAGE_JQ shapes the two reads into the file the render and the fallback read.
@@ -257,27 +166,149 @@ _refresh_accounts() {
     rm -f "$tmp"
   fi
 }
+
+# ── One jq: stdin, settings.json, usage_accounts.json, the token ledger ─────────
+# --rawfile reads a file whole and fromjson? turns a missing or corrupt one into nothing, so a bad file drops only its
+# own segment. Output, one record per line (fields joined by unit separators): S (scalars, usage fallback resolved),
+# then P (pool) and A (account) rows, then this session's ledger entry as T and F rows.
+_set_in="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
+[ -f "$_set_in" ] || _set_in=/dev/null
+_usage_in="$_USAGE_ACCOUNTS"
+[ -f "$_usage_in" ] || _usage_in=/dev/null
+_ledger_in="$_TOKEN_LEDGER"
+[ -f "$_ledger_in" ] || _ledger_in=/dev/null
+# The program lives in a variable, not inside $( ): bash 3.2 mis-parses a long single-quoted program there.
+_SL_JQ='
+def live($v; $rs; $n): if $v == null then null elif ($rs != null and $rs <= $n) then 0 else ($v | round) end;
+. as $in
+| (now | floor) as $now
+| (($settings | fromjson?) // {}) as $set
+| (($usage | fromjson?) // {}) as $u
+| (($ledger | fromjson?) // {}) as $led
+| ($in.session_id // "" | tostring) as $sid
+| ($in.rate_limits.five_hour.used_percentage // "" | if . == "" then . else round end) as $rl5
+| ($in.rate_limits.seven_day.used_percentage // "" | if . == "" then . else round end) as $rlw
+| ($u.accounts[(if $fbid == "" or $fbid == "?" then ($u.default_account // "") else $fbid end)] // {}) as $row
+| (if $rl5 == "" and $auth == "MAX" and $usage != "" then
+     {on: true,
+      five: ($row.five_hour.utilization // "" | if . == "" then . else round end),
+      reset: ($row.five_hour.resets_at_epoch // "" | tostring),
+      wk: ($row.seven_day.utilization // "" | if . == "" then . else round end),
+      bad: ($row.auth_ok == false)}
+   else
+     {on: false, five: $rl5, reset: ($in.rate_limits.five_hour.resets_at // "" | tostring), wk: $rlw, bad: false}
+   end) as $fb
+| [ "S",
+    ($in.model.display_name // "Unknown" | tostring),
+    ($in.effort.level // "auto" | tostring),
+    ($in.thinking.enabled | tostring),
+    ($in.workspace.current_dir // "~" | tostring),
+    ($in.context_window.context_window_size // 200000 | tostring),
+    ($in.context_window.used_percentage // 0 | floor | tostring),
+    $sid,
+    ($in.transcript_path // "" | tostring),
+    ($in.cost.total_duration_ms // 0 | floor | tostring),
+    ($rl5 | tostring),
+    ($in.rate_limits.five_hour.resets_at // "" | tostring),
+    ($rlw | tostring),
+    ($in.rate_limits.seven_day.resets_at // "" | tostring),
+    ($in.prompt_cache.requests // 0 | tostring),
+    ($in.prompt_cache.hit_ratio // "" | tostring),
+    ($in.prompt_cache.warm | tostring),
+    ($in.model.display_name // "" | tostring),
+    ($in.workspace.current_dir // "" | tostring),
+    ($set.autoCompactWindow // "" | tostring),
+    ($now | tostring),
+    ($fb.five | tostring),
+    ($fb.reset | tostring),
+    ($fb.wk | tostring),
+    (if $fb.bad then "1" else "0" end) ] as $S
+| (if $auth == "MAX" and $usage != "" then
+     ($u.accounts // {}) as $accts
+     | [ $accts | to_entries[] | select(.value.enabled != false) | .key as $id | .value as $v
+         | { id: $id,
+             five: live($v.five_hour.value; $v.five_hour.value_resets_at_epoch; $now),
+             wk: (if $id == $own and $fb.wk != "" then $fb.wk else live($v.seven_day.value; $v.seven_day.value_resets_at_epoch; $now) end),
+             mult: (($v.plan // "" | ascii_downcase) as $p
+                    | if $p == "ultra" then 20 elif $p == "max" then 5
+                      else ([$p | scan("([0-9]+)x")[0] | tonumber] | .[0]) end),
+             stale: (($v.sampled_at // 0) < ($now - 1800)),
+             five_old: (($v.five_hour.utilization == null) and ($v.five_hour.value != null)),
+             wk_old: (($v.seven_day.utilization == null) and ($v.seven_day.value != null)),
+             bad: ($v.auth_ok == false),
+             mark: (if ($v.mode.expired // false) then ""
+                    else ({drain: "↓", reserve: "◆", paused: "‖"}[$v.mode.kind // ""] // "") end) } ] as $acc
+     | ($acc | all(.mult != null)) as $weighted
+     | ($acc | map(select(.wk != null) | . + {w: (if $weighted then .mult else 1 end)})) as $known
+     | (if ($acc | length) < 2 or ($known | length) == 0 then ""
+        else (($known | map(.w * .wk) | add) / ($known | map(.w) | add) | round | tostring) end) as $pool
+     | [["P", $pool]] + ($acc | map(["A", .id, (.five // "" | tostring), (.wk // "" | tostring),
+         (if .stale then "1" else "0" end), (if .bad then "1" else "0" end), .mark,
+         (if .five_old then "1" else "0" end), (if .wk_old then "1" else "0" end)]))
+   else [] end) as $rows
+| (if $sid != "" and (($led[$sid]) | type) == "object" then
+     $led[$sid] as $e
+     | [["T", ($e.total | tostring), ($e.fmt // "" | tostring)]]
+       + [($e.files // {}) | to_entries[] | ["F", (.value[0] | tostring), (.value[1] | tostring), (.value[2] | tostring), .key]]
+   else [] end) as $tok
+| ([$S] + $rows + $tok)[] | join("\u001f")
+'
+_sl=$(jq -r --rawfile settings "$_set_in" --rawfile usage "$_usage_in" --rawfile ledger "$_ledger_in" \
+  --arg auth "$auth_mode" --arg own "$_own_id" --arg fbid "$account_id" "$_SL_JQ" <<< "$input")
+
+# ── Parse the jq records ────────────────────────────────────────────────────────
+_pool_pct=""
+accounts_part=""
+pool_part=""
+_own_live=0
+_own_done=0
+L_size=(); L_off=(); L_sum=(); L_path=()
+_tot_stored=""
+_fmt_stored=""
+{
+  IFS=$'\x1f' read -r _tag model effort thinking cwd context_size used_percentage session_id transcript_path \
+    duration_ms rl_5h rl_5h_reset rl_wk rl_wk_reset cache_requests cache_hit cache_warm feed_model feed_cwd \
+    compact_window _now_s _5h_pct _5h_reset _wk_pct fb_bad
+  [ -n "$_now_s" ] || _now_s=$(date +%s)
+  [ -n "$_5h_pct$_wk_pct" ] && _own_live=1
+  [ "$fb_bad" = "1" ] && login_warn="\033[33m⚠ claude.ai login${reset}"
+  while IFS= read -r _line; do
+    IFS=$'\x1f' read -r _tag _f1 _f2 _f3 _f4 _f5 _f6 _f7 _f8 <<< "$_line"
+    case "$_tag" in
+      P) _pool_pct="$_f1" ;;
+      A) _account_row "$_f1" "$_f2" "$_f3" "$_f4" "$_f5" "$_f6" "$_f7" "$_f8" ;;
+      T) _tot_stored="$_f1"; _fmt_stored="$_f2" ;;
+      F) L_size+=("$_f1"); L_off+=("$_f2"); L_sum+=("$_f3"); L_path+=("$_f4") ;;
+    esac
+  done
+} <<< "$_sl"
+
+# ── Accounts segment (files only) ──────────────────────────────────────────────
+# One final segment: every enabled account as <id> <5h>/<wk> in registry order, then ∑<pool>% (plan-weighted weekly use,
+# the formula of Tinycast's usage/summary.ts: weight = plan multiple, all 1 when one is unknown). The own account uses
+# the session's live numbers and is bold; the others come from usage_accounts.json (the background refresh), grey when
+# the sample is over 30 min old or the login failed (✗login). No pool for a single account.
 if [ "$auth_mode" = "MAX" ]; then
-  _acc_at=$(cat "$_SL_DIR/usage_accounts.stamp" 2>/dev/null)
-  if [ $(( _now_s - ${_acc_at:-0} )) -gt 60 ]; then
-    mkdir -p "$_SL_DIR" && echo "$_now_s" > "$_SL_DIR/usage_accounts.stamp"
-    ( _refresh_accounts ) >/dev/null 2>&1 &
-    disown 2>/dev/null
+  if [ "$_own_live" = "1" ] && [ "$_own_done" = "0" ]; then
+    _account_entry "$_own_id" "$_5h_pct" "$_wk_pct" 0 0 1
+    accounts_part="${_seg}${accounts_part:+ · $accounts_part}"
   fi
+  if [ -n "$_pool_pct" ]; then
+    _pct_color "$_pool_pct"
+    pool_part="∑${_pc}${_pool_pct}%${reset}"
+  fi
+  [ -n "$pool_part" ] && accounts_part="${accounts_part} · ${pool_part}"
 fi
 
-# Stdin figures also feed the host's quota view (`agw quota-report`) — throttled to once a minute, fire-and-forget.
-# ~65 ms per call against ~1.5 ms for a raw curl; both are backgrounded, and the CLI owns the host URL, secret
-# and field names. Absent `agw` (the MacBook) or an absent host: silent no-op.
-# A plan without a 5 h window (Ultra) sends a weekly-only rate_limits: the feed still fires for it, `record` gets the
-# weekly figures alone and `quota-report` (which requires a 5 h figure) is skipped.
+# Stdin figures also feed the host's quota view (agw quota-report) and claude-account's quota sample: throttled to
+# once a minute per account, fire-and-forget, nothing spawned on the other renders.
 if [ -n "$rl_5h" ] || [ -n "$rl_wk" ]; then
   _push_stamp="$_SL_DIR/usage_push_${_ca_key//\//_}.stamp"   # per account: one account's sessions must not starve the other's POST
-  _pushed_at=$(cat "$_push_stamp" 2>/dev/null)
+  _pushed_at=""
+  [ -s "$_push_stamp" ] && read -r _pushed_at < "$_push_stamp"
   if [ $(( _now_s - ${_pushed_at:-0} )) -gt 60 ]; then
     mkdir -p "$_SL_DIR" && echo "$_now_s" > "$_push_stamp"
-    # Account: the badge's resolution (claude-account account). Unknown (not resolved yet, "?" for an unregistered
-    # dir, anything off-pattern) means no report: never guess iu.
+    # Account: the badge's resolution. Unknown (not resolved yet, "?" for an unregistered dir) means no report: never guess iu.
     _acct="${account_id:-}"
     _agw=$(command -v agw 2>/dev/null || echo "$HOME/.local/bin/agw")
     if [ -n "$rl_5h" ] && [[ "$_acct" =~ ^[a-z][a-z0-9-]{0,15}$ ]] && [ -x "$_agw" ]; then
@@ -301,6 +332,17 @@ if [ -n "$rl_5h" ] || [ -n "$rl_wk" ]; then
   fi
 fi
 
+# Refresh of usage_accounts.json: a background step, at most once a minute on Max (usage_accounts.stamp).
+if [ "$auth_mode" = "MAX" ]; then
+  _acc_at=""
+  [ -s "$_SL_DIR/usage_accounts.stamp" ] && read -r _acc_at < "$_SL_DIR/usage_accounts.stamp"
+  if [ $(( _now_s - ${_acc_at:-0} )) -gt 60 ]; then
+    mkdir -p "$_SL_DIR" && echo "$_now_s" > "$_SL_DIR/usage_accounts.stamp"
+    ( _refresh_accounts ) >/dev/null 2>&1 &
+    disown 2>/dev/null
+  fi
+fi
+
 # Minutes until the own 5h window resets (epoch seconds; anything else is skipped). Rendered after the own
 # entry only while the line stays within _MAX_COLS (see the output section).
 countdown=""
@@ -308,94 +350,138 @@ if [ -n "$_5h_pct" ] && [[ "$_5h_reset" =~ ^[0-9]+$ ]] && [ "$_5h_reset" -gt "$_
   countdown=" ↺$(( (_5h_reset - _now_s) / 60 ))m"
 fi
 
-# ── Accounts segment (files only) ──────────────────────────────────────────────
-# One final segment: every enabled account as `<id> <5h>/<wk>` in registry order, then `∑<pool>%` (plan-weighted
-# weekly use, the formula of Tinycast's usage/summary.ts: weight = plan multiple, all 1 when one is unknown).
-# The own account uses the session's live numbers (stdin, or the pre-first-response fallback) and is bold; the
-# others come from usage_accounts.json (the background refresh above), grey when the sample is
-# over 30 min old or the login failed (✗login). No pool for a single account. Nothing here spawns claude-account
-# or touches the network; a missing/unreadable file leaves just the own entry, no error.
-_pct_color() {   # sets _pc from a 0-100 figure: green < 50, yellow < 75, red
-  if [ "$1" -lt 50 ]; then _pc="\033[32m"; elif [ "$1" -lt 75 ]; then _pc="\033[33m"; else _pc="\033[31m"; fi
-}
-_num() {         # sets _n: a coloured figure ("\033[39m" resets only the colour, so the bold of the own entry survives)
-  if [ -n "$1" ]; then _pct_color "$1"; _n="${_pc}$1\033[39m"; else _n="-"; fi
-}
-# $1 id ("" = unknown) $2 5h $3 wk $4 stale(1) $5 login failed(1) $6 own(1) $7 mode mark $8 5h sample stale(1) $9 wk sample stale(1): sets _seg
-_account_entry() {
-  local label="${1:+$1$7 }" body n5 nw
-  if [ "$4" = "1" ] || [ "$5" = "1" ]; then
-    body="\033[90m${label}${2:--}/${3:--}"
-    [ "$5" = "1" ] && body="${body} ✗login"
-    body="${body}\033[39m"
-  else
-    if [ "$8" = "1" ]; then n5="\033[90m${2:--}\033[39m"; else _num "$2"; n5="$_n"; fi
-    if [ "$9" = "1" ]; then nw="\033[90m${3:--}\033[39m"; else _num "$3"; nw="$_n"; fi
-    body="${label}${n5}/${nw}"
-  fi
-  if [ "$6" = "1" ]; then _seg="\033[1m${body}@CD@${reset}"; else _seg="${body}${reset}"; fi
-}
-accounts_part=""
-pool_part=""
-if [ "$auth_mode" = "MAX" ]; then
-  _own_id=""
-  [[ "$account_id" =~ ^[a-z][a-z0-9-]{0,15}$ ]] && _own_id="$account_id"
-  _own_live=0
-  [ -n "$_5h_pct$_wk_pct" ] && _own_live=1
-  _own_done=0
-  if [ -f "$_USAGE_ACCOUNTS" ]; then
-    # First line: the pool (empty below two enabled accounts). Then one line per enabled account:
-    # id, 5h, wk, stale (sample > 30 min old), login failed, mode mark, and each window's own staleness (its figure is
-    # the last known one, greyed). A window whose reset has passed counts as 0.
-    # The mark is the account's mode from the file (claude-account status, written by the refresh above): drain ↓,
-    # reserve ◆, paused ‖, normal or an override past its end none. A fixed map: file text is never rendered.
-    # The own weekly figure in the pool is the session's live one.
-    {
-      IFS= read -r _pool_pct
-      while IFS=$'\x1f' read -r _oid _o5 _ow _ostale _obad _omark _o5old _owold; do
-        [[ "$_oid" =~ ^[a-z][a-z0-9-]{0,15}$ ]] || continue
-        _own=0
-        if [ "$_oid" = "$_own_id" ]; then
-          _own=1
-          if [ "$_own_live" = "1" ]; then _o5="$_5h_pct"; _ow="$_wk_pct"; _ostale=0; _obad=0; _o5old=0; _owold=0; _own_done=1; fi
+# ── Model ───────────────────────────────────────────────────────────────────────
+# Effort comes from stdin: it is per-model since 2.1.251, so settings.json's
+# effortLevel is not what the session runs at.
+[ "$thinking" = "false" ] && effort="${effort} ·no-think"
+
+# ── Working directory ──────────────────────────────────────────────────────────
+# Show just the project name (last path segment). For worktrees, the last segment
+# is the project (wtp's layout: <repo>.worktrees/<branch>/<repo>), so the basename
+# collapses both regular repos and worktree checkouts to the same display.
+if [ "$cwd" = "$HOME" ]; then
+  cwd_display="~"
+else
+  _cwd_trim="${cwd%/}"
+  if [ -z "$_cwd_trim" ] && [ -n "$cwd" ]; then cwd_display="/"; else cwd_display="${_cwd_trim##*/}"; fi
+fi
+
+# ── Context window ─────────────────────────────────────────────────────────────
+# Usable = where auto-compaction fires: autoCompactWindow (env wins, then settings), capped at the
+# model window; unset -> window minus the ~30k autocompact buffer.
+compact_window="${CLAUDE_CODE_AUTO_COMPACT_WINDOW:-$compact_window}"
+case "$compact_window" in *[kK]) compact_window=$((${compact_window%[kK]} * 1000)) ;; *[mM]) compact_window=$((${compact_window%[mM]} * 1000000)) ;; esac
+if [[ "$compact_window" =~ ^[0-9]+$ ]] && [ "$compact_window" -gt 0 ] && [ "$compact_window" -lt "$context_size" ]; then
+  usable_size=$compact_window
+else
+  usable_size=$((context_size - 30000))
+fi
+usable_k=$((usable_size / 1000))
+used_tokens=$((used_percentage * context_size / 100))
+used_k=$((used_tokens / 1000))
+
+if [ "$usable_size" -gt 0 ]; then
+  usable_pct=$((used_tokens * 100 / usable_size))
+else
+  usable_pct=0
+fi
+
+if [ "$usable_pct" -lt 50 ]; then
+  color="\033[32m"   # green
+elif [ "$usable_pct" -lt 75 ]; then
+  color="\033[33m"   # yellow
+else
+  color="\033[31m"   # red
+fi
+reset="\033[0m"
+printf -v pct_colored "${color}%d%%${reset}" "$usable_pct"
+
+# ── Session tokens (main loop + all subagents, cache reads excluded) ───────────
+# Subagent transcripts carry the *same* sessionId as their parent and live
+# alongside the main transcript at <project>/<sessionId>/subagents/*.jsonl. Sum
+# usage across all of them for a true per-session total.
+# cache_read_input_tokens is the FULL accumulated prior context re-read from
+# cache on every turn, so it is left out: only input + output + cache_creation are new per turn.
+# The ledger (token_ledger.json, read by the jq above) keeps per file the size seen and the bytes
+# summed so far, whole lines only: a line still being written waits for its newline. A render stats
+# the files in one process and reads only what each one gained; a file that shrank is read from byte 0.
+# jq over a transcript from its offset: "<bytes of whole lines> <tokens summed>"
+_TOKEN_DELTA='
+  split("\n") as $lines
+  | ($lines[:-1]) as $full
+  | ($full | map(utf8bytelength + 1) | add // 0) as $consumed
+  | ([$full[] | fromjson? | (try (select(.type == "assistant") | .message.usage | select(. != null)
+       | (.input_tokens // 0) + (.output_tokens // 0) + (.cache_creation_input_tokens // 0)) catch empty)] | add // 0) as $sum
+  | "\($consumed) \($sum)"'
+tokens_fmt=""
+if [ -n "$session_id" ] && [ -n "$transcript_path" ] && [ -f "$transcript_path" ]; then
+  _tdir="${transcript_path%/*}"
+  [ "$_tdir" = "$transcript_path" ] && _tdir="."
+  shopt -s nullglob
+  sub_files=("$_tdir/$session_id/subagents"/*.jsonl)
+  shopt -u nullglob
+  tok_files=("$transcript_path" "${sub_files[@]}")
+  _sizes=$(stat -f%z "${tok_files[@]}" 2>/dev/null)
+  sizes=()
+  while IFS= read -r _sz; do sizes+=("$_sz"); done <<< "$_sizes"
+  _tok_ok=1
+  [ "${#sizes[@]}" -eq "${#tok_files[@]}" ] || _tok_ok=0
+  for _sz in "${sizes[@]}"; do [[ "$_sz" =~ ^[0-9]+$ ]] || _tok_ok=0; done
+  if [ "$_tok_ok" = "1" ]; then
+    total_tokens=0
+    changed=0
+    _rows=()
+    for _i in "${!tok_files[@]}"; do
+      _f="${tok_files[$_i]}"
+      _sz="${sizes[$_i]}"
+      _st_sz=-1; _st_off=0; _st_sum=0
+      for _k in "${!L_path[@]}"; do
+        if [ "${L_path[$_k]}" = "$_f" ]; then
+          _st_sz="${L_size[$_k]}"; _st_off="${L_off[$_k]}"; _st_sum="${L_sum[$_k]}"
+          break
         fi
-        if [ -z "$_o5$_ow" ] && [ "$_obad" != "1" ]; then continue; fi
-        _account_entry "$_oid" "$_o5" "$_ow" "$_ostale" "$_obad" "$_own" "$_omark" "$_o5old" "$_owold"
-        accounts_part="${accounts_part:+$accounts_part · }${_seg}"
       done
-    } < <(jq -r --argjson now "$_now_s" --arg own "$_own_id" --arg ownwk "$_wk_pct" '
-      def live($v; $rs): if $v == null then null elif ($rs != null and $rs <= $now) then 0 else ($v | round) end;
-      [ .accounts | to_entries[] | select(.value.enabled != false) | .key as $id | .value as $v
-        | { id: $id,
-            five: live($v.five_hour.value; $v.five_hour.value_resets_at_epoch),
-            wk: (if $id == $own and $ownwk != "" then ($ownwk | tonumber)
-                 else live($v.seven_day.value; $v.seven_day.value_resets_at_epoch) end),
-            mult: (($v.plan // "" | ascii_downcase) as $p
-                   | if $p == "ultra" then 20 elif $p == "max" then 5
-                     else ([$p | scan("([0-9]+)x")[0] | tonumber] | .[0]) end),
-            stale: (($v.sampled_at // 0) < ($now - 1800)),
-            five_old: (($v.five_hour.utilization == null) and ($v.five_hour.value != null)),
-            wk_old: (($v.seven_day.utilization == null) and ($v.seven_day.value != null)),
-            bad: ($v.auth_ok == false),
-            mark: (if ($v.mode.expired // false) then ""
-                   else ({drain: "↓", reserve: "◆", paused: "‖"}[$v.mode.kind // ""] // "") end) } ] as $acc
-      | ($acc | all(.mult != null)) as $weighted
-      | ($acc | map(select(.wk != null) | . + {w: (if $weighted then .mult else 1 end)})) as $known
-      | (if ($acc | length) < 2 or ($known | length) == 0 then ""
-         else (($known | map(.w * .wk) | add) / ($known | map(.w) | add) | round | tostring) end),
-        ($acc[] | [.id, (.five // "" | tostring), (.wk // "" | tostring), (if .stale then "1" else "0" end), (if .bad then "1" else "0" end), .mark, (if .five_old then "1" else "0" end), (if .wk_old then "1" else "0" end)]
-          | join("\u001f"))' "$_USAGE_ACCOUNTS" 2>/dev/null)
-    if [ -n "$_pool_pct" ]; then
-      _pct_color "$_pool_pct"
-      pool_part="∑${_pc}${_pool_pct}%${reset}"
+      if [ "$_sz" != "$_st_sz" ]; then
+        changed=1
+        [ "$_sz" -lt "$_st_sz" ] && { _st_off=0; _st_sum=0; }
+        _consumed=0; _dsum=0
+        read -r _consumed _dsum <<< "$(tail -c +$(( _st_off + 1 )) "$_f" 2>/dev/null | jq -Rrs "$_TOKEN_DELTA")"
+        _st_off=$(( _st_off + ${_consumed:-0} ))
+        _st_sum=$(( _st_sum + ${_dsum:-0} ))
+        _st_sz="$_sz"
+      fi
+      total_tokens=$(( total_tokens + _st_sum ))
+      _rows+=("$_sz"$'\x1f'"$_st_off"$'\x1f'"$_st_sum"$'\x1f'"$_f")
+    done
+    if [ "$changed" = "0" ] && [ -n "$_fmt_stored" ] && [ "$total_tokens" = "$_tot_stored" ]; then
+      tokens_fmt="$_fmt_stored"
+    else
+      _fmt_tokens "$total_tokens"
     fi
+    if [ "$changed" = "1" ]; then
+      printf '%s\n' "${_rows[@]}" | jq -Rnc --rawfile ledger "$_ledger_in" --arg sid "$session_id" \
+        --argjson now "$_now_s" --argjson total "$total_tokens" --arg fmt "$tokens_fmt" '
+        (($ledger | fromjson?) // {}) as $old
+        | ([inputs | split("\u001f") | {key: .[3], value: [(.[0] | tonumber), (.[1] | tonumber), (.[2] | tonumber)]}]
+           | from_entries) as $files
+        | $old + {($sid): {at: $now, total: $total, fmt: $fmt, files: $files}}
+        | with_entries(select((.value | type) == "object" and (.value.at // 0) >= $now - 2592000))
+        ' > "$_TOKEN_LEDGER.$$" && mv "$_TOKEN_LEDGER.$$" "$_TOKEN_LEDGER" || rm -f "$_TOKEN_LEDGER.$$"
+    fi
+  else
+    # a transcript went away between stat and read: keep the ledger's figure, write nothing
+    tokens_fmt="$_fmt_stored"
   fi
-  # No file / own row absent: the own entry alone, first.
-  if [ "$_own_live" = "1" ] && [ "$_own_done" = "0" ]; then
-    _account_entry "$_own_id" "$_5h_pct" "$_wk_pct" 0 0 1
-    accounts_part="${_seg}${accounts_part:+ · $accounts_part}"
-  fi
-  [ -n "$pool_part" ] && accounts_part="${accounts_part} · ${pool_part}"
+fi
+
+# ── Duration ───────────────────────────────────────────────────────────────────
+duration_s=$((duration_ms / 1000))
+hours=$((duration_s / 3600))
+minutes=$(((duration_s % 3600) / 60))
+if [ "$hours" -ge 1 ]; then
+  duration="${hours}h ${minutes}min"
+else
+  duration="${minutes}min"
 fi
 
 # ── Prompt cache ───────────────────────────────────────────────────────────────
@@ -403,7 +489,7 @@ fi
 # next turn re-writes the whole prefix. Shown only after the first request.
 cache_part=""
 if [ "${cache_requests:-0}" -gt 0 ] && [ -n "$cache_hit" ]; then
-  _hit=$(LC_NUMERIC=C awk -v r="$cache_hit" 'BEGIN { if (r <= 1) r *= 100; printf "%d", r + 0.5 }')
+  _ratio_to_pct "$cache_hit"
   if [ "$_hit" -ge 80 ]; then
     _cc="\033[32m"
   elif [ "$_hit" -ge 50 ]; then
@@ -415,25 +501,51 @@ if [ "${cache_requests:-0}" -gt 0 ] && [ -n "$cache_hit" ]; then
   [ "$cache_warm" = "false" ] && cache_part="${cache_part} \033[36mcold${reset}"
 fi
 
-# ── Git ────────────────────────────────────────────────────────────────────────
+# ── Git (one status per worktree, reused for 5 s) ──────────────────────────────
+# One `git status --porcelain=v2 --branch` answers the branch and the dirty flag. GIT_OPTIONAL_LOCKS=0: a render
+# never takes the index lock from the user's own git command. Sets _gicon: ✓ clean, * dirty (or unborn),
+# !! unmerged, - not a repo; and _gbranch.
+_git_state() {
+  local cache="$_SL_DIR/git_${cwd//\//_}" ts=0 out rc line head="" oid="" unmerged=0 dirty=0
+  if [ -s "$cache" ]; then read -r ts _gicon _gbranch < "$cache"; fi
+  [[ "$ts" =~ ^[0-9]+$ ]] || ts=0
+  if [ -n "$_gicon" ] && [ $(( _now_s - ts )) -ge 0 ] && [ $(( _now_s - ts )) -le 5 ]; then return 0; fi
+  out=$(GIT_OPTIONAL_LOCKS=0 git -C "$cwd" -c core.useBuiltinFSMonitor=false status --porcelain=v2 --branch --untracked-files=no 2>/dev/null)
+  rc=$?
+  if [ "$rc" -ne 0 ]; then
+    _gicon="-"; _gbranch="-"
+  else
+    while IFS= read -r line; do
+      case "$line" in
+        "# branch.oid "*) oid="${line#"# branch.oid "}" ;;
+        "# branch.head "*) head="${line#"# branch.head "}" ;;
+        u\ *) unmerged=1 ;;
+        [12]\ *) dirty=1 ;;
+      esac
+    done <<< "$out"
+    _gbranch="$head"
+    [ "$head" = "(detached)" ] && _gbranch="HEAD"
+    [ "$oid" = "(initial)" ] && _gbranch="HEAD"
+    [ -n "$_gbranch" ] || _gbranch="?"
+    if [ "$unmerged" = "1" ]; then
+      _gicon="!!"
+    elif [ "$dirty" = "1" ] || [ "$oid" = "(initial)" ]; then
+      _gicon="*"
+    else
+      _gicon="✓"
+    fi
+  fi
+  printf '%s %s %s\n' "$_now_s" "$_gicon" "$_gbranch" > "$cache.$$" && mv "$cache.$$" "$cache"
+}
+_git_state
 git_section=""
-if git -C "$cwd" rev-parse --git-dir >/dev/null 2>&1; then
-  branch=$(git -C "$cwd" -c core.useBuiltinFSMonitor=false rev-parse --abbrev-ref HEAD 2>/dev/null | head -1)
-  [ -z "$branch" ] && branch="?"
+if [ "$_gicon" != "-" ]; then
+  branch="$_gbranch"
   # Truncate long branch names at 22 chars
   if [ ${#branch} -gt 22 ]; then
     branch="${branch:0:22}…"
   fi
-
-  if git -C "$cwd" diff-index --quiet HEAD -- 2>/dev/null; then
-    status_icon="✓"
-  elif git -C "$cwd" diff --name-only --diff-filter=U 2>/dev/null | grep -q .; then
-    status_icon="!!"
-  else
-    status_icon="*"
-  fi
-
-  git_section=" | ${status_icon} ${branch}"
+  git_section=" | ${_gicon} ${branch}"
 fi
 
 # ── Output ─────────────────────────────────────────────────────────────────────
@@ -448,13 +560,19 @@ _compose_line1() {
   [ -n "$accounts_part" ] && l="${l} | ${accounts_part//@CD@/$1}"
   line1="$l"
 }
-# Visible columns of an escaped string: colour codes stripped, one column per UTF-8 character.
+# Visible columns of an escaped string, into _vw: colour codes out, then one column per UTF-8 character
+# (the C-locale byte count less the continuation bytes), so the width does not depend on the locale.
 _visible_width() {
-  printf '%b' "$1" | sed $'s/\033\\[[0-9;]*m//g' | LC_ALL=C tr -d '\200-\277' | wc -c | tr -d ' '
+  local LC_ALL=C s
+  printf -v s '%b' "$1"
+  s="${s//$'\033'\[*([0-9;])m/}"
+  s="${s//[$'\200'-$'\277']/}"
+  _vw="${#s}"
 }
 _compose_line1 "$countdown"
-if [ -n "$countdown" ] && [ "$(_visible_width "$line1")" -gt "$_MAX_COLS" ]; then
-  _compose_line1 ""
+if [ -n "$countdown" ]; then
+  _visible_width "$line1"
+  if [ "$_vw" -gt "$_MAX_COLS" ]; then _compose_line1 ""; fi
 fi
 echo -e "$line1"
 echo -e "${cwd_display}${git_section}"

@@ -76,14 +76,21 @@ more than one account is enabled.
 - The usage endpoint is **rate-limited** (per-token 429s within a few requests/min), which is why only
   `claude-account refresh` calls it, under its budget and claim; the statusline never does.
 
+## Cost
+
+A render with nothing new starts two processes: the `jq` pass and one `stat` of the transcripts. The rest is shell builtins.
+
+- Token totals: `token_ledger.json` in the render cache dir keeps, per transcript file, the size seen and the bytes summed so far. A render reads only what a file gained, and only whole lines: a line still being written waits for its newline. A file that shrank is read from byte 0. Entries untouched for 30 days are dropped on write.
+- Git: one `git status --porcelain=v2 --branch` per worktree, reused for 5 s (`git_<cwd>` in the cache dir), with `GIT_OPTIONAL_LOCKS=0`, so a render never takes the index lock.
+- The accounts refresh and the quota feed stay throttled to once a minute and run in the background.
+
 ## Known Gotchas
 
 - `grep -c` on macOS exits 1 when there are no matches, which can corrupt
   arithmetic via `|| echo 0` producing double output. Fixed with `${var:-0}` fallback.
 - Script must end with `exit 0` — otherwise the last command's exit code
   leaks out and Claude Code may suppress the statusline display.
-- stdin is parsed in **one** `jq` pass joined on `\x1f`, not tab: tab is IFS
-  whitespace, so `read` would collapse an empty field and shift the rest. And
-  never `.field // default` on a boolean — jq's `//` treats `false` as missing.
-- Branch detection uses `| head -1` to prevent multi-line output from
-  poisoning the variable (can happen in detached HEAD state).
+- stdin, settings.json, usage_accounts.json and the token ledger go through **one** `jq` pass,
+  joined on `\x1f`, not tab: tab is IFS whitespace, so `read` would collapse an empty field and
+  shift the rest. And never `.field // default` on a boolean — jq's `//` treats `false` as missing.
+- Detached HEAD shows `HEAD`, and an unborn branch shows `HEAD` too, as the old `rev-parse` did.

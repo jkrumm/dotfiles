@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# statusline.test.sh — regression harness for the two-account segments of scripts/statusline.sh
+# statusline.test.sh — regression harness for scripts/statusline.sh: the account segments, session tokens, git and width
 # (the final accounts segment: <id> <5h>/<wk> per enabled account, own bold, ∑ pool; docs/statusline.md).
 #
 # Hermetic: the render caches live in a scratch CLAUDE_SL_DIR, the environment is scrubbed (env -i), and the
@@ -50,9 +50,10 @@ render() {
   printf '%s %s\n' "$own" "$badge" > "$SLD/account_v2_default"
   echo "$NOW" > "$SLD/usage_push_default.stamp"
   echo "${ACC_STAMP:-$NOW}" > "$SLD/usage_accounts.stamp"
-  jq -nc --arg model "${MODEL:-Opus 5.5}" --argjson wk "${WK:-17}" --argjson f "${FIVE:-43}" --argjson wr "$((NOW + 302400))" --argjson now "$NOW" '
-    {model: {display_name: $model}, workspace: {current_dir: "/tmp"},
-     rate_limits: {five_hour: {used_percentage: $f, resets_at: ($now + 5430)}, seven_day: {used_percentage: $wk, resets_at: $wr}}}' |
+  jq -nc --arg model "${MODEL:-Opus 5.5}" --argjson wk "${WK:-17}" --argjson f "${FIVE:-43}" --argjson wr "$((NOW + 302400))" --arg cwd "${CWD:-/tmp}" --arg tx "${TX:-}" --arg sid "${SID:-}" --argjson now "$NOW" '
+    {model: {display_name: $model}, workspace: {current_dir: $cwd},
+     rate_limits: {five_hour: {used_percentage: $f, resets_at: ($now + 5430)}, seven_day: {used_percentage: $wk, resets_at: $wr}}}
+     + (if $tx == "" then {} else {session_id: $sid, transcript_path: $tx} end)' |
     env -i HOME="$TMP/home" PATH="$PATH" CLAUDE_SL_DIR="$SLD" "$@" /bin/bash "$SL"
 }
 plain() { sed $'s/\033\\[[0-9;]*m//g'; }
@@ -266,6 +267,47 @@ rm -f "$REC"; echo "$NOW" > "$SLD/usage_push_default.stamp"
 jq -nc '{model: {display_name: "Opus 5.5"}, workspace: {current_dir: "/tmp"}, rate_limits: {seven_day: {used_percentage: 5, resets_at: 1}}}' |
   env -i HOME="$TMP/home" PATH="$PATH" CLAUDE_SL_DIR="$SLD" /bin/bash "$SL" >/dev/null; sleep 0.5
 [[ ! -s "$REC" ]] && ok "60 s throttle holds for a weekly-only feed" || bad "throttle ignored" "$(cat "$REC")"
+
+echo "session tokens: a grown transcript adds its new whole lines, a partial line waits, a shrunk file is read whole"
+TOKTX="$TMP/proj/tok-1.jsonl"; mkdir -p "$TMP/proj/tok-1/subagents"
+tx_line() { jq -nc --argjson i "$1" --argjson o "$2" --argjson c "$3" '{type: "assistant", message: {usage: {input_tokens: $i, output_tokens: $o, cache_creation_input_tokens: $c, cache_read_input_tokens: 99999}}}'; }
+sigma() { TX="$TOKTX" SID=tok-1 line1 | plain | grep -o 'Σ[0-9.kM]*'; }
+: > "$TOKTX"; tx_line 10 20 5 >> "$TOKTX"; tx_line 10 20 5 >> "$TOKTX"; tx_line 10 20 5 >> "$TOKTX"
+assert_contains "three assistant lines: 3 x 35 tokens" "Σ105" "$(sigma)"
+tx_line 10 20 5 >> "$TOKTX"; tx_line 10 20 5 >> "$TOKTX"
+assert_contains "grown by two lines: 175" "Σ175" "$(sigma)"
+L=$(tx_line 10 20 5)
+printf '%s' "${L:0:20}" >> "$TOKTX"
+assert_contains "a partial last line is not counted yet" "Σ175" "$(sigma)"
+printf '%s\n' "${L:20}" >> "$TOKTX"
+assert_contains "the line completed is counted once: 210" "Σ210" "$(sigma)"
+tx_line 1 2 3 > "$TMP/proj/tok-1/subagents/agent-a.jsonl"
+assert_contains "subagent transcripts are summed too: +6" "Σ216" "$(sigma)"
+tx_line 1 2 3 > "$TOKTX"; rm -f "$TMP/proj/tok-1/subagents/agent-a.jsonl"
+assert_contains "a shrunken transcript is read from byte 0: 6" "Σ6" "$(sigma)"
+
+echo "git: branch and dirty flag, a status reused for 5 s, unborn, detached, unmerged, not a repo"
+GR="$TMP/work/repo"; mkdir -p "$GR"; git -C "$GR" init -q -b main
+echo a > "$GR/f"; git -C "$GR" add f; git -C "$GR" -c user.name=t -c user.email=t@t commit -qm init
+git_line() { rm -f "$SLD"/git_*; CWD="$1" render | sed -n 2p | plain; }
+assert_contains "clean worktree: ✓ and the branch" "repo | ✓ main" "$(git_line "$GR")"
+echo b >> "$GR/f"
+assert_contains "modified tracked file: *" "repo | * main" "$(git_line "$GR")"
+git -C "$GR" checkout -q -- f; git -C "$GR" checkout -q --detach
+assert_contains "detached HEAD: HEAD" "repo | ✓ HEAD" "$(git_line "$GR")"
+git -C "$GR" checkout -q main
+printf '%s ✓ cached-branch\n' "$(date +%s)" > "$SLD/git_${GR//\//_}"
+assert_contains "a status under 5 s old is reused" "repo | ✓ cached-branch" "$(CWD="$GR" render | sed -n 2p | plain)"
+rm -f "$SLD"/git_*
+git -C "$GR" checkout -q -b side; echo s > "$GR/f"; git -C "$GR" -c user.name=t -c user.email=t@t commit -qam side
+git -C "$GR" checkout -q main; echo m > "$GR/f"; git -C "$GR" -c user.name=t -c user.email=t@t commit -qam main
+git -C "$GR" merge -q side >/dev/null 2>&1 || true
+assert_contains "unmerged paths: !!" "repo | !! main" "$(git_line "$GR")"
+git -C "$GR" merge --abort 2>/dev/null; git -C "$GR" reset -q --hard
+mkdir -p "$TMP/work/fresh"; git -C "$TMP/work/fresh" init -q -b trunk
+assert_contains "unborn branch: HEAD with the dirty mark" "fresh | * HEAD" "$(git_line "$TMP/work/fresh")"
+mkdir -p "$TMP/work/plain"
+assert_lacks "not a repo: no git section" " | " "$(git_line "$TMP/work/plain")"
 
 echo
 echo "statusline: $pass passed, $fail failed"
