@@ -22,9 +22,10 @@ when no owner question is left. The kinds table is in [kinds.md](kinds.md), the 
    fix, against 1.6 % at one or two. A version bump that one commit must make is the exception; the row says so.
 5. **No row whose output is a plan, a Spec or a choice.** That is this sitting's work.
 6. **Cut to the repo's merge price,** read from the packet's `mergePrice` (`factory plan context --repo <r>`): ship via,
-   the fast-check budget, the slot length, CI runs per merge, the merge window. **Bundle only where the repo's merge
-   binds:** a dear merge (a pull request, CI runs per merge above 1.5, a browser lane) takes rows under an hour that touch
-   one area as one row; basalt-ui is today's case. Where the merge is cheap (push, a check under two minutes) rows stay
+   the fast-check budget, the slot length, CI runs per merge, the merge window, `places` (leads it takes at once),
+   `landedPerDay` and `daysAhead` (its open Issues over that rate). **Bundle only where the repo's merge binds:** CI
+   runs per merge above 1.5, a window wait whose p90 is above 30 minutes, or `daysAhead` above 1 takes rows under an hour
+   that touch one area as one row. Judge by the packet of the day, never by the repo's name. Anywhere else rows stay
    light-sized. Never split rows to chase the light seat in a repo before the throughput track's slot cuts have landed
    there (lens G12, owner-neutral). Rows that edit one hot file (a registry, a lockfile, a budget) merge or get an edge.
 7. **Templates for known shapes:** `library-release`, `expand-contract`, `cutover`, `read` (a measurement after its
@@ -72,6 +73,10 @@ Size is no reason for opus: sharpen or split first. **At most one row in ten on 
 - **Width at landing.** Aim for at least one per repo
   touched and two for a one-repo plan, so no lane idles while a chain waits.
 - **Spread across repos.** Merge windows run in parallel across repos, one repo's do not.
+- **Hold each repo's rows against what it takes.** More ready rows than the packet's `places` only queue, and
+  `daysAhead` plus the plan's rows over `landedPerDay` is when its last row lands: say that day in the read-back. Where
+  it is later than he wants, move work that is not the repo's own (a consumer's page, a tool, docs) to its repo, and
+  order the rows other repos wait on first. A library's consumers take one bump a day: put what they need in one release.
 - **Lane caps.** More ready rows in one capped lane (`browser`, `ui`, `snapshot`, `host`) than its cap only queue; the
   caps are in the packet's `mergePrice.lanes`.
 - **Cross-repo homes.** Every row names its `repo`; a row without one files in the plan's home. A plan is not bound to a
