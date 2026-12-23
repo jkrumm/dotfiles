@@ -735,6 +735,20 @@ describe("macwhisper-export", () => {
     expect(w.note()).toContain('tags: [meeting]\njoined: ["Fabi", "Mirjam"]\nattendees: ["Krumm, Johannes", "Fabi", "Mirjam", "Note Bot"]\nsource:')
   })
 
+  test("a malformed people.json logs its path and a fixed reason, never a name from the file", () => {
+    const w = world(RECENT)
+    w.put("flow.json", flowJson([OWN, UNKNOWN]))
+    w.put("library.json", LIBRARY_FABI)
+    w.put("teams.json", JSON.stringify([callAround(ENDED)]))
+    mkdirSync(w.state, { recursive: true })
+    writeFileSync(join(w.state, "people.json"), '{"Müller, Fabian": "Fabi", "Secret Colleague": ')
+    const r = w.run()
+    expect(r.rc).toBe(0)
+    expect(r.out).toContain("people.json is not valid JSON")
+    expect(r.out).not.toContain("Secret Colleague")
+    expect(r.out).not.toContain("Müller")
+  })
+
   test("no call: no --people, the reason is logged, joined is left out of the note", () => {
     const w = world(RECENT)
     w.put("library.json", LIBRARY_FABI)
