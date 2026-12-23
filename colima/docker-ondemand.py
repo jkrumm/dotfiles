@@ -4,7 +4,8 @@
 This daemon (com.jkrumm.docker-ondemand) owns the path every Docker client already uses,
 ~/.colima/default/docker.sock (/var/run/docker.sock and the `colima` context point at it): it is a symlink to our
 listener. A connection starts the VM when it is stopped and is then proxied to the engine; lima's own socket, which
-`colima start` creates on that path, is renamed to engine.sock at once. The VM is stopped after 15 minutes with no
+`colima start` creates on that path, is renamed to engine.sock at once. A start removes the link first: lima refuses to
+bind over it. The VM is stopped after 15 minutes with no
 running container and no connected client.
 
 A read that must not wake the VM or count as use (heartbeat, registry) connects to engine.sock.
@@ -71,6 +72,9 @@ def read_state():
     return value if isinstance(value, dict) else {}
 
 
+_starting = False  # True while colima start runs: lima binds its socket on PUBLIC then
+
+
 def claim():
     """Keep PUBLIC a symlink to our listener; a real socket there is lima's and moves to ENGINE."""
     try:
@@ -81,6 +85,8 @@ def claim():
         os.rename(PUBLIC, ENGINE)
     elif mode is not None and stat.S_ISLNK(mode) and os.readlink(PUBLIC) == FRONT:
         return
+    elif mode is None and _starting:
+        return  # lima is binding its socket; a link here would make it refuse
     temporary = PUBLIC + ".new"
     if os.path.lexists(temporary):
         os.unlink(temporary)
@@ -202,6 +208,7 @@ class Daemon:
 
     async def ensure_up(self, who=""):
         """One start whatever the number of callers. Raises RuntimeError with what a client should read."""
+        global _starting
         async with self.lock:
             if vm_alive():
                 if await self.wait_engine(10):
@@ -215,13 +222,18 @@ class Daemon:
             log(f"starting the VM{' for: ' + who if who else ''}")
             started = time.monotonic()
             self.set_state("starting")
+            if os.path.islink(PUBLIC) and os.readlink(PUBLIC) == FRONT:
+                os.unlink(PUBLIC)  # lima refuses to bind its socket over a link: ours steps aside for the start
+            _starting = True
             watcher = asyncio.ensure_future(self.claim_fast())
             try:
                 code, out = await colima("start")
                 if code == 0 and not await self.wait_engine(60):
                     code, out = 1, "the engine socket did not answer after colima start"
             finally:
+                _starting = False
                 watcher.cancel()
+                claim()
             if code != 0:
                 self.fails += 1
                 self.error = out.splitlines()[-1][-300:] if out else f"rc={code}"

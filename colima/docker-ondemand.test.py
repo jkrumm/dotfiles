@@ -34,6 +34,8 @@ class Handler(socketserver.StreamRequestHandler):
         else:
             body = b"OK"
         self.wfile.write(b"HTTP/1.0 200 OK\r\n\r\n" + body)
+if os.path.islink(sock):
+    sys.exit("refusing to remove `" + sock + "`: not a socket")  # lima refuses a link where its socket goes
 if os.path.lexists(sock):
     os.unlink(sock)
 class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
