@@ -1,10 +1,13 @@
-import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test"
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test"
 import { spawnSync } from "node:child_process"
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { sync, verify, type Config } from "./presence-sync.ts"
 
+
+// Every sync spawns git and two bun scripts; niced beside the rest of `make check` that passes bun's 5 s.
+setDefaultTimeout(60_000)
 
 let dir: string
 let cfg: Config
