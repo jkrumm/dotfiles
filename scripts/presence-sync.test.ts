@@ -146,6 +146,14 @@ describe("sync", () => {
     expect(git(cfg.siteDir, "status", "--porcelain")).toBe("M page.txt")
   })
 
+  test("a failed first commit leaves no new file behind", () => {
+    answer([project("a")])
+    writeFileSync(join(cfg.siteDir, ".git/hooks/pre-commit"), "#!/bin/sh\nexit 1\n")
+    chmodSync(join(cfg.siteDir, ".git/hooks/pre-commit"), 0o755)
+    expect(() => sync(cfg)).toThrow("git")
+    expect(git(cfg.siteDir, "status", "--porcelain")).toBe("")
+  })
+
   test("one failing repo does not stop the rest and fails the run", () => {
     answer([project("a"), project("b")])
     file("broken", "a")

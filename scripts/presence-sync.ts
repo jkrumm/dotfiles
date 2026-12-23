@@ -13,7 +13,7 @@
 // Environment (tests): PRESENCE_SYNC_SITE_DIR (default ~/SourceRoot/jkrumm.com), PRESENCE_SYNC_FACTORY, PRESENCE_SYNC_GH,
 // PRESENCE_SYNC_SITE_URL, PRESENCE_SYNC_PROFILE_REPO, PRESENCE_SYNC_NPM_URL.
 import { spawnSync } from "node:child_process"
-import { existsSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
 const REGISTRY_DIR = "src/data/registry"
@@ -112,6 +112,7 @@ export function publish(cfg: Config, list: Project[]): void {
   const foreign = ahead.some((subject) => subject !== SUBJECT)
   if (changed) {
     if (foreign) throw new Error(`${cfg.siteDir} holds unpushed commits that are not this job's; a push would deploy them`)
+    const previous = [listPath, schemaPath].map((path) => [path, existsSync(path) ? read(path) : null] as const)
     try {
       writeFileSync(listPath, next)
       writeFileSync(schemaPath, schema)
@@ -119,7 +120,11 @@ export function publish(cfg: Config, list: Project[]): void {
       git("commit", "--quiet", "-m", SUBJECT, "--", LIST_FILE, SCHEMA_FILE)
     } catch (error) {
       // Left modified, the two files would make every later run refuse the checkout.
-      spawnSync("git", ["-C", cfg.siteDir, "checkout", "--quiet", "HEAD", "--", LIST_FILE, SCHEMA_FILE])
+      git("reset", "--quiet", "--", LIST_FILE, SCHEMA_FILE)
+      for (const [path, before] of previous) {
+        if (before === null) rmSync(path, { force: true })
+        else writeFileSync(path, before)
+      }
       throw error
     }
   }
