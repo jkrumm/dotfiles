@@ -16,8 +16,10 @@
 // named, interleaved turns (enrolled voices by name, the rest "Speaker <n>"). The owner is the mic track, named by MEETING_OWNER_NAME
 // (default Johannes) and sent as `--owner`; `--people` are the voice-library names of who joined the meeting's Teams call (read from
 // Microsoft 365 through `epx teams calls`, on this host). The mic file is deleted right after the flow; the app track and the flow's JSON stay 14 days after
-// the export. A flow that fails leaves the note as MacWhisper has it (`speakers: pending`); a meeting with no finished MacWhisper
-// session has no such text, so its note waits for a flow that works and the next run retries.
+// the export. A flow that fails leaves the note as MacWhisper has it (`speakers: pending`), and the scheduled runs retry it while nobody has edited
+// the note: up to MAX_FLOW_ATTEMPTS flows in all, counted in the folder's meta.json; a retry gets a key of its own, since the failed run's
+// key would answer with its failure again. A meeting with no finished MacWhisper session has no such text, so its note waits for a flow
+// that works and the next run retries.
 // `name <meeting-id> <label> <name>` enrolls a voice and redoes the note;
 // `fix <meeting-id> --absent A,B --present C,D --label X=Name` stores who is in the meeting (sent as --exclude and --people) and redoes it.
 //
@@ -86,6 +88,8 @@ const UNNAMED = /^Speaker \d+$/
 const DEFAULT_LABEL = /^(Attendees|Microphone|Speaker \d+)$/
 /** Speaker flows per run: each is paid and takes minutes. A longer backlog goes to the next run. */
 const MAX_FLOWS = 3
+/** Flows for a meeting in all, the first included, before a `speakers: pending` note stops being retried. */
+export const MAX_FLOW_ATTEMPTS = 3
 /** agw's wait per flow: about 3 s per audio minute, from 2 min to 8 min, so three flows stay inside the grader's window (3 x the 10 min cadence). A flow still going is picked up by the next run (same idempotency key). */
 export function flowWaitS(durationS: number | null): number {
   return Math.min(480, Math.max(120, Math.ceil(((durationS ?? 0) / 60) * 3)))
@@ -540,8 +544,8 @@ function privateDir(path: string): void {
   chmodSync(path, 0o700)
 }
 
-/** exportedAt: when the folder's meeting was first exported (the 14 days count from here); joined: the names the flow was sent as --people; exclude and people: `fix --absent` and `fix --present`. */
-interface Meta { exportedAt: string; joined: string[]; attendees?: string[]; subject?: string; exclude?: string[]; people?: string[] }
+/** exportedAt: when the folder's meeting was first exported (the 14 days count from here); joined: the names the flow was sent as --people; exclude and people: `fix --absent` and `fix --present`; attempts: the flows that failed, counted toward MAX_FLOW_ATTEMPTS. */
+interface Meta { exportedAt: string; joined: string[]; attendees?: string[]; subject?: string; exclude?: string[]; people?: string[]; attempts?: number }
 
 function readMeta(dir: string): Meta | null {
   try {
@@ -557,16 +561,22 @@ const folderAge = (dir: string, now: number): number => {
   return now - (meta ? Date.parse(meta.exportedAt) : statSync(dir).mtimeMs)
 }
 
-/** The meeting's audio is kept while its folder holds meeting.json and is at most 14 days old. */
+/** The meeting's audio is kept while its folder holds a flow's files (meeting.json, or the meta.json of a flow that failed) and is at most 14 days old. */
 function keptAudio(id: string): boolean {
   const dir = stateDir(id)
-  return existsSync(join(dir, "meeting.json")) && folderAge(dir, Date.now()) <= KEEP_MS
+  return existsSync(dir) && (existsSync(join(dir, "meeting.json")) || existsSync(join(dir, "meta.json"))) && folderAge(dir, Date.now()) <= KEEP_MS
 }
 
 /** Stores a meeting's corrections in its meta.json; the folder keeps its export day. */
 function correctMeta(dir: string, correction: Pick<Meta, "exclude" | "people">): void {
   const meta: Meta = readMeta(dir) ?? { exportedAt: new Date(statSync(dir).mtimeMs).toISOString(), joined: [] }
   writeFileSync(join(dir, "meta.json"), JSON.stringify({ ...meta, ...correction }))
+}
+
+/** Counts the flows that failed for a meeting in its meta.json; a pending note is retried while the count is below MAX_FLOW_ATTEMPTS. */
+function recordAttempts(dir: string, attempts: number): void {
+  const meta: Meta = readMeta(dir) ?? { exportedAt: new Date().toISOString(), joined: [] }
+  writeFileSync(join(dir, "meta.json"), JSON.stringify({ ...meta, attempts }))
 }
 
 type Library = { fingerprint: string | null; names: string[] }
@@ -728,9 +738,15 @@ function runFlow(m: Meeting, joined: Joined): Flow {
       const got = fetchMedia(remote, dir)
       // A refused file is final and the note goes out as MacWhisper has it; any other failure waits, and the 24 h stale check bounds it.
       if (got === "unreachable") return { kind: "waiting" }
-      if (got === "missing") return { kind: "failed" }
+      if (got === "missing") {
+        recordAttempts(dir, MAX_FLOW_ATTEMPTS) // the audio is gone: a retry would find it gone too
+        return { kind: "failed" }
+      }
     }
     const prev = readMeta(dir)
+    // A retry (or a fix after a failure) gets a key of its own: the failed run's key would answer with its failure again.
+    const attempt = (prev?.attempts ?? 0) + 1
+    if (attempt > 1) console.log(`speaker flow attempt ${attempt} of ${MAX_FLOW_ATTEMPTS}`)
     const exclude = prev?.exclude ?? []
     const peopleFlag = joined.people.length ? ["--people", joined.people.join(",")] : []
     const excludeFlag = exclude.length ? ["--exclude", exclude.join(",")] : []
@@ -740,7 +756,7 @@ function runFlow(m: Meeting, joined: Joined): Flow {
     const flow = run(
       [
         agw(), "audio", "meeting", "--mic", mic, "--app", app, "--owner", ownerName(), ...peopleFlag, ...excludeFlag,
-        "--format", "json", "--wait", String(wait), "--idempotency-key", `mw-${m.id}-${m.session}-${voices || "none"}${peopleFlag.length ? `-${joined.people.join("-")}` : ""}${exclude.length ? `-x-${exclude.join("-")}` : ""}`,
+        "--format", "json", "--wait", String(wait), "--idempotency-key", `mw-${m.id}-${m.session}-${voices || "none"}${peopleFlag.length ? `-${joined.people.join("-")}` : ""}${exclude.length ? `-x-${exclude.join("-")}` : ""}${attempt > 1 ? `-try-${attempt}` : ""}`,
       ],
       (wait + 120) * 1000,
     )
@@ -749,6 +765,7 @@ function runFlow(m: Meeting, joined: Joined): Flow {
     writeFileSync(join(dir, "meta.json"), JSON.stringify({ ...readMeta(dir), exportedAt: prev?.exportedAt ?? new Date().toISOString(), joined: joined.people, attendees: joined.attendees, subject: joined.subject } satisfies Meta))
     if (flow.rc !== 0) {
       console.log(`speaker flow failed (${why(flow)})`)
+      recordAttempts(dir, attempt)
       return { kind: "failed" }
     }
     try {
@@ -765,6 +782,7 @@ function runFlow(m: Meeting, joined: Joined): Flow {
       return { kind: "ok", turns, unnamed: [...new Set(turns.map((t) => t.speaker).filter((s) => UNNAMED.test(s)))], record, joined: joined.people }
     } catch (error) {
       console.log(`speaker flow answered nothing usable: ${error instanceof SyntaxError ? "not JSON" : error instanceof Error ? error.message : String(error)}`)
+      recordAttempts(dir, attempt)
       return { kind: "failed" }
     }
   } finally {
@@ -781,6 +799,18 @@ function purge(index: Map<string, string>, now: number): void {
     const limit = index.has(id) ? KEEP_MS : 24 * 3_600_000
     if (folderAge(dir, now) > limit) rmSync(dir, { recursive: true, force: true })
   }
+}
+
+/** The pending notes a scheduled run retries: still `speakers: pending`, edited by nobody, with flows left under MAX_FLOW_ATTEMPTS. */
+function retryable(vault: string, index: Map<string, string>): Set<string> {
+  const out = new Set<string>()
+  for (const [id, path] of index) {
+    if (!/^speakers: pending$/m.test(frontmatterOf(readFileSync(join(vault, path), "utf8")))) continue
+    const meta = readMeta(stateDir(id))
+    if (!meta || (meta.attempts ?? 0) >= MAX_FLOW_ATTEMPTS) continue
+    if (onlyExports(vault, path)) out.add(id)
+  }
+  return out
 }
 
 /** The meetings of this run: the due ones, or with `only` (name, fix) that one meeting, whose note is then redone. */
@@ -812,7 +842,8 @@ function main(only?: string): void {
     }
   }
   const index = noteIndex(vault)
-  const due = listed.filter((m) => (only ? m.id === only : !done.has(m.id) && now - touchedMs(m) >= settleMs(touchedMs(m), bell)))
+  const retry = retryable(vault, index)
+  const due = listed.filter((m) => (only ? m.id === only : retry.has(m.id) || (!done.has(m.id) && now - touchedMs(m) >= settleMs(touchedMs(m), bell))))
   if (only && !due.length) throw new Error("the note was not redone: MacWhisper no longer lists this meeting with a finished transcript")
   if (!due.length) {
     const settling = listed.filter((m) => !done.has(m.id)).length
@@ -841,8 +872,8 @@ function main(only?: string): void {
     const kept = /^title: (".*")$/m.exec(frontmatterOf(old))?.[1]
     if (kept) m.title = JSON.parse(kept) as string
     else if (m.title === `${m.app} meeting` && m.record?.title) m.title = m.record.title
-    // A sessionless meeting has no text but the flow's, and a redo that got no better flow keeps the note it has.
-    if (m.speakers === "pending" && (only || m.session === NO_SESSION)) continue
+    // A sessionless meeting has no text but the flow's, and a redo or retry that got no better flow keeps the note it has.
+    if (m.speakers === "pending" && (only || retry.has(m.id) || m.session === NO_SESSION)) continue
     if (existing && renderNote(m) === old) {
       unchanged.add(m.id)
       continue
@@ -872,7 +903,7 @@ function main(only?: string): void {
   else if (!meetings.length) console.log(`nothing new: ${listed.length} meetings, no due one has a transcript`)
   else if (unchanged.size) console.log(`unchanged: ${unchanged.size} note(s) already say what the flow gave`)
   else if (!items.length) console.log(`waiting: ${meetings.length} meetings for the speaker flow or their audio`)
-  const stale = waiting.filter((m) => now - touchedMs(m) >= STALE_MS)
+  const stale = waiting.filter((m) => !done.has(m.id) && now - touchedMs(m) >= STALE_MS)
   if (stale.length) throw new Error(`${stale.length} finished meetings older than 24 hours still not exported`)
 }
 

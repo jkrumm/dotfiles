@@ -4,7 +4,7 @@ import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirS
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { acquireLock } from "./jobrun.ts"
-import { attendeesOf, callFor, flowWaitS, mapPeople, safeTitle, type TeamsCall } from "./macwhisper-export.ts"
+import { attendeesOf, callFor, flowWaitS, MAX_FLOW_ATTEMPTS, mapPeople, safeTitle, type TeamsCall } from "./macwhisper-export.ts"
 
 const MINUTE = 60_000
 const DAY = 24 * 60 * MINUTE
@@ -390,12 +390,57 @@ describe("macwhisper-export", () => {
     expect(existsSync(join(w.folder(MEETING_4), "mic-4.m4a"))).toBe(false)
   })
 
+  test("a pending note is retried by the next scheduled run: a flow that fails once ends as a named note, its retry under a new key", () => {
+    const w = world(RECENT)
+    w.put("fail", "")
+    expect(w.run().rc).toBe(0)
+    expect(w.note()).toContain("speakers: pending\n")
+    rmSync(join(w.root, "fail"))
+    const r = w.run()
+    expect(r.rc).toBe(0)
+    expect(r.out).toContain("speaker flow attempt 2 of 3")
+    expect(w.note()).toContain("speakers: named\n")
+    expect(w.commits()).toBe(3)
+    const keys = readFileSync(join(w.root, "flow.log"), "utf8").trim().split("\n")
+    expect(keys.length).toBe(2)
+    expect(keys[0]).not.toContain("-try-")
+    expect(keys[1]).toContain("-try-2")
+  })
+
+  test("a flow that always fails is retried up to the bound, then the note keeps MacWhisper's text", () => {
+    const w = world(RECENT)
+    w.put("fail", "")
+    for (let i = 0; i < MAX_FLOW_ATTEMPTS; i++) expect(w.run().rc).toBe(0)
+    expect(w.run().out).toContain("nothing new")
+    const keys = readFileSync(join(w.root, "flow.log"), "utf8").trim().split("\n")
+    expect(keys.length).toBe(MAX_FLOW_ATTEMPTS)
+    expect(keys[MAX_FLOW_ATTEMPTS - 1]).toContain(`-try-${MAX_FLOW_ATTEMPTS}`)
+    expect(w.note()).toContain("speakers: pending\n")
+    expect(w.note()).toContain("**Johannes** [00:00] Hallo [ [x]] zusammen.")
+    expect(w.commits()).toBe(2)
+  })
+
+  test("a hand-edited pending note is not retried", () => {
+    const w = world(RECENT)
+    w.put("fail", "")
+    w.run()
+    appendFileSync(join(w.vault, "Records/Meetings/2026", readdirSync(join(w.vault, "Records/Meetings/2026"))[0] as string), "my own line\n")
+    w.git("commit", "-qam", "my edit")
+    rmSync(join(w.root, "fail"))
+    expect(w.run().out).toContain("nothing new")
+    expect(readFileSync(join(w.root, "flow.log"), "utf8").trim().split("\n").length).toBe(1)
+    expect(w.note()).toContain("my own line")
+    expect(w.note()).toContain("speakers: pending\n")
+  })
+
   test("a file the MacBook refuses is a pending note; any other fetch failure waits", () => {
     const w = world(RECENT)
     // The real helper names a missing file `reason: notfound` with exit 1.
     const gone = w.run({ MACWHISPER_FILES: w.stub("files-gone", "echo 'reason: notfound' >&2; exit 1") })
     expect(gone.rc).toBe(0)
     expect(w.note()).toContain("speakers: pending\n")
+    // A refused file is final: the scheduled runs do not retry it.
+    expect(w.run().out).toContain("nothing new")
     for (const code of [69, 1]) {
       const w2 = world(RECENT)
       expect(w2.run({ MACWHISPER_FILES: w2.stub("files-down", `exit ${code}`) }).out).toContain("waiting: 1 meetings")
@@ -574,6 +619,19 @@ describe("macwhisper-export", () => {
     expect(present.rc).toBe(0)
     expect(lastFlow(w)).toContain("--people Ada --exclude Bea")
     expect(w.commits()).toBe(4)
+  })
+
+  test("fix redoes a pending note with no meeting.json, from the audio the failed flow kept", () => {
+    const w = world(RECENT)
+    w.put("fail", "")
+    w.run()
+    rmSync(join(w.root, "fail"))
+    expect(existsSync(join(w.folder(MEETING_4), "meeting.json"))).toBe(false)
+    const fixed = w.run({}, ["fix", MEETING_4, "--absent", "Bea"])
+    expect(fixed.rc).toBe(0)
+    expect(w.note()).toContain("speakers: named\n")
+    expect(lastFlow(w)).toContain("--exclude Bea")
+    expect(w.git("log", "-1", "--format=%s").stdout.toString().trim()).toBe("records: meeting corrected")
   })
 
   test("fix refuses a note the owner edited by hand, and a malformed argument", () => {
