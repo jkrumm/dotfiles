@@ -155,7 +155,8 @@ docker_volumes() {
 
 step_docker() {
   command -v docker >/dev/null 2>&1 || { skip docker "docker not installed"; return 0; }
-  with_timeout 20 docker info >/dev/null 2>&1 || { skip docker "daemon not reachable"; return 0; }
+  # long enough for a cold start: on the mini this call wakes a stopped VM (colima/docker-ondemand.py)
+  with_timeout 360 docker info >/dev/null 2>&1 || { skip docker "daemon not reachable"; return 0; }
   local before after cache dangling images
   before=$(free_kb "$HOME")
   cache=$(with_timeout "$TOOL_TIMEOUT" docker builder prune -f --all --max-used-space "$BUILDCACHE_MAX" 2>&1) \

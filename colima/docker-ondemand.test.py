@@ -177,8 +177,11 @@ class OnDemand(unittest.TestCase):
         # a power cut: the VM is gone, its pid file is left
         os.kill(int(self.read(".colima/_lima/colima/ha.pid")), signal.SIGKILL)
         self.write(".colima/_lima/colima/ha.pid", "999999")
+        self.write("broken", "")  # the first start after the reboot fails: retried with no client asking
         self.start_daemon()
-        self.wait(lambda: self.calls().count("start") == 2 and self.state() == "up")
+        self.wait(lambda: self.calls().count("start") >= 2)
+        os.unlink(self.path("broken"))
+        self.wait(lambda: self.state() == "up")
 
     def test_a_restarted_daemon_adopts_the_running_vm(self):
         self.request()

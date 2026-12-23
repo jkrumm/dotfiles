@@ -143,6 +143,7 @@ class Daemon:
         self.containers = 0
         self.idle_since = time.monotonic()
         self.resume = bool(previous.get("resume"))
+        self.resume_pending = bool(previous.get("resume_pending"))  # a start we owe containers that did not work yet
         self.previous_boot = previous.get("boot", "")
         self.boot = boot_id()
         self.fails = int(previous.get("fails", 0))
@@ -159,6 +160,7 @@ class Daemon:
             "connections": self.connections,
             "containers": self.containers,
             "resume": self.resume,
+            "resume_pending": self.resume_pending,
             "boot": self.boot,
             "fails": self.fails,
             "error": self.error,
@@ -175,6 +177,7 @@ class Daemon:
     def mark_up(self):
         self.idle_since = time.monotonic()
         self.fails, self.error, self.retry_at = 0, "", 0.0
+        self.resume_pending = False
         self.set_state("up")
 
     async def wait_engine(self, seconds):
@@ -281,8 +284,10 @@ class Daemon:
                 crashed = os.path.exists(HA_PID)
                 log("the VM " + ("died" if crashed else "was stopped"))
                 self.set_state("stopped")
-                if crashed and self.resume:
-                    await self.ensure_up("a crash with containers running")
+                self.resume_pending = crashed and self.resume
+            # containers ran and nobody may connect for them: retried until it works (ensure_up backs off)
+            if self.resume_pending and time.monotonic() >= self.retry_at:
+                await self.ensure_up("containers that ran before a reboot or crash")
             return
         if self.state != "up":
             if await engine_get("/_ping") is not None:
@@ -297,7 +302,8 @@ class Daemon:
             self.idle_since = time.monotonic()
         elif time.monotonic() - self.idle_since >= IDLE:
             async with self.lock:
-                if not self.connections and await running_containers() == 0:
+                # the client count last: one that connects during the question is already proxied, not held by the lock
+                if await running_containers() == 0 and not self.connections:
                     log(f"no container and no client for {IDLE:.0f}s: stopping the VM")
                     await self.stop_vm()
 
@@ -312,10 +318,11 @@ class Daemon:
             if await self.wait_engine(10):
                 self.mark_up()
         elif self.resume and (self.boot != self.previous_boot or os.path.exists(HA_PID)):
-            asyncio.ensure_future(self.resume_after_boot())
+            self.resume_pending = True
         self.save()
         own = os.stat(__file__).st_mtime
-        polled = saved = time.monotonic()
+        saved = time.monotonic()
+        polled = saved - POLL  # look at once: a start owed to containers must not wait
         async with server:
             while True:
                 await asyncio.sleep(TICK)
@@ -331,12 +338,6 @@ class Daemon:
                 if os.stat(__file__).st_mtime != own and not self.connections and not self.lock.locked():
                     log("this file changed: exiting for launchd to start the new one")
                     return
-
-    async def resume_after_boot(self):
-        try:
-            await self.ensure_up("containers that ran before the reboot")
-        except RuntimeError as exc:
-            log(str(exc))
 
     async def poll_logged(self):
         try:
