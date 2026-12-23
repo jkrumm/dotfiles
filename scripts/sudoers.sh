@@ -127,9 +127,9 @@ root_owned_dir() {
   esac
 }
 
-# Does sudo still parse the whole configuration with our file in it? The check colima/vmnet-install.sh makes after its own install:
+# Does sudo still parse the whole configuration with our file in it? Ask sudo itself:
 # `sudo -n -l -U <user>` fails on a malformed or world-writable file in /etc/sudoers.d and not on a 0444 one. `visudo -c` would
-# also fail on /etc/sudoers.d/colima (colima's text, 0444 on purpose: colima reads it as the login user), a file that is not ours to fix.
+# also fail on another file there that its owner installed 0444, which is not ours to fix.
 # Prints sudo's complaint when it refuses, so the owner's dialog says why.
 whole_config_ok() {
   local out
