@@ -285,6 +285,10 @@ tx_line 1 2 3 > "$TMP/proj/tok-1/subagents/agent-a.jsonl"
 assert_contains "subagent transcripts are summed too: +6" "Σ216" "$(sigma)"
 tx_line 1 2 3 > "$TOKTX"; rm -f "$TMP/proj/tok-1/subagents/agent-a.jsonl"
 assert_contains "a shrunken transcript is read from byte 0: 6" "Σ6" "$(sigma)"
+echo "a corrupt ledger entry is ignored, never evaluated"
+printf '{"tok-1":{"at":%s,"total":6,"fmt":"6","files":{"%s":["1","a[$(touch '"'"'%s/pwned'"'"')]","3"]}}}\n' "$NOW" "$TOKTX" "$TMP" > "$SLD/token_ledger.json"
+assert_contains "a non-numeric offset is dropped and the file read whole: 6" "Σ6" "$(sigma)"
+[[ ! -e "$TMP/pwned" ]] && ok "the ledger value was not evaluated" || bad "the ledger value was evaluated" "$TMP/pwned"
 
 echo "git: branch and dirty flag, a status reused for 5 s, unborn, detached, unmerged, not a repo"
 GR="$TMP/work/repo"; mkdir -p "$GR"; git -C "$GR" init -q -b main

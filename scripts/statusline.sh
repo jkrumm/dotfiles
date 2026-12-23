@@ -277,8 +277,11 @@ _fmt_stored=""
     case "$_tag" in
       P) _pool_pct="$_f1" ;;
       A) _account_row "$_f1" "$_f2" "$_f3" "$_f4" "$_f5" "$_f6" "$_f7" "$_f8" ;;
-      T) _tot_stored="$_f1"; _fmt_stored="$_f2" ;;
-      F) L_size+=("$_f1"); L_off+=("$_f2"); L_sum+=("$_f3"); L_path+=("$_f4") ;;
+      # the ledger is a file other processes write: only numbers reach the arithmetic, only a count-like fmt is rendered
+      T) [[ "$_f1" =~ ^[0-9]+$ ]] && _tot_stored="$_f1"; [[ "$_f2" =~ ^[0-9.kM]*$ ]] && _fmt_stored="$_f2" ;;
+      F) if [[ "$_f1" =~ ^[0-9]+$ && "$_f2" =~ ^[0-9]+$ && "$_f3" =~ ^[0-9]+$ ]]; then
+           L_size+=("$_f1"); L_off+=("$_f2"); L_sum+=("$_f3"); L_path+=("$_f4")
+         fi ;;
     esac
   done
 } <<< "$_sl"
