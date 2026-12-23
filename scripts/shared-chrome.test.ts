@@ -184,6 +184,8 @@ esac
   }
   const cli = (verb: string, extra: Record<string, string> = {}) =>
     Bun.spawnSync([process.execPath, join(import.meta.dir, "shared-chrome.ts"), verb], { env: { ...env, ...extra } })
+  // `stop` logs "stopping the chrome-devtools daemon" before "stopped" when the daemon is ours: the verdict is the last line.
+  const stopVerdict = () => cli("stop").stdout.toString().trim().split("\n").at(-1)
   const daemonText = () => (existsSync(daemonFile) ? readFileSync(daemonFile, "utf8") : null)
   const base = `http://127.0.0.1:${port}`
   const post = (path: string, body: object) => fetch(`${base}${path}`, { method: "POST", body: JSON.stringify(body) })
@@ -277,9 +279,7 @@ esac
     expect(await up()).toBe(true)
     expect(cli("devtools").exitCode).toBe(0)
     expect(daemonText()).not.toBeNull()
-    // `stop` logs "stopping the chrome-devtools daemon" first when the daemon is ours: the verdict is its last line.
-    const stopOut = cli("stop").stdout.toString().trim().split("\n")
-    expect(stopOut.at(-1)).toBe("stopped")
+    expect(stopVerdict()).toBe("stopped")
     expect(await up()).toBe(false)
     expect(await until(async () => daemonText() === null, 15_000)).toBe(true) // `stop` ends the daemon too
   })
@@ -320,7 +320,7 @@ esac
     expect(cli("status", slow).exitCode).toBe(0)
     // 2 s is under the 5 s a start must exceed to be logged; only a start the host did not slow can show it
     if (took < 5000) expect(logText()).not.toContain("answered after")
-    expect(cli("stop").stdout.toString().trim()).toBe("stopped")
+    expect(stopVerdict()).toBe("stopped")
     expect(await up()).toBe(false)
   })
 
@@ -349,7 +349,7 @@ esac
     expect(r.exitCode).toBe(0)
     expect(daemonText()).toContain("--browser-url=")
     expect(daemonText()).not.toContain("pid=778")
-    expect(cli("stop").stdout.toString().trim()).toBe("stopped")
+    expect(stopVerdict()).toBe("stopped")
   })
 
   test("a young stray is refused and left running: it may be someone's run in progress", async () => {
@@ -379,7 +379,7 @@ esac
   test("an old stray is reaped when Chrome stops", async () => {
     expect(cli("ensure").exitCode).toBe(0)
     writeFileSync(daemonFile, stray(twoDaysAgo))
-    expect(cli("stop").stdout.toString().trim()).toBe("stopped")
+    expect(stopVerdict()).toBe("stopped")
     expect(daemonText()).toBeNull()
   })
 })
