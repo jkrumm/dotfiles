@@ -148,6 +148,7 @@ function world(specs: Spec[] = OLD, drop?: [string, string]) {
       "agw",
       `case "$1 $2" in
 "vault write")
+  [ -e '${root}/die' ] && { kill -9 $PPID; exit 1; }
   shift 2; paths=(); while [[ $1 != --from-disk ]]; do paths+=("$1"); shift; done
   git -C '${vault}' add -- "${"$"}{paths[@]}" && git -C '${vault}' commit -qm "$3" ;;
 "audio meeting")
@@ -405,6 +406,35 @@ describe("macwhisper-export", () => {
     expect(keys.length).toBe(2)
     expect(keys[0]).not.toContain("-try-")
     expect(keys[1]).toContain("-try-2")
+  })
+
+  test("a retry that brings a record title replaces the pending note, never a second file", () => {
+    const w = world(RECENT)
+    w.put("fail", "")
+    w.run()
+    rmSync(join(w.root, "fail"))
+    w.put("flow.json", flowJson([OWN, BEA], RECORD))
+    expect(w.run().rc).toBe(0)
+    expect(readdirSync(join(w.vault, "Records/Meetings/2026")).length).toBe(1)
+    expect(w.note()).toContain("speakers: named\n")
+    expect(w.git("status", "--porcelain").stdout.toString()).toBe("")
+  })
+
+  test("a run killed between the note write and the commit is finished by the next run: retry and fix alike", () => {
+    for (const args of [[], ["fix", MEETING_4, "--absent", "Cleo"]]) {
+      const w = world(RECENT)
+      w.put("fail", "")
+      w.run()
+      rmSync(join(w.root, "fail"))
+      w.put("die", "")
+      expect(w.run({}, args).rc).not.toBe(0)
+      expect(w.note()).toContain("speakers: named\n")
+      expect(w.commits()).toBe(2)
+      rmSync(join(w.root, "die"))
+      expect(w.run({}, args).rc).toBe(0)
+      expect(w.commits()).toBe(3)
+      expect(w.git("status", "--porcelain").stdout.toString()).toBe("")
+    }
   })
 
   test("a flow that always fails is retried up to the bound, then the note keeps MacWhisper's text", () => {

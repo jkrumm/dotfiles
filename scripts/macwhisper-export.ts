@@ -6,7 +6,7 @@
 // (the vault port allows 3 records commits a day). A MacBook that does not answer is "skipped", exit 0.
 //
 // A note is written once: a meeting counts as exported when its `source:` line is anywhere in git history, so a note the owner deleted
-// does not come back, and one a killed run left uncommitted is written again and committed. `name` and `fix` are the only manual redo, and a `speakers: pending` note is also redone by the retry above;
+// does not come back, and one a killed run left uncommitted is written again and committed (a killed redo is first restored to HEAD). `name` and `fix` are the only manual redo, and a `speakers: pending` note is also redone by the retry above;
 // both only of a note nobody edited (every commit to it is this export's or fix's; an uncommitted edit counts too).
 // A bell rings it early: mini-apps' POST /_hooks/macwhisper (MacWhisper's custom webhook, body discarded unread) writes the time
 // to <state>/bell and kickstarts this job. A meeting last edited before the bell is finished, so it is due after 60 s instead of
@@ -544,8 +544,8 @@ function privateDir(path: string): void {
   chmodSync(path, 0o700)
 }
 
-/** exportedAt: when the folder's meeting was first exported (the 14 days count from here); joined: the names the flow was sent as --people; exclude and people: `fix --absent` and `fix --present`; attempts: the flows that failed, counted toward MAX_FLOW_ATTEMPTS. */
-interface Meta { exportedAt: string; joined: string[]; attendees?: string[]; subject?: string; exclude?: string[]; people?: string[]; attempts?: number }
+/** exportedAt: when the folder's meeting was first exported (the 14 days count from here); joined: the names the flow was sent as --people; exclude and people: `fix --absent` and `fix --present`; attempts: the flows that failed, counted toward MAX_FLOW_ATTEMPTS; writing: the hash of the note a redo last wrote. */
+interface Meta { exportedAt: string; joined: string[]; attendees?: string[]; subject?: string; exclude?: string[]; people?: string[]; attempts?: number; writing?: string }
 
 function readMeta(dir: string): Meta | null {
   try {
@@ -573,10 +573,11 @@ function correctMeta(dir: string, correction: Pick<Meta, "exclude" | "people">):
   writeFileSync(join(dir, "meta.json"), JSON.stringify({ ...meta, ...correction }))
 }
 
-/** Counts the flows that failed for a meeting in its meta.json; a pending note is retried while the count is below MAX_FLOW_ATTEMPTS. */
-function recordAttempts(dir: string, attempts: number): void {
+/** Merges into a meeting's meta.json. `attempts`: a pending note is retried while the count is below MAX_FLOW_ATTEMPTS. */
+function updateMeta(dir: string, patch: Partial<Meta>): void {
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
   const meta: Meta = readMeta(dir) ?? { exportedAt: new Date().toISOString(), joined: [] }
-  writeFileSync(join(dir, "meta.json"), JSON.stringify({ ...meta, attempts }))
+  writeFileSync(join(dir, "meta.json"), JSON.stringify({ ...meta, ...patch }))
 }
 
 type Library = { fingerprint: string | null; names: string[] }
@@ -739,7 +740,7 @@ function runFlow(m: Meeting, joined: Joined): Flow {
       // A refused file is final and the note goes out as MacWhisper has it; any other failure waits, and the 24 h stale check bounds it.
       if (got === "unreachable") return { kind: "waiting" }
       if (got === "missing") {
-        recordAttempts(dir, MAX_FLOW_ATTEMPTS) // the audio is gone: a retry would find it gone too
+        updateMeta(dir, { attempts: MAX_FLOW_ATTEMPTS }) // the audio is gone: a retry would find it gone too
         return { kind: "failed" }
       }
     }
@@ -765,7 +766,7 @@ function runFlow(m: Meeting, joined: Joined): Flow {
     writeFileSync(join(dir, "meta.json"), JSON.stringify({ ...readMeta(dir), exportedAt: prev?.exportedAt ?? new Date().toISOString(), joined: joined.people, attendees: joined.attendees, subject: joined.subject } satisfies Meta))
     if (flow.rc !== 0) {
       console.log(`speaker flow failed (${why(flow)})`)
-      recordAttempts(dir, attempt)
+      updateMeta(dir, { attempts: attempt })
       return { kind: "failed" }
     }
     try {
@@ -782,7 +783,7 @@ function runFlow(m: Meeting, joined: Joined): Flow {
       return { kind: "ok", turns, unnamed: [...new Set(turns.map((t) => t.speaker).filter((s) => UNNAMED.test(s)))], record, joined: joined.people }
     } catch (error) {
       console.log(`speaker flow answered nothing usable: ${error instanceof SyntaxError ? "not JSON" : error instanceof Error ? error.message : String(error)}`)
-      recordAttempts(dir, attempt)
+      updateMeta(dir, { attempts: attempt })
       return { kind: "failed" }
     }
   } finally {
@@ -801,18 +802,33 @@ function purge(index: Map<string, string>, now: number): void {
   }
 }
 
-/** A note nobody edited: every commit to it is this export's or fix's, and nothing is uncommitted. */
-function untouched(vault: string, path: string): boolean {
-  if (!onlyExports(vault, path)) return false
+const sha256 = (text: string) => createHash("sha256").update(text).digest("hex")
+
+function uncommitted(vault: string, path: string): boolean {
   const status = run(["git", "-C", vault, "status", "--porcelain", "--", path], GIT_TIMEOUT_MS)
   if (status.rc !== 0) throw new Error(`git status failed in ${vault} (${why(status)})`)
-  return !status.stdout.trim()
+  return !!status.stdout.trim()
+}
+
+/** A redo a killed run wrote and never committed is restored to HEAD, so the redo runs again. Any other content is left alone. */
+function settle(vault: string, id: string, path: string): void {
+  const writing = readMeta(stateDir(id))?.writing
+  if (!writing || !uncommitted(vault, path) || sha256(readFileSync(join(vault, path), "utf8")) !== writing) return
+  const restore = run(["git", "-C", vault, "checkout", "-q", "HEAD", "--", path], GIT_TIMEOUT_MS)
+  if (restore.rc !== 0) throw new Error(`git checkout failed in ${vault} (${why(restore)})`)
+  console.log(`restored ${path}: a killed run's uncommitted redo`)
+}
+
+/** A note nobody edited: every commit to it is this export's or fix's, and nothing is uncommitted. */
+function untouched(vault: string, path: string): boolean {
+  return onlyExports(vault, path) && !uncommitted(vault, path)
 }
 
 /** The pending notes a scheduled run retries: still `speakers: pending`, untouched, with flows left under MAX_FLOW_ATTEMPTS. */
 function retryable(vault: string, index: Map<string, string>): Set<string> {
   const out = new Set<string>()
   for (const [id, path] of index) {
+    settle(vault, id, path)
     if (!/^speakers: pending$/m.test(frontmatterOf(readFileSync(join(vault, path), "utf8")))) continue
     const meta = readMeta(stateDir(id))
     if (!meta || (meta.attempts ?? 0) >= MAX_FLOW_ATTEMPTS) continue
@@ -874,7 +890,7 @@ function main(only?: string): void {
       if (flow.kind === "waiting") continue
       if (flow.kind === "ok") Object.assign(m, { lines: flow.turns, unnamed: flow.unnamed, record: flow.record, joined: flow.joined, speakers: flow.unnamed.length ? "partial" : "named" })
     }
-    const existing = only ? index.get(m.id) : undefined
+    const existing = only || retry.has(m.id) ? index.get(m.id) : undefined
     const old = existing ? readFileSync(join(vault, existing), "utf8") : ""
     // A redo keeps the title its file name carries; a new note MacWhisper gave no title takes the record's.
     const kept = /^title: (".*")$/m.exec(frontmatterOf(old))?.[1]
@@ -888,6 +904,8 @@ function main(only?: string): void {
     }
     items.push({ meeting: m, path: existing ?? null })
   }
+  // What a redo is about to write: a run killed before its commit leaves exactly this, which `settle` can tell from a hand edit.
+  for (const { meeting: m, path } of items) if (path) updateMeta(stateDir(m.id), { writing: sha256(renderNote(m)) })
   const { batch, paths, undo } = writeNotes(vault, items)
   let wrote: string[] = []
   if (paths.length) {
@@ -920,6 +938,7 @@ function assertRedoable(id: string): void {
   const vault = vaultDir()
   const path = noteIndex(vault).get(id)
   if (!path || !exported(vault).has(id)) fail("no exported note for this meeting; nothing to correct")
+  settle(vault, id, path)
   if (!untouched(vault, path)) fail(`kept ${path}: edited by hand; not corrected`)
 }
 
