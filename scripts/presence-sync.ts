@@ -70,6 +70,20 @@ function run(cmd: string, args: string[], cwd?: string, timeout = 120_000): stri
   return r.stdout
 }
 
+// GitHub's API sometimes drops a connection for a moment. A dropped connection is retried twice before it counts as a
+// failed repo; a refusal such as a 404 is not retried.
+const DROPPED = /dial tcp|timed out|connection reset|EOF|HTTP 5\d\d/
+function gh(cfg: Config, args: string[]): string {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return run(cfg.gh, args)
+    } catch (error) {
+      if (attempt === 3 || !DROPPED.test((error as Error).message)) throw error
+      Bun.sleepSync(3_000 * attempt)
+    }
+  }
+}
+
 function readList(cfg: Config): Project[] {
   const list = JSON.parse(run(cfg.factory, ["about", "list", "--format", "json", "--figures"]))
   if (!Array.isArray(list)) throw new Error("factory about list did not answer a JSON array")
@@ -181,9 +195,9 @@ interface About {
   topics: string[]
 }
 
-function readAbout(cfg: Config, repo: string): About {
+function readAbout(cfg: Config, repo: string, call: (args: string[]) => string = (args) => run(cfg.gh, args)): About {
   const slug = new URL(repo).pathname.replace(/^\/|\.git$|\/$/g, "")
-  const view = JSON.parse(run(cfg.gh, ["repo", "view", slug, "--json", "description,homepageUrl,repositoryTopics"]))
+  const view = JSON.parse(call(["repo", "view", slug, "--json", "description,homepageUrl,repositoryTopics"]))
   const topics: { name: string }[] = view.repositoryTopics ?? []
   return { slug, description: view.description ?? "", homepage: view.homepageUrl ?? "", topics: topics.map((t) => t.name) }
 }
@@ -222,10 +236,10 @@ export function sync(cfg: Config): number {
   for (const project of list) {
     if (!project.repo) continue
     try {
-      const about = readAbout(cfg, project.repo)
+      const about = readAbout(cfg, project.repo, (args) => gh(cfg, args))
       const { what, flags } = aboutDiff(project, about)
       if (!flags.length) continue
-      run(cfg.gh, ["repo", "edit", about.slug, ...flags])
+      gh(cfg, ["repo", "edit", about.slug, ...flags])
       edited++
       console.log(`presence-sync: ${project.id}: set ${what.join(", ")}`)
     } catch (error) {

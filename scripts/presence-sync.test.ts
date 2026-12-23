@@ -58,6 +58,7 @@ beforeEach(() => {
       `if [ "$1" = api ]; then cat "${dir}/readme.md"; exit; fi`,
       `name=\${3#o/}`,
       `[ -e "${dir}/broken" ] && [ "$name" = "$(cat "${dir}/broken")" ] && { echo "HTTP 404" >&2; exit 1; }`,
+      `[ -e "${dir}/flaky" ] && [ ! -e "${dir}/flaky.seen" ] && [ "$name" = "$(cat "${dir}/flaky")" ] && { touch "${dir}/flaky.seen"; echo "dial tcp 140.82.121.6:443: i/o timeout" >&2; exit 1; }`,
       `if [ "$2" = view ]; then cat "${dir}/view-$name.json" 2>/dev/null || echo '{"description":"","homepageUrl":"","repositoryTopics":null}'; exit; fi`,
       `echo "$*" >> "${dir}/edits.log"`,
     ].join("\n"),
@@ -207,6 +208,14 @@ describe("sync", () => {
     expect(sync(cfg)).toBe(1)
     expect(edits()).toEqual([expect.stringContaining("repo edit o/b")])
     expect(lines.at(-1)).toBe("presence-sync: 2 projects, 1 repos edited")
+  })
+
+  test("a GitHub connection that drops once is retried, and the repo still gets its About", () => {
+    answer([project("a")])
+    file("flaky", "a")
+    expect(sync(cfg)).toBe(0)
+    expect(existsSync(join(dir, "flaky.seen"))).toBe(true)
+    expect(edits()).toEqual(["repo edit o/a --description Line of a. --homepage https://a.test --add-topic bun"])
   })
 })
 
