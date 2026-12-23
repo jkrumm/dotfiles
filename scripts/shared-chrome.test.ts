@@ -334,7 +334,7 @@ esac
     expect(err).toContain("attached elsewhere")
     expect(daemonText()).toBe(foreign)
     expect(cli("status").stdout.toString()).toMatch(/devtools: +daemon pid 777 attached elsewhere/)
-    expect(cli("stop").stdout.toString().trim()).toBe("stopped")
+    expect(stopVerdict()).toBe("stopped")
     expect(await up()).toBe(false)
     expect(daemonText()).toBe(foreign) // Chrome stopped, the foreign daemon did not
   })
@@ -359,7 +359,7 @@ esac
     expect(r.exitCode).toBe(1)
     expect(r.stderr.toString()).toContain("runs a Chrome of its own")
     expect(daemonText()).toBe(young)
-    expect(cli("stop").stdout.toString().trim()).toBe("stopped")
+    expect(stopVerdict()).toBe("stopped")
     expect(daemonText()).toBe(young) // too young for stop to reap it as well
   })
 
