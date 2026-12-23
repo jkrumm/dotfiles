@@ -1245,9 +1245,13 @@ cli-refs: ## Quoted CLI commands and flags of the agent texts that the live CLI 
 cli-refs-check: ## Fail on a stale quoted command or flag, a bad rules/clis.md row or a failing injected command; asks the installed CLIs' --help (a missing CLI is skipped); part of `make check`, the suite is in jobs-test
 	@bun $(DOTFILES_DIR)/scripts/cli-refs.ts
 
+# The scripts/ suites in four workers. The files named here have a target of their own in CHECK_SERIAL, so they are left out.
+JOBS_TEST_OWN := doctor-signals disk-budget ui-sdk-watch door-check storage-yaml
+JOBS_TEST_FILES := $(filter-out $(addprefix $(DOTFILES_DIR)/scripts/,$(addsuffix .test.ts,$(JOBS_TEST_OWN))),$(wildcard $(DOTFILES_DIR)/scripts/*.test.ts $(DOTFILES_DIR)/scripts/lib/*.test.ts))
+
 .PHONY: jobs-test
 jobs-test: ## bun test for jobrun + jobs-grade (deadline, lock, atomic write, every grade)
-	@bun test $(DOTFILES_DIR)/scripts/
+	@bun test --parallel=4 $(JOBS_TEST_FILES)
 
 .PHONY: architecture-check-test
 architecture-check-test:
