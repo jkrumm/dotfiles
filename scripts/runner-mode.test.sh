@@ -35,6 +35,11 @@ stub colima 'case "$1" in
          while [ -f "$W/vm-slow" ]; do sleep 0.1; done
          echo "$*" | sed "s/.*--memory \([0-9]*\).*/\1/" >"$W/vm" ;;
   stop) echo "colima $*" >>"$CALLS"; rm -f "$W/vm" ;;
+  ssh) echo "$*" >>"$CALLS.ssh"
+       case "$*" in
+         *"bash -s"*) cat >/dev/null; [ -f "$W/stale-dns" ] && { rm -f "$W/stale-dns" "$W/no-dns"; echo changed; exit 0; }; echo unchanged ;;
+         *getent*) [ ! -f "$W/no-dns" ] || exit 2 ;;
+       esac ;;
 esac
 exit 0'
 stub docker 'cat "$W/containers" 2>/dev/null; exit 0'
@@ -58,7 +63,7 @@ calls() { grep -c -- "$1" "$CALLS" 2>/dev/null | tr -d ' '; }
 caff() { for _ in $(seq 20); do grep -q '^caffeinate ' "$CALLS" 2>/dev/null && break; sleep 0.05; done; calls "$1"; }
 
 world() { # ac, lid open (closing it would sleep), active, at home, VM down
-  rm -rf "$W" "$HOME"; mkdir -p "$W" "$HOME"; : >"$CALLS"; rm -f "$CALLS.posts" "$CALLS.curl"
+  rm -rf "$W" "$HOME"; mkdir -p "$W" "$HOME"; : >"$CALLS"; rm -f "$CALLS.posts" "$CALLS.curl" "$CALLS.ssh"
   echo "AC Power" >"$W/power"; echo No >"$W/lid"; echo Yes >"$W/lid-sleeps"; echo 5 >"$W/idle"
   echo "aa:bb:cc:dd:ee:1" >"$W/gateway"
   echo 34359738368 >"$W/total-mem"
@@ -101,6 +106,21 @@ echo 5 >"$W/idle"; echo 10 >"$W/vm"
 printf 'a1\nb2\n' >"$W/containers"; eq "inUse counts containers" 2 "$(field .slots.inUse)"
 : >"$CALLS"; tick
 eq "a second tick starts no second VM" 0 "$(calls '^colima start')"
+
+echo "names in the steps VM"
+world; rm_ home set >/dev/null; tick; tick
+eq "a name resolves: serving" '["serving",4]' "$(field '[.state,.slots.offered]')"
+eq "the resolver is asked in the steps VM alone" 0 "$(grep -vc -- '^ssh -p steps -- ' "$CALLS.ssh" | tr -d ' ')"
+touch "$W/no-dns"; NOW=$((NOW + 61)); tick
+eq "no name resolves: nothing offered" '["blocked",["vm-no-dns"],0]' "$(field '[.state,.reasons - ["factory-unseen"],.slots.offered]')"
+touch "$W/stale-dns"; NOW=$((NOW + 30)); tick
+eq "not asked again within the minute" 0 "$(field .slots.offered)"
+NOW=$((NOW + 31)); tick
+eq "a stale resolver is derived again" 1 "$(grep -c 'resolver was stale' "$TMP/tick.log")"
+eq "and the slots are back" '["serving",[],4]' "$(field '[.state,.reasons - ["factory-unseen"],.slots.offered]')"
+touch "$W/no-dns"; NOW=$((NOW + 61)); tick; rm_ off >/dev/null; NOW=$((NOW + 1)); tick; tick; rm_ auto >/dev/null; rm -f "$W/no-dns"; tick
+eq "a VM started anew carries no old answer" '["serving",4]' "$(field '[.state,.slots.offered]')"
+NOW=1000000
 
 echo "contract keys"
 eq "top level" '["at","eligible","factoryLastSeen","home","idleSeconds","lidClosed","mode","power","reasons","schema","slots","state","vm"]' "$(field keys)"

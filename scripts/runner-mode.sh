@@ -50,6 +50,7 @@ STOP_GRACE=120          # auto: an empty VM is kept this long, so a short loss o
 POWER_SETTLE=60         # auto: mains power must have held this long after a stretch on battery
 WEAK_WATTS=60           # auto: a charger below this drops out under a step's load (20 W did, 2026-12-22)
 VM_RETRY=300            # pause after a failed VM start
+DNS_EVERY=60            # how often the steps VM's resolver is looked at
 BLOCKED_NOTIFY_AFTER=120
 NOTIFY_EVERY=86400
 FACTORY_UNSEEN_AFTER=900
@@ -246,6 +247,29 @@ start_memory() {
   fi
 }
 
+# A step that installs or pulls needs a name to resolve in the VM. The resolver colima wrote there goes stale when Lima gives the
+# VMs other addresses, as a second profile's start does (2026-12-23: for an evening every install failed and came back to the
+# mini), so it is derived again, and while no name resolves nothing is offered (`vm-no-dns`). The agent's tick only.
+check_dns() {
+  local age here out
+  if [ "$VM_RUNNING" != true ] || [ -n "$JOB" ]; then
+    rm -f "$STATE/dns-at" "$STATE/vm-no-dns"
+    return 0
+  fi
+  age=$(age_of "$STATE/dns-at")
+  [ -n "$age" ] && [ "$age" -lt "$DNS_EVERY" ] && return 0
+  write_file "$STATE/dns-at" "$(now)"
+  here=$(perl -MCwd=realpath -MFile::Basename -e 'print dirname(realpath(shift))' "$0")/../colima
+  # DOCKER_BIN: vm-dns.sh would name the containers of the owner's own docker context
+  out=$(COLIMA_BIN=colima COLIMA_PROFILE="$PROFILE" DOCKER_BIN=true bounded "$VM_BOUND" "$here/vm-dns.sh" apply 2>/dev/null)
+  [ "$out" = changed ] && log "vm resolver was stale: derived again"
+  if COLIMA_BIN=colima COLIMA_PROFILE="$PROFILE" bounded "$VM_BOUND" "$here/vm-dns.sh" check >/dev/null 2>&1; then
+    rm -f "$STATE/vm-no-dns"
+  else
+    write_file "$STATE/vm-no-dns" "$(now)"
+  fi
+}
+
 vm_start() {
   mkdir -p "$STEPS_DIR"
   # --activate=false and --ssh-config=false: the owner's docker context and ~/.ssh/config stay as they are.
@@ -329,7 +353,7 @@ observe() { # what status and the blocked check read, after evaluate
   [ "$ELIGIBLE" = true ] && [ "$JOB" = stop ] && VM_RUNNING=false # going down: nothing to offer until it is back
   resize_wanted
 
-  local reasons=() seen
+  local reasons=() seen no_dns=false
   case "$MODE" in
     off) reasons+=(mode-off) ;;
     auto)
@@ -346,6 +370,9 @@ observe() { # what status and the blocked check read, after evaluate
       reasons+=(vm-resizing)
     elif [ "$VM_RUNNING" != true ]; then
       if [ -n "$JOB" ]; then reasons+=(vm-starting); else reasons+=(vm-down); fi
+    elif [ -e "$STATE/vm-no-dns" ]; then
+      reasons+=(vm-no-dns)
+      no_dns=true
     fi
     # small only because other Colima VMs take the room, after a long idle
     [ "$IDLE" -ge "$GROW_IDLE" ] && [ "$ROOM_KNOWN" = true ] && [ "$LARGE_OK" != true ] && [ "$VM_MEMORY_NOW" -lt "$VM_MEMORY_LARGE" ] && reasons+=(memory-shared)
@@ -356,7 +383,7 @@ observe() { # what status and the blocked check read, after evaluate
 
   if [ "$ELIGIBLE" != true ]; then
     STATE_NOW=off
-  elif [ "$VM_RUNNING" = true ] && [ "$LID_SLEEPS" = false ] && [ -z "$POWER_BLOCK$RESIZE" ]; then
+  elif [ "$VM_RUNNING" = true ] && [ "$LID_SLEEPS" = false ] && [ "$no_dns" = false ] && [ -z "$POWER_BLOCK$RESIZE" ]; then
     STATE_NOW=serving
   else
     STATE_NOW=blocked
@@ -538,6 +565,7 @@ tick() {
   evaluate
   track_power
   observe
+  check_dns
   # Idle sleep only: no root, so nothing here holds a closed, undocked lid.
   if [ "$ELIGIBLE" = true ]; then
     caffeinate_on

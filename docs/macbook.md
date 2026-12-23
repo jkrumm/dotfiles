@@ -159,7 +159,7 @@ and tinycast-extensions. Adding a key is compatible; renaming or removing one bu
 ```
 
 - `state`: `serving` = eligible, the VM runs with no resize under way and no closed lid is about to sleep the Mac, on power that holds; `blocked` = eligible but one of these is missing; `off` = not eligible.
-- `reasons`: `mode-off`, `away`, `home-unset`, `battery`, `weak-charger`, `power-settling`, `lid-closed`, `vm-down`, `vm-starting`, `vm-resizing`, `memory-shared` (idle 30 min, the Mac's room taken by other Colima profiles), `factory-unseen` (information only: no probe for 15 min).
+- `reasons`: `mode-off`, `away`, `home-unset`, `battery`, `weak-charger`, `power-settling`, `lid-closed`, `vm-down`, `vm-starting`, `vm-resizing`, `vm-no-dns` (no name resolves in the steps VM: nothing is offered; looked at every minute, and a stale resolver is derived again first with `colima/vm-dns.sh`), `memory-shared` (idle 30 min, the Mac's room taken by other Colima profiles), `factory-unseen` (information only: no probe for 15 min).
 - `vm.memoryGiB` is 10, or 18 after a long idle where the Mac has room (see Other Colima VMs above).
 - `home` is `null` while no home network is recorded. `slots.inUse` counts the running containers in the steps VM.
 
