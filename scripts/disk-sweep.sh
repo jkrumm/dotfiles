@@ -574,12 +574,15 @@ step_sim-runtimes() {
   command -v xcrun >/dev/null 2>&1 && with_timeout 20 xcrun --find simctl >/dev/null 2>&1 \
     || { skip sim-runtimes "xcrun simctl not available"; return 0; }
   command -v jq >/dev/null 2>&1 || { skip sim-runtimes "jq not installed"; return 0; }
-  local before after json doomed id kept removed=0 left=0
+  local before after json devices doomed id kept removed=0 left=0
   before=$(free_kb "$HOME")
+  # A repo pins a simulator as a device on one runtime (iris: iPhone 17 on iOS 27.0), so a runtime with a device stays.
+  devices=$(with_timeout 60 xcrun simctl list devices -j 2>/dev/null | jq -ce '.devices | map_values(length)' 2>/dev/null) \
+    || { echo "sim-runtimes: FAILED: cannot read the simulator devices, no runtime removed"; return 1; }
   json=$(with_timeout 60 xcrun simctl runtime list -j 2>&1) \
     || { echo "sim-runtimes: FAILED: simctl runtime list: $(tail -n 1 <<<"$json")"; return 1; }
-  # Per platform: sort by numeric version parts, drop the last (newest), keep only what simctl calls deletable.
-  doomed=$(jq -r '[.[]] | group_by(.platformIdentifier)[] | sort_by(.version | split(".") | map(tonumber? // 0))[0:-1][] | select(.deletable == true) | "\(.identifier) \(.platformIdentifier | split(".") | last) \(.version)"' <<<"$json" 2>&1) \
+  # Per platform: sort by numeric version parts, drop the last (newest), take what simctl calls deletable and no device uses.
+  doomed=$(jq -r --argjson devices "$devices" '[.[]] | group_by(.platformIdentifier)[] | sort_by(.version | split(".") | map(tonumber? // 0))[0:-1][] | select(.deletable == true and ($devices[.runtimeIdentifier // ""] // 0) == 0) | "\(.identifier) \(.platformIdentifier | split(".") | last) \(.version)"' <<<"$json" 2>&1) \
     || { echo "sim-runtimes: FAILED: cannot read the runtime list: $(tail -n 1 <<<"$doomed")"; return 1; }
   kept=$(jq -r '[.[]] | group_by(.platformIdentifier)[] | sort_by(.version | split(".") | map(tonumber? // 0))[-1] | "\(.platformIdentifier | split(".") | last) \(.version)"' <<<"$json" 2>/dev/null | tr '\n' ',' | sed 's/,$//; s/,/, /g')
   local removed_names=""
@@ -596,7 +599,7 @@ step_sim-runtimes() {
     echo "sim-runtimes: FAILED: $removed removed, $left could not be, newest kept: ${kept:-none}, $(delta "$before" "$after")"
     return 1
   fi
-  echo "sim-runtimes: $removed older runtime(s) removed${removed_names:+ ($removed_names)}, newest per platform kept (${kept:-none}), $(delta "$before" "$after")"
+  echo "sim-runtimes: $removed older runtime(s) removed${removed_names:+ ($removed_names)}, newest per platform and any with a device kept (${kept:-none}), $(delta "$before" "$after")"
 }
 
 step_simulators() {

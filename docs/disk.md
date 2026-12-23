@@ -84,7 +84,7 @@ So `du -sh` on a build or private row reads higher than the budget does. A clone
 | `ktrace` | Instruments traces at the top of `$TMPDIR` (`instruments*.ktrace`, `*.trace` bundles) over an hour old that nothing holds open; basalt-native-lab's sessions wrote 197 GiB of them on 2026-12-21, inside the tmpdir step's 3-day rule |
 | `bun-transpiler-cache` | Bun's transpiler cache (`~/Library/Caches/bun`, `.pile` files) not written for 3 days; 262k files and 16.5 GiB on 2026-12-21, with no step before |
 | `pkg-caches` | uv prune (forced when a `uv run` holds the lock), `brew cleanup -s`, npm over 3 GB, npx installs (`~/.npm/_npx`) over 7 days old, the Go module cache (`~/go/pkg/mod`) over 512 MB, bun cache entries no tree clones (§The bun cache) |
-| `lima-cache`, `sim-runtimes`, `simulators` | Lima IPSWs a day old; all but the newest simulator runtime per platform, and the devices they orphaned |
+| `lima-cache`, `sim-runtimes`, `simulators` | Lima IPSWs a day old; all but the newest simulator runtime per platform, except one a simulator device is on (a repo's pinned simulator); then the devices without a runtime |
 | `worktrees` | `target/`, `node_modules/` and `.venv/` of a closed Issue's factory worktree (source stays) |
 | `idle-worktrees` | `node_modules/` and `.venv/` of a `~/IuRoot/worktrees/*` worktree where nothing changed in 14 days, no process holds a file and no LaunchAgent or LaunchDaemon plist names it (source stays; reinstall with the repo's install command) |
 | `incremental` | cargo's `incremental` caches under a main checkout's `target/` under `~/SourceRoot` (any `incremental` dir up to three levels deep: `debug/`, `release/`, `<triple>/debug/`), when nothing in one changed in 2 h; deps and check output stay |

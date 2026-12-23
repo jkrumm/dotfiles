@@ -581,7 +581,7 @@ check "docker: a container that cannot be removed fails the step" sh -c '[ "$1" 
 out20b=$(dsweep "$HEX2"); rc20b=$?
 check "docker: an anonymous volume that cannot be removed fails the step" sh -c '[ "$1" -ne 0 ] && printf "%s" "$2" | grep -q "1 anonymous volume(s) could not be removed"' _ "$rc20b" "$out20b"
 
-# (m) sim-runtimes: the newest per platform stays, the rest that simctl calls deletable goes.
+# (m) sim-runtimes: the newest per platform stays, and one a simulator device is on; the rest that simctl calls deletable goes.
 cat > "$TMP/runtimes.json" <<'JSON'
 {
  "A": {"identifier":"A","platformIdentifier":"com.apple.platform.iphonesimulator","version":"27.0","deletable":true},
@@ -590,31 +590,38 @@ cat > "$TMP/runtimes.json" <<'JSON'
  "D": {"identifier":"D","platformIdentifier":"com.apple.platform.iphonesimulator","version":"26.0","deletable":false},
  "E": {"identifier":"E","platformIdentifier":"com.apple.platform.appletvsimulator","version":"26.5","deletable":true},
  "F": {"identifier":"F","platformIdentifier":"com.apple.platform.appletvsimulator","version":"26.6","deletable":true},
- "G": {"identifier":"G","platformIdentifier":"com.apple.platform.watchsimulator","version":"11.0","deletable":true}
+ "G": {"identifier":"G","platformIdentifier":"com.apple.platform.watchsimulator","version":"11.0","deletable":true},
+ "H": {"identifier":"H","platformIdentifier":"com.apple.platform.iphonesimulator","version":"27.1","deletable":true,"runtimeIdentifier":"com.apple.CoreSimulator.SimRuntime.iOS-27-1"}
 }
 JSON
+echo '{"devices":{"com.apple.CoreSimulator.SimRuntime.iOS-27-1":[{"name":"iPhone 17"}],"com.apple.CoreSimulator.SimRuntime.iOS-27-0":[]}}' > "$TMP/devices.json"
 cat > "$FAKE/xcrun" <<'XCRUN'
 #!/bin/sh
 case "$*" in
   "--find simctl") echo /fake/simctl ;;
   "simctl runtime list -j") cat "$FAKE_SIM_JSON" ;;
+  "simctl list devices -j") cat "$FAKE_SIM_DEVICES" ;;
   "simctl runtime delete "*) [ "$4" = "$FAKE_SIM_FAIL" ] && exit 1; echo "$4" >> "$FAKE_SIM_LOG" ;;
   *) exit 0 ;;
 esac
 XCRUN
 chmod +x "$FAKE/xcrun"
-export FAKE_SIM_JSON="$TMP/runtimes.json" FAKE_SIM_LOG="$TMP/sim.log"
+export FAKE_SIM_JSON="$TMP/runtimes.json" FAKE_SIM_DEVICES="$TMP/devices.json" FAKE_SIM_LOG="$TMP/sim.log"
 : > "$FAKE_SIM_LOG"
 out21=$(PATH="$FAKE:$PATH" FAKE_SIM_FAIL="" bash "$HERE/disk-sweep.sh" sim-runtimes 2>&1); rc21=$?
 printf '%s\n' "$out21" | sed 's/^/    | /'
 check "sim-runtimes: exit 0" test "$rc21" -eq 0
 check "sim-runtimes: older deletable runtimes of each platform removed (27.0, 27.9, tvOS 26.5)" sh -c 'sort "$1" | tr "\n" " " | grep -qx "A B E "' _ "$FAKE_SIM_LOG"
 check "sim-runtimes: the newest of a platform stays (27.10 beats 27.9), so does a lone runtime" sh -c '! grep -qE "^(C|F|G)$" "$1"' _ "$FAKE_SIM_LOG"
+check "sim-runtimes: an older runtime with a simulator device on it stays" sh -c '! grep -qx H "$1"' _ "$FAKE_SIM_LOG"
 check "sim-runtimes: a runtime simctl calls not deletable stays" sh -c '! grep -qx D "$1"' _ "$FAKE_SIM_LOG"
 check "sim-runtimes: the line names what went and what stayed" sh -c 'printf "%s" "$1" | grep -q "3 older runtime(s) removed" && printf "%s" "$1" | grep -q "iphonesimulator 27.10"' _ "$out21"
 : > "$FAKE_SIM_LOG"
 out21b=$(PATH="$FAKE:$PATH" FAKE_SIM_FAIL="A" bash "$HERE/disk-sweep.sh" sim-runtimes 2>&1); rc21b=$?
 check "sim-runtimes: a runtime that cannot be deleted fails the step" sh -c '[ "$1" -ne 0 ] && printf "%s" "$2" | grep -q "1 could not be"' _ "$rc21b" "$out21b"
+: > "$FAKE_SIM_LOG"
+out21c=$(PATH="$FAKE:$PATH" FAKE_SIM_FAIL="" FAKE_SIM_DEVICES=/nonexistent bash "$HERE/disk-sweep.sh" sim-runtimes 2>&1); rc21c=$?
+check "sim-runtimes: without the device list nothing is removed and the step fails" sh -c '[ "$1" -ne 0 ] && [ ! -s "$2" ] && printf "%s" "$3" | grep -q "no runtime removed"' _ "$rc21c" "$FAKE_SIM_LOG" "$out21c"
 
 
 # (f) pkg-caches npx: an install more than 7 days old goes, a fresh one stays.
