@@ -9,8 +9,8 @@ failed start answers the client, fails the heartbeat's `colima` probe and backs 
 - **A read that must not wake the VM or count as use** connects to `~/.colima/default/engine.sock` (lima's own socket, renamed),
   as `make mini-ps` does; `docker-ondemand.py check` reads the state without connecting at all. A client that polls the public
   socket keeps the VM up for good.
-- **A start frees the public path for a few seconds:** lima binds its socket there and refuses to bind over the activator's link,
-  so the link steps aside for the start; a client that connects before lima binds finds no socket. Cold start: about 25 s to `colima start`'s return.
+- **A start takes the public path away for its whole run:** lima binds its socket there and refuses to bind over the activator's
+  link, so the link steps aside until `colima start` returns (about 25 s cold); a client that connects then finds no socket.
 - **Restart policies:** an idle stop happens with no container running. After a reboot or a VM crash with containers running, the
   activator starts the VM again by itself.
 

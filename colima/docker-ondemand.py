@@ -379,6 +379,8 @@ def check():
         return f"docker-ondemand has not written its state for {age:.0f}s (launchctl print gui/$UID/com.jkrumm.docker-ondemand)", 1
     if value.get("error"):
         return f"docker VM failed to start ({value.get('fails')} times): {value['error']} (~/Library/Logs/docker-ondemand.log)", 1
+    if value.get("state") == "starting":
+        return "docker VM starting: the public link is away for the start", 0
     if not (os.path.islink(PUBLIC) and os.readlink(PUBLIC) == FRONT):
         return f"{PUBLIC} is not the link to the activator: no client can start the VM", 1
     # never connect: any connection to the listener starts the VM
