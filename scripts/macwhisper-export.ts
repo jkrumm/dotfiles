@@ -6,8 +6,8 @@
 // (the vault port allows 3 records commits a day). A MacBook that does not answer is "skipped", exit 0.
 //
 // A note is written once: a meeting counts as exported when its `source:` line is anywhere in git history, so a note the owner deleted
-// does not come back, and one a killed run left uncommitted is written again and committed. `name` and `fix` are the only redo, and
-// only of a note nobody edited (every commit to it is this export's or fix's).
+// does not come back, and one a killed run left uncommitted is written again and committed. `name` and `fix` are the only manual redo, and a `speakers: pending` note is also redone by the retry above;
+// both only of a note nobody edited (every commit to it is this export's or fix's; an uncommitted edit counts too).
 // A bell rings it early: mini-apps' POST /_hooks/macwhisper (MacWhisper's custom webhook, body discarded unread) writes the time
 // to <state>/bell and kickstarts this job. A meeting last edited before the bell is finished, so it is due after 60 s instead of
 // 10 minutes. Every run logs `trigger=bell` or `trigger=poll`; the 10-minute poll stays as the backstop for a bell that never came.
@@ -808,7 +808,11 @@ function retryable(vault: string, index: Map<string, string>): Set<string> {
     if (!/^speakers: pending$/m.test(frontmatterOf(readFileSync(join(vault, path), "utf8")))) continue
     const meta = readMeta(stateDir(id))
     if (!meta || (meta.attempts ?? 0) >= MAX_FLOW_ATTEMPTS) continue
-    if (onlyExports(vault, path)) out.add(id)
+    if (!onlyExports(vault, path)) continue
+    // An uncommitted edit is an edit too: the retry would write over it.
+    const status = run(["git", "-C", vault, "status", "--porcelain", "--", path], GIT_TIMEOUT_MS)
+    if (status.rc !== 0) throw new Error(`git status failed in ${vault} (${why(status)})`)
+    if (!status.stdout.trim()) out.add(id)
   }
   return out
 }

@@ -433,6 +433,17 @@ describe("macwhisper-export", () => {
     expect(w.note()).toContain("speakers: pending\n")
   })
 
+  test("a pending note with an uncommitted edit is not retried", () => {
+    const w = world(RECENT)
+    w.put("fail", "")
+    w.run()
+    appendFileSync(join(w.vault, "Records/Meetings/2026", readdirSync(join(w.vault, "Records/Meetings/2026"))[0] as string), "my own line\n")
+    rmSync(join(w.root, "fail"))
+    expect(w.run().out).toContain("nothing new")
+    expect(readFileSync(join(w.root, "flow.log"), "utf8").trim().split("\n").length).toBe(1)
+    expect(w.note()).toContain("my own line")
+  })
+
   test("a file the MacBook refuses is a pending note; any other fetch failure waits", () => {
     const w = world(RECENT)
     // The real helper names a missing file `reason: notfound` with exit 1.
