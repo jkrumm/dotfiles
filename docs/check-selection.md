@@ -23,6 +23,8 @@ every suite one at a time under `nice` in a private clone of the main checkout's
 green suites and files one signal when a suite is red. A red suite loses its record, so the next check runs it.
 It is a **selection fault** when `make check` skipped that suite in the last 24 hours or its old record would skip it
 on this content: add the missing input to the digest or put the suite in `CHECK_ALWAYS`.
+A suite that is green when rerun alone has no missing input: the run is niced on a shared host, so a wall-time limit in
+it was too tight. A limit only has to tell a hang from a slow run.
 
 ## What a record cannot see
 

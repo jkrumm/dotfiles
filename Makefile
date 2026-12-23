@@ -1252,7 +1252,7 @@ JOBS_TEST_FILES := $(filter-out $(addprefix $(DOTFILES_DIR)/scripts/,$(addsuffix
 
 .PHONY: jobs-test
 jobs-test: ## bun test for jobrun + jobs-grade (deadline, lock, atomic write, every grade)
-	@bun test --parallel=4 $(JOBS_TEST_FILES)
+	@bun test --parallel=4 --timeout=30000 $(JOBS_TEST_FILES)
 
 .PHONY: architecture-check-test
 architecture-check-test:

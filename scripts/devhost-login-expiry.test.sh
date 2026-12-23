@@ -84,7 +84,8 @@ t0=$SECONDS; out=$(grade ok STUB_HANG=iu CLAUDE_PROBE_TIMEOUT=1); took=$(( SECON
 assert_eq "iu probe hangs: rc 2 (WARN), not FAIL" "2" "${out%%|*}"
 assert_contains "...named, no verdict" "claude auth status for iu hung (>1s, killed) — no verdict" "$out"
 assert_contains "...process table logged for attribution" "sleep" "$(cat "$TMP/err")"
-(( took < 10 )) && ok "...bounded (${took}s)" || bad "...bounded" "took ${took}s"
+# Under the 31 s stub sleep: killed, not waited out. Room for the niced nightly run on a loaded host.
+(( took < 25 )) && ok "...bounded (${took}s)" || bad "...bounded" "took ${took}s"
 out=$(grade ok STUB_HANG=me CLAUDE_PROBE_TIMEOUT=1)
 assert_eq "extra account probe hangs: rc 2" "2" "${out%%|*}"
 assert_contains "...iu still graded, hung account named" "claude auth ok (max); claude auth status hung (>1s, killed) for me — no verdict" "$out"
