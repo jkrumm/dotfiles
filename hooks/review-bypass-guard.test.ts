@@ -267,7 +267,8 @@ describe("hook I/O", () => {
   };
 
   test("denies with the PreToolUse deny shape when FACTORY_SESSION is set", async () => {
-    const { code, stdout } = await run("Bash", "gh pr merge 12 --squash --admin", true);
+    // -R names the repo: a step host's tree has no git remote to resolve one from.
+    const { code, stdout } = await run("Bash", "gh pr merge 12 -R o/r --squash --admin", true);
     expect(code).toBe(0);
     const out = JSON.parse(stdout).hookSpecificOutput;
     expect(out.hookEventName).toBe("PreToolUse");
