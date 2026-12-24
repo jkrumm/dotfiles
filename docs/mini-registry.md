@@ -24,8 +24,7 @@ A tier is a promise the registry holds. For a dev server behind a tailnet door t
 starts it, the idle stop ends it.
 
 **One Colima VM, on demand, 5 GiB.** The mini runs one Colima VM, `default`, up only while something uses Docker: the
-activator (`docker-ondemand`, `core`; `colima/AGENTS.md`) starts it on the first request and stops it after 15 minutes with no
-container and no client. A stopped VM is healthy. The import dashboard's nightly sandbox and test containers wake it. The
+activator (`docker-ondemand`, `core`; `colima/AGENTS.md`) starts it on the first request and stops it after 15 minutes with no container and no use (2 minutes when a read started it). A stopped VM is healthy. The import dashboard's nightly sandbox and test containers wake it. The
 dashboard containers run in it on demand (`manual`, no profile): `make mini-profile NAME=work UP=0` reaches only the
 student-enrolment containers. The dev databases (`dev-db`) start in the same VM on demand. The VM's budget is its measured
 footprint times 1.1 (a vz guest cannot exceed its ceiling by much); its revert signal is an out-of-memory kill in the guest

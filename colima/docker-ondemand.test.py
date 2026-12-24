@@ -32,9 +32,11 @@ class Handler(socketserver.StreamRequestHandler):
             count = os.path.join(os.environ["HOME"], "containers")
             n = int(open(count).read()) if os.path.exists(count) else 0
             body = json.dumps([{}] * n).encode()
+        elif path == "/version":
+            body = b'{"ApiVersion":"1.43"}'
         else:
             body = b"OK"
-        self.wfile.write(b"HTTP/1.0 200 OK\r\n\r\n" + body)
+        self.wfile.write(b"HTTP/1.0 200 OK\r\nApi-Version: 1.43\r\n\r\n" + body)
 if os.path.islink(sock):
     sys.exit("refusing to remove `" + sock + "`: not a socket")  # lima refuses a link where its socket goes
 if os.path.lexists(sock):
@@ -82,7 +84,8 @@ class OnDemand(unittest.TestCase):
         os.chmod(self.path("docker"), 0o755)
         self.env = dict(os.environ, HOME=self.home, PYTHON=sys.executable, DOCKER_ONDEMAND_COLIMA=self.path("colima"),
                         DOCKER_ONDEMAND_DOCKER=self.path("docker"),
-                        DOCKER_ONDEMAND_IDLE_SECONDS="2", DOCKER_ONDEMAND_TICK_SECONDS="0.05",
+                        DOCKER_ONDEMAND_IDLE_SECONDS="3", DOCKER_ONDEMAND_READ_IDLE_SECONDS="1",
+                        DOCKER_ONDEMAND_TICK_SECONDS="0.05",
                         DOCKER_ONDEMAND_POLL_SECONDS="0.2")
         self.env.pop("DOCKER_CONFIG", None)
         self.daemon = None
@@ -129,11 +132,14 @@ class OnDemand(unittest.TestCase):
             self.assertLess(time.time(), deadline, "timed out")
             time.sleep(0.05)
 
-    def request(self, path="/_ping", body=b""):
+    def request(self, path="/info", body=b"", method="GET"):
+        return self.raw(f"{method} {path} HTTP/1.0\r\n\r\n".encode() + body)
+
+    def raw(self, payload):
         with socket.socket(socket.AF_UNIX) as client:
             client.settimeout(15)
             client.connect(self.path(".colima/default/docker.sock"))
-            client.sendall(f"GET {path} HTTP/1.0\r\n\r\n".encode() + body)
+            client.sendall(payload)
             client.shutdown(socket.SHUT_WR)
             answer = b""
             while True:
@@ -234,6 +240,59 @@ class OnDemand(unittest.TestCase):
         self.wait(lambda: self.state() == "up")
         self.assertIn(b"OK", self.request())
         self.assertEqual(self.calls().count("start"), 1)
+
+
+    def test_a_stopped_vm_answers_docker_ps_and_starts_nothing(self):
+        self.request()
+        self.wait(lambda: self.state() == "stopped")
+        starts = self.calls().count("start")
+        answer = self.raw(b"HEAD /_ping HTTP/1.1\r\nHost: docker\r\n\r\n"
+                          b"GET /v1.43/containers/json HTTP/1.1\r\nHost: docker\r\n\r\n")
+        self.assertIn(b"Api-Version: 1.43", answer)
+        self.assertTrue(answer.endswith(b"\r\n\r\n[]"), answer)
+        self.assertEqual(self.calls().count("start"), starts)
+        self.assertEqual(self.state(), "stopped")
+
+    def test_a_listing_then_a_start_on_one_connection_gets_the_vm(self):
+        self.request()
+        self.wait(lambda: self.state() == "stopped")
+        starts = self.calls().count("start")
+        answer = self.raw(b"GET /containers/json HTTP/1.1\r\nHost: docker\r\n\r\n"
+                          b"POST /v1.43/containers/create HTTP/1.1\r\nHost: docker\r\nContent-Length: 0\r\n\r\n")
+        self.assertIn(b"[]", answer)
+        self.assertIn(b"OK", answer)
+        self.assertEqual(self.calls().count("start"), starts + 1)
+
+    def test_a_listing_with_all_a_create_and_info_start_the_vm(self):
+        self.request()
+        self.wait(lambda: self.state() == "stopped")
+        for method, path in (("GET", "/containers/json?all=1"), ("POST", "/v1.43/containers/create"), ("GET", "/info")):
+            starts = self.calls().count("start")
+            self.request(path, method=method)
+            self.assertEqual(self.calls().count("start"), starts + 1, path)
+            self.wait(lambda: self.state() == "stopped")
+
+    def test_reads_alone_do_not_keep_an_idle_vm_up(self):
+        self.request("/v1.43/containers/create", method="POST")  # a docker run
+        started = time.time()
+        while self.state() == "up":
+            self.request("/containers/json")
+            time.sleep(0.3)
+            self.assertLess(time.time() - started, 10, "reads kept the VM up")
+        self.assertIn("stop", self.calls())
+        self.request("/v1.43/containers/create", method="POST")  # the next run restarts the full idle time
+        restarted = time.time()
+        while time.time() - restarted < 1.5:
+            self.request("/containers/json")
+            time.sleep(0.3)
+        self.assertEqual(self.state(), "up")
+
+    def test_a_vm_started_by_a_read_stops_after_the_read_idle_time(self):
+        self.request()
+        started = time.time()
+        self.wait(lambda: self.state() == "stopped")
+        # READ_IDLE is 1 s; the full IDLE of 3 s would be past this bound
+        self.assertLess(time.time() - started, 2, "the read's VM kept the full idle time")
 
 
 if __name__ == "__main__":

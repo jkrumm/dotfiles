@@ -770,7 +770,7 @@ by looking fine.
 **The mini's VM is on demand** (`colima/docker-ondemand.py`, `colima/AGENTS.md`): no brew service there, `_setup-colima` installs
 `com.jkrumm.docker-ondemand` instead. The activator keeps `~/.colima/default/docker.sock` a link to its own listener and renames
 the socket lima creates there to `engine.sock` (a renamed unix socket stays connectable), so no client changes. It stops the VM
-after 15 minutes without a container or a client and starts it after a reboot only when containers ran before. **The supervised
+after 15 minutes without a container or a use (a read does not count; a VM a read started stops 2 minutes after its last read) and starts it after a reboot only when containers ran before. **The supervised
 brew service described below (plist repair, wrapper, `_colima-rearm`) is the MacBook's.**
 
 `_setup-colima` brews the docker toolchain, creates the VM (`vz` + Rosetta amd64
