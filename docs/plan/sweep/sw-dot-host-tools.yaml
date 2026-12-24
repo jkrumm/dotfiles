@@ -1,0 +1,21 @@
+title: "Host tools leave a live worktree alone and report what Tailscale and Homebrew said"
+kind: bug
+prio: 20
+facts:
+  why: |-
+    make worktree-prune, which the doctor suggests, removes every clean worktree with no commits ahead: also one a lead has just started in or is still deploying from. The audit runs du over every worktree, though --count needs only a few. The ACL push prints "valid." when Tailscale answers 200 with failed tests. The Tailscale upgrade restarts a hardcoded launchd label Homebrew renames, and a failed brew outdated prints "none pending". Read at commit 9b86a41, lines opened again on 25 December; a second reader confirmed it. Re-check each line before acting.
+  what: |-
+    scripts/worktree-audit.sh 104 to 151 and a new scripts/worktree-audit.test.sh; scripts/tailscale-acl-sync.sh 159 to 183; scripts/tailscale-upgrade.sh 106 and 118; scripts/update-inventory.sh 83 to 95.
+  change: |-
+    1. A worktree touched within two days is KEEP. Measure the size only of a SAFE one.
+    2. The ACL push stops when the validate answer holds a message or data, and prints the answer of a refused call.
+    3. Resolve the label through scripts/lib/brew-service.sh on the mini; stop before touching the daemon when that fails.
+    4. A failed brew call is printed as failed.
+  acceptance: |-
+    - The new test, in a temp root: a fresh clean worktree stays, an old merged one goes, a dirty and a locked one stay.
+    - The four other paths shown with stubs in the ship note; no live ACL push and no daemon restart.
+    - The worktree test runs in make check: name it in the ship note if the Makefile line has to wait for another row.
+  decided: |-
+    Two days, the factory's own rule for a stale worktree: the sweep's.
+  not: |-
+    A run of --prune; the ACL content.
