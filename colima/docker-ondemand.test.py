@@ -57,12 +57,14 @@ else
   [ -f "$pid" ] && kill "$(cat "$pid")" 2>/dev/null
   rm -f "$pid" "$HOME/.colima/default/docker.sock"
   rm -rf "$HOME/.docker/contexts"  # colima stop removes its docker context
+  rm -f "$HOME/.docker/config.json"  # and falls back to `default`
 fi
 exit 0
 '''
 
 DOCKER = r'''#!/bin/bash
-# `docker context create colima ...`: the file the CLI reads for it
+# `docker context create|update|use colima ...`: the files the CLI reads
+if [ "$2" = use ]; then mkdir -p "$HOME/.docker" && echo '{"currentContext":"colima"}' >"$HOME/.docker/config.json"; exit; fi
 dir="$HOME/.docker/contexts/meta/$(printf colima | shasum -a 256 | cut -d' ' -f1)"
 mkdir -p "$dir" && printf '{"Endpoints":{"docker":{"Host":"%s"}}}' "${!##host=}" >"$dir/meta.json"
 '''
@@ -176,8 +178,11 @@ class OnDemand(unittest.TestCase):
         self.assertEqual(host(), front)
         self.write(context, '{"Endpoints":{"docker":{"Host":"unix:///elsewhere"}}}')  # a `colima start` by hand
         self.wait(lambda: host() == front)
+        config = self.path(".docker/config.json")
+        self.wait(lambda: os.path.exists(config))
         shutil.rmtree(self.path(".docker"))  # a stop by hand
-        self.wait(lambda: os.path.exists(context))
+        self.wait(lambda: os.path.exists(context) and os.path.exists(config))
+        self.assertEqual(json.loads(self.read(config))["currentContext"], "colima")
 
     def test_running_container_keeps_the_vm_up(self):
         self.write("containers", "1")

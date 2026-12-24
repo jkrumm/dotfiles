@@ -7,7 +7,8 @@ listener, and the `colima` context points at the listener itself. A connection s
 proxied to the engine; lima's own socket, which `colima start` creates on that path, is renamed to engine.sock at once. A start removes the link first: lima refuses to
 bind over it. The VM is stopped after 15 minutes with no
 running container and no connected client. `colima stop` removes the `colima` docker context, without which the CLI fails
-before it reaches any socket, so the daemon creates it again, pointed at its own listener: that path stays during a start.
+before it reaches any socket, and falls back to `default`, so the daemon creates it again, pointed at its own listener (that
+path stays during a start), and selects it.
 
 A read that must not wake the VM or count as use (heartbeat, registry) connects to engine.sock.
 
@@ -110,23 +111,41 @@ def context_host():
         return None
 
 
-def keep_context():
-    """The `colima` context points at FRONT, which a start never takes away; colima leaves an existing context alone.
-    Recreated after a stop removed it. Never during a start: colima creates it then and fails on a race."""
-    global _context_retry_at
-    wanted = "unix://" + FRONT
-    if context_host() == wanted or time.monotonic() < _context_retry_at:
-        return
-    verb = "update" if os.path.exists(CONTEXT) else "create"
-    command = [DOCKER, "context", verb, "colima", "--description", "colima", "--docker", "host=" + wanted]
+def current_context():
     try:
-        result = subprocess.run(command, capture_output=True, text=True, timeout=10)
+        with open(os.path.join(DOCKER_CONFIG, "config.json")) as handle:
+            return json.load(handle).get("currentContext") or "default"
+    except FileNotFoundError:
+        return "default"
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def docker_context(*args):
+    """One `docker context` write; a failure is logged and nothing is tried for a minute."""
+    global _context_retry_at
+    try:
+        result = subprocess.run([DOCKER, "context", *args], capture_output=True, text=True, timeout=10)
         error = "" if result.returncode == 0 else result.stderr.strip()[-300:]
     except (OSError, subprocess.SubprocessError) as exc:
         error = str(exc)
     if error:
         _context_retry_at = time.monotonic() + 60
-        log(f"the colima docker context does not point at the activator and could not be set: {error}")
+        log(f"docker context {args[0]} colima failed: {error}")
+
+
+def keep_context():
+    """The `colima` context points at FRONT, which a start never takes away, and is the current one; colima leaves an
+    existing context alone. A stop removes it and falls back to `default`, whose socket has the gap; any other choice
+    stays. Never during a start: colima creates it then and fails on a race."""
+    if time.monotonic() < _context_retry_at:
+        return
+    wanted = "unix://" + FRONT
+    if context_host() != wanted:
+        verb = "update" if os.path.exists(CONTEXT) else "create"
+        docker_context(verb, "colima", "--description", "colima", "--docker", "host=" + wanted)
+    if context_host() == wanted and current_context() == "default":
+        docker_context("use", "colima")
 
 
 async def engine_get(path):
