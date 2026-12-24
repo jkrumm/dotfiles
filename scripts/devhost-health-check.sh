@@ -1045,7 +1045,8 @@ check_services() {
     name=${entry%%|*}; rest=${entry#*|}
     gate=${rest%%|*}; probe=${rest##*|}
     if [[ ! -e "$gate" ]]; then skipped=$(( skipped + 1 )); continue; fi
-    if reason=$("$probe"); then
+    # A probe can read stdin (colima ssh does, and would eat the rest of this list): give it none.
+    if reason=$("$probe" </dev/null); then
       up=$(( up + 1 ))
     else
       down="${down:+$down, }$reason"

@@ -27,6 +27,7 @@ printf '#!/bin/sh\necho stub-token\n' > "$TMP/secrets-run-default"; chmod +x "$T
 cat > "$TMP/bin/curl" <<STUB
 #!/bin/sh
 echo "\$*" >> "$TMP/curl.log"
+case "\$*" in *kuma-door.stub*) echo 200; exit 0 ;; esac
 case "\$*" in *api/push/composite*) date +%s >> "$TMP/liveness.ts" ;; esac
 [ "\${STUB_NTFY_FAIL:-0}" = 1 ] && case "\$*" in *ntfy.invalid*) exit 22 ;; esac
 case "\$*" in *api/push/*) ;; *7793*)
@@ -750,6 +751,23 @@ detail=$(/usr/bin/grep 'push/detail' "$TMP/curl.log")
 assert_contains "a seeded stale resolver fails the probe" "no name resolves inside the 'default' VM" "$detail"
 assert_contains "the failure names the resolver in the file" "names '192.168.5.1'" "$detail"
 assert_contains "the failure names the gateway" "default gateway is '192.168.5.2'" "$detail"
+
+echo "check_services: a probe that reads stdin does not hide the services after it"
+mkdir -p "$TMP/home/Library/LaunchAgents" "$TMP/home/SourceRoot/vps/scripts" "$TMP/sysd"
+: > "$TMP/home/Library/LaunchAgents/com.jkrumm.kuma-door.plist"
+: > "$TMP/home/Library/LaunchAgents/com.jkrumm.vps-pg-backup.plist"
+printf '#!/bin/sh\nexit 0\n' > "$TMP/home/SourceRoot/vps/scripts/health-pg-dev.sh"
+chmod +x "$TMP/home/SourceRoot/vps/scripts/health-pg-dev.sh"
+# colima ssh reads its stdin, as the real one does: this wrapper eats the rest of check_services' list.
+printf '#!/bin/sh\ncat >/dev/null\nexec "%s/colima-stub" "$@"\n' "$TMP" > "$TMP/colima-eat"
+chmod +x "$TMP/colima-eat"
+printf 'nameserver 192.168.5.2\n' > "$TMP/guest-resolv.conf"
+run_script DEVHOST_COMPONENTS="check_services" HOME="$TMP/home" DOCKER_ONDEMAND_PLIST="$TMP/ondemand.plist" \
+  DOCKER_ONDEMAND="$TMP/ondemand-stub" DOCKER_SOCK="$TMP/docker.sock" DOCKER_PUBLIC_SOCK="$TMP/public.sock" \
+  COLIMA_VM_DNS="$HERE/../colima/vm-dns.sh" COLIMA_BIN="$TMP/colima-eat" COLIMA_MOUNTS_CHECK="$TMP/mounts-check-stub" \
+  BREW_SERVICE_SYSTEM_DIR="$TMP/sysd" KUMA_DOOR_URL="http://kuma-door.stub"
+detail=$(/usr/bin/grep 'push/detail' "$TMP/curl.log")
+assert_contains "VM up: every service after colima is still checked" "services up (3, 3 not installed)" "$detail"
 
 echo "check_research_chrome: skipped without its plist, up when DevTools answers, WARN (never DOWN) when it does not"
 : > "$TMP/research-chrome.plist"
