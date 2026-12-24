@@ -25,7 +25,7 @@ Caps are ceilings set above what each path measures today. `system_gib` (34) is 
 | `~/SourceRoot/basalt-ui-draw` | basalt-ui-draw | 6 | build | sweep: worktrees (node_modules and target of a closed Issue's worktree; source stays); each live lead holds ~1.4 GiB of node_modules beside the main checkout's ~1.5 GiB |
 | `~/.software-factory` | software-factory | 5 | build | deploy.sh keeps 3 releases (~1.1 GiB); the hygiene loop removes its throwaway checkouts under data/hygiene after a pass and at boot (they make the peak) |
 | `~/.iris` | iris | 6 | build | the owner: release-hooks worktrees under release-src (one per hook); no sweep step yet |
-| `~/.colima` | dotfiles | 60 | cache | sweep: docker, colima-trim; named volumes are data |
+| `~/.colima` | dotfiles | 57 | cache | sweep: docker, colima-trim; named volumes are data |
 | `~/Library` | dotfiles | 70 | cache | sweep: sim-runtimes, simulators, lima-cache, bun-transpiler-cache; app state |
 | `~/.cache` | dotfiles | 14 | cache | sweep: pkg-caches, scratch |
 | `~/.claude` | dotfiles | 8 | history | Claude Code: cleanupPeriodDays 7; sweep: claude-spills |
@@ -40,7 +40,7 @@ Caps are ceilings set above what each path measures today. `system_gib` (34) is 
 | `~/go` | dotfiles | 1 | cache | sweep: pkg-caches (module cache over 512 MB); make caddy-dns-build clears the module cache after its build; bin/ is a few MB |
 | `~/tmp` | dotfiles | 6 | cache | the owner's scratch |
 | `~/IuRoot` | dotfiles | 46 | data | sweep: idle-worktrees (node_modules, .venv under worktrees/); the owner: .archive, clones |
-| `/opt/homebrew` | dotfiles | 42 | data | sweep: pkg-caches; Postgres data ~25 (postgresql@16 and @18 under /opt/homebrew/var), the rest is Homebrew's own |
+| `/opt/homebrew` | dotfiles | 45 | data | sweep: pkg-caches; Postgres data ~28.5 (postgresql@18 28.4 GiB, postgresql@16 0.04 GiB, both under /opt/homebrew/var), the rest is Homebrew's own |
 | `/private/var` | dotfiles | 50 | cache | sweep: tmpdir, bun-tmp, ktrace, node-cache; log-rotate; the user TMPDIR inside it has its own line (tmpdir_cap_gib) |
 | `/private/tmp` | dotfiles | 18 | cache | sweep: tmpdir (entries over 3 days); leads and runs write ~4 GiB a day of scratch trees, so 3 days of churn peaks near 16 GiB |
 | `/Applications` | dotfiles | 18 | data | the owner |
