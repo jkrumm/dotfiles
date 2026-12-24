@@ -18,7 +18,7 @@ lines=""
 if [ -z "${CHECK_ALL:-}" ] && [ -d "$store" ] && out=$(python3 -I "$here/check-select.py" select --root "$root" --store "$store" --force "${CHECK_ALWAYS:-}" "${suites[@]}"); then
   lines="$out"
 else
-  [ -z "${CHECK_ALL:-}" ] || [ -d "$store" ] || echo "  · no check record yet: every Linux suite runs" >&2
+  [ -n "${CHECK_ALL:-}" ] || [ -d "$store" ] || echo "  · no check record yet: every Linux suite runs" >&2
   lines=$(for t in "${suites[@]}"; do echo "run $t -"; done)
 fi
 
