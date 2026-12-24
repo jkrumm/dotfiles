@@ -124,6 +124,13 @@ brew "rclone"
 # Search tool like grep and The Silver Searcher
 brew "ripgrep"
 brew "sccache"
+# The servers of shutterflow's test stack, run as processes (its scripts/stack/service.sh): S3 emulators, image proxy, SMB share
+if File.directory?(File.expand_path("~/SourceRoot/shutterflow"))
+  brew "seaweedfs"
+  brew "versitygw"
+  brew "imgproxy"
+  brew "samba"
+end
 # Monitors sleep, wakeup, and idleness of a Mac
 brew "sleepwatcher"
 # Cross-shell prompt — config/starship.toml. Uses ANSI color names rather than
