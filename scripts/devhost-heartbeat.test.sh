@@ -740,6 +740,10 @@ colima_probe() {
 printf 'nameserver 192.168.5.2\n' > "$TMP/guest-resolv.conf"
 colima_probe
 case "$(/usr/bin/grep 'push/detail' "$TMP/curl.log")" in *"no name resolves inside"*) bad "a resolving VM does not fail the probe" ;; *) ok "a resolving VM does not fail the probe" ;; esac
+ln -sfn "$TMP/home/.colima/docker-front.sock" "$TMP/docker.sock"
+colima_probe
+case "$(/usr/bin/grep 'push/detail' "$TMP/curl.log")" in *"points at"*) bad "a link to the front socket passes the probe" ;; *) ok "a link to the front socket passes the probe" ;; esac
+ln -sfn "$TMP/public.sock" "$TMP/docker.sock"
 printf 'nameserver 192.168.5.1\n' > "$TMP/guest-resolv.conf"
 colima_probe
 detail=$(/usr/bin/grep 'push/detail' "$TMP/curl.log")

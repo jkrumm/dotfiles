@@ -3,10 +3,8 @@
 <plist version="1.0">
 <dict>
     <!--
-      Root LaunchDaemon that maintains /var/run/docker.sock at every boot; the
-      target is scripts/lib/colima-socket-target.sh's: on the dev host the docker
-      activator's front socket, which it never removes (a Colima start takes the
-      default one away), elsewhere Colima's default socket. This is what OrbStack's privileged helper did, and it
+      Root LaunchDaemon that maintains /var/run/docker.sock -> Colima's engine
+      socket at every boot. This is what OrbStack's privileged helper did, and it
       is the single mechanism that works for ALL docker consumers using the default
       socket path: the docker CLI, the Raycast Docker extension (which sanitizes
       env vars, so DOCKER_HOST/context can't reach it), IDEs, Testcontainers, and
