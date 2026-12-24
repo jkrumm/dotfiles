@@ -24,7 +24,7 @@ Start the reads as the skill loads; he can talk while they run.
 
 1. **The packet,** first: `factory plan context --repo <r> --format plain --all`, one per repo touched. It holds `project`,
    `mergePrice`, `work` (open Issues, filable and waiting rows with the root of each wait, other plans' rows for this
-   repo included), `holds`, `seats`, `handovers`, `redSteps`, `fixFollow`, `followUps`, `decided` and `ideas`.
+   repo included), `holds`, `seats`, `handovers`, `redSteps`, `fixFollow`, `followUps`, `decided`, `ideas`, `later` and `initiatives`.
    Its lists are capped with the cut counted: where a cut hides something, read `factory read decided --repo <r>`,
    `factory read follow-ups --repo <r>` or `factory plan show <project>`. Before slicing, `factory plan show` the home
    candidates and every plan the packet's rows name. `factory read plan-roadmap` lists every plan with its `name`, `about` and `outcome`: read the plans whose `about` names the product, since a plan's home repo is not what it builds. Everything below is your own read; the production lamp is
@@ -32,7 +32,7 @@ Start the reads as the skill loads; he can talk while they run.
 2. **The kind.** Derive it; never ask it. From `project.yaml`, the packet, the ask (for the three text kinds) and the class table of the `repo-standards` skill ("The class decides"), the one place that defines the classes. Each kind's dossier additions, checks and traps are in [kinds.md](kinds.md).
 3. **The repo.** `AGENTS.md`, `DESIGN.md`, decision records and concept docs that touch the direction (Explore locates,
    you read the few that decide), library pins, consumers, code paths.
-4. **His words.** Vault pages and Issue notes on this subject; earlier `plan.md` decisions; `roadmap.md` Later and Declined.
+4. **His words.** Vault pages and Issue notes on this subject; earlier `plan.md` decisions; the product's later plans and initiatives (`factory read plan-roadmap`).
 5. **Users and numbers** (products with users): `agw hdx` for the services, the product's analytics read-only.
 6. **Outside facts:** versions, APIs, analogues. Never from memory: `/research` or `agw web read`.
 7. **Judging subagents** (Program level): one Sonnet subagent per seam with an exact question and a 600-word cap,
@@ -64,9 +64,8 @@ Four generators in parallel, fresh contexts, Ground attached, eight candidates e
 With one user, **Users** reads what agents call, and **His words** with no record is skipped with a line.
 
 Triage each survivor: **gap** (his destination fails without it, a revert undoes it: decide it, list it in the Decided
-block), **extension** or **cut** (the Beyond block, at most three and two), **fog** (plan.md), **elsewhere** (that repo's
-Later). Extensions recommended "in" add at most 30 % to his appetite; "ambitious" lifts it to 60 %, "tight" to one item.
-An idea in Declined comes back only with new evidence.
+block), **extension** or **cut** (the Beyond block, at most three and two), **fog** (plan.md), **elsewhere** (a later plan stub in that repo). Extensions recommended "in" add at most 30 % to his appetite; "ambitious" lifts it to 60 %, "tight" to one item.
+A declined idea (a plan's `decided`) comes back only with new evidence.
 
 ## 4. Rounds
 
@@ -132,3 +131,7 @@ gates:
     default: on demand
     by: '2027-01-15'
 ```
+
+## Promoting a later plan
+
+A Quick sitting. Re-read the plan's Ground and Open questions, then re-check every row on master: open each named file and quote its line. Then `factory plan promote <project>/<plan>`, commit, push, `factory project sync --fetch true`. A "window opened" line in `factory read needs` starts it.

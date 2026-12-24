@@ -8,7 +8,7 @@ Tick each, or write why it does not apply. R: a read settles it; S: you decide; 
 
 **Intent and worth.** destination as an outcome someone sees (O) · the plan's name, about and outcome, outcome confirmed by him (O) · why with evidence (R) · appetite in Issues and dollars
 (O) · no-gos (O) · is this the best next thing for the product (S) · vague words turned into two readings (O) · unstated
-needs from the four generators (S) · cuts (O) · numbers that say it worked (S) · Later and Declined not re-asked (R).
+needs from the four generators (S) · cuts (O) · numbers that say it worked (S) · later plans, initiatives and Declined not re-asked (R).
 
 **Ground.** premise re-checked on master (R) · what exists already, built or half-built (R) · open Issues and rows on the
 same area (R) · holds and drains and their roots (R) · the repo's red rate and red master (R) · library pins and open asks

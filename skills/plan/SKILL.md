@@ -37,6 +37,10 @@ Pick the lowest level the ask fits; move up when step 2 finds contradictions or 
 
 Gathering per level, and which model: [reference/steps.md](reference/steps.md#0-size-the-sitting).
 
+## Later plans and initiatives
+
+A plan can land later: as a stub (`plan.md` with `name`, `about`, `outcome` and a body of Ground and Open questions) or with rows, by what the sitting knows. `factory plan new --later [--window] [--when] [--after]` files none of its rows until the plan is promoted. Several plans toward one outcome get an initiative file, `docs/roadmap/<slug>.md`. Promoting is a Quick sitting that re-checks the rows on master: [steps.md](reference/steps.md#promoting-a-later-plan).
+
 ## The twelve steps
 
 Steps 0 to 5 are in [reference/steps.md](reference/steps.md), 6 to 8 in [reference/slicing.md](reference/slicing.md), 9 to 11 in [reference/page.md](reference/page.md); read the one you are on.
@@ -65,3 +69,4 @@ A verb that is not live yet is quoted with the cli-refs ignore marker and a line
 - End a sitting with his verdict on an open gate or Spec unrecorded (step 10).
 - Start `/lenses`, a research run beyond one, or a Workflow without his word.
 - Commit dossier memos to the vault.
+- Promote a later plan by editing its rows: `factory plan promote` drops the block.

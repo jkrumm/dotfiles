@@ -35,11 +35,11 @@ One factory Report per sitting, in the collection `plans`, written for reading, 
 
 ## 10. Read-back and land
 
-Walk the [concerns](concerns.md) first. The read-back in chat starts with the line `Plan: <name> · about <projects> · <outcome>`, the outcome in his words where he gave them, then one table (key, title, repo, seat, paths, check,
+Walk the [concerns](concerns.md) first. The read-back in chat starts with the line `Plan: <name> · about <projects> · <outcome>` (a later plan adds `· later <window or when>`), the outcome in his words where he gave them, then one table (key, title, repo, seat, paths, check,
 after), then the decisions, pre-answers, appetite, the count of his questions, the opus count and the width at landing.
 He confirms the outcome line, then answers "land" or corrects.
 
-1. **Write the plan.** `factory plan new <repo>/<slug> --name "<one to three words>" --outcome "<one sentence: what is true when it is done>" [--about <project> ...]` writes docs/plan/<slug>/plan.md with `name`, `about` (each project the plan builds rows in; default the project the plan lives in) and `outcome`; a hand-written plan.md carries the same three keys, and `factory plan check` warns on a plan with open rows that lacks one. Rows in `docs/plan.yaml`, with Destination, Decided, Appetite and Bounds as its head comment, or in
+1. **Write the plan.** `factory plan new <repo>/<slug> --name "<one to three words>" --outcome "<one sentence: what is true when it is done>" [--about <project> ...] [--later [--window <months>] [--when <words>] [--after <project>/<plan> ...]]` writes docs/plan/<slug>/plan.md with `name`, `about` (each project the plan builds rows in; default the project the plan lives in) and `outcome`; a hand-written plan.md carries the same three keys, and `factory plan check` warns on a plan with open rows that lacks one. Rows in `docs/plan.yaml`, with Destination, Decided, Appetite and Bounds as its head comment, or in
    the folder `docs/plan/<slug>/` (`plan.md` frontmatter, one file per row). The server files both; a key used in both is a
    plan error.
 2. `factory plan check docs/plan.yaml` exits 0.
@@ -61,7 +61,7 @@ Done when the plan reads back as written and you print:
 The second line is the landing check: it names every open gate, Spec or referral this sitting decided. One that is decided and not
 recorded is listed as still open with why, and the sitting is not done until he or you record it.
 
-K and O come from `factory plan check`, W from `factory plan show`, H from `factory read roadmap`.
+K and O come from `factory plan check`, W from `factory plan show`, H from `factory read roadmap`. Rows of a later plan are not in W.
 
 ## 11. After
 

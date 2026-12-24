@@ -33,7 +33,7 @@ when no owner question is left. The kinds table is in [kinds.md](kinds.md), the 
    The server files folder rows, so they stay in the folder: do not also copy them into `docs/plan.yaml`, since a key in
    both layouts is a plan error.
 8. **Coverage before the check:** every friction in Ground and every recorded decision maps to a row, an in-session edit,
-   an Errand or "later".
+   an Errand or a later plan.
 9. **Draft per track** at Program size: one Sonnet drafter per track gets the row format, the checklist, the decisions,
    the stub keys for rows of other plans and its memos, and writes `rows-<track>.yaml` in scratch; the sitting merges
    them, adds edges between rows that edit one hot file, and checks the merged home file. Give every drafter the
@@ -89,6 +89,7 @@ Size is no reason for opus: sharpen or split first. **At most one row in ten on 
   the plan.
   `factory plan rank` <!-- cli-refs: ignore --> is not live; until it exists: write the place and his words in the
   plan's head comment.
+- **Later plans.** `factory plan new --later` waits for a window (`--window YYYY-MM[..YYYY-MM]`) or an event (`--when <words>`), or for a plan (`--after <project>/<plan>`). Its rows are filed by `factory plan promote`, not before. An initiative file (`docs/roadmap/<slug>.md`) names the plans toward one outcome.
 - **Dated work is a date wait** (`not_before`), never a row that starts early to wait. A row near a dated event in
   Ground carries one.
 - **No soak before a clear change** (his ruling, 9 December): a cleanup, retirement, rewrite or deletion files as soon as
