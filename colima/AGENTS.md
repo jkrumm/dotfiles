@@ -2,7 +2,7 @@
 
 **The mini runs its one Colima VM on demand** (`colima/docker-ondemand.py`, job `com.jkrumm.docker-ondemand`): the activator owns
 `~/.colima/default/docker.sock` (a `DOCKER_HOST` reaches it), and `/var/run/docker.sock` (once the owner ran `make sudoers-install`) plus the `colima` context point at its own listener, `~/.colima/docker-front.sock`, which a start never removes. It starts the VM on
-the first request and stops it after 15 minutes with no running container and no use. A stopped VM is healthy; a
+the first request and stops it after 5 minutes with no running container and no use. A stopped VM is healthy; a
 failed start answers the client, fails the heartbeat's `colima` probe and backs off 10 minutes after the third time. Log:
 `~/Library/Logs/docker-ondemand.log` (a cold start names the command that woke it).
 

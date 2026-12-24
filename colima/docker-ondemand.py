@@ -5,7 +5,7 @@ This daemon (com.jkrumm.docker-ondemand) owns the path every Docker client alrea
 ~/.colima/default/docker.sock: it is a symlink to our listener, and the `colima` context points at the
 listener itself. /var/run/docker.sock points at the listener's own socket, ~/.colima/docker-front.sock, which a start
 never removes. A connection starts the VM when it is stopped and is then proxied to the engine; lima's own socket, which `colima start` creates on that path, is renamed to engine.sock at once. A start removes the link first: lima refuses to
-bind over it. The VM is stopped after 15 minutes with no
+bind over it. The VM is stopped after 5 minutes with no
 running container and no use (see the reads above). `colima stop` removes the `colima` docker context, without which the CLI fails
 before it reaches any socket, and falls back to `default`, so the daemon creates it again, pointed at its own listener (that
 path stays during a start), and selects it.
@@ -48,7 +48,7 @@ CONTEXT = os.path.join(DOCKER_CONFIG, "contexts/meta", hashlib.sha256(b"colima")
 
 COLIMA = os.environ.get("DOCKER_ONDEMAND_COLIMA", "/opt/homebrew/opt/colima/bin/colima")
 DOCKER = os.environ.get("DOCKER_ONDEMAND_DOCKER", "/opt/homebrew/bin/docker")
-IDLE = float(os.environ.get("DOCKER_ONDEMAND_IDLE_SECONDS", "900"))
+IDLE = float(os.environ.get("DOCKER_ONDEMAND_IDLE_SECONDS", "300"))
 READ_IDLE = float(os.environ.get("DOCKER_ONDEMAND_READ_IDLE_SECONDS", "120"))
 TICK = float(os.environ.get("DOCKER_ONDEMAND_TICK_SECONDS", "0.5"))
 POLL = float(os.environ.get("DOCKER_ONDEMAND_POLL_SECONDS", "30"))
