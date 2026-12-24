@@ -5,7 +5,7 @@ facts:
   why: |-
     These scripts still carry one-time cleanups that ran on both Macs and lanes that are gone. hc-reap starts claude agents once per account every 30 minutes for a kind of session that no longer exists: 2,583 logged runs, none stopped. Read at commit 9b86a41, lines opened again on 25 December; a second reader confirmed it. Re-check each line before acting.
   what: |-
-    scripts/hc-reap.py (22, 49, 404 to 468); scripts/bun-move.sh (the ~/.bun/bin/bun case); scripts/drift-check.sh (116 STALE_KEYS, 379); scripts/ext-mirror.py (312 to 319, 380 to 390); bunx_path_dir in scripts/lib/bun-bin.sh 28; the fallbacks without jq in scripts/lib/human-queue-json.sh; gui_alert in scripts/human-queue.sh 337; scripts/herdr-app-setup.sh 60 to 73; the needed verb of scripts/op-service-account.sh; their tests.
+    scripts/hc-reap.py (22, 49, 54, 404 to 468, 495); scripts/bun-move.sh (the ~/.bun/bin/bun case); scripts/drift-check.sh (116 and 409 STALE_KEYS, 379); scripts/ext-mirror.py (312 to 319, 380 to 390); bunx_path_dir in scripts/lib/bun-bin.sh 28; the fallbacks without jq in scripts/lib/human-queue-json.sh; gui_alert in scripts/human-queue.sh 337; scripts/herdr-app-setup.sh 60 to 67 and 70 to 73 (68 binds the live keys and stays); the rd reap help on that session kind in scripts/remote-dev.sh 1063; the needed verb of scripts/op-service-account.sh; their tests.
   change: |-
     Delete each with the tests that only pin it. gui_alert becomes gui_dialog. In op-service-account.test.sh, the cases "create refuses the cache backend" and "check fails on an old op" get an assertion that fails without their guard.
   acceptance: |-

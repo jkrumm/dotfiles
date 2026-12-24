@@ -1,0 +1,22 @@
+title: "A replaced secret is never reported as fine while the mini keeps the old one"
+kind: bug
+prio: 20
+after: [sw-dot-secrets-messages]
+seat: { tier: opus, effort: medium, why: "Seat: opus because scripts/secrets-run is the only secret path on the mini." }
+facts:
+  why: |-
+    When secrets-run put --replace has written 1Password but cannot write the cache, it says "the next read fetches it through the service account" and exits 0. That is false for a ref the cache already holds: the old value is a hit and stays until a full reseal. A replace on the MacBook leaves the mini on the old value the same way. Found by reading, not reproduced. Read at commit 9b86a41 and opened again on 25 December. Re-check each line before acting.
+  what: |-
+    scripts/secrets-run 1226 to 1235, the lookup at 948 to 950 and the help at 163 to 165; scripts/secrets-run.test.sh.
+  change: |-
+    1. After --replace a failed cache write exits non-zero and says: 1Password has the new value, this machine still serves the old one, run make secrets-reseal-request.
+    2. For a new ref the message stays, there it is true.
+    3. On the op backend a replace prints one line: the mini serves the old value until make secrets-seed.
+  acceptance: |-
+    - Tests with a cache that cannot be written: --replace fails and names the act; a first put still succeeds with the note.
+    - No value in any message or argv.
+    - The guardrail in AGENTS.md section Secrets: make secrets-test, make secrets-lint, design.md and security-review.md of dotfiles-private in the same change, and an adversarial /review.
+  decided: |-
+    The old value stays readable, because a service that runs is better than none: the sweep's.
+  not: |-
+    A lock between the seed and put.

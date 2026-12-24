@@ -1,6 +1,7 @@
 title: "Sessions and shells start fewer processes that find nothing to do"
 kind: chore
 prio: 10
+after: [sw-dot-hook-timeout]
 facts:
   why: |-
     hermes-notify starts bun on every stop and notification (806 runs in three days, p90 434 ms) and returns unless RD_STARTED_BY is hermes. iu-model-guard starts on every prompt and returns unless a base URL is set. The appearance hook sends three times on compaction and clear too, where the theme did not change. Each interactive shell runs brew --prefix for an alias and exports an empty secrets baseline. Read at commit 9b86a41, lines opened again on 25 December; a second reader confirmed it. Re-check each line before acting.

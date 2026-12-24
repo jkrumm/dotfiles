@@ -3,13 +3,13 @@ kind: bug
 prio: 20
 facts:
   why: |-
-    Each of these takes an empty or failed answer for "fine". The costly one: when hc ls fails, the update preflight prints "no agent mid-turn" and lets a core update end running agents. Read at commit 9b86a41, lines opened again on 25 December; a second reader confirmed it. Re-check each line before acting.
+    Each of these takes an empty or failed answer for "fine". The costly one: when hc ls fails, the update preflight prints "no agent mid-turn" and FORCE is never asked for. Terminals survive a core update, so this is a wrong statement more than a loss. Read at commit 9b86a41, lines opened again on 25 December; a second reader confirmed it. Re-check each line before acting.
   what: |-
     scripts/herdr-core-preflight.sh 65; scripts/lib/core-health.sh 92; scripts/jobrun.ts 402 to 415; scripts/agent-note.sh 206 to 226; the tests beside them.
   change: |-
     1. Preflight: a failed hc ls or unreadable JSON is a refusal that names the command.
     2. core-health: a crash or timeout of hc-responsible.py is a warning of its own, not health.
-    3. jobrun: an undelivered Kuma push is written to the state file, so jobs-grade can grade it.
+    3. jobrun: an undelivered Kuma push is written to the state file, so jobs-grade can grade it. The run itself still counts as a success there: last_ok and consecutive_fail (jobrun.ts 239) follow the command, not the push.
     4. agent-note ls and ls-local check that the core is up before they call hc, and a failure is not an empty list.
   acceptance: |-
     - One test per point that feeds the failed answer and was red before.

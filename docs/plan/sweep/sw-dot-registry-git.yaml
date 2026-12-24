@@ -8,7 +8,7 @@ facts:
     scripts/mini-registry.ts (repoRegistry and loadAll, 260 to 293; run and snapshot, 884 to 998; the verdict, about 1214), scripts/mini-registry.test.ts, docs/mini-registry.md line 69.
   change: |-
     1. Decide in process: no .git entry means no git start (.git may be a file); .git/HEAD on the branch that refs/remotes/origin/HEAD names means the worktree file is the answer. Only another branch or a detached head keeps today's git fallback.
-    2. Carry the names of failed probes in the snapshot. check prints them and exits 2 unless a finding that does not depend on them is a FAIL; findings that depend on a failed probe are left out.
+    2. Carry the names of failed probes in the snapshot. check prints them and exits 2 unless a finding that does not depend on them is a FAIL; findings that depend on a failed probe are left out. lsof with exit 1 and partial output is not a failed probe (line 966).
   acceptance: |-
     - CPU and process starts of the list verb, before and after, in the ship note.
     - mini-registry.test.ts cases for another branch (117) and a plain folder (147) stay green; new cases: a failed launchctl list gives exit 2 and no foreign-holder FAIL; docker or container absent with the VM off is still normal.

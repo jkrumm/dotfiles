@@ -1,20 +1,22 @@
-title: "Two background pollers stop taking a host snapshot for nothing"
+title: "Three background jobs stop working for nothing: idle stop, host-churn, log-rotate"
 kind: chore
 prio: 30
 after: [sw-dot-registry-git]
 facts:
   why: |-
-    The idle stop runs mini-registry ps every 120 s to find running dev servers, 4.7 CPU s a run at load 270 (one timing), and most runs find none. host-churn runs top -l 2 and a ps per row every 60 s, about 1,900 CPU s a day, for a before-and-after table (issue 4595) whose After row is still blank. Read at commit 9b86a41; a second reader confirmed it. Re-check each line before acting.
+    The idle stop runs mini-registry ps every 120 s to find running dev servers, 4.7 CPU s a run at load 270 (one timing), and most runs find none. host-churn runs top -l 2 and a ps per row every 60 s, about 1,900 CPU s a day, for a before-and-after table (issue 4595) whose After row is still blank. log-rotate starts basename and two plutil for each of 103 plists every 15 minutes, about 800 process starts a run. Read at commit 9b86a41; a second reader confirmed it. Re-check each line before acting.
   what: |-
-    mini-apps/idle.ts (92 to 112) and its test; scripts/com.jkrumm.host-churn.plist.template (--every and StartInterval); the interval named in docs/remote-dev.md, section File churn.
+    mini-apps/idle.ts (92 to 112) and its test; scripts/com.jkrumm.host-churn.plist.template (--every and StartInterval); the interval named in docs/remote-dev.md (988) and scripts/host-churn.sh (4, 61); scripts/log-rotate.sh derive_files and its test.
   change: |-
     1. idle.ts asks the door ports of the on-demand dev servers first (127.0.0.1 and ::1) and ends when none is open; otherwise it runs ps as today. Cache the door-to-port map by the Caddyfile's mtime, else the probe costs a python and a caddy start. On the early end write firstSeen empty and keep last. A dev-server row with a process: field still goes through ps.
+    The list of on-demand servers itself is read on every run.
     2. host-churn samples every 600 s: --every and StartInterval together.
+    3. log-rotate reads the keys of all plists in one process. A broken plist skips itself and not the run.
   acceptance: |-
     - idle.test.ts: no open port starts no registry process; one open port, on ::1 too, runs the full path; a process: row runs it.
-    - CPU of one idle run with no dev server, before and after, in the ship note.
+    - CPU of one idle run with no dev server and process starts of one log-rotate run, before and after, in the ship note; make log-rotate-test passes.
     - make deploy, then launchctl print shows run interval 600 for com.jkrumm.host-churn and jobrun grades it green.
   decided: |-
     Slower sampling instead of deleting the recorder, so the open comparison can still be read: the sweep's.
   not: |-
-    The idle windows themselves.
+    The idle windows; what log-rotate rotates and when. The interval in config/mini/services.yaml 78 and docs/architecture.md 114: other rows hold those files, say it in the ship note.

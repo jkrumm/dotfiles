@@ -1,0 +1,19 @@
+title: "make setup brings a new mini all the way up"
+kind: bug
+after: [sw-dot-weak-tests]
+facts:
+  why: |-
+    On a fresh mini make setup ends at the account link: without a factory release it pulls the file from "mini", which is itself, through a CLI not yet installed. Every job after it, log rotation, resume and the doctor included, stays out. And the backend marker defaults to op, so appearance-sync, runner-mode and basalt-lab-install are loaded and never removed once it says cache. Found by reading, not reproduced. Read at commit 9b86a41 and opened again on 25 December. Re-check each line before acting.
+  what: |-
+    Makefile 138, 505 to 512, 604 to 614, 1168 to 1200, 1783 to 1790; scripts/claude-account-sync.sh; README.md, section Bootstrap.
+  change: |-
+    1. On the cache backend with no release, warn, skip the account link and its poller, and go on; the next make setup installs them.
+    2. The three MacBook-only setups run their teardown on the cache backend.
+    3. README: the order for a new mini in five lines, backend first, with the opt-in setups it needs by name.
+  acceptance: |-
+    - In a scratch HOME with stubbed launchctl and no release, setup reaches its last step and names what was skipped.
+    - make setup on both Macs changes nothing else. make check passes.
+  decided: |-
+    Skip and say so, because a stop hides thirty later steps: the sweep's.
+  not: |-
+    docs/runbook.md of dotfiles-private.

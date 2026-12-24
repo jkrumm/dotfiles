@@ -5,12 +5,13 @@ facts:
   why: |-
     The kiri trial ended on 16 November with "stay on Colima". Of pg-cutover.sh only fresh-build can still run. make setup still removes links, wrappers and agents that are gone from both Macs. The heartbeat warned in 1,876 of 1,876 runs that a Claude Code version is not stamped, and nobody stamps it; the daily doctor runs the same check. Read at commit 9b86a41, lines opened again on 25 December; a second reader confirmed it. Re-check each line before acting.
   what: |-
-    kiri/ and Makefile 51 to 63, 4249 to 4293; scripts/pg-cutover.sh 143 to 379 and its two targets; config/retired-links and Makefile 1540 to 1559, 1806 to 1813, 2159 to 2164, 2695 to 2721; check_claude_version (scripts/devhost-health-check.sh 1124), the version row of scripts/claude-accounts-verify.sh 292, claude-accounts-stamp; the docs named above.
+    kiri/ and Makefile 51 to 63, 4249 to 4293; scripts/pg-cutover.sh 145 to 378, its alias block (103 to 113), the helpers only the cutover uses (77 to 101) and its two targets; config/retired-links and Makefile 1540 to 1559, 1806 to 1808 and 1811 to 1813 (1809 and 1810 stay), 2159 to 2164, 2695 to 2721; check_claude_version (scripts/devhost-health-check.sh 1124), the version row of scripts/claude-accounts-verify.sh 292, claude-accounts-stamp; docs/kiri-trial.md, colima/AGENTS.md, docs/postgres.md 14, 193 to 262, 277, 349, config/postgres/AGENTS.md 8, docs/claude-accounts.md, docs/devhost-health.md; scripts/claude-project-mcp.sh, its test and its calls in the Makefile (1734, 2085, 2342).
   change: |-
-    1. Delete kiri/, its variables, targets and help lines. Keep in colima/AGENTS.md one line: the verdict and that sleep and wake would reopen it.
+    1. Delete kiri/, its variables, targets and help lines. Cut docs/kiri-trial.md to its verdict, the measured table and what would reopen it, and point to it from colima/AGENTS.md.
     2. Cut pg-cutover.sh to fresh-build; make pg-fresh-build works as before. Write the restart recipe of docs/postgres.md out with today's clients.
     3. Delete the finished migrations and orbstack-remove.
     4. Delete the version stamp: check, row, target and text.
+    5. Delete the cleanup of project-local browser MCP entries: none is left in the seven account files, and every launcher passes --strict-mcp-config. The user-scope removal stays.
   acceptance: |-
     - Each deleted link, agent and wrapper was looked for on both Macs first (ls, launchctl list); the result is in the ship note.
     - make setup and make doctor on the mini show no new failure; the heartbeat has no version line.

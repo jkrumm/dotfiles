@@ -1,0 +1,18 @@
+title: "A resumed session keeps the identity it was started with"
+kind: bug
+prio: 10
+facts:
+  why: |-
+    After a restart hc-resume types "env CLAUDE_CONFIG_DIR=... claude --resume". env starts the binary and passes by the zsh function that gives an interactive session the orchestrator's FACTORY_TOKEN, so its factory calls then count as the owner's own. Found by reading, not reproduced. Read at commit 9b86a41 and opened again on 25 December. Re-check each line before acting.
+  what: |-
+    scripts/hc-resume.ts resumeLine (152 to 162) and scripts/hc-resume.test.ts; the function is _claude_run in config/zsh/claude-auth.zsh 182 to 195.
+  change: |-
+    Type a line that calls the claude function with CLAUDE_CONFIG_DIR and CLAUDE_ACCOUNT_PICKED set, so the account stays the one of the session and no new pick runs. Other flags and the refusals stay as they are.
+  acceptance: |-
+    - Tests: the typed line for the default and for a second account; a session id or MCP name it cannot trust still types nothing.
+    - On a scratch terminal: a resumed session has FACTORY_TOKEN set (its presence, never the value) and the right account.
+    - make check passes.
+  decided: |-
+    Factory leads are left alone: the factory resumes them: the sweep's.
+  not: |-
+    Restoring other launcher variables: docs/herdr-core.md accepts losing them.

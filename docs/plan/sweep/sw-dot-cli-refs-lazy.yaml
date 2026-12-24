@@ -1,0 +1,18 @@
+title: "The CLI reference check asks for help only when a flag needs it"
+kind: chore
+prio: 10
+facts:
+  why: |-
+    cli-refs-check runs in almost every make check and costs 27 to 45 CPU s. For each quoted verb it starts the CLI's help before it knows whether the quote has a flag to look up. A replay by the second reader counted 192 verb paths, of which 94 carry a flag. The rule rows start the same --help a second time (at most 15). Read at commit 9b86a41 and opened again on 25 December. Re-check each line before acting.
+  what: |-
+    scripts/cli-refs.ts 261 to 279, 407 to 423, 472; scripts/cli-refs.test.ts.
+  change: |-
+    Collect the flags of the quote first. With none, start nothing. Else look in the lines already read and ask the verb's help only for a flag still missing. Keep the exit code beside the cached help and reuse it for a rule row whose list command is exactly that call.
+  acceptance: |-
+    - The findings and counts of --json are identical before and after on the same tree.
+    - CLI starts and CPU of cli-refs-check, before and after, in the ship note. A failing list command is still a finding.
+    - make check passes.
+  decided: |-
+    No cache on disk: most CLIs here are links into source trees, so a stale answer would hide a fault: the sweep's.
+  not: |-
+    CHECK_ALWAYS.

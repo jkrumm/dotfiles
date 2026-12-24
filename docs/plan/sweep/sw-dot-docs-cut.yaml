@@ -1,16 +1,16 @@
 title: "The long host docs keep present behaviour and drop their incident logs"
 kind: docs
-after: [sw-dot-dead-docs, sw-dot-dead-make, sw-dot-idle-probe]
+after: [sw-dot-dead-docs, sw-dot-weak-tests, sw-dot-dead-scripts, sw-dot-note-delivery]
 facts:
   why: |-
-    Agents read these files whole: remote-dev.md 92 KB, herdr-core.md 65, architecture.md 65, devhost-health.md 60. A good part is history that contradicts today: herdr-core.md keeps the port decision and probe logs (28 KB), devhost-health.md memory snapshots of a VM that no longer runs (14 KB), ten table rows of architecture.md hold 11.6 KB of job internals, and two docs still send alerts to Slack. Read at commit 9b86a41, lines opened again on 25 December; a second reader confirmed it. Re-check each line before acting.
+    Agents read these files whole: remote-dev.md 92 KB, herdr-core.md 65, architecture.md 65, devhost-health.md 60. A good part is history that contradicts today: herdr-core.md mixes the port decision and probe logs with live rules (28 KB in all), devhost-health.md memory snapshots of a VM that no longer runs with the revert rule (14 KB in all), ten table rows of architecture.md hold 11.6 KB of job internals, and two docs still send alerts to Slack. Read at commit 9b86a41, lines opened again on 25 December; a second reader confirmed it. Re-check each line before acting.
   what: |-
-    docs/herdr-core.md 34 to 300, 447 to 545; docs/devhost-health.md 399 to 546, 634 to 656; docs/remote-dev.md 807 to 1122; docs/architecture.md 25, 60 to 62, 72, 88, 130, 179 to 202, 301, 402; docs/claude-accounts.md 44, 66, 117, 396 to 441; docs/browser.md 86, 155, 208 to 245; docs/external-ssd.md 11 to 43, 165; docs/host-agent.md 90 to 120; docs/ops-signals.md; docs/background-jobs.md.
+    docs/herdr-core.md 34 to 300, 447 to 545; docs/devhost-health.md 399 to 546, 634 to 656; docs/remote-dev.md 807 to 1122; docs/architecture.md 25, 60 to 62, 72, 88, 114, 130, 144, 179 to 202, 301, 402; docs/claude-accounts.md 44, 66, 117, 177, 396 to 441; docs/browser.md 86, 155, 208 to 245; docs/external-ssd.md 11 to 43, 165; docs/host-agent.md 90 to 120; docs/ops-signals.md; docs/background-jobs.md.
   change: |-
-    Delete history, repeats and done to-do lists; correct what the code contradicts. One line per LaunchAgent in architecture.md, with a pointer for the rest.
+    The ranges hold live rules too: read each paragraph, never cut a range whole. Delete history, repeats and done to-do lists; troubleshooting tables, the Memory accounting section and rules that stand only in the port table stay; correct what the code contradicts. One line per LaunchAgent in architecture.md, with a pointer for the rest.
   acceptance: |-
     - wc -c per file, before and after.
-    - Headings and facts that scripts, skills or other docs cite still exist: grep for each file name and section, list in the ship note. Known: facts 6 and 7, Resume pacing and Rescan in herdr-core.md; Memory budget (issue 1035) and Colima revert signal; File churn and lines 96 to 101 of remote-dev.md.
+    - Headings and facts that scripts, skills or other docs cite still exist: grep for each file name and section, list in the ship note. Known, herdr-core.md: Port design, Spawn contract, facts 6, 7 and 10, Resume with its table and "Non-Claude programs in named tabs", Rescan, Core restarts, Desktop layout. devhost-health.md: Memory budget (issue 1035), Colima revert signal. remote-dev.md: File churn, lines 96 to 101. browser.md: MCP servers, Open work.
     - Every LaunchAgent label row stays. make check passes, architecture-check-test and cli-refs-check included.
   decided: |-
     Rules, limits and the reason behind a limit stay; dates and transcripts go, git keeps them: the sweep's.

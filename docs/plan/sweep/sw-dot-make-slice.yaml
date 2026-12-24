@@ -9,11 +9,11 @@ facts:
   what: |-
     scripts/check-select.py (RUNNER at 26, Tree.digest at 70 to 88), scripts/check-select.test.py (the Makefile assertion near line 98), docs/check-selection.md.
   change: |-
-    In the digest replace the raw Makefile, in RUNNER and in the record's own file list, by the suite's slice: the parse-time lines (assignments with $(shell), include, ifeq, define, export), the variables it refers to (closure, without CHECK_SERIAL and CHECK_SLOW), its rule, its prerequisites and every target it calls through $(MAKE). Comments are dropped. Fall back to the whole file for anything the slicer cannot read (eval, call, pattern rules) and for the suites that read the real Makefile as data: rd-test, deploy-guard-test, macbook-sync-test.
+    In the digest replace the raw Makefile, in RUNNER and in the record's own file list, by the suite's slice: the parse-time lines (assignments with $(shell), include, ifeq, define, export), the variables it refers to (closure, without CHECK_SERIAL and CHECK_SLOW), its rule, its prerequisites and every target it calls through $(MAKE). The recipes of check, check-linux and check-linux-step count for every suite. Whole-line comments outside recipes are dropped; a # inside a recipe or a value stays. Fall back to the whole file for anything the slicer cannot read (eval, call, pattern rules) and for the suites that read the real Makefile as data: rd-test, deploy-guard-test, macbook-sync-test.
   acceptance: |-
     - Tests: an unrelated recipe edit selects nothing; an edit to the suite's own recipe, to a variable it uses, or to a target it calls selects it; an unreadable construct selects every suite.
     - A replay over the last 30 commits that touch the Makefile, before and after, is in the ship note (suites selected and their CPU from last-full.json).
-    - Every suite that greps or copies the real Makefile is on the whole-file list: show the grep.
+    - Every suite that greps or copies the real Makefile is on the whole-file list: a test greps for them, so a new one cannot be forgotten.
     - make check passes. The nightly record run stays as the backstop.
   decided: |-
     Reverses "the Makefile is an input of every suite" of commit 1ffb91a. That commit names "make -n <suite>" as the way back; weigh it first, but make -n runs any line that holds $(MAKE) and misses exported variables: the sweep's.

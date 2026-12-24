@@ -7,7 +7,7 @@ facts:
   what: |-
     scripts/worktree-audit.sh 104 to 151 and a new scripts/worktree-audit.test.sh; scripts/tailscale-acl-sync.sh 159 to 183; scripts/tailscale-upgrade.sh 106 and 118; scripts/update-inventory.sh 83 to 95.
   change: |-
-    1. A worktree touched within two days is KEEP. Measure the size only of a SAFE one.
+    1. A worktree touched within two days, or whose age cannot be read, is KEEP; never --force. Measure the size only of a SAFE one.
     2. The ACL push stops when the validate answer holds a message or data, and prints the answer of a refused call.
     3. Resolve the label through scripts/lib/brew-service.sh on the mini; stop before touching the daemon when that fails.
     4. A failed brew call is printed as failed.

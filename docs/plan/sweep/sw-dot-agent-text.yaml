@@ -7,7 +7,7 @@ facts:
   what: |-
     AGENTS.md 9, 47, 48; rules/commit-conventions.md 16 to 27; rules/rust.md 27; rules/dockerfile.md 28 to 31; rules/frontend-routing.md 43 to 45; skills/review/SKILL.md 52 to 77; skills/otel (SKILL.md 101 to 170, reference/dashboard-review.md 3 and 22); skills/plan/reference/page.md 4 and 42 to 45; skills/repo-standards/release.md 81; skills/browse/SKILL.md 20 to 52; REVIEW.md 2; both gitignore files.
   change: |-
-    Correct each line. Scope the amend rule to unmerged feature branches. Bring otel (10,990 bytes) and review (8,928) under 8,000 by moving stories and rare parts out. In browse drop what agents/browser.md already says. Take brain/** out of "none" in REVIEW.md. Add .playwright-cli/ to both gitignore files. Drop Docker from what the mini hosts in AGENTS.md.
+    Correct each line. Scope the amend rule to unmerged feature branches. Bring otel (10,990 bytes) and review (8,928) under 8,000 by moving stories and rare parts out: the three rules of review stay, and the pointer in otel says to read the moved part before any query on production. In browse drop what agents/browser.md already says. Take brain/** out of "none" in REVIEW.md. Add .playwright-cli/ to both gitignore files. Drop Docker from what the mini hosts in AGENTS.md.
   acceptance: |-
     - wc -c before and after per file; otel and review under 8,000.
     - Every path and command named in the changed lines exists: list them.
