@@ -515,6 +515,8 @@ export type Row = {
   process_type?: ProcessType
   below_band: boolean
   fix?: string
+  // pids listening on the service's ports outside its launchd job's tree (a server a build started)
+  holders?: number[]
   plist_process_type?: string | null // the plist file's ProcessType, for a declared service
   // what the apps page may offer: a verb the registry can run for this service
   can_start: boolean
@@ -616,10 +618,12 @@ export function grade(services: Service[], snap: Snapshot): { rows: Row[]; drift
     const pid = state === "running" ? mainPid(s, snap) : null
     const pri = pid === null ? null : snap.pri.get(pid) ?? null
     const plistFile = s.process_type ? plistFileOf(s, snap) : undefined
+    const tree = new Set(pid === null ? [] : treePids(pid, snap.procs).map((p) => p.pid))
+    const holders = s.process_type ? [...new Set(s.ports.flatMap((p) => snap.listeners?.get(p) ?? []))].filter((p) => !tree.has(p)) : []
     return {
       name: s.name, tier: s.tier, kind: s.kind, profile: s.profile, state, footprint_mib: mib === null ? null : Math.round(mib),
       budget_mib: s.memory_mib, over: mib !== null && s.memory_mib > 0 && mib > s.memory_mib, doors: s.doors, note: s.note,
-      pri, process_type: s.process_type, fix: s.fix, below_band: s.process_type === "interactive" && pri !== null && pri < INTERACTIVE_PRI,
+      pri, process_type: s.process_type, fix: s.fix, holders, below_band: s.process_type === "interactive" && pri !== null && pri < INTERACTIVE_PRI,
       plist_process_type: s.process_type && plistFile ? plistFile.processType ?? null : undefined,
       can_start: canVerb(s, "start"), can_stop: canVerb(s, "stop"), repo: s.repo,
       idle_minutes: s.kind === "dev-server" ? s.idle_minutes ?? IDLE_MINUTES : undefined,
@@ -759,6 +763,7 @@ export function findings(rows: Row[], drift: Drift, rules?: RuleReport): { lines
   for (const l of worktree) lines.push(`FAIL job program inside a worktree: ${l}`)
   for (const b of rules?.failures ?? []) lines.push(`FAIL ${b.service} breaks rule ${b.rule}: ${b.detail}`)
   for (const s of rules?.stale ?? []) lines.push(`FAIL ${s.service}: the ${s.rule} breach is gone, remove its debt/exception field`)
+  for (const r of rows.filter((r) => r.holders?.length)) lines.push(`FAIL ${r.name} listens on its port from pid ${r.holders!.join(", ")}, not from its launchd job: ${r.fix ?? "stop that process, the job then starts"}`)
   for (const r of rows.filter((r) => r.below_band)) lines.push(`FAIL runs below its declared process type: ${r.name} at priority ${r.pri}, ${r.process_type} is ${INTERACTIVE_PRI} (${r.fix ?? "reload the job"}; docs/mini-registry.md §Process type)`)
   // the running process can still be fine while the file launchd reads at the next boot is not: brew rewrites its plists on a restart
   for (const r of rows.filter((r) => r.process_type && r.plist_process_type !== undefined && r.plist_process_type?.toLowerCase() !== r.process_type)) {
@@ -941,6 +946,8 @@ export async function snapshot(services: Service[], { withDoors }: { withDoors: 
   const uid = process.getuid?.() ?? 501
   const docker = process.env.DOCKER_BIN ?? "/opt/homebrew/bin/docker"
   const needDoors = withDoors || services.some((s) => s.kind === "dev-server" && s.doors.length)
+  // a process_type service's listeners are read too: a server outside its job's tree on its port is a FAIL
+  const needLsof = needDoors || services.some((s) => s.process_type && s.ports.length)
   const [top, pri, list, disabled, plists, doors, lsof, appleLs] = await Promise.all([
     run(["/usr/bin/top", "-l", "1", "-stats", "pid,ppid,mem,command"], {}, 25000),
     run(["/bin/ps", "-axo", "pid=,pri="]),
@@ -950,7 +957,7 @@ export async function snapshot(services: Service[], { withDoors }: { withDoors: 
     needDoors
       ? run(["/usr/bin/python3", "-I", join(DOTFILES, "scripts", "lib", "caddy-registry.py"), "--caddyfile", join(DOTFILES, "config", "Caddyfile"), "--caddy-bin", process.env.CADDY_BIN ?? "/opt/homebrew/bin/caddy", "--quiet"])
       : Promise.resolve({ out: "", rc: 0 }),
-    needDoors ? run(["/usr/sbin/lsof", "-nP", "-iTCP", "-sTCP:LISTEN", "-Fpn"]) : Promise.resolve({ out: "", rc: 0 }),
+    needLsof ? run(["/usr/sbin/lsof", "-nP", "-iTCP", "-sTCP:LISTEN", "-Fpn"]) : Promise.resolve({ out: "", rc: 0 }),
     run([process.env.CONTAINER_BIN ?? "/opt/homebrew/bin/container", "ls", "-a", "--format", "json"]),
   ])
   const procs = parseTop(top.out)

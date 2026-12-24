@@ -522,6 +522,19 @@ describe("process type", () => {
     expect(reg("{ name: j, repo: r, kind: launchd, tier: core, label: l, fix: x, memory_mib: 1 }").errors.join()).toContain("fix is only for a service with process_type")
   })
 
+  test("a listener outside the job tree on its port is a FAIL naming the fix; a child of the job is not", () => {
+    const services = reg('{ name: sc, repo: dotfiles, kind: launchd, tier: core, label: "com.jkrumm.sccache", ports: [4226], process_type: interactive, fix: "sccache --stop-server", memory_mib: 1 }').services
+    const tree = parseTop("PID PPID MEM COMMAND\n10 1 4M sccache\n11 10 2M rustc\n")
+    const running = [{ pid: 10, status: 0, label: "com.jkrumm.sccache" }]
+    const foreign = grade(services, snap({ procs: tree, pri: parsePri("10 31\n11 31\n"), loaded: running, listeners: new Map([[4226, [777]]]) }))
+    expect(foreign.rows[0].holders).toEqual([777])
+    expect(findings(foreign.rows, foreign.drift).lines.join("\n")).toContain("FAIL sc listens on its port from pid 777, not from its launchd job: sccache --stop-server")
+    const child = grade(services, snap({ procs: tree, pri: parsePri("10 31\n11 31\n"), loaded: running, listeners: new Map([[4226, [11]]]) }))
+    expect(child.rows[0].holders).toEqual([])
+    const stopped = grade(services, snap({ procs: tree, listeners: new Map([[4226, [777]]]) }))
+    expect(stopped.rows[0].holders).toEqual([777])
+  })
+
   test("parsePri reads `ps -axo pid=,pri=`", () => {
     expect([...parsePri("    1  20\n 4242  31\n")]).toEqual([[1, 20], [4242, 31]])
   })
