@@ -51,7 +51,8 @@ if ${slot[@]+"${slot[@]}"} "$MAKE_BIN" check-linux-step LINUX_RUN="$run" CHECK_K
   mark 0
   echo "  ✓ dotfiles linux: $run"
   exit 0
+else
+  rc=$?
+  mark 1
+  exit "$rc"
 fi
-rc=$?
-mark 1
-exit "$rc"
