@@ -1,7 +1,7 @@
 # colima
 
 **The mini runs its one Colima VM on demand** (`colima/docker-ondemand.py`, job `com.jkrumm.docker-ondemand`): the activator owns
-`~/.colima/default/docker.sock` (so `/var/run/docker.sock`, the `colima` context and any `DOCKER_HOST` reach it), starts the VM on
+`~/.colima/default/docker.sock` (so `/var/run/docker.sock` and any `DOCKER_HOST` reach it; the `colima` context points at its listener directly), starts the VM on
 the first request and stops it after 15 minutes with no running container and no connected client. A stopped VM is healthy; a
 failed start answers the client, fails the heartbeat's `colima` probe and backs off 10 minutes after the third time. Log:
 `~/Library/Logs/docker-ondemand.log` (a cold start names the command that woke it).
@@ -10,9 +10,11 @@ failed start answers the client, fails the heartbeat's `colima` probe and backs 
   as `make mini-ps` does; `docker-ondemand.py check` reads the state without connecting at all. A client that polls the public
   socket keeps the VM up for good.
 - **`colima stop` removes the `colima` docker context**, and the CLI then fails on `context not found` without touching a socket:
-  the activator creates it again (never during a start). A check of the activator goes through the CLI, not only `curl`.
+  the activator creates it again, never during a start, pointed at its own `~/.colima/docker-front.sock`, which a start does
+  not take away. A check of the activator goes through the CLI, not only `curl`.
 - **A start takes the public path away for its whole run:** lima binds its socket there and refuses to bind over the activator's
-  link, so the link steps aside until `colima start` returns (about 25 s cold); a client that connects then finds no socket.
+  link, so the link steps aside until `colima start` returns (about 25 s cold); a client that connects then finds no socket
+  (`/var/run/docker.sock` or a `DOCKER_HOST`; the context is not affected).
 - **Restart policies:** an idle stop happens with no container running. After a reboot or a VM crash with containers running, the
   activator starts the VM again by itself.
 

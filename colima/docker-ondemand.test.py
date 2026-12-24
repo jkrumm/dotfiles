@@ -64,7 +64,7 @@ exit 0
 DOCKER = r'''#!/bin/bash
 # `docker context create colima ...`: the file the CLI reads for it
 dir="$HOME/.docker/contexts/meta/$(printf colima | shasum -a 256 | cut -d' ' -f1)"
-mkdir -p "$dir" && echo "$*" >"$dir/meta.json"
+mkdir -p "$dir" && printf '{"Endpoints":{"docker":{"Host":"%s"}}}' "${!##host=}" >"$dir/meta.json"
 '''
 
 
@@ -171,7 +171,11 @@ class OnDemand(unittest.TestCase):
         self.wait(lambda: os.path.exists(context))
         self.request()
         self.wait(lambda: self.state() == "stopped" and os.path.exists(context))
-        self.assertIn("host=unix://" + self.path(".colima/default/docker.sock"), self.read(context))
+        front = "unix://" + self.path(".colima/docker-front.sock")
+        host = lambda: json.loads(self.read(context))["Endpoints"]["docker"]["Host"]
+        self.assertEqual(host(), front)
+        self.write(context, '{"Endpoints":{"docker":{"Host":"unix:///elsewhere"}}}')  # a `colima start` by hand
+        self.wait(lambda: host() == front)
         shutil.rmtree(self.path(".docker"))  # a stop by hand
         self.wait(lambda: os.path.exists(context))
 
