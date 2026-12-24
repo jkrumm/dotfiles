@@ -123,8 +123,8 @@ brew "restic"
 brew "rclone"
 # Search tool like grep and The Silver Searcher
 brew "ripgrep"
-# Monitors sleep, wakeup, and idleness of a Mac
 brew "sccache"
+# Monitors sleep, wakeup, and idleness of a Mac
 brew "sleepwatcher"
 # Cross-shell prompt — config/starship.toml. Uses ANSI color names rather than
 # hex so it follows the one-dark/one-light terminal switch without a second
