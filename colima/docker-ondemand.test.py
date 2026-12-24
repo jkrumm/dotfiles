@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """The activator (colima/docker-ondemand.py) against a fake colima whose "VM" is a small HTTP server on the socket."""
 
+import hashlib
 import json
 import os
 import shutil
@@ -55,8 +56,15 @@ if [ "$1" = start ]; then
 else
   [ -f "$pid" ] && kill "$(cat "$pid")" 2>/dev/null
   rm -f "$pid" "$HOME/.colima/default/docker.sock"
+  rm -rf "$HOME/.docker/contexts"  # colima stop removes its docker context
 fi
 exit 0
+'''
+
+DOCKER = r'''#!/bin/bash
+# `docker context create colima ...`: the file the CLI reads for it
+dir="$HOME/.docker/contexts/meta/$(printf colima | shasum -a 256 | cut -d' ' -f1)"
+mkdir -p "$dir" && echo "$*" >"$dir/meta.json"
 '''
 
 
@@ -68,9 +76,13 @@ class OnDemand(unittest.TestCase):
         self.write("engine.py", ENGINE)
         self.write("colima", COLIMA)
         os.chmod(self.path("colima"), 0o755)
+        self.write("docker", DOCKER)
+        os.chmod(self.path("docker"), 0o755)
         self.env = dict(os.environ, HOME=self.home, PYTHON=sys.executable, DOCKER_ONDEMAND_COLIMA=self.path("colima"),
+                        DOCKER_ONDEMAND_DOCKER=self.path("docker"),
                         DOCKER_ONDEMAND_IDLE_SECONDS="2", DOCKER_ONDEMAND_TICK_SECONDS="0.05",
                         DOCKER_ONDEMAND_POLL_SECONDS="0.2")
+        self.env.pop("DOCKER_CONFIG", None)
         self.daemon = None
         self.start_daemon()
 
@@ -153,6 +165,15 @@ class OnDemand(unittest.TestCase):
         self.assertEqual(self.calls().count("start"), 1, "check must not wake the VM")
         self.assertIn(b"OK", self.request())
         self.assertEqual(self.calls().count("start"), 2)
+
+    def test_the_docker_context_survives_every_stop(self):
+        context = self.path(".docker/contexts/meta/" + hashlib.sha256(b"colima").hexdigest() + "/meta.json")
+        self.wait(lambda: os.path.exists(context))
+        self.request()
+        self.wait(lambda: self.state() == "stopped" and os.path.exists(context))
+        self.assertIn("host=unix://" + self.path(".colima/default/docker.sock"), self.read(context))
+        shutil.rmtree(self.path(".docker"))  # a stop by hand
+        self.wait(lambda: os.path.exists(context))
 
     def test_running_container_keeps_the_vm_up(self):
         self.write("containers", "1")

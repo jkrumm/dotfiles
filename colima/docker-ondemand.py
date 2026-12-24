@@ -6,18 +6,20 @@ This daemon (com.jkrumm.docker-ondemand) owns the path every Docker client alrea
 listener. A connection starts the VM when it is stopped and is then proxied to the engine; lima's own socket, which
 `colima start` creates on that path, is renamed to engine.sock at once. A start removes the link first: lima refuses to
 bind over it. The VM is stopped after 15 minutes with no
-running container and no connected client.
+running container and no connected client. `colima stop` removes the `colima` docker context, without which the CLI fails
+before it reaches any socket, so the daemon creates it again.
 
 A read that must not wake the VM or count as use (heartbeat, registry) connects to engine.sock.
 
   docker-ondemand.py run     the daemon
   docker-ondemand.py check   one line, exit 1 when the daemon is not working or the last start failed (never wakes)
 
-Env (tests): DOCKER_ONDEMAND_COLIMA, DOCKER_ONDEMAND_IDLE_SECONDS, DOCKER_ONDEMAND_TICK_SECONDS,
+Env (tests): DOCKER_ONDEMAND_COLIMA, DOCKER_ONDEMAND_DOCKER, DOCKER_ONDEMAND_IDLE_SECONDS, DOCKER_ONDEMAND_TICK_SECONDS,
 DOCKER_ONDEMAND_POLL_SECONDS, DOCKER_ONDEMAND_START_TIMEOUT, DOCKER_ONDEMAND_COOLDOWN_SECONDS.
 """
 
 import asyncio
+import hashlib
 import json
 import os
 import stat
@@ -31,8 +33,11 @@ ENGINE = os.path.join(HOME, ".colima/default/engine.sock")
 FRONT = os.path.join(HOME, ".colima/docker-front.sock")
 HA_PID = os.path.join(HOME, ".colima/_lima/colima/ha.pid")
 STATE = os.path.join(HOME, ".local/state/docker-ondemand/state.json")
+DOCKER_CONFIG = os.environ.get("DOCKER_CONFIG") or os.path.join(HOME, ".docker")
+CONTEXT = os.path.join(DOCKER_CONFIG, "contexts/meta", hashlib.sha256(b"colima").hexdigest(), "meta.json")
 
 COLIMA = os.environ.get("DOCKER_ONDEMAND_COLIMA", "/opt/homebrew/opt/colima/bin/colima")
+DOCKER = os.environ.get("DOCKER_ONDEMAND_DOCKER", "/opt/homebrew/bin/docker")
 IDLE = float(os.environ.get("DOCKER_ONDEMAND_IDLE_SECONDS", "900"))
 TICK = float(os.environ.get("DOCKER_ONDEMAND_TICK_SECONDS", "0.5"))
 POLL = float(os.environ.get("DOCKER_ONDEMAND_POLL_SECONDS", "30"))
@@ -92,6 +97,25 @@ def claim():
         os.unlink(temporary)
     os.symlink(FRONT, temporary)
     os.replace(temporary, PUBLIC)
+
+
+_context_retry_at = 0.0
+
+
+def keep_context():
+    """Recreate the `colima` context a stop removed. Never during a start: colima creates it then and fails on a race."""
+    global _context_retry_at
+    if os.path.exists(CONTEXT) or time.monotonic() < _context_retry_at:
+        return
+    command = [DOCKER, "context", "create", "colima", "--description", "colima", "--docker", "host=unix://" + PUBLIC]
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=10)
+        error = "" if result.returncode == 0 else result.stderr.strip()[-300:]
+    except (OSError, subprocess.SubprocessError) as exc:
+        error = str(exc)
+    if error:
+        _context_retry_at = time.monotonic() + 60
+        log(f"the colima docker context is missing and was not created: {error}")
 
 
 async def engine_get(path):
@@ -199,6 +223,7 @@ class Daemon:
         self.set_state("stopping")
         code, out = await colima("stop", "--force") if force else await colima("stop")
         claim()
+        keep_context()
         if code != 0:
             log(f"colima stop failed rc={code}: {out[-500:]}")
         if not vm_alive() and os.path.lexists(ENGINE):
@@ -326,6 +351,7 @@ class Daemon:
         server = await asyncio.start_unix_server(self.serve, FRONT)
         os.chmod(FRONT, 0o600)
         claim()
+        keep_context()
         if vm_alive():
             if await self.wait_engine(10):
                 self.mark_up()
@@ -339,6 +365,8 @@ class Daemon:
             while True:
                 await asyncio.sleep(TICK)
                 claim()
+                if not self.lock.locked():
+                    keep_context()  # a stop by hand removes it too
                 now = time.monotonic()
                 if now - polled >= POLL:
                     polled = now

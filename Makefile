@@ -2465,6 +2465,20 @@ _docker-ondemand-wake: _docker-ondemand-setup
 colima-ondemand-test: ## The on-demand activator (colima/docker-ondemand.py) against a fake colima
 	@/usr/bin/python3 $(DOTFILES_DIR)/colima/docker-ondemand.test.py
 
+.PHONY: colima-ondemand-live
+colima-ondemand-live: ## Mini: three runs of `docker run alpine true`, each from a stopped VM (refuses with a container running)
+	@[ "$(SECRETS_BACKEND)" = "cache" ] || { echo "  ✗ the on-demand VM is the mini's"; exit 1; }
+	@for i in 1 2 3; do \
+		if colima status >/dev/null 2>&1; then \
+			[ "$$(curl -sS --max-time 10 --unix-socket "$(HOME)/.colima/default/engine.sock" http://docker/containers/json)" = "[]" ] \
+				|| { echo "  ✗ a container is running (or the engine does not answer): not stopping the VM"; exit 1; }; \
+			colima stop >/dev/null 2>&1 || exit 1; \
+		fi; \
+		sleep 2; \
+		docker run --rm alpine true || { echo "  ✗ run $$i failed"; exit 1; }; \
+		echo "  ✓ run $$i from a stopped VM"; \
+	done
+
 .PHONY: colima-start
 colima-start:
 	@if [ "$(SECRETS_BACKEND)" = "cache" ]; then $(MAKE) --no-print-directory _docker-ondemand-wake; else $(MAKE) --no-print-directory _colima-service-start; fi
