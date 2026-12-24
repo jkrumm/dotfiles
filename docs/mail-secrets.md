@@ -9,6 +9,7 @@ through `secrets-run` at launch, so a changed value needs `launchctl kickstart -
 | Reference | Reader | Holds |
 |-|-|-|
 | `mail-core/BRIDGE_USER`, `BRIDGE_PASSWORD` | the core (`IMAP_USER`, `IMAP_PASSWORD`) | the one Proton Bridge login for the whole Proton account (Bridge in combined mode) |
+| `mail-core/MAIL_FROM_NAME` | the core (`MAIL_FROM_NAME`) | the name recipients see beside the address; not a secret, kept here because this repo is public |
 | `mail-core/BRIDGE_ADDRESSES` | the core (`IMAP_ADDRESSES`) | the Proton addresses the core makes an account of; a new address is one more entry, no new credential |
 | `mail-core/GOOGLE_ACCOUNT` | the core | the Gmail account it reads through the API (no Gmail password is held) |
 | `mail-core/GOOGLE_TOKEN_KEY` | the core | encrypts the stored Google refresh token |
@@ -40,7 +41,7 @@ mailbox credential and opens no IMAP connection.
 
 The Bridge on the homelab runs in combined mode. Its login lives in `mail-core/BRIDGE_USER` and `BRIDGE_PASSWORD` and changes on a
 re-login or a mode change; read it with `info 0` in the Bridge CLI and put it with `secrets-run put --replace`. The homelab's
-`docs/proton-bridge.md` describes the container.
+`docs/proton-bridge.md` describes the container. Sending uses the same login on `SMTP_HOST` and `SMTP_PORT=1025`.
 
 A new Proton address is one more entry in `mail-core/BRIDGE_ADDRESSES` (comma-separated, written the same way, then a core
 restart); without it the mail of that address is filed under the login's account.

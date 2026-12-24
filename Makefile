@@ -1858,7 +1858,7 @@ basalt-reference-setup: ## Install the basalt-reference env.tpl and LaunchAgent 
 # each time it restarts the core; a changed plist alone reloads nothing. Before the first deploy a load would crash-loop on
 # the missing launch script. Mini only (the backend check mini-apps-setup uses), so the MacBook's setup skips it. It also writes the env.tpl launch.sh reads through secrets-run: op://
 # references, the Bridge address (the homelab's tailnet name, tcp:1143 granted to tag:devhost; Bridge runs in combined mode: one
-# login, IMAP_USER and IMAP_PASSWORD, and IMAP_ADDRESSES names the addresses the core makes an account of) and the documents root (the
+# login, IMAP_USER and IMAP_PASSWORD, for IMAP and SMTP (SMTP_HOST, SMTP_PORT; MAIL_FROM_NAME is the name recipients see), and IMAP_ADDRESSES names the addresses the core makes an account of) and the documents root (the
 # Dokumente share's mount on this host; the attachment export writes Eingang/Mail below it through `hc exec`), never a value. The
 # Google OAuth client (op://mini/google-mail-oauth, served by the mini's service account) is in the file as well, with the key the
 # core encrypts the Google refresh token with (op://mini/mail-core/GOOGLE_TOKEN_KEY: 32 random bytes in base64) and the one
@@ -1881,6 +1881,9 @@ MAIL_CORE_LABEL := com.jkrumm.mail-core
 define MAIL_CORE_ENV
 IMAP_HOST=homelab
 IMAP_PORT=1143
+SMTP_HOST=homelab
+SMTP_PORT=1025
+MAIL_FROM_NAME=op://mini/mail-core/MAIL_FROM_NAME
 IMAP_USER=op://mini/mail-core/BRIDGE_USER
 IMAP_PASSWORD=op://mini/mail-core/BRIDGE_PASSWORD
 IMAP_ADDRESSES=op://mini/mail-core/BRIDGE_ADDRESSES
