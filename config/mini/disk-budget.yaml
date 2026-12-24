@@ -21,7 +21,7 @@ tmpdir_cap_gib: 40
 scan: ["~", /private, /opt, /Applications, /Library]
 
 rows:
-  - { path: ~/SourceRoot/weatherorb, owner: weatherorb, cap_gib: 93, class: data, enforced_by: "the app (retention); a blend round in flight adds ~22 GiB" }
+  - { path: ~/SourceRoot/weatherorb, owner: weatherorb, cap_gib: 93, class: build, enforced_by: "sweep: worktrees (target/, node_modules/ and .venv/ of a closed Issue's factory worktree; source stays); a live lead bounds its own core/target, each holds ~13 GiB beside the main checkout's ~9 GiB of core/target and ~2.5 GiB of node_modules" }
   - { path: ~/orb, owner: weatherorb, cap_gib: 8, class: data, enforced_by: "the owner: releases, units and the data/ tree here; the live data root is /Volumes/orb-data, not counted; no sweep step" }
   - { path: ~/cache/weatherorb, owner: weatherorb, cap_gib: 17, class: build, enforced_by: "sweep: scratch, seeds" }
   - { path: ~/SourceRoot/shutterflow, owner: shutterflow, cap_gib: 30, class: build, enforced_by: "sweep: worktrees, incremental; a live lead bounds its own target/" }
