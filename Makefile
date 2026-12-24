@@ -3185,9 +3185,10 @@ authorized-keys-sync-test:
 # here gates real tool calls immediately — run after any hook edit.
 .PHONY: hooks-test
 hooks-test:
-	@bun test $(DOTFILES_DIR)/hooks/
+	@# 30 s, not bun's 5: these spawn git and the hooks, 13 s per test on a loaded runner.
+	@bun test --timeout=30000 $(DOTFILES_DIR)/hooks/
 	@# The guards' process tests again, spawning the dispatcher instead of each guard's own entry.
-	@GUARD_ENTRY=bash-guard.ts bun test $(addprefix $(DOTFILES_DIR)/hooks/,$(addsuffix .test.ts,protect-branches docker-makefile broad-kill-guard review-bypass-guard herdr-core-guard launchd-env-guard test-slot))
+	@GUARD_ENTRY=bash-guard.ts bun test --timeout=30000 $(addprefix $(DOTFILES_DIR)/hooks/,$(addsuffix .test.ts,protect-branches docker-makefile broad-kill-guard review-bypass-guard herdr-core-guard launchd-env-guard test-slot))
 
 CHECK_SERIAL += opencode-plugins-test
 .PHONY: opencode-plugins-test opencode-guard-probe

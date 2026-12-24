@@ -79,7 +79,8 @@ const LABEL: Record<Finding["kind"], string> = {
   "unknown-verb": "unknown verb",
   injected: "injected command",
 }
-const TIMEOUT_MS = 25_000
+// A bound on a hang, not on speed: `epx --help` takes 1 s on an idle host and 27 s in the background band on a loaded one.
+const TIMEOUT_MS = 120_000
 const SPAWNS = 8
 const WORD = /^[a-z][a-z0-9_-]*$/
 const SHELL_LANGS = new Set(["", "bash", "sh", "zsh", "shell", "console", "shell-session"])
