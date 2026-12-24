@@ -16,6 +16,7 @@ Env (tests): DOCKER_ONDEMAND_COLIMA, DOCKER_ONDEMAND_DOCKER, DOCKER_ONDEMAND_TIC
 """
 
 import asyncio
+import fcntl
 import hashlib
 import json
 import os
@@ -321,11 +322,17 @@ async def pipe(reader, writer, watch=None):
 
 
 def start():
-    """The one way the VM starts: by hand."""
+    """The one way the VM starts: by hand. One start at a time: a second one waits, then finds the VM up."""
+    os.makedirs(os.path.dirname(STARTING), exist_ok=True)
+    with open(STARTING + ".lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        return start_locked()
+
+
+def start_locked():
     if vm_alive():
         print("docker VM already up")
         return 0
-    os.makedirs(os.path.dirname(STARTING), exist_ok=True)
     os.makedirs(os.path.dirname(LOG), exist_ok=True)
     with open(LOG, "a") as handle:
         handle.write(time.strftime("%Y-%m-%d %H:%M:%S ") + "starting the VM by hand\n")
