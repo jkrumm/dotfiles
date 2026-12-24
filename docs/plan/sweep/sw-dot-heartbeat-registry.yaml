@@ -8,13 +8,14 @@ facts:
   what: |-
     scripts/devhost-health-check.sh (check_registry at 1287, run_bounded at 344, _factory_slow_runs at 1333), scripts/devhost-heartbeat.test.sh (run_script at 83, the snapshot and boot-record sections), docs/devhost-health.md.
   change: |-
-    1. Run the real check at most once an hour and replay its stored verdict in between. The failure streak counts real runs only.
-    2. Put 2>/dev/null before the input redirect at 1333. Silence only the shell's own setpgid message at 344; a component's stderr still reaches the log.
+    1. Store the verdict of an OK or WARN run with its time and replay it for under an hour. Never store a FAIL, nor a run that names a failed probe (sw-dot-registry-git): the next heartbeat then runs the real check, so the streak, the DOWN after three runs and its clearing on a fix stay as today. The component loop is not changed.
+    2. Put 2>/dev/null before the input redirect at 1333. Silence only the shell's own setpgid message at 344; a component's stderr still reaches the log: `{ "$@" >"$out" 2>&3 3>&- & } 3>&2 2>/dev/null`, with set -m, pid=$! and set +m around it as today.
     3. run_script passes DEVHOST_SNAPSHOT_START_LIMIT=0; the snapshot and boot-record sections pass 100.
   acceptance: |-
-    - Suite cases: a second heartbeat within the hour starts no registry process and repeats a stored WARN or FAIL; one bad observation replayed twelve times does not page.
+    - Suite cases (stub through MINI_REGISTRY_TS): a second heartbeat within the hour starts no registry process and repeats a stored OK or WARN; after a FAIL or a named failed probe the next one starts it again.
     - CPU of devhost-heartbeat-test in last-full.json, before 73.1 and after, in the ship note or named as open.
-    - After the deploy one hour of devhost-health.log holds neither line.
+    - A suite case, red today: a slow-routes run with no factory-routes-slow file leaves no "No such file" in its output.
+    - The setpgid race cannot be forced in a test and a quiet hour proves nothing (most hours have no line today): the ship note names its count over the day after the deploy as open (about 20 a day before).
   decided: |-
     An hour, because the daily doctor files the same findings: the sweep's.
   not: |-
