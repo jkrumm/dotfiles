@@ -2,9 +2,9 @@
 """The mini's Colima VM runs only while something uses Docker.
 
 This daemon (com.jkrumm.docker-ondemand) owns the path every Docker client already uses,
-~/.colima/default/docker.sock (/var/run/docker.sock points at it): it is a symlink to our
-listener, and the `colima` context points at the listener itself. A connection starts the VM when it is stopped and is then
-proxied to the engine; lima's own socket, which `colima start` creates on that path, is renamed to engine.sock at once. A start removes the link first: lima refuses to
+~/.colima/default/docker.sock: it is a symlink to our listener, and the `colima` context points at the
+listener itself. /var/run/docker.sock points at the listener's own socket, ~/.colima/docker-front.sock, which a start
+never removes. A connection starts the VM when it is stopped and is then proxied to the engine; lima's own socket, which `colima start` creates on that path, is renamed to engine.sock at once. A start removes the link first: lima refuses to
 bind over it. The VM is stopped after 15 minutes with no
 running container and no connected client. `colima stop` removes the `colima` docker context, without which the CLI fails
 before it reaches any socket, and falls back to `default`, so the daemon creates it again, pointed at its own listener (that

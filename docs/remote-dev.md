@@ -839,7 +839,7 @@ foreground, one hop) instead of hot-looping on `colima start -f`'s instant
   `~/.colima/_lima/_disks/colima/datadisk` (sparse, tens of GB) behind, unlisted
   by `limactl disk list` and `colima list`, and a fresh `colima start` silently
   reuses it — defeating a `--disk` resize. Remove it explicitly before recreating.
-- `com.colima.docker-socket` maintains `/var/run/docker.sock` at boot — the only
+- `com.colima.docker-socket` maintains `/var/run/docker.sock` at boot, pointing on the mini at the activator's front socket (`~/.colima/docker-front.sock`, which a start never removes) and elsewhere at `~/.colima/default/docker.sock` (`scripts/lib/colima-socket-target.sh`) — the only
   path the Raycast Docker extension can use, since it sanitizes
   `DOCKER_HOST`/context out of its env. `scripts/colima-socket.sh` converges it:
   it reads the plist, the loaded job and the link without root, and calls `sudo`

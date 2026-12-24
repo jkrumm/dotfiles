@@ -138,6 +138,7 @@ DOCKER_SOCK="${DOCKER_SOCK:-/var/run/docker.sock}"
 DOCKER_ONDEMAND="${DOCKER_ONDEMAND:-$HOME/SourceRoot/dotfiles/colima/docker-ondemand.py}"
 DOCKER_ONDEMAND_PLIST="${DOCKER_ONDEMAND_PLIST:-$HOME/Library/LaunchAgents/com.jkrumm.docker-ondemand.plist}"
 DOCKER_PUBLIC_SOCK="${DOCKER_PUBLIC_SOCK:-$HOME/.colima/default/docker.sock}"
+DOCKER_FRONT_SOCK="${DOCKER_FRONT_SOCK:-$HOME/.colima/docker-front.sock}"
 # Host half of the default VM's resolver (colima/vm-dns.sh): `check` resolves a name inside the VM.
 COLIMA_VM_DNS="${COLIMA_VM_DNS:-$HOME/SourceRoot/dotfiles/colima/vm-dns.sh}"
 # The mounts colima/mounts.mini.txt names (applied by a VM start only) and the check that compares them with the running VM.
@@ -968,8 +969,9 @@ probe_colima() {
   local out target
   out=$(PATH="$PATH:/usr/sbin" "$DOCKER_ONDEMAND" check 2>&1) || { echo "${out:-docker-ondemand check failed}"; return 1; }
   target=$(readlink "$DOCKER_SOCK" 2>/dev/null) || target=""
-  [[ "$target" == "$DOCKER_PUBLIC_SOCK" ]] \
-    || { echo "$DOCKER_SOCK points at '${target:-nothing}', not $DOCKER_PUBLIC_SOCK (make setup: docker-socket daemon)"; return 1; }
+  # The public socket still passes: it works between starts, and the root plist is replaced only by the owner.
+  [[ "$target" == "$DOCKER_FRONT_SOCK" || "$target" == "$DOCKER_PUBLIC_SOCK" ]] \
+    || { echo "$DOCKER_SOCK points at '${target:-nothing}', not $DOCKER_FRONT_SOCK (make setup: docker-socket daemon)"; return 1; }
   [[ "$out" == "docker VM up"* ]] || return 0
 
   # A name RESOLVES inside the default VM. A running VM with a live docker socket says nothing

@@ -14,11 +14,13 @@ home="${2:?usage: colima-socket.sh <template> <home>}"
 label=com.colima.docker-socket
 daemon="${CS_DAEMON:-/Library/LaunchDaemons/$label.plist}"
 link="${CS_LINK:-/var/run/docker.sock}"
-target="$home/.colima/default/docker.sock"
+# shellcheck source=lib/colima-socket-target.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/colima-socket-target.sh"
+target=$(colima_socket_target "$home")
 
 wanted=$(mktemp)
 trap 'rm -f "$wanted"' EXIT
-sed "s|__HOME__|$home|g" "$template" > "$wanted"
+sed -e "s|__HOME__|$home|g" -e "s|__TARGET__|$target|g" "$template" > "$wanted"
 
 # Without a password first; a terminal may be asked for one.
 as_root() {
@@ -30,10 +32,10 @@ loaded() { launchctl print "system/$label" > /dev/null 2>&1; }
 
 file_current() { cmp -s "$wanted" "$daemon"; }
 
-wanted_args() {
+args_of() {
   awk '/<key>ProgramArguments<\/key>/ { f = 1; next }
     f && /<\/array>/ { exit }
-    f && /<string>/ { gsub(/.*<string>|<\/string>.*/, ""); print }' "$wanted"
+    f && /<string>/ { gsub(/.*<string>|<\/string>.*/, ""); print }' "$1"
 }
 
 loaded_args() {
@@ -42,13 +44,19 @@ loaded_args() {
     f { sub(/^\t\t/, ""); print }'
 }
 
-job_current() { loaded && [ "$(loaded_args)" = "$(wanted_args)" ]; }
+job_current() { loaded && [ "$(loaded_args)" = "$(args_of "$wanted")" ]; }
 
 link_right() { [ "$(readlink "$link" 2>/dev/null)" = "$target" ]; }
 
 changed=0
 if ! file_current && as_root install -m 0644 -o root -g wheel "$wanted" "$daemon"; then
   changed=1
+fi
+
+# A plist only the owner can replace still works: hold the link to what it says until then.
+if ! file_current && [ -f "$daemon" ]; then
+  installed=$(args_of "$daemon" | sed -n 3p)
+  [ -z "$installed" ] || target=$installed
 fi
 
 # A bootstrap of a loaded job fails ("5: Input/output error"), so it is unloaded first and only when needed.

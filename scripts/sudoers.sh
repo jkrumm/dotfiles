@@ -21,6 +21,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SELF="$HERE/$(basename "${BASH_SOURCE[0]}")"
 # shellcheck source=lib/sudo-listed.sh
 source "$HERE/lib/sudo-listed.sh"
+# shellcheck source=lib/colima-socket-target.sh
+source "$HERE/lib/colima-socket-target.sh"
 
 LIST="${FH_LIST:-$HERE/sudoers.d/factory-host}"
 LIBEXEC="${FH_LIBEXEC:-/usr/local/libexec/factory-host}"
@@ -74,7 +76,7 @@ render() {
 
 socket_daemon() {
   [[ "$1" =~ ^(/[A-Za-z0-9._-]+)+$ ]] || die "not a home directory: $1"
-  sed "s|__HOME__|$1|g" "$SOCKET_TEMPLATE"
+  sed -e "s|__HOME__|$1|g" -e "s|__TARGET__|$(colima_socket_target "$1")|g" "$SOCKET_TEMPLATE"
 }
 
 commands() { sed -n 's/^__USER__ ALL=(root) NOPASSWD: //p' "$LIST"; }

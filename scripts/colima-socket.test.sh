@@ -22,7 +22,8 @@ mkdir -p "$TMP/bin"
 export CS_DAEMON="$TMP/daemon.plist" CS_LINK="$TMP/docker.sock" CS_WAIT_TRIES=1
 export STUB="$TMP"
 HOME_DIR="$TMP/home"
-TARGET="$HOME_DIR/.colima/default/docker.sock"
+mkdir -p "$HOME_DIR/.config/secrets"; echo cache > "$HOME_DIR/.config/secrets/backend"
+TARGET="$HOME_DIR/.colima/docker-front.sock"
 
 # The job is $STUB/job (its arguments, one per line); absent = not loaded.
 cat > "$TMP/bin/launchctl" <<'STUBEOF'
@@ -50,7 +51,7 @@ STUBEOF
 chmod +x "$TMP/bin/launchctl" "$TMP/bin/sudo"
 PATH="$TMP/bin:$PATH"
 
-render() { sed "s|__HOME__|$HOME_DIR|g" "$TEMPLATE"; }
+render() { sed -e "s|__HOME__|$HOME_DIR|g" -e "s|__TARGET__|$TARGET|g" "$TEMPLATE"; }
 converged() {
   render > "$CS_DAEMON"
   printf '/bin/ln\n-sfh\n%s\n/var/run/docker.sock\n' "$TARGET" > "$TMP/job"
@@ -84,6 +85,15 @@ expect "an unloaded daemon that cannot be loaded fails" 1 "✗" ""
 
 converged; rm "$CS_DAEMON" "$TMP/job" "$CS_LINK"; run
 expect "no plist and no password fails" 1 "✗" ""
+
+# The dev host before the owner installed the new plist: the old link keeps working, nothing is reloaded.
+old="$HOME_DIR/.colima/default/docker.sock"
+converged; TARGET="$old" converged; run
+expect "an older plist and its link warn, exit 0, no reload" 0 "make sudoers-install" ""
+
+echo op > "$HOME_DIR/.config/secrets/backend"; TARGET="$old"
+converged; run
+expect "without the activator the link is Colima's socket" 0 "(ok)" ""
 
 echo "  $pass passed, $fail failed"
 [[ $fail -eq 0 ]]
