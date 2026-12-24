@@ -91,6 +91,14 @@ def read_state():
 _starting = False  # True while colima start runs: lima binds its socket on PUBLIC then
 
 
+def link_target(path):
+    """The target of a symlink, or None once it is gone: a stop removes the link between the lstat and this read."""
+    try:
+        return os.readlink(path)
+    except OSError:
+        return None
+
+
 def claim():
     """Keep PUBLIC a symlink to our listener; a real socket there is lima's and moves to ENGINE."""
     try:
@@ -99,7 +107,7 @@ def claim():
         mode = None
     if mode is not None and stat.S_ISSOCK(mode):
         os.rename(PUBLIC, ENGINE)
-    elif mode is not None and stat.S_ISLNK(mode) and os.readlink(PUBLIC) == FRONT:
+    elif mode is not None and stat.S_ISLNK(mode) and link_target(PUBLIC) == FRONT:
         return
     elif mode is None and _starting:
         return  # lima is binding its socket; a link here would make it refuse
