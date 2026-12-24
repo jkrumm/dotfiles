@@ -8,8 +8,9 @@ setDefaultTimeout(30_000)
 const root = join(import.meta.dir, "..")
 const dirs = ["config", "hooks", "kuma-door", "mini-apps", "scripts", "skills/lenses"]
 
-test("every bun test file raises the default timeout", () => {
+test("every bun test file raises the default timeout to 30 s or more", () => {
   const files = dirs.flatMap((d) => [...new Bun.Glob("**/*.test.{ts,js}").scanSync({ cwd: join(root, d) })].map((f) => join(d, f)))
   expect(files.length).toBeGreaterThan(40)
-  expect(files.filter((f) => !/^setDefaultTimeout\(\d/m.test(readFileSync(join(root, f), "utf8")))).toEqual([])
+  const ms = (f: string) => Number(readFileSync(join(root, f), "utf8").match(/^setDefaultTimeout\(([\d_]+)\)/m)?.[1]?.replaceAll("_", "") ?? 0)
+  expect(files.filter((f) => ms(f) < 30_000)).toEqual([])
 })
