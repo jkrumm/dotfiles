@@ -888,10 +888,11 @@ where the human is.
   bindings under the old name that no per-port `off` can address. Rows take an
   optional 4th column, a human label; the applier normalises on `$1|$2|$3`, so a
   label can never cause drift.
-- **Current rows**: `:7730` (rb, tailnet-only), `:8443` — **Funnel, public internet**, the IU dashboard, gated
-  by `tag:iu-dashboard-funnel`, an *additive single-device* tag because Funnel is
-  a whole-device capability and `tag:mac` would expose the work MacBook. That port
-  is one of the machine's two public surfaces, with the guest tunnel (`:10000`, Athena Teamchat, was retired 2026-11-24).
+- **No row is a Funnel**: the mini's only public surface is the guest tunnel
+  (`docs/architecture.md`, johome row). The `tag:iu-dashboard-funnel` grant stays
+  for a later republish of the IU dashboard: an *additive single-device* tag,
+  because Funnel is a whole-device capability and `tag:mac` would expose the work
+  MacBook.
 - **Tagging a device is console-only** and independent of pushing a grant — both
   are silently inert without the other (`tag:devhost`, `tag:tablet` likewise).
 - **Verify the live filter with no API key**, from the mini itself:

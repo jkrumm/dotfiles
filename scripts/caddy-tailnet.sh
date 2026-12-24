@@ -56,7 +56,7 @@ set -euo pipefail
 # Why Caddy rather than `tailscale serve`: Tailscale issue #18827 drops
 # WebSockets through serve/funnel every 10-40s, which is Vite HMR breaking on a
 # timer. Caddy proxies upgrades transparently. `serve` remains right for
-# always-on services (rb on :7730, the IU dashboard Funnel on :8443) — those are
+# always-on services (rb on :7730) — those are
 # declared in dotfiles-private/tailscale-serve.<machine>.conf and are not this
 # script's business.
 #

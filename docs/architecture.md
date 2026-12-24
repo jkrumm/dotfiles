@@ -322,13 +322,12 @@ The agent-workflows host (`:7791`) has the same kind of door for the image studi
 | `tcp:22` → mini | OpenSSH, key-only | tailnet `tag:mac → tag:mac` |
 | `tcp:5900` → mini | macOS Screen Sharing (VNC) | tailnet `tag:mac → tag:mac`, MacBook → mini only |
 | `tcp:8642` → mini | Hermes's OpenAI-compatible API (iris is its consumer; Argo's chat route was removed 2026-10-30 with its `tag:vps → tag:mac` grant) | no tailnet grant — the API server is currently off, port closed |
-| `:8443` (IU dashboard) | `tailscale serve` Funnel | **public internet** — one of the mini's two public surfaces, with the guest tunnel (`johome` row below) |
 | `tcp:2222` → `<peer-host>` | userland sshd behind `tailscale serve --tcp` | tailnet `tag:mac → tag:mac` |
 | `ssh homelab` / `ssh vps` | Tailscale SSH (keyless) | tailnet ACL |
 | `tcp:445` (SMB `~/Shuttle`) | macOS smbd | tailnet `tag:mac → tag:mac` |
 | `https://s3.jkrumm.com` (HomeLab files, S3) | homelab Caddy → VersityGW over existing folders (`homelab/docs/s3.md`); agents via `hl` | tailnet, `tag:mac` on 443 |
 | `smb://samba.jkrumm.com` (`SSD`, `HDD`) | homelab Samba, bound to its Tailscale IP; mounted from the mini by `smb-keepalive` | tailnet, `tag:mac` + `tag:phone` on 445 |
-| `https://johome.jkrumm.com` (guests) | Cloudflare tunnel `mini` (cloudflared, LaunchAgent `com.jkrumm.home-tunnel`) → the hub guest listener `127.0.0.1:7747`; the tunnel's only route | **public internet**, the guests' door: every request needs a card key behind the gate, deny by default. The Wi-Fi leg stays off: home's `make guest-teardown` removed its pf gate and Caddy site. Details: home `docs/hub.md` §Guests |
+| `https://johome.jkrumm.com` (guests) | Cloudflare tunnel `mini` (cloudflared, LaunchAgent `com.jkrumm.home-tunnel`) → the hub guest listener `127.0.0.1:7747`; the tunnel's only route | **public internet**, the mini's only public surface (no Funnel port is on), the guests' door: every request needs a card key behind the gate, deny by default. The Wi-Fi leg stays off: home's `make guest-teardown` removed its pf gate and Caddy site. Details: home `docs/hub.md` §Guests |
 
 Live rows: `dotfiles-private/tailscale-serve.mini.conf` (serve/funnel) and
 `tailscale-acl.jsonc` (grants) — this table is a snapshot, that repo is the

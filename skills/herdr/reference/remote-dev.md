@@ -60,7 +60,7 @@ make caddy-tailnet                  # regenerate + reload, prints the URLs
 
 Never `tailscale serve` for a dev server (issue #18827 drops WebSockets every
 10-40s — HMR breaking on a timer); `serve` is right only for the always-on rows
-(`:7730` rb, `:8443` Funnel).
+(`:7730` rb).
 
 | Symptom | Cause |
 |-|-|
@@ -155,8 +155,8 @@ When something is red, in order:
 - Never run a validation loop or an edit over files a running `@implementer`
   subagent owns — applies across terminals too.
 - Do not add `tailscale serve` bindings for dev servers; use Caddy.
-- The `:8443` Funnel row is the IU dashboard, public **by design** — don't
-  "clean it up".
+- No serve row is a Funnel today: the guest tunnel is the mini's only public
+  surface. Publishing a port is an owner decision.
 
 Full model and rationale: `dotfiles/docs/remote-dev.md`; the core, spawn contract and facts: `dotfiles/docs/herdr-core.md`.
 Access/auth model: `dotfiles-private/docs/access-model.md`.
