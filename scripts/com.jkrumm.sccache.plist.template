@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.jkrumm.sccache</string>
+  <!-- The one compiler-cache server of the mini (config/mini/services.yaml, make sccache-setup). Every RUSTC_WRAPPER=sccache
+       build reaches it on 127.0.0.1:4226 (the default port, so no caller changes). A rustc the server runs is its child and
+       keeps the server's priority, so the server runs Interactive, never Background: a server a build started under
+       taskpolicy -b put every Rust compile of every repo on the efficiency cores (24 Dec 2026). The server runs in the
+       foreground (SCCACHE_START_SERVER and SCCACHE_NO_DAEMON), so launchd owns the process and KeepAlive restarts it after
+       sccache --stop-server. SCCACHE_IDLE_TIMEOUT=0: it never idle-exits. The environment is this list and nothing else:
+       no session variables, no tokens. -->
+  <key>ProgramArguments</key>
+  <array>
+    <string>/opt/homebrew/bin/sccache</string>
+  </array>
+  <key>ProcessType</key><string>Interactive</string>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <key>SCCACHE_START_SERVER</key><string>1</string>
+    <key>SCCACHE_NO_DAEMON</key><string>1</string>
+    <key>SCCACHE_IDLE_TIMEOUT</key><string>0</string>
+    <key>SCCACHE_CACHE_SIZE</key><string>5G</string>
+  </dict>
+  <key>StandardOutPath</key><string>__HOME__/Library/Logs/sccache.log</string>
+  <key>StandardErrorPath</key><string>__HOME__/Library/Logs/sccache.log</string>
+</dict>
+</plist>

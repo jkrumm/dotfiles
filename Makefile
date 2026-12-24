@@ -146,6 +146,7 @@ setup:
 	@$(MAKE) --no-print-directory argo-door-setup
 	@$(MAKE) --no-print-directory log-rotate-setup
 	@$(MAKE) --no-print-directory brain-sync-setup
+	@$(MAKE) --no-print-directory sccache-setup
 	@$(MAKE) --no-print-directory disk-sweep-setup
 	@$(MAKE) --no-print-directory disk-sweep-fstrim-setup
 	@$(MAKE) --no-print-directory disk-budget-setup
@@ -3324,6 +3325,39 @@ disk-sweep-test:
 	@shellcheck -S warning $(DOTFILES_DIR)/scripts/disk-sweep.sh $(DOTFILES_DIR)/scripts/disk-sweep.test.sh
 	@/bin/bash $(DOTFILES_DIR)/scripts/disk-sweep.test.sh
 
+# sccache, one native service (config/mini/services.yaml): the compiler-cache server every RUSTC_WRAPPER=sccache build on the mini
+# reaches on 127.0.0.1:4226. Launchd owns it: Interactive priority (a rustc the server runs keeps the server's priority, not the
+# build's), KeepAlive, a clean environment, a 5 GiB cap, never idle. Dev host only. A server a build started holds the port and is
+# not launchd's: setup stops it and launchd starts the replacement (a client meanwhile compiles locally, rc 0).
+SCCACHE_LABEL := com.jkrumm.sccache
+.PHONY: sccache-setup sccache-teardown
+sccache-setup:
+	@BACKEND=$$(tr -d '[:space:]' < "$(HOME)/.config/secrets/backend" 2>/dev/null || echo ""); \
+	if [ "$$BACKEND" != "cache" ]; then \
+		echo "    · not the dev host (backend=$${BACKEND:-unset}) — sccache service skipped"; exit 0; fi; \
+	command -v sccache >/dev/null 2>&1 || { echo "    ✗ sccache is not installed (brew install sccache)"; exit 1; }; \
+	mkdir -p "$(LAUNCHAGENTS)" "$(HOME)/Library/Logs"; \
+	$(MAKE) --no-print-directory _render-plists PLISTS="$(SCCACHE_LABEL)" PLIST_DIR="$(DOTFILES_DIR)/scripts" || exit 1; \
+	UID_=$$(id -u); \
+	launchctl print "gui/$$UID_/$(SCCACHE_LABEL)" >/dev/null 2>&1 || launchctl bootstrap "gui/$$UID_" "$(LAUNCHAGENTS)/$(SCCACHE_LABEL).plist" || { echo "    ✗ $(SCCACHE_LABEL): bootstrap failed"; exit 1; }; \
+	job=$$(launchctl print "gui/$$UID_/$(SCCACHE_LABEL)" 2>/dev/null | awk '$$1 == "pid" && $$2 == "=" {print $$3; exit}'); \
+	holder=$$(lsof -nP -tiTCP:4226 -sTCP:LISTEN 2>/dev/null | head -1); \
+	if [ -n "$$holder" ] && [ "$$holder" != "$$job" ]; then \
+		case "$$(ps -o comm= -p "$$holder")" in \
+		*sccache*) echo "    ↳ a sccache server a build started holds 127.0.0.1:4226 (pid $$holder): stopping it, launchd starts the replacement"; \
+			sccache --stop-server >/dev/null 2>&1 || true; \
+			for i in 1 2 3 4 5 6 7 8 9 10; do lsof -nP -tiTCP:4226 -sTCP:LISTEN >/dev/null 2>&1 || break; sleep 1; done; \
+			launchctl kickstart -k "gui/$$UID_/$(SCCACHE_LABEL)" >/dev/null 2>&1 || true;; \
+		*) echo "    ✗ 127.0.0.1:4226 is held by $$(ps -o comm= -p "$$holder"), not sccache: free the port first"; exit 1;; \
+		esac; \
+	fi; \
+	echo "    ↳ $(SCCACHE_LABEL): Interactive, KeepAlive, 127.0.0.1:4226, 5 GiB cap, never idle; log ~/Library/Logs/sccache.log"
+sccache-teardown:
+	@PLIST="$(LAUNCHAGENTS)/$(SCCACHE_LABEL).plist"; \
+	launchctl bootout "gui/$$(id -u)/$(SCCACHE_LABEL)" 2>/dev/null || launchctl unload "$$PLIST" 2>/dev/null || true; \
+	rm -f "$$PLIST"; \
+	echo "  ✓ sccache torn down (unloaded, plist removed; a server a build started keeps running until it stops)"
+
 # The daily disk budget check (docs/disk.md, scripts/disk-budget.ts): config/mini/disk-budget.yaml measured on disk (docs/disk.md §The measure), one factory signal
 # per row over its cap. Dev host only: the table describes the mini. `disk-budget-test` lints the committed table (caps under the
 # commit limit, docs/disk.md in sync) and runs the suite; `disk-budget-run` measures once now and files signals.
@@ -4781,6 +4815,7 @@ help:
 	@echo "  make log-rotate-check           Run the rotation once on demand (for testing)"
 	@echo "  make log-rotate-teardown        Unload + remove the rotation agent"
 	@echo "  make disk-sweep-setup           Load the daily 04:40 disk sweep (docker, colima fstrim, tmp, abandoned bun extractions, package caches, Lima IPSWs, simulator runtimes, closed worktrees' build dirs, main checkouts' idle cargo incremental cache, cargo seeds, ~/cache scratch, sccache cap)"
+	@echo "  make sccache-setup              Load sccache as one launchd service (Interactive, KeepAlive, 127.0.0.1:4226, 5 GiB cap); replaces a server a build started"
 	@echo "  make disk-sweep-fstrim-setup    Load the 4-hourly sweep (bun-tmp, ktrace, node-cache, and fstrim of the Colima data disk)"
 	@echo "  make claude-accounts-verify     Read-only proof every launcher/spawner lands on the intended Claude account"
 	@echo "  make claude-accounts-stamp      Run verify and, with no FAIL, record the Claude Code version as verified"
