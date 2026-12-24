@@ -398,10 +398,11 @@ print(" ".join(ips))
 
 # --- `tailscale serve` rows, for the landing page ----------------------------
 # The dev doors are only PART of what this machine publishes: `tailscale serve`
-# has its own bindings, and one of them is a Funnel to the PUBLIC INTERNET. A
-# page that lists 18 tailnet-only doors and says nothing about the funneled one
-# is worse than no page — it reads as a complete exposure map while omitting the
-# only row where "who can reach this" has a different answer.
+# has its own bindings, and any of them can be a Funnel to the PUBLIC INTERNET
+# (none is on the mini today). A page that lists 18 tailnet-only doors and says
+# nothing about a funneled one is worse than no page — it reads as a complete
+# exposure map while omitting the only row where "who can reach this" has a
+# different answer.
 #
 # Read LIVE from tailscaled rather than from the declared conf, because the
 # question the page answers is what is actually exposed right now, not what was
