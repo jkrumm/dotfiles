@@ -258,7 +258,7 @@ describe("registry parsing", () => {
     const core = ["vpn", "prometheus-vpn-watcher", "prometheus-dashboard-autodeploy",
       "prometheus-conduktor-token", "prometheus-epos-token", "tool-checkout-follow"]
     for (const n of core) expect(services.find((s) => s.name === n)?.tier).toBe("core")
-    for (const n of ["dashboard-api", "dashboard-ui"]) expect(services.find((s) => s.name === n)?.tier).toBe("manual")
+    for (const n of ["dashboard-api", "dashboard-ui"]) expect(services.find((s) => s.name === n)).toBeUndefined()
     // the selection `mini-registry profile work --down` makes
     const members = services.filter((s) => s.tier === "manual" && s.profile === "work").map((s) => s.name)
     expect(members.length).toBeGreaterThan(0)

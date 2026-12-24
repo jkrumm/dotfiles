@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The activator (colima/docker-ondemand.py) against a fake colima whose "VM" is a small HTTP server on the socket."""
+"""The daemon (colima/docker-ondemand.py) against a fake colima whose "VM" is a small HTTP server on the socket."""
 
 import hashlib
 import json
@@ -72,7 +72,7 @@ mkdir -p "$dir" && printf '{"Endpoints":{"docker":{"Host":"%s"}}}' "${!##host=}"
 '''
 
 
-class OnDemand(unittest.TestCase):
+class Door(unittest.TestCase):
     def setUp(self):
         self.home = tempfile.mkdtemp(prefix="od", dir="/tmp")  # a unix socket path is at most 104 bytes
         for sub in (".colima/default", ".colima/_lima/colima"):
@@ -83,10 +83,7 @@ class OnDemand(unittest.TestCase):
         self.write("docker", DOCKER)
         os.chmod(self.path("docker"), 0o755)
         self.env = dict(os.environ, HOME=self.home, PYTHON=sys.executable, DOCKER_ONDEMAND_COLIMA=self.path("colima"),
-                        DOCKER_ONDEMAND_DOCKER=self.path("docker"),
-                        DOCKER_ONDEMAND_IDLE_SECONDS="3", DOCKER_ONDEMAND_READ_IDLE_SECONDS="1",
-                        DOCKER_ONDEMAND_TICK_SECONDS="0.05",
-                        DOCKER_ONDEMAND_POLL_SECONDS="0.2")
+                        DOCKER_ONDEMAND_DOCKER=self.path("docker"), DOCKER_ONDEMAND_TICK_SECONDS="0.05")
         self.env.pop("DOCKER_CONFIG", None)
         self.daemon = None
         self.start_daemon()
@@ -154,41 +151,69 @@ class OnDemand(unittest.TestCase):
     def check(self):
         return subprocess.run([sys.executable, DAEMON, "check"], env=self.env, capture_output=True, text=True)
 
-    def test_two_callers_start_one_vm_and_a_half_close_keeps_the_answer(self):
-        answers = []
-        threads = [threading.Thread(target=lambda: answers.append(self.request("/echo", b"hello"))) for _ in range(2)]
-        for thread in threads:
-            thread.start()
-        for thread in threads:
-            thread.join(20)
-        self.assertEqual([a.split(b"\r\n\r\n")[1] for a in answers], [b"hello", b"hello"])
-        self.assertEqual(self.calls().count("start"), 1)
+    def start(self):
+        return subprocess.run([sys.executable, DAEMON, "start"], env=self.env, capture_output=True, text=True, timeout=30)
+
+    def stop_by_hand(self):
+        subprocess.run([self.path("colima"), "stop"], env=self.env, check=True)
+
+    def assert_refused(self, answer):
+        head, _, body = answer.partition(b"\r\n\r\n")
+        self.assertIn(b"500", head.split(b"\r\n")[0], answer)
+        self.assertEqual(json.loads(body)["message"],
+                         "the mini runs no Docker VM, native Postgres and the VPS are the way, "
+                         "`make colima-start` starts it by hand")
+
+    def test_no_request_starts_the_vm(self):
+        started = time.time()
+        for method, path in (("GET", "/v1.43/containers/json"), ("GET", "/info"), ("GET", "/_ping")):
+            self.assert_refused(self.request(path, method=method))
+        self.assert_refused(self.request("/v1.43/containers/create", b"x" * 100000, method="POST"))
+        head = self.request("/_ping", method="HEAD")
+        self.assertIn(b"500", head)
+        self.assertTrue(head.endswith(b"\r\n\r\n"), head)
+        self.assertLess(time.time() - started, 8)
+        self.assertEqual(self.calls(), [])
+        result = self.check()
+        self.assertEqual((result.returncode, result.stdout.strip()), (0, "docker VM stopped"))
+
+    def test_a_start_by_hand_is_proxied_and_a_half_close_keeps_the_answer(self):
+        result = self.start()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.request("/echo", b"hello").split(b"\r\n\r\n")[1], b"hello")
         self.assertTrue(os.path.islink(self.path(".colima/default/docker.sock")))
+        self.wait(lambda: self.state() == "up")
+        self.assertEqual(self.start().returncode, 0)
+        self.assertEqual(self.calls(), ["start"])
+        self.assertIn("starting the VM by hand", self.read("Library/Logs/docker-ondemand.log"))
 
-    def test_idle_vm_stops_and_the_next_call_starts_it(self):
-        self.request()
-        self.wait(lambda: self.state() == "stopped", seconds=30)
-        self.assertIn("stop", self.calls())
-        self.assertEqual(self.check().returncode, 0, self.check().stdout)
-        self.assertEqual(self.calls().count("start"), 1, "check must not wake the VM")
-        self.assertIn(b"OK", self.request())
-        self.assertEqual(self.calls().count("start"), 2)
-
-    def test_the_docker_context_survives_every_stop(self):
+    def test_a_stop_by_hand_refuses_again_and_keeps_the_context(self):
         context = self.path(".docker/contexts/meta/" + hashlib.sha256(b"colima").hexdigest() + "/meta.json")
-        self.wait(lambda: os.path.exists(context))
-        self.request()
-        self.wait(lambda: self.state() == "stopped" and os.path.exists(context), seconds=30)
-        front = "unix://" + self.path(".colima/docker-front.sock")
-        host = lambda: json.loads(self.read(context))["Endpoints"]["docker"]["Host"]
-        self.assertEqual(host(), front)
-        self.write(context, '{"Endpoints":{"docker":{"Host":"unix:///elsewhere"}}}')  # a `colima start` by hand
-        self.wait(lambda: host() == front)
         config = self.path(".docker/config.json")
-        self.wait(lambda: os.path.exists(config))
-        shutil.rmtree(self.path(".docker"))  # a stop by hand
-        self.wait(lambda: os.path.exists(context) and os.path.exists(config))
+        self.assertEqual(self.start().returncode, 0)
+        self.wait(lambda: self.state() == "up" and os.path.exists(config))
+        self.stop_by_hand()
+        self.wait(lambda: self.state() == "stopped" and os.path.exists(context) and os.path.exists(config))
+        self.assertEqual(json.loads(self.read(context))["Endpoints"]["docker"]["Host"],
+                         "unix://" + self.path(".colima/docker-front.sock"))
         self.assertEqual(json.loads(self.read(config))["currentContext"], "colima")
+        self.assert_refused(self.request())
+        self.assertEqual(self.calls(), ["start", "stop"])
+
+    def test_a_failed_start_reports_and_leaves_the_link(self):
+        self.write("broken", "")
+        result = self.start()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("disk image is dirty", result.stdout)
+        self.wait(lambda: os.path.islink(self.path(".colima/default/docker.sock")))
+        self.assert_refused(self.request())
+        self.assertEqual(self.check().returncode, 0)
+
+    def test_a_restarted_daemon_proxies_the_running_vm(self):
+        self.assertEqual(self.start().returncode, 0)
+        self.stop_daemon()
+        self.start_daemon()
+        self.assertIn(b"OK", self.request("/info"))
 
     def test_a_restart_for_a_new_file_is_marked_deliberate(self):
         copy = self.path("activator.py")
@@ -201,99 +226,6 @@ class OnDemand(unittest.TestCase):
         self.assertEqual(self.daemon.wait(10), 0)
         mark = self.read(".local/state/devhost/deliberate-restart/com.jkrumm.docker-ondemand")
         self.assertAlmostEqual(int(mark.split()[0]), time.time(), delta=60)
-
-    def test_running_container_keeps_the_vm_up(self):
-        self.write("containers", "1")
-        self.request()
-        time.sleep(3)
-        self.assertEqual(self.state(), "up")
-        self.assertNotIn("stop", self.calls())
-
-    def test_failed_start_answers_the_client_and_fails_the_check(self):
-        self.write("broken", "")
-        self.assertIn(b"disk image is dirty", self.request())
-        result = self.check()
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("failed to start", result.stdout)
-        os.unlink(self.path("broken"))
-        self.assertIn(b"OK", self.request())
-        self.assertEqual(self.check().returncode, 0)
-
-    def test_containers_from_before_a_reboot_start_the_vm(self):
-        self.write("containers", "1")
-        self.request()
-        self.wait(lambda: json.loads(self.read(".local/state/docker-ondemand/state.json"))["resume"])
-        self.stop_daemon()
-        # a power cut: the VM is gone, its pid file is left
-        os.kill(int(self.read(".colima/_lima/colima/ha.pid")), signal.SIGKILL)
-        self.write(".colima/_lima/colima/ha.pid", "999999")
-        self.write("broken", "")  # the first start after the reboot fails: retried with no client asking
-        self.start_daemon()
-        self.wait(lambda: self.calls().count("start") >= 2)
-        os.unlink(self.path("broken"))
-        self.wait(lambda: self.state() == "up")
-
-    def test_a_restarted_daemon_adopts_the_running_vm(self):
-        self.request()
-        self.stop_daemon()
-        self.start_daemon()
-        self.wait(lambda: self.state() == "up")
-        self.assertIn(b"OK", self.request())
-        self.assertEqual(self.calls().count("start"), 1)
-
-
-    def test_a_stopped_vm_answers_docker_ps_and_starts_nothing(self):
-        self.request()
-        self.wait(lambda: self.state() == "stopped", seconds=30)
-        starts = self.calls().count("start")
-        answer = self.raw(b"HEAD /_ping HTTP/1.1\r\nHost: docker\r\n\r\n"
-                          b"GET /v1.43/containers/json HTTP/1.1\r\nHost: docker\r\n\r\n")
-        self.assertIn(b"Api-Version: 1.43", answer)
-        self.assertTrue(answer.endswith(b"\r\n\r\n[]"), answer)
-        self.assertEqual(self.calls().count("start"), starts)
-        self.assertEqual(self.state(), "stopped")
-
-    def test_a_listing_then_a_start_on_one_connection_gets_the_vm(self):
-        self.request()
-        self.wait(lambda: self.state() == "stopped", seconds=30)
-        starts = self.calls().count("start")
-        answer = self.raw(b"GET /containers/json HTTP/1.1\r\nHost: docker\r\n\r\n"
-                          b"POST /v1.43/containers/create HTTP/1.1\r\nHost: docker\r\nContent-Length: 0\r\n\r\n")
-        self.assertIn(b"[]", answer)
-        self.assertIn(b"OK", answer)
-        self.assertEqual(self.calls().count("start"), starts + 1)
-
-    def test_a_listing_with_all_a_create_and_info_start_the_vm(self):
-        self.request()
-        self.wait(lambda: self.state() == "stopped", seconds=30)
-        for method, path in (("GET", "/containers/json?all=1"), ("POST", "/v1.43/containers/create"), ("GET", "/info")):
-            starts = self.calls().count("start")
-            self.request(path, method=method)
-            self.assertEqual(self.calls().count("start"), starts + 1, path)
-            self.wait(lambda: self.state() == "stopped", seconds=30)
-
-    def test_reads_alone_do_not_keep_an_idle_vm_up(self):
-        self.request("/v1.43/containers/create", method="POST")  # a docker run
-        started = time.time()
-        while self.state() == "up":
-            self.request("/containers/json")
-            time.sleep(0.3)
-            self.assertLess(time.time() - started, 30, "reads kept the VM up")  # IDLE is 3 s; a stop slowed by load is not a read
-        self.wait(lambda: self.state() == "stopped", seconds=30)  # "stopping" is set before colima removes the socket
-        self.assertIn("stop", self.calls())
-        self.request("/v1.43/containers/create", method="POST")  # the next run restarts the full idle time
-        restarted = time.time()
-        while time.time() - restarted < 1.5:
-            self.request("/containers/json")
-            time.sleep(0.3)
-        self.assertEqual(self.state(), "up")
-
-    def test_a_vm_started_by_a_read_stops_after_the_read_idle_time(self):
-        self.request()
-        started = time.time()
-        self.wait(lambda: self.state() == "stopped", seconds=30)
-        # READ_IDLE is 1 s; the full IDLE of 3 s would be past this bound
-        self.assertLess(time.time() - started, 2, "the read's VM kept the full idle time")
 
 
 if __name__ == "__main__":

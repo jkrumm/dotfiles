@@ -920,8 +920,8 @@ const INSPECT_FORMAT = "{{.Name}}|{{.Config.Image}}|{{.HostConfig.RestartPolicy.
 
 const COLIMA_VMS: Record<string, string> = { default: "colima" }
 
-// The default VM is on demand: its public socket belongs to the activator, where any request starts the VM and
-// counts as use, so reads and prunes go to the engine's own socket (colima/docker-ondemand.py).
+// The default VM's public socket is a link to colima/docker-ondemand.py, so reads and prunes go to the engine's own
+// socket, which exists only while the VM runs.
 const dockerHost = (vm: string) => {
   const engine = join(HOME, ".colima", vm, "engine.sock")
   return `unix://${existsSync(engine) ? engine : join(HOME, ".colima", vm, "docker.sock")}`

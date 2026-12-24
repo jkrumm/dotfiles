@@ -767,10 +767,9 @@ by looking fine.
 
 ### Colima — the Docker runtime
 
-**The mini's VM is on demand** (`colima/docker-ondemand.py`, `colima/AGENTS.md`): no brew service there, `_setup-colima` installs
-`com.jkrumm.docker-ondemand` instead. The activator keeps `~/.colima/default/docker.sock` a link to its own listener and renames
-the socket lima creates there to `engine.sock` (a renamed unix socket stays connectable), so no client changes. It stops the VM
-after 5 minutes without a container or a use (a read does not count; a VM a read started stops 2 minutes after its last read) and starts it after a reboot only when containers ran before. **The supervised
+**The mini runs no Docker VM** (`colima/docker-ondemand.py`, `colima/AGENTS.md`): no brew service there, `_setup-colima` installs
+`com.jkrumm.docker-ondemand` instead, which answers every Docker call with one line saying so. `make colima-start` starts the VM
+by hand and the daemon proxies to it until `make colima-stop`; nothing else starts or stops it. **The supervised
 brew service described below (plist repair, wrapper, `_colima-rearm`) is the MacBook's.**
 
 `_setup-colima` brews the docker toolchain, creates the VM (`vz` + Rosetta amd64
@@ -839,7 +838,7 @@ foreground, one hop) instead of hot-looping on `colima start -f`'s instant
   `~/.colima/_lima/_disks/colima/datadisk` (sparse, tens of GB) behind, unlisted
   by `limactl disk list` and `colima list`, and a fresh `colima start` silently
   reuses it — defeating a `--disk` resize. Remove it explicitly before recreating.
-- `com.colima.docker-socket` maintains `/var/run/docker.sock` at boot, pointing on the mini at the activator's front socket (`~/.colima/docker-front.sock`, which a start never removes) and elsewhere at `~/.colima/default/docker.sock` (`scripts/lib/colima-socket-target.sh`) — the only
+- `com.colima.docker-socket` maintains `/var/run/docker.sock` at boot, pointing on the mini at the daemon's front socket (`~/.colima/docker-front.sock`, which a start never removes) and elsewhere at `~/.colima/default/docker.sock` (`scripts/lib/colima-socket-target.sh`) — the only
   path the Raycast Docker extension can use, since it sanitizes
   `DOCKER_HOST`/context out of its env. `scripts/colima-socket.sh` converges it:
   it reads the plist, the loaded job and the link without root, and calls `sudo`

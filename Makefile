@@ -2115,7 +2115,7 @@ _setup-colima:
 	@if [ -f "$(HOME)/.colima/default/colima.yaml" ]; then \
 		echo "    · colima resolver step: $$(bash $(DOTFILES_DIR)/colima/apply-provision.sh "$(HOME)/.colima/default/colima.yaml" $(DOTFILES_DIR)/colima/vm-dns-guest.sh) (applies at the next start)"; \
 	fi
-	@# The mini runs the VM on demand (colima/docker-ondemand.py); elsewhere the brew service keeps it up.
+	@# The mini runs no Docker VM (colima/docker-ondemand.py answers instead); elsewhere the brew service keeps it up.
 	@if [ "$(SECRETS_BACKEND)" = "cache" ]; then \
 		$(MAKE) --no-print-directory _docker-ondemand-setup; \
 	else \
@@ -2333,7 +2333,7 @@ status:
 		|| echo "    ✗ docker compose plugin [run make setup]"
 	@if [ "$(SECRETS_BACKEND)" = "cache" ]; then \
 		out=$$(/usr/bin/python3 $(DOTFILES_DIR)/colima/docker-ondemand.py check) \
-			&& echo "    ✓ $$out (on demand)" \
+			&& echo "    ✓ $$out (started by hand only)" \
 			|| echo "    ✗ $$out"; \
 	else \
 		brew services list 2>/dev/null | grep -E '^colima' | grep -q started \
@@ -2445,46 +2445,30 @@ github-config-dry:
 # bootstrap (kickstart -k does not), which is what _colima-rearm does.
 # GUI: Raycast "Manage Docker" extension + `lazydocker` TUI.
 
-# The mini: the activator owns ~/.colima/default/docker.sock first, so it takes over a running VM, and only then
-# does the always-on brew service go (that stops the VM; the next client starts it).
+# The mini runs no Docker VM. The daemon owns ~/.colima/default/docker.sock first, so it takes over a running VM, and only
+# then does the always-on brew service go (that stops the VM).
 .PHONY: _docker-ondemand-setup
 _docker-ondemand-setup:
 	@mkdir -p "$(LAUNCHAGENTS)" "$(HOME)/Library/Logs"
 	@$(MAKE) --no-print-directory _render-plists PLISTS="com.jkrumm.docker-ondemand" PLIST_DIR="$(DOTFILES_DIR)/colima"
 	@if [ -n "$$($(BREW_SERVICE) plist colima 2>/dev/null)" ]; then \
 		brew services stop colima >/dev/null 2>&1 \
-			&& echo "    ✓ always-on colima service removed (the VM starts on demand)" \
+			&& echo "    ✓ always-on colima service removed (the mini runs no Docker VM)" \
 			|| { echo "    ✗ brew services stop colima failed"; exit 1; }; \
 	fi
 
-# Any request to the public socket starts the VM; the stopped activator is loaded again first.
-.PHONY: _docker-ondemand-wake
-_docker-ondemand-wake: _docker-ondemand-setup
-	@out=$$(curl -sS --max-time 360 --unix-socket "$(HOME)/.colima/default/docker.sock" http://docker/_ping 2>&1); \
-	if [ "$$out" = "OK" ]; then echo "  ✓ docker VM up (stops after 15 min without a container or client)"; \
-	else echo "  ✗ docker VM did not start: $$out (~/Library/Logs/docker-ondemand.log)"; exit 1; fi
+# The one way the VM starts on the mini: by hand.
+.PHONY: _docker-vm-start
+_docker-vm-start: _docker-ondemand-setup
+	@/usr/bin/python3 $(DOTFILES_DIR)/colima/docker-ondemand.py start
 
 .PHONY: colima-ondemand-test
-colima-ondemand-test: ## The on-demand activator (colima/docker-ondemand.py) against a fake colima
+colima-ondemand-test: ## The mini's docker socket daemon (colima/docker-ondemand.py) against a fake colima
 	@/usr/bin/python3 $(DOTFILES_DIR)/colima/docker-ondemand.test.py
-
-.PHONY: colima-ondemand-live
-colima-ondemand-live: ## Mini: three runs of `docker run alpine true`, each from a stopped VM (refuses with a container running)
-	@[ "$(SECRETS_BACKEND)" = "cache" ] || { echo "  ✗ the on-demand VM is the mini's"; exit 1; }
-	@for i in 1 2 3; do \
-		if colima status >/dev/null 2>&1; then \
-			[ "$$(curl -sS --max-time 10 --unix-socket "$(HOME)/.colima/default/engine.sock" http://docker/containers/json)" = "[]" ] \
-				|| { echo "  ✗ a container is running (or the engine does not answer): not stopping the VM"; exit 1; }; \
-			colima stop >/dev/null 2>&1 || exit 1; \
-		fi; \
-		sleep 2; \
-		docker run --rm alpine true || { echo "  ✗ run $$i failed"; exit 1; }; \
-		echo "  ✓ run $$i from a stopped VM"; \
-	done
 
 .PHONY: colima-start
 colima-start:
-	@if [ "$(SECRETS_BACKEND)" = "cache" ]; then $(MAKE) --no-print-directory _docker-ondemand-wake; else $(MAKE) --no-print-directory _colima-service-start; fi
+	@if [ "$(SECRETS_BACKEND)" = "cache" ]; then $(MAKE) --no-print-directory _docker-vm-start; else $(MAKE) --no-print-directory _colima-service-start; fi
 
 .PHONY: _colima-service-start
 _colima-service-start:
@@ -2513,7 +2497,7 @@ colima-restart:
 	fi
 	@if [ "$(SECRETS_BACKEND)" = "cache" ]; then \
 		colima stop >/dev/null 2>&1 || true; \
-		$(MAKE) --no-print-directory _docker-ondemand-wake; \
+		$(MAKE) --no-print-directory _docker-vm-start; \
 	else \
 		if [ -z "$$($(BREW_SERVICE) plist colima 2>/dev/null)" ]; then \
 			brew services start colima >/dev/null 2>&1 || true; \
@@ -4737,7 +4721,7 @@ help:
 	@echo "  make devhost-heartbeat-test  Hermetic heartbeat bounded-run / budget / side-monitor suite"
 	@echo "  make recovery-check  Read-only after a boot: resumable vs running-claude terminals (ARGS=--json)"
 	@echo ""
-	@echo "  make colima-start    Start the Docker VM (mini: on demand anyway; MacBook: the brew service)"
+	@echo "  make colima-start    Start the Docker VM (mini: by hand only; MacBook: the brew service)"
 	@echo "  make colima-stop     Stop the Docker VM"
 	@echo "  make kiri-install|kiri-up|kiri-down|kiri-status|kiri-teardown   The kiri trial (docs/kiri-trial.md): pinned install, daemon, remove; kiri-sample-on|off = the 48-hour sampler"
 	@echo "  make kiri-docker|kiri-compose ARGS=...   docker --context kiri ...;  make kiri-trial STEP=a|b|c-*|d|e|sample   one measurement"

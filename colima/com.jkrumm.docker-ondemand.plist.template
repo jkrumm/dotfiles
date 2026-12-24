@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
   <key>Label</key><string>com.jkrumm.docker-ondemand</string>
-  <!-- The mini's Docker VM on demand (colima/docker-ondemand.py, colima/AGENTS.md). Not under jobrun: a daemon. -->
+  <!-- The mini runs no Docker VM: this answers Docker calls (colima/docker-ondemand.py, colima/AGENTS.md). Not under jobrun: a daemon. -->
   <key>ProgramArguments</key>
   <array>
     <string>/usr/bin/python3</string>

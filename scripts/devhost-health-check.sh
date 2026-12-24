@@ -134,7 +134,7 @@ SECRETS_RUN_BIN="${SECRETS_RUN_BIN:-$HOME/.local/bin/secrets-run}"
 OBSIDIAN_BIN="${OBSIDIAN_BIN:-/usr/local/bin/obsidian}"
 PLISTBUDDY_BIN="${PLISTBUDDY_BIN:-/usr/libexec/PlistBuddy}"
 DOCKER_SOCK="${DOCKER_SOCK:-/var/run/docker.sock}"
-# The Docker VM runs on demand (colima/docker-ondemand.py). Neither probe may connect to DOCKER_SOCK: that starts the VM.
+# The mini runs no Docker VM; colima/docker-ondemand.py answers for it (`check` reads its state without connecting).
 DOCKER_ONDEMAND="${DOCKER_ONDEMAND:-$HOME/SourceRoot/dotfiles/colima/docker-ondemand.py}"
 DOCKER_ONDEMAND_PLIST="${DOCKER_ONDEMAND_PLIST:-$HOME/Library/LaunchAgents/com.jkrumm.docker-ondemand.plist}"
 DOCKER_PUBLIC_SOCK="${DOCKER_PUBLIC_SOCK:-$HOME/.colima/default/docker.sock}"
@@ -964,8 +964,8 @@ probe_hermes() {
 }
 
 probe_colima() {
-  # A stopped VM is healthy: it starts on the first connection (colima/docker-ondemand.py). The activator's own
-  # check covers the rest without waking it: it writes its state, owns the public socket and its last start worked.
+  # A stopped VM is healthy: only a hand starts it. The daemon's own check covers the rest: it writes its state, owns
+  # the public socket and listens.
   local out target
   out=$(PATH="$PATH:/usr/sbin" "$DOCKER_ONDEMAND" check 2>&1) || { echo "${out:-docker-ondemand check failed}"; return 1; }
   target=$(readlink "$DOCKER_SOCK" 2>/dev/null) || target=""

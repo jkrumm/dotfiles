@@ -20,7 +20,7 @@ Ask in this order; the first yes decides. Five times no: it does not run on the 
 | 2 | Is it only files? | Caddy `file_server`, no process |
 | 3 | Does it run and exit on a schedule? | `jobrun` under launchd |
 | 4 | Is it our own code that runs on macOS (bun, node, python, go)? | a native launchd service on a 127.0.0.1 port behind a Caddy door |
-| 5 | Is it a third-party image or Linux-only? | a compose project in the one VM; always-on only as tier `core`, with the reason in its entry |
+| 5 | Is it a third-party image or Linux-only? | raise a Decision: the mini runs no Docker VM (`colima/AGENTS.md`); it starts by hand for `manual` rows only |
 
 A cheaper rung beats a higher one: a rewrite to native is a plan row, never a reason to stay in Docker.
 

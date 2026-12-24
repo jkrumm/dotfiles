@@ -23,13 +23,10 @@ Issue 1177 (*Mini lean*); this page is its first row, the registry and its verbs
 A tier is a promise the registry holds. For a dev server behind a tailnet door the host keeps it (§Apps page): the door
 starts it, the idle stop ends it.
 
-**One Colima VM, on demand, 5 GiB.** The mini runs one Colima VM, `default`, up only while something uses Docker: the
-activator (`docker-ondemand`, `core`; `colima/AGENTS.md`) starts it on the first request and stops it after 5 minutes with no container and no use (2 minutes when a read started it). A stopped VM is healthy. The import dashboard's nightly sandbox and test containers wake it. The
-dashboard containers run in it on demand (`manual`, no profile): `make mini-profile NAME=work UP=0` reaches only the
-student-enrolment containers. The dev databases (`dev-db`) start in the same VM on demand. The VM's budget is its measured
-footprint times 1.1 (a vz guest cannot exceed its ceiling by much); its revert signal is an out-of-memory kill in the guest
-(which kills count: `docs/devhost-health.md` §Colima
-revert signal), never answered by a second Colima VM.
+**No Docker VM runs.** The one Colima VM, `default` (5 GiB), is stopped unless someone runs `make colima-start`: no request
+starts it (`docker-ondemand`, `core`; `colima/AGENTS.md`). The dev databases (`dev-db`) and the student-enrolment containers (`work`)
+stay as `manual` rows that need that start. The VM's budget is its measured footprint; an out-of-memory kill in the guest is answered
+in the VM (which kills count: `docs/devhost-health.md` §Colima revert signal), never by a second Colima VM.
 
 **The one VM beside it is the VPN's.** The VPN sidecar runs under Apple `container`, one micro-VM per container (entry `vpn`,
 `kind: apple-container`, `core`; why: `vpn/docs/decisions/apple-container-runtime.md` in epos-tool-athena).

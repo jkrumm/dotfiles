@@ -1,21 +1,18 @@
 # colima
 
-**The mini runs its one Colima VM on demand** (`colima/docker-ondemand.py`, job `com.jkrumm.docker-ondemand`): the activator owns
-`~/.colima/default/docker.sock` (a `DOCKER_HOST` reaches it), and `/var/run/docker.sock` (once the owner ran `make sudoers-install`) plus the `colima` context point at its own listener, `~/.colima/docker-front.sock`, which a start never removes. It starts the VM on
-the first request and stops it after 5 minutes with no running container and no use. A stopped VM is healthy; a
-failed start answers the client, fails the heartbeat's `colima` probe and backs off 10 minutes after the third time. Log:
-`~/Library/Logs/docker-ondemand.log` (a cold start names the command that woke it).
+**The mini runs no Docker VM** (owner, 2026-12-24: nothing should require it). No request starts it. `colima/docker-ondemand.py`
+(job `com.jkrumm.docker-ondemand`; the name is from when it started the VM) owns `~/.colima/default/docker.sock` (a `DOCKER_HOST`
+reaches it); `/var/run/docker.sock` (once the owner ran `make sudoers-install`) and the `colima` context point at its own listener,
+`~/.colima/docker-front.sock`. It answers every Docker call with one line: native Postgres and the VPS are the way,
+`make colima-start` starts the VM by hand, for the manual rows of vps and the work repo. A VM started by hand runs until
+`make colima-stop`: nothing stops it idle, and nothing starts it after a reboot. Log: `~/Library/Logs/docker-ondemand.log`
+(every start by hand and every VM up or stopped).
 
-- **A read that must not wake the VM or count as use** connects to `~/.colima/default/engine.sock` (lima's own socket, renamed),
-  as `make mini-ps` does; `docker-ondemand.py check` reads the state without connecting at all. A stopped VM answers a plain listing (`docker ps`) empty, since no container runs, and `/_ping` and `/version` from the engine's last answers; it starts for nothing else. A connection that sent only GET and HEAD is not use; a VM a read started stops 2 minutes after its last read (`DOCKER_ONDEMAND_READ_IDLE_SECONDS`).
-- **`colima stop` removes the `colima` docker context**, and makes `default` current (the CLI can also fail on `context not found`
-  without touching a socket): the activator creates it again and selects it, never during a start, pointed at its own `~/.colima/docker-front.sock`, which a start does
-  not take away. A check of the activator goes through the CLI, not only `curl`.
-- **A start takes the public path away for its whole run:** lima binds its socket there and refuses to bind over the activator's
-  link, so the link steps aside until `colima start` returns (about 25 s cold); a client that connects then finds no socket
-  at `~/.colima/default/docker.sock` (a `DOCKER_HOST` pointed there). `/var/run/docker.sock` and the context point at the front socket, which waits for the VM instead.
-- **Restart policies:** an idle stop happens with no container running. After a reboot or a VM crash with containers running, the
-  activator starts the VM again by itself.
+- **A start is `make colima-start`, never bare `colima start`:** lima binds its socket on the public path and refuses to bind over
+  the daemon's link, so the `start` command moves the link aside for the start and the daemon then renames lima's socket to
+  `~/.colima/default/engine.sock` and proxies to it. `make mini-ps` reads `engine.sock`; `docker-ondemand.py check` reads the state.
+- **`colima stop` removes the `colima` docker context** and makes `default` current: the daemon creates it again and selects it,
+  never during a start.
 
 `make colima-{start,stop,restart,status}`. On the MacBook the VM stays always-on under the supervised brew service: never bare
 `colima stop` or `brew services restart colima` there.

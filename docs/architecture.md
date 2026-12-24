@@ -94,7 +94,7 @@ row and `scripts/lib/brew-service.sh` resolves whichever exists.
 
 | Label | Schedule | What |
 |-|-|-|
-| `com.jkrumm.docker-ondemand` | KeepAlive | owns the docker socket; starts the one Colima VM on the first request and stops it after 15 idle minutes (`colima/AGENTS.md`); shared (NAT) network, no LAN address |
+| `com.jkrumm.docker-ondemand` | KeepAlive | owns the docker socket and answers every call that the mini runs no Docker VM; the Colima VM starts by hand only (`colima/AGENTS.md`) |
 | `com.colima.docker-socket` | daemon (root) | `/var/run/docker.sock` symlink at boot |
 | `com.jkrumm.maxvnodes` | daemon (root), RunAtLoad one-shot | `sysctl -w kern.maxvnodes=526336` (2x stock) at boot — the issue 1059 trial, see §kern.maxvnodes trial; `make maxvnodes-status`, rollback `make maxvnodes-teardown` |
 | `sh.brew.caddy` | daemon (root) | local HTTPS + tailnet doors |
