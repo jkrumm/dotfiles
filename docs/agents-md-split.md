@@ -36,6 +36,7 @@ The root `AGENTS.md` was 55,764 bytes against the 12,000-byte budget of `rules/w
 | 336-346 | 1081 | Heartbeat make targets | `docs/make-targets.md` |
 | 347-355 | 1327 | Heartbeat components | `docs/devhost-health.md` §Heartbeat components |
 | 356-369 | 1067 | Kuma door | `kuma-door/AGENTS.md` |
+| 370-384 | 1053 | a feature since removed | deleted with its doc |
 | 385-394 | 511 | Secrets: accounts, the secrets-run shim | root §Secrets |
 | 395-466 | 5407 | Secrets: backends, seed, tiering, reseal, 1Password and TCC traps, keychain, rotate | `scripts/AGENTS.md` §Secrets |
 | 467-474 | 460 | Secrets: edit guardrail, data half | root §Secrets (`scripts/AGENTS.md` repeats the data half) |
