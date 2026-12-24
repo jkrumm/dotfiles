@@ -752,7 +752,8 @@ step_incremental() {
 # retired toolchain). Per ~/cache/<repo>/seed this keeps (1) the seed whose key `cargo-target-seed key` prints for the repo's main
 # checkout, the default branch's key, and (2) the newest seed, which is what a clone falls back to; every other seed goes once it is
 # a day old (a clone in flight reads its seed). The key's options (--workspace, --key-path) are the ones the tool recorded in
-# <seeds>/.args on its last clone or build. Where they are missing, the main checkout is absent or the key cannot be computed, the
+# <seeds>/.args on its last clone or build, and the main checkout is the one it recorded in <seeds>/.repo (a seed root need not be
+# named after its repo), else ~/SourceRoot/<name> or ~/IuRoot/<name>. Where the options are missing, the main checkout is absent or the key cannot be computed, the
 # repo's seeds stay untouched and the line names it: a seed that might match the current key is never removed.
 step_seeds() {
   local seedbin=${DISK_SWEEP_SEED_BIN:-$(command -v cargo-target-seed 2>/dev/null || echo "$HOME/.local/bin/cargo-target-seed")}
@@ -764,8 +765,10 @@ step_seeds() {
     name=${dir%/seed}; name=${name##*/}
     repos=$((repos + 1))
     repo=""
-    for cand in "$HOME/SourceRoot/$name" "$HOME/IuRoot/$name"; do
-      if [ -d "$cand/.git" ]; then repo=$cand; break; fi
+    cand=""
+    if [ -f "$dir/.repo" ]; then IFS= read -r cand < "$dir/.repo" || true; fi
+    for cand in "$cand" "$HOME/SourceRoot/$name" "$HOME/IuRoot/$name"; do
+      if [ -n "$cand" ] && [ -d "$cand/.git" ]; then repo=$cand; break; fi
     done
     live=""
     if [ -n "$repo" ] && [ -f "$dir/.args" ] && [ -x "$seedbin" ]; then

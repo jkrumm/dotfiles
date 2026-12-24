@@ -14,7 +14,7 @@ when it does not, like sccache.
 
 Options come before the verb, paths are relative to the repo root: `--workspace DIR` (default: the root), `--own PATH` (repeat;
 **required** for `clone` and `build`), `--key-path PATH` (repeat), `--name N` (default: the main repo's directory name, the same
-from every worktree). Seeds live in `~/cache/<name>/seed/<key>` (`CARGO_SEED_ROOT` overrides). `clone` and `build` also write the key-deciding options (`--workspace`, `--key-path`, one argument per line) to `seed/.args`: the disk sweep's `seeds` step runs `cargo-target-seed $(cat .args) key` in the repo's main checkout to learn the default branch's key.
+from every worktree). Seeds live in `~/cache/<name>/seed/<key>` (`CARGO_SEED_ROOT` overrides). `clone` and `build` also write the key-deciding options (`--workspace`, `--key-path`, one argument per line) to `seed/.args` and the main checkout's path to `seed/.repo`, so a seed root need not be named after its repo: the disk sweep's `seeds` step runs `cargo-target-seed $(cat .args) key` in the repo's main checkout to learn the default branch's key.
 
 ## The touch rule
 

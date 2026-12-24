@@ -186,6 +186,7 @@ echo "args: build and clone record the key options beside the seeds"
 rm -rf "$SEEDS"; rm -f "$R/ws/target"
 S build -- true >/dev/null 2>&1
 eq "build writes .args" "--workspace ws --key-path ws/vendor" "$(tr '\n' ' ' < "$SEEDS/.args" 2>/dev/null | sed 's/ $//')"
+eq "build writes the main checkout to .repo" "$(cd "$R" && pwd -P)" "$(cat "$SEEDS/.repo" 2>/dev/null)"
 rm -f "$SEEDS/.args"; rm -rf "$R/ws/target"
 S clone >/dev/null 2>&1
 eq "clone writes .args too" "--workspace ws --key-path ws/vendor" "$(tr '\n' ' ' < "$SEEDS/.args" 2>/dev/null | sed 's/ $//')"

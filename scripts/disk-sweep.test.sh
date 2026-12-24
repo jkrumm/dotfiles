@@ -522,9 +522,13 @@ mkseeds nomatch "stale:240" "newest:5"
 # nokey: no recorded options; ghost: no checkout. Nothing of either is removed.
 mkseeds nokey "one:240" "two:100"; rm -f "$HOME/cache/nokey/seed/.args"
 mkseeds ghost "one:240" "two:100"
+# sdrepo-core: a root not named after its repo, found through the recorded checkout path.
+mkseeds sdrepo-core "$KA:240" "newest:1" "stale:240"
+echo "$HOME/SourceRoot/sdrepo" > "$HOME/cache/sdrepo-core/seed/.repo"
 out19=$(DISK_SWEEP_SEED_BIN="$SEEDTOOL" bash "$HERE/disk-sweep.sh" seeds 2>&1); rc19=$?
 printf '%s\n' "$out19" | sed 's/^/    | /'
 SD="$HOME/cache/sdrepo/seed"
+check "seeds: .repo keys a root not named after its repo" sh -c '[ -f "$1/$2/f" ] && [ -f "$1/newest/f" ] && [ ! -e "$1/stale" ]' _ "$HOME/cache/sdrepo-core/seed" "$KA"
 check "seeds: exit 0, no FAILED" sh -c '[ "$1" -eq 0 ] && ! printf "%s" "$2" | grep -q FAILED' _ "$rc19" "$out19"
 check "seeds: the seed of the current key stays although it is old" test -f "$SD/$KA/f"
 check "seeds: the newest seed stays" test -f "$SD/newest/f"
@@ -535,7 +539,7 @@ check "seeds: a repo whose key matches no seed keeps its newest and drops the re
 check "seeds: no recorded options, nothing removed" sh -c '[ -f "$1/one/f" ] && [ -f "$1/two/f" ]' _ "$HOME/cache/nokey/seed"
 check "seeds: no checkout, nothing removed" sh -c '[ -f "$1/one/f" ] && [ -f "$1/two/f" ]' _ "$HOME/cache/ghost/seed"
 check "seeds: the line names the repos it left alone" sh -c 'printf "%s" "$1" | grep -q "key unknown, left alone: fuzz, ghost, nokey, shutterflow"' _ "$out19"
-check "seeds: the line counts 3 removed seeds" sh -c 'printf "%s" "$1" | grep -q "^seeds: 3 stale seed(s) removed from 6 repo(s)"' _ "$out19"
+check "seeds: the line counts 3 removed seeds" sh -c 'printf "%s" "$1" | grep -q "^seeds: 4 stale seed(s) removed from 7 repo(s)"' _ "$out19"
 mkseeds sdrepo "again-old:240"
 DISK_SWEEP_SEED_BIN="$TMP/no-tool" bash "$HERE/disk-sweep.sh" seeds >/dev/null 2>&1; rc19b=$?
 check "seeds: the tool missing means nothing is removed" sh -c '[ "$1" -eq 0 ] && [ -f "$2/newest/f" ] && [ -f "$2/again-old/f" ]' _ "$rc19b" "$SD"
