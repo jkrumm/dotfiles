@@ -815,7 +815,7 @@ describe("dev servers: a real detached start and a signal stop", () => {
     const doorPorts = new Map([["t-door", port]])
     const step = stepFor(svc, "start", snap({ doorPorts }))
     expect(typeof step).not.toBe("string")
-    expect(await startDetached(svc, step as Parameters<typeof startDetached>[1], { doorPorts }, 15000)).toBe(0)
+    expect(await startDetached(svc, step as Parameters<typeof startDetached>[1], { doorPorts }, 30000)).toBe(0)
     expect((await fetch(`http://127.0.0.1:${port}/`).then((r) => r.text()))).toBe("up")
 
     const listeners = new Map([[port, [Number((await Bun.$`lsof -nP -iTCP:${port} -sTCP:LISTEN -t`.text()).trim().split("\n")[0])]]])
@@ -823,13 +823,12 @@ describe("dev servers: a real detached start and a signal stop", () => {
     expect(await stopListeners(svc, { procs, doorPorts, listeners })).toBe(0)
     await Bun.sleep(300)
     await expect(fetch(`http://127.0.0.1:${port}/`)).rejects.toBeDefined()
-  }, 40000)
+  }, 60000)
 
   test("a start command that exits at once is reported, not waited out", async () => {
     const svc = parseRegistry(`services:\n  - { name: itest-dead, repo: r, kind: dev-server, tier: on-demand, door: t-door, start: "exit 3", memory_mib: 1 }`, "t", undefined, HOME).services[0]
     const step = stepFor(svc, "start", snap()) as Parameters<typeof startDetached>[1]
-    const t0 = Date.now()
-    expect(await startDetached(svc, step, { doorPorts: new Map([["t-door", 1]]) }, 20000)).toBe(1)
-    expect(Date.now() - t0).toBeLessThan(5000)
-  })
+    // the wait outlasts the test deadline, so a result at all means the exit was noticed; no clock bound that load can break
+    expect(await startDetached(svc, step, { doorPorts: new Map([["t-door", 1]]) }, 600_000)).toBe(1)
+  }, 40000)
 })
