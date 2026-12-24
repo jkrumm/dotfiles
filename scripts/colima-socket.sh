@@ -14,7 +14,7 @@ home="${2:?usage: colima-socket.sh <template> <home>}"
 label=com.colima.docker-socket
 daemon="${CS_DAEMON:-/Library/LaunchDaemons/$label.plist}"
 link="${CS_LINK:-/var/run/docker.sock}"
-target="$home/.colima/default/docker.sock"
+target="$home/.colima/docker-front.sock"
 
 wanted=$(mktemp)
 trap 'rm -f "$wanted"' EXIT

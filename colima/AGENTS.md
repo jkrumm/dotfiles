@@ -1,7 +1,7 @@
 # colima
 
 **The mini runs its one Colima VM on demand** (`colima/docker-ondemand.py`, job `com.jkrumm.docker-ondemand`): the activator owns
-`~/.colima/default/docker.sock` (so `/var/run/docker.sock` and any `DOCKER_HOST` reach it; the `colima` context points at its listener directly), starts the VM on
+`~/.colima/default/docker.sock` (a `DOCKER_HOST` reaches it), and `/var/run/docker.sock` plus the `colima` context point at its own listener, `~/.colima/docker-front.sock`, which a start never removes. It starts the VM on
 the first request and stops it after 15 minutes with no running container and no connected client. A stopped VM is healthy; a
 failed start answers the client, fails the heartbeat's `colima` probe and backs off 10 minutes after the third time. Log:
 `~/Library/Logs/docker-ondemand.log` (a cold start names the command that woke it).
@@ -14,7 +14,7 @@ failed start answers the client, fails the heartbeat's `colima` probe and backs 
   not take away. A check of the activator goes through the CLI, not only `curl`.
 - **A start takes the public path away for its whole run:** lima binds its socket there and refuses to bind over the activator's
   link, so the link steps aside until `colima start` returns (about 25 s cold); a client that connects then finds no socket
-  (`/var/run/docker.sock` or a `DOCKER_HOST`; the context is not affected).
+  at `~/.colima/default/docker.sock` (a `DOCKER_HOST` pointed there). `/var/run/docker.sock` and the context point at the front socket, which waits for the VM instead.
 - **Restart policies:** an idle stop happens with no container running. After a reboot or a VM crash with containers running, the
   activator starts the VM again by itself.
 

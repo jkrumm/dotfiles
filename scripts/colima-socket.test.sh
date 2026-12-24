@@ -22,7 +22,7 @@ mkdir -p "$TMP/bin"
 export CS_DAEMON="$TMP/daemon.plist" CS_LINK="$TMP/docker.sock" CS_WAIT_TRIES=1
 export STUB="$TMP"
 HOME_DIR="$TMP/home"
-TARGET="$HOME_DIR/.colima/default/docker.sock"
+TARGET="$HOME_DIR/.colima/docker-front.sock"
 
 # The job is $STUB/job (its arguments, one per line); absent = not loaded.
 cat > "$TMP/bin/launchctl" <<'STUBEOF'

@@ -3,8 +3,10 @@
 <plist version="1.0">
 <dict>
     <!--
-      Root LaunchDaemon that maintains /var/run/docker.sock -> Colima's engine
-      socket at every boot. This is what OrbStack's privileged helper did, and it
+      Root LaunchDaemon that maintains /var/run/docker.sock -> the docker
+      activator's front socket (~/.colima/docker-front.sock) at every boot. The
+      activator never removes that socket, unlike the default one a Colima start
+      takes away. This is what OrbStack's privileged helper did, and it
       is the single mechanism that works for ALL docker consumers using the default
       socket path: the docker CLI, the Raycast Docker extension (which sanitizes
       env vars, so DOCKER_HOST/context can't reach it), IDEs, Testcontainers, and
@@ -20,7 +22,7 @@
     <array>
         <string>/bin/ln</string>
         <string>-sfh</string>
-        <string>__HOME__/.colima/default/docker.sock</string>
+        <string>__HOME__/.colima/docker-front.sock</string>
         <string>/var/run/docker.sock</string>
     </array>
     <key>RunAtLoad</key>
