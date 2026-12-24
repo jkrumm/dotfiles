@@ -1,0 +1,17 @@
+title: "The nightly vault backup refuses to commit conflict markers"
+kind: bug
+prio: 20
+facts:
+  why: |-
+    After an autostash conflict brain-sync leaves the unmerged files for a person and reports down. brain-backup has no such check: at 03:30 git add -A marks them resolved, commits the markers, pushes them and reports up. One conflict is in brain-sync.log (2026-11-26). Not reproduced. Read at commit 9b86a41; a second reader confirmed it. Re-check each line before acting.
+  what: |-
+    brain/brain-backup.sh (113 to 138), brain/brain-backup.test.sh.
+  change: |-
+    Before git add -A: when git ls-files --unmerged is not empty, or a rebase or merge is open in the git directory, send one down beat that names the files and exit 1.
+  acceptance: |-
+    - A new case in brain-backup.test.sh: a vault with an unmerged file gets no commit and no push, exactly one down beat with the file name, exit 1.
+    - The clean-tree case and the lock cases stay green; make check passes.
+  decided: |-
+    Never resolve on its own: the sweep's.
+  not: |-
+    brain/brain-sync.sh, and merging the lock code of the two scripts.

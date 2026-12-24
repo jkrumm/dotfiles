@@ -1,0 +1,17 @@
+title: "The mail core and the reference app get the time their drain needs"
+kind: bug
+prio: 20
+facts:
+  why: |-
+    launchd kills a job 5 s after SIGTERM when its plist names no ExitTimeOut, and basalt-server drains for up to 20 s. In mail-core.out.log 236 drains started, 206 finished, none later than 4,796 ms, and 30 end with no line; argo, with 30 s, finishes drains of 17.7 s. basalt-reference is latent (229 of 229 finished). Found by the servers sweep on 24 December. Read at commit 9b86a41; a second reader confirmed it. Re-check each line before acting.
+  what: |-
+    launchd/com.jkrumm.mail-core.plist.template and launchd/com.jkrumm.basalt-reference.plist.template.
+  change: |-
+    Add ExitTimeOut 30 to both, with one comment line: longer than the 20 s drain. Render with make mail-core-setup and make basalt-reference-setup. A loaded job keeps its old plist until bootout and bootstrap: argo's mail-core deploy does that; do it once for basalt-reference (its deploy uses kickstart -k).
+  acceptance: |-
+    - launchctl print shows exit timeout 30 for both labels, and both answer their health path afterwards.
+    - plutil -lint passes on both rendered plists; make check passes.
+  decided: |-
+    30 s like argo: the sweep's.
+  not: |-
+    linewatch, home-hub and modelpick own their plists; the drain deadline in basalt-server.

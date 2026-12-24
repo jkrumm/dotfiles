@@ -1,0 +1,21 @@
+title: "The heartbeat checks the registry once an hour and its log loses two shell errors"
+kind: chore
+prio: 30
+after: [sw-dot-registry-git]
+facts:
+  why: |-
+    check_registry runs the whole mini-registry check in every 300 s heartbeat (5.0 CPU s and 58 s wall at load 270, one timing) to find drift that changes on a deploy; com.jkrumm.doctor runs the same check daily and files signals. The log also carries 133 "child setpgid" lines and 15 "No such file" lines a week. About 85 runs in the suite snapshot the real process table, which nothing asserts. Read at commit 9b86a41; a second reader confirmed it. Re-check each line before acting.
+  what: |-
+    scripts/devhost-health-check.sh (check_registry at 1287, run_bounded at 344, _factory_slow_runs at 1333), scripts/devhost-heartbeat.test.sh (run_script at 83, the snapshot and boot-record sections), docs/devhost-health.md.
+  change: |-
+    1. Run the real check at most once an hour and replay its stored verdict in between. The failure streak counts real runs only.
+    2. Put 2>/dev/null before the input redirect at 1333. Silence only the shell's own setpgid message at 344; a component's stderr still reaches the log.
+    3. run_script passes DEVHOST_SNAPSHOT_START_LIMIT=0; the snapshot and boot-record sections pass 100.
+  acceptance: |-
+    - Suite cases: a second heartbeat within the hour starts no registry process and repeats a stored WARN or FAIL; one bad observation replayed twelve times does not page.
+    - CPU of devhost-heartbeat-test in last-full.json, before 73.1 and after, in the ship note or named as open.
+    - After the deploy one hour of devhost-health.log holds neither line.
+  decided: |-
+    An hour, because the daily doctor files the same findings: the sweep's.
+  not: |-
+    Other heartbeat components; the liveness push; bash 3.2 stays the target.

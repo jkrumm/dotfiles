@@ -1,0 +1,23 @@
+title: "make check stops rerunning a suite all day because one night was red"
+kind: chore
+prio: 30
+facts:
+  why: |-
+    The nightly record run (niced, on a loaded host) was red on jobs-test and claude-launcher-test on 22, 23 and 24 December. A red suite loses its record, and a suite with no record gets the digest "-", which no green check can stamp, so it ran in all 43 checks that followed the 24 December record (53 and 40 CPU s each). Read at commit 9b86a41; a second reader confirmed it. Re-check each line before acting.
+  what: |-
+    scripts/check-select.py (record(), about line 257; select(), about line 111), scripts/check-select.test.py (test_a_red_suite_loses_its_record), docs/check-selection.md, Makefile (JOBS_TEST_OWN at 1252, hooks-test at 3189).
+  change: |-
+    1. On a red record run keep the previous record and delete every stamp in green/<suite>/, so the next check of each content runs the suite and stamps it when green. With no previous record behave as today. Never store the record of the red run itself: it stopped early and read less.
+    2. Add presence-sync to JOBS_TEST_OWN: presence-sync-test is its own suite and jobs-test runs the file a second time.
+    3. Give macwhisper-export, cli-refs.test.ts and shared-chrome test targets of their own the same way, so a change in one does not run all 21 files.
+    4. Drop docker-makefile from the second line of hooks-test: that file never reads GUARD_ENTRY, so its second run is a repeat.
+  acceptance: |-
+    - New cases in check-select.test.py: a suite red in the record run is selected by the next check, and skipped again after one green check.
+    - Every test file that ran before still runs in exactly one target: list both sets in the ship note.
+    - CPU of jobs-test in .git/check-record/last-full.json before (53.3) and after the next night is in the ship note, or named as open.
+    - make check passes; the text in docs/check-selection.md matches.
+  decided: |-
+    Reverses "a red suite loses its record" of commit 1ffb91a, because a red still forces a run: the sweep's.
+    cli-refs-check stays in CHECK_ALWAYS: two of three second readers found the skippable share small and the drift of an installed CLI real: the sweep's.
+  not: |-
+    The Makefile as an input of every suite: sw-dot-make-slice.

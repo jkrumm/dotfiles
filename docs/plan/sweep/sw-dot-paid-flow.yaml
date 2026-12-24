@@ -1,0 +1,18 @@
+title: "A meeting whose speaker flow keeps failing no longer starts a paid flow every ten minutes"
+kind: bug
+prio: 20
+facts:
+  why: |-
+    A meeting without a session gets no note when its flow fails, so it is due again on every 10-minute run, each under a new -try-N key, which is a new paid run. MAX_FLOW_ATTEMPTS is only applied to meetings that have a note. purge() deletes the unexported folder after 24 h and the count starts again; three such meetings fill MAX_FLOWS and starve the rest. Static: the export log shows no such loop yet. Read at commit 9b86a41; a second reader confirmed it. Re-check each line before acting.
+  what: |-
+    scripts/macwhisper-export.ts (runFlow 725 to 800, purge 803, retryable 834, the loop at 880 to 900) and scripts/macwhisper-export.test.ts.
+  change: |-
+    Back off, do not give up: after MAX_FLOW_ATTEMPTS failures of a sessionless meeting start at most one flow a day (a lastAttempt time in meta). A meeting that waits does not count in flows. purge keeps the meta of a meeting that is still listed and not exported.
+  acceptance: |-
+    - Test: a sessionless meeting whose flow always fails starts three flows, then one a day over a simulated three days, with a meeting listed after it still exported.
+    - The existing case near line 595 (a failed sessionless flow writes no note and is retried) stays green.
+    - make check passes.
+  decided: |-
+    One a day instead of a hard stop: name and fix refuse an unexported meeting, so a stop would strand it, and a gateway outage also counts as a failure: the sweep's.
+  not: |-
+    The uncommitted-edit gate of issue 9993.

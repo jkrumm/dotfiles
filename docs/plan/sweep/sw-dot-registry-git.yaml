@@ -1,0 +1,19 @@
+title: "The mini registry reads repos without 154 git starts, and a failed probe is not an empty answer"
+kind: chore
+prio: 30
+facts:
+  why: |-
+    loadAll runs git rev-parse, then git show origin/HEAD, for every SourceRoot and IuRoot directory without a mini-services.yaml. Every registry verb pays it, the idle stop (every 120 s) and the heartbeat (every 300 s) included: about 930 runs a day at about 2 CPU s (one timing at load 270, not repeated). Second fault: snapshot() ignores the exit code of top, ps and launchctl, so a killed probe reads as "nothing there"; the check can print "no drift" or fail a healthy listener. Read at commit 9b86a41; a second reader confirmed it. Re-check each line before acting.
+  what: |-
+    scripts/mini-registry.ts (repoRegistry and loadAll, 260 to 293; run and snapshot, 884 to 998; the verdict, about 1214), scripts/mini-registry.test.ts, docs/mini-registry.md line 69.
+  change: |-
+    1. Decide in process: no .git entry means no git start (.git may be a file); .git/HEAD on the branch that refs/remotes/origin/HEAD names means the worktree file is the answer. Only another branch or a detached head keeps today's git fallback.
+    2. Carry the names of failed probes in the snapshot. check prints them and exits 2 unless a finding that does not depend on them is a FAIL; findings that depend on a failed probe are left out.
+  acceptance: |-
+    - CPU and process starts of the list verb, before and after, in the ship note.
+    - mini-registry.test.ts cases for another branch (117) and a plain folder (147) stay green; new cases: a failed launchctl list gives exit 2 and no foreign-holder FAIL; docker or container absent with the VM off is still normal.
+    - make check passes and make mini-ps shows the same rows as before.
+  decided: |-
+    A main checkout behind origin does not show a new row until it is pulled: accepted, the sweep's.
+  not: |-
+    How often the callers run it: sw-dot-idle-probe and sw-dot-heartbeat-registry.

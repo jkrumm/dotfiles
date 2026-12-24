@@ -1,0 +1,24 @@
+title: "The Bash guards read the command forms they miss today"
+kind: bug
+prio: 20
+seat: { tier: opus, effort: medium, why: "Seat: opus because a wrong parse in these fail-closed guards stops every shell of every session." }
+facts:
+  why: |-
+    Plain spellings an agent uses slip past. Tests outside a slot are the costly case: pnpm --filter web test, bun --cwd apps/api test and npm --prefix web test are not wrapped, and any agw verb in a line switches the slot off for all of it. How often: not measured. Read at commit 9b86a41; a second reader confirmed it. Re-check each line before acting.
+  what: |-
+    hooks/broad-kill-guard.ts (WRAPPERS, 91), hooks/docker-makefile.ts (WRAPPERS 44, flag table 63, shellCommandString 145, isDirectory 1110, readMakefile 1139, isWorktree 1242), hooks/protect-branches.ts (396 to 447), hooks/test-slot.ts (testRun 139 to 182, takesOwnSlot 275), hooks/launchd-env-guard.ts (34 to 43), and their tests.
+  change: |-
+    1. test-slot: skip manager flags and their values before the script name; only agw check takes its own slot.
+    2. protect-branches: expand $HOME and ${HOME} in a -C or cd target.
+    3. broad-kill-guard: gtimeout and watch are wrappers.
+    4. docker-makefile: read env -S and doas; find -c behind an option with a value (bash -euo pipefail -c).
+    5. launchd-env-guard: look through hc run and ssh with value flags, with the helpers herdr-core-guard has.
+    6. docker-makefile: replace the test, cat and double git starts by fs calls in try/catch and one git call.
+  acceptance: |-
+    - One new case per form, each red before the change.
+    - Kept as today: npm test and npm t are wrapped; factory slot and agw check lines are left alone; cd $X moves nothing; a feature-branch push from an unknown directory passes; bash script.sh -c x has no nested script; gtimeout 5 yes >/dev/null passes.
+    - make hooks-test passes; the hook's own entries and the dispatcher both run.
+  decided: |-
+    These are parsing bugs, not a hardening series: no threat-model work, the owner's word of 17 December. A push with another unresolved variable stays allowed: the sweep's.
+  not: |-
+    Moving the tokenizer to a file of its own; a compiled hook (measured: a hook run is about one bun start, no gain).
