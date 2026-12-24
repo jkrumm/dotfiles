@@ -1,6 +1,6 @@
 ---
 name: repo-standards
-description: "How a repo under ~/SourceRoot is set up to ship: its class (config, host, service, product), the Makefile contract (check, check-fast, deploy, verify, version, doctor), the project.yaml choices the schema leaves open, push or pull request, the CI workflow shape, deploy on every merge, and versioned releases whose notes are written with each change (changie fragments). Use when creating a repo, writing or changing project.yaml, a CI workflow, a Bun pin or bun check/lint/fmt, a deploy or release script, a changelog or release notes, or when asked to align a repo with the standards."
+description: "How a repo under ~/SourceRoot is set up to ship: its class (config, host, service, product), the Makefile contract (check, check-fast, deploy, verify, version, doctor), the project.yaml choices the schema leaves open, push or pull request, the CI workflow, its steps and their hosts, deploy on every merge, and versioned releases whose notes are written with each change (changie fragments). Use when creating a repo, changing project.yaml, a CI workflow or step, a Bun pin or bun check/lint/fmt, a deploy or release script, a changelog, or when asked to align a repo with the standards."
 ---
 
 # Repo standards

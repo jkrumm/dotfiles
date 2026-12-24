@@ -9,6 +9,8 @@ that file instead of inventing a variant.
 split of a lead's time into turn, step, slot wait, merge lock and CI. Work on the largest share. A workflow that looks slow
 is often not what the Issues wait for: in most repos the merge window or the host's memory binds first.
 
+`factory read machine-use --format json` splits the hours by machine. Before adding a step, a shard or a runner, read it and `~/SourceRoot/software-factory/docs/ci-patterns.md` (the measured figures).
+
 Hosted runners are one pool for all the owner's public repos, capped per plan (`docs.github.com/en/actions/reference/limits`),
 and that read does not show the wait for a runner. Read it with `gh run view <id> --json jobs`: a job without `needs` that
 starts minutes after its run was queued. Under the cap, runner-minutes per change decide how long every repo waits: a
