@@ -19,6 +19,7 @@
     "homebrew.mxcl.sleepwatcher": { "class": "no-grant", "why": "runs ~/.sleep and ~/.wakeup, which touch nothing protected" },
     "com.jkrumm.ext-mirror": { "class": "removable", "why": "writes <volume>/mirror (rclone sync through hl), only behind scripts/lib/volume-gate.sh; a missing grant shows as 'skipped: volume unreadable' (exit 3, graded failing, retried hourly) and as the heartbeat's 36 h mirror age" },
     "com.jkrumm.devhost-health": { "class": "removable", "why": "the heartbeat reads the volume sentinel (external volume check); a missing grant shows as WARN unreadable, never a failure" },
+    "com.jkrumm.sccache": { "class": "no-grant", "why": "brew sccache in a Cellar path, ad-hoc signed; its server reads and writes only its cache under ~/Library/Caches and logs under ~/Library/Logs; the sources a compile reads are the build's own, on the build's grant, not the server's" },
     "sh.brew.ntfy-mac": { "class": "no-grant", "why": "notification relay; no file access outside its own state" }
   }
 }
