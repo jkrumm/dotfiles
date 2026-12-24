@@ -836,8 +836,11 @@ describe("macwhisper-export", () => {
 
   const LIBRARY_FABI = JSON.stringify({ status: "done", output: { people: ["Cleo", "Fabi", "Mirjam"].map((name) => ({ name, clips: 1, matches: 0, lastMatch: null })) } })
   const ENDED = ["Krumm, Johannes", "Müller, Fabian", "Koch, Mirjam", "Note Bot"]
-  /** A Teams call around the fixture meeting, which is an hour old and two minutes long. */
-  const callAround = (people: string[]): TeamsCall => ({ start: new Date(Date.now() - 61 * MINUTE).toISOString(), end: new Date(Date.now() - 57 * MINUTE).toISOString(), people })
+  /** A Teams call around a meeting that starts at `date` and is two minutes long. Anchored on the fixture's date, not the clock: a slow run drifts. */
+  const callAround = (people: string[], date = RECENT[0].date): TeamsCall => {
+    const at = Date.parse(`${date.replace(" ", "T")}Z`)
+    return { start: new Date(at - MINUTE).toISOString(), end: new Date(at + 3 * MINUTE).toISOString(), people }
+  }
   const flowLog = (w: ReturnType<typeof world>) => readFileSync(join(w.root, "flow.log"), "utf8")
   const alias = (w: ReturnType<typeof world>) => {
     mkdirSync(w.state, { recursive: true })
@@ -904,16 +907,17 @@ describe("macwhisper-export", () => {
 
   test("the call's subject titles a meeting before MacWhisper's own AI title, and after a user's", () => {
     const subject = "Athena daily"
-    const w = world([{ n: "1", date: ago(60 * MINUTE), aiTitle: "Guessed", done: 1 }])
-    w.put("teams.json", JSON.stringify([{ ...callAround(ENDED), subject }]))
+    const date = ago(60 * MINUTE)
+    const w = world([{ n: "1", date, aiTitle: "Guessed", done: 1 }])
+    w.put("teams.json", JSON.stringify([{ ...callAround(ENDED, date), subject }]))
     expect(w.run().rc).toBe(0)
     expect(w.note()).toContain('title: "Athena daily"\n')
 
-    const named = world([{ n: "1", date: ago(60 * MINUTE), aiTitle: "Guessed", done: 1 }])
+    const named = world([{ n: "1", date, aiTitle: "Guessed", done: 1 }])
     const db = new Database(named.db)
     db.run("UPDATE recordedmeeting SET title = 'Mine'")
     db.close()
-    named.put("teams.json", JSON.stringify([{ ...callAround(ENDED), subject }]))
+    named.put("teams.json", JSON.stringify([{ ...callAround(ENDED, date), subject }]))
     expect(named.run().rc).toBe(0)
     expect(named.note()).toContain('title: "Mine"\n')
   })
