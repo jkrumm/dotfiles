@@ -862,16 +862,24 @@ _setup-git-headless:
 # runs every selected suite and lists all the failures. A suite joins CHECK_SLOW when it runs past ~30 s; every one is hermetic
 # (its own mktemp dir), which is what makes the parallel lane and the early stop safe. A later section adds its suite
 # with `CHECK_SERIAL += <target>`.
-CHECK_SERIAL := mini-registry-lint context-load-check cli-refs-check architecture-check-test colima-mounts-test colima-dns-test colima-ondemand-test colima-mounts-check-test secrets-lint hooks-test swapout-rate-test backup-1password-test opbackup-seed-test brain-backup-test brew-service-test pg-process-type-test launchd-restarts-test agent-refresh-test caddy-registry-test caddy-tailnet-test tailscale-serve-test rd-test log-rotate-test doctor-test fseventsd-watch-test sudoers-test spotlight-test disk-sweep-test disk-budget-test ui-sdk-watch-test presence-sync-test doctor-signals-test hc-reap-test browser-reap-test opencode-agents-test claude-project-mcp-test herdr-glance-sync-test claude-account-sync-test herdr-app-keys-test kuma-door-test lenses-test archify-test tcc-check-test herdr-core-test bun-bin-test bun-move-test planned-restart-test host-waste-test host-churn-test vps-steps-trim-test steps-host-check-test github-config-test secrets-rotate-test secrets-seed-test secrets-reseal-request-test op-service-account-test opbackup-auto-test agent-note-test rollhook-test paper-link-test macbook-sync-test authorized-keys-sync-test deploy-guard-test colima-socket-test volume-gate-test cargo-target-seed-test check-run-test
+CHECK_SERIAL := mini-registry-lint cli-refs-check architecture-check-test colima-mounts-test colima-dns-test colima-ondemand-test colima-mounts-check-test secrets-lint opbackup-seed-test brain-backup-test pg-process-type-test agent-refresh-test caddy-tailnet-test tailscale-serve-test rd-test log-rotate-test doctor-test fseventsd-watch-test sudoers-test spotlight-test disk-sweep-test disk-budget-test ui-sdk-watch-test presence-sync-test doctor-signals-test browser-reap-test opencode-agents-test claude-project-mcp-test herdr-glance-sync-test claude-account-sync-test herdr-app-keys-test lenses-test archify-test tcc-check-test bun-bin-test bun-move-test planned-restart-test host-waste-test host-churn-test vps-steps-trim-test steps-host-check-test github-config-test secrets-rotate-test secrets-seed-test secrets-reseal-request-test op-service-account-test opbackup-auto-test agent-note-test rollhook-test paper-link-test macbook-sync-test authorized-keys-sync-test deploy-guard-test colima-socket-test volume-gate-test cargo-target-seed-test check-run-test
 CHECK_ALONE :=
 CHECK_SLOW := devhost-heartbeat-test claude-launcher-test ext-mirror-test smb-keepalive-test jobs-test iumac-gate-test brew-upgrade-test storage-status-test human-queue-test drift-check-test
 # GNU make's idiom for "was -k given": the single-letter flags are the first word of MAKEFLAGS.
 CHECK_KEEP_GOING = $(findstring k,$(firstword -$(MAKEFLAGS)))
 CHECK_JOBS ?= 4
+# The Linux-safe suites: CI runs them as check-linux; `make check` runs them as the factory's step `linux` (scripts/check-linux.sh),
+# where a step host takes the step, or as its own selection on the mini. LINUX_RUN is what that step runs.
+LINUX_SUITES := shellcheck-all hooks-test context-load-check kuma-door-test swapout-rate-test brew-service-test caddy-registry-test backup-1password-test herdr-core-test hc-reap-test launchd-restarts-test
+LINUX_RUN ?= $(LINUX_SUITES)
 
 .PHONY: check check-slow check-run-test
 check: ## All local validation: hermetic suites whose recorded inputs changed (ALL=1: every one; the live architecture-map probe runs in `make doctor` / `verify`)
-	@CHECK_ALL='$(ALL)' CHECK_ALWAYS='$(CHECK_ALWAYS)' CHECK_KEEP_GOING='$(CHECK_KEEP_GOING)' CHECK_JOBS='$(CHECK_JOBS)' /bin/bash $(DOTFILES_DIR)/scripts/check-run.sh "$(MAKE)" "$(CHECK_SERIAL)" "$(CHECK_SLOW)" "$(CHECK_ALONE)"
+	@log=$$(mktemp); \
+	CHECK_ALL='$(ALL)' CHECK_ALWAYS='$(CHECK_ALWAYS)' /bin/bash $(DOTFILES_DIR)/scripts/check-linux.sh "$(MAKE)" "$(LINUX_SUITES)" >"$$log" 2>&1 & lp=$$!; \
+	CHECK_ALL='$(ALL)' CHECK_ALWAYS='$(CHECK_ALWAYS)' CHECK_KEEP_GOING='$(CHECK_KEEP_GOING)' CHECK_JOBS='$(CHECK_JOBS)' /bin/bash $(DOTFILES_DIR)/scripts/check-run.sh "$(MAKE)" "$(CHECK_SERIAL)" "$(CHECK_SLOW)" "$(CHECK_ALONE)"; mrc=$$?; \
+	wait $$lp; lrc=$$?; cat "$$log"; rm -f "$$log"; \
+	[ $$mrc -eq 0 ] && [ $$lrc -eq 0 ]
 
 check-slow: ## The CHECK_SLOW suites in parallel (wall time = the longest one), every failure listed
 	@CHECK_ALL='$(ALL)' CHECK_KEEP_GOING=1 /bin/bash $(DOTFILES_DIR)/scripts/check-run.sh "$(MAKE)" "" "$(CHECK_SLOW)"
@@ -911,7 +919,11 @@ check-run-test: ## Hermetic suite for check-run.sh (the lanes of `make check`)
 #
 # The Linux-safe subset, run by .github/workflows/check.yml on a hosted ubuntu-latest runner (the repo is
 # public). Everything here is hermetic and free of macOS-only tools; the rest stays in `check`.
-check-linux: shellcheck-all hooks-test context-load-check kuma-door-test swapout-rate-test brew-service-test caddy-registry-test backup-1password-test herdr-core-test hc-reap-test launchd-restarts-test ## Linux-safe subset of `check` (CI)
+check-linux: $(LINUX_SUITES) ## Linux-safe subset of `check` (CI)
+
+.PHONY: check-linux-step
+check-linux-step: ## The Linux suites named in LINUX_RUN, in order: the factory's step `linux` (scripts/check-linux.sh; project.yaml steps.linux)
+	@for t in $(LINUX_RUN); do $(MAKE) --no-print-directory $$t || exit $$?; done
 
 shellcheck-all: ## shellcheck -S warning over every tracked bash script (zsh scripts excluded)
 	@command -v shellcheck >/dev/null 2>&1 || { echo "  ✗ shellcheck not installed — run 'brew bundle'"; exit 1; }
