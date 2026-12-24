@@ -44,7 +44,7 @@ bunx_path_dir() {
 }
 
 # Executed (not sourced): print the resolved directory and exit on its code.
-# The collie-setup recipe captures it as `$(bash …/bun-bin.sh)`; sourcing it
+# Callers capture it as `$(bash …/bun-bin.sh)`; sourcing it
 # only defines the function and prints nothing.
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
   bun_bin_dir

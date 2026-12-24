@@ -41,7 +41,7 @@ script_start=$SECONDS
 # on a machine that never set DEV_DOMAIN — see its own comment.
 #
 # `make uk-sync` CAN create push monitors — settled by doing it on 2026-07-28,
-# when it created "MacMini Collie - Push" (id=205) against uptime-kuma:2 with
+# when it created a push monitor (id=205) against uptime-kuma:2 with
 # uptime-kuma-api 1.2.1. Worth recording how this went wrong twice, because the
 # failure mode was documentation rather than code: seven comments in
 # homelab/uptime-kuma/monitors.yaml plus one in sync.py asserted the opposite,

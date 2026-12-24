@@ -36,7 +36,6 @@ The root `AGENTS.md` was 55,764 bytes against the 12,000-byte budget of `rules/w
 | 336-346 | 1081 | Heartbeat make targets | `docs/make-targets.md` |
 | 347-355 | 1327 | Heartbeat components | `docs/devhost-health.md` §Heartbeat components |
 | 356-369 | 1067 | Kuma door | `kuma-door/AGENTS.md` |
-| 370-384 | 1053 | Collie | `docs/collie.md` §Commands and rules |
 | 385-394 | 511 | Secrets: accounts, the secrets-run shim | root §Secrets |
 | 395-466 | 5407 | Secrets: backends, seed, tiering, reseal, 1Password and TCC traps, keychain, rotate | `scripts/AGENTS.md` §Secrets |
 | 467-474 | 460 | Secrets: edit guardrail, data half | root §Secrets (`scripts/AGENTS.md` repeats the data half) |
@@ -76,7 +75,7 @@ Rows add up to 55662 bytes; the headings and blank lines between them are the re
 
 ## Pointers rewritten
 
-Sections the other files name: `AGENTS.md` §Machines & remote dev, §Secrets and §Claude Code launchers stay in the root under their names. `§review-bypass-guard` is now `hooks/AGENTS.md` §review-bypass-guard (`config/global.CLAUDE.md`); `§Codex` is `config/AGENTS.md` §Codex, OpenCode, tailnet (`config/codex/config.toml.tpl`); `§Secrets` in `docs/tcc.md` and `docs/macbook.md` is `scripts/AGENTS.md` §Secrets; the "Condensed reference lives in AGENTS.md" lines of `docs/homebrew.md`, `docs/collie.md` and `docs/opbackup.md` name their own sections; `docs/global-reference.md` §Launchers names `config/zsh/AGENTS.md`; `skills/remote-dev` names `docs/remote-dev.md` §File shuttle; the Kuma door plist, `README.md`, `docs/devhost-health.md` and four script comments follow.
+Sections the other files name: `AGENTS.md` §Machines & remote dev, §Secrets and §Claude Code launchers stay in the root under their names. `§review-bypass-guard` is now `hooks/AGENTS.md` §review-bypass-guard (`config/global.CLAUDE.md`); `§Codex` is `config/AGENTS.md` §Codex, OpenCode, tailnet (`config/codex/config.toml.tpl`); `§Secrets` in `docs/tcc.md` and `docs/macbook.md` is `scripts/AGENTS.md` §Secrets; the "Condensed reference lives in AGENTS.md" lines of `docs/homebrew.md` and `docs/opbackup.md` name their own sections; `docs/global-reference.md` §Launchers names `config/zsh/AGENTS.md`; `skills/remote-dev` names `docs/remote-dev.md` §File shuttle; the Kuma door plist, `README.md`, `docs/devhost-health.md` and four script comments follow.
 
 ## Marker proof
 

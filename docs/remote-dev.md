@@ -18,7 +18,7 @@ another.**
 | Persistence + UI | **herdr-core** (`hc`, on the mini) + the Herdr app | Terminals stay alive; per-terminal agent state | Anything about the network |
 | Service exposure | **Caddy** | Dev servers over the tailnet, real HTTPS, working WebSockets | Anything about terminals |
 
-Raw `claude --bg` is no longer a lane (`docs/agent-platform.md`). The phone view of the whole herd is Collie.
+Raw `claude --bg` is no longer a lane (`docs/agent-platform.md`). On the phone: Herdr mobile and Hermes.
 
 **`mini` resolves two ways and the resolver picks silently.** The bare name is
 LAN-first and `ssh_config` pins neither, so at home the tailnet is not in the
@@ -317,12 +317,7 @@ page's own `/_up` probes, which keep their 502.
 
 ## Phone
 
-Two tiers: notification hooks (outbound push when an agent needs input) and **Collie** — a standalone bridge on herdr-core +
-loopback bridge serving a PWA on `:8788`, the only one that sees the whole herd.
-Collie is remote shell access by design; the gate is the ACL (`tag:phone` only —
-`tag:client`, the TVs and tablet, never), not `COLLIE_TRUSTED_USER`, which cannot
-discriminate tagged devices. Chosen over raw ssh to the phone: no port-22 grant,
-no SSH key on a losable device. Full model: `docs/collie.md`.
+Notification hooks push to the phone when an agent needs input.
 
 Claude Remote Control is not used: it was spiked on 2026-12-09 (it connected on `me2` and `me`) and removed at the owner's call; on the phone, work goes through Herdr mobile, Hermes and Iris.
 
@@ -893,8 +888,7 @@ where the human is.
   bindings under the old name that no per-port `off` can address. Rows take an
   optional 4th column, a human label; the applier normalises on `$1|$2|$3`, so a
   label can never cause drift.
-- **Current rows**: `:7730` (rb, tailnet-only), `:8788` (Collie, tailnet-only,
-  never funneled), `:8443` — **Funnel, public internet**, the IU dashboard, gated
+- **Current rows**: `:7730` (rb, tailnet-only), `:8443` — **Funnel, public internet**, the IU dashboard, gated
   by `tag:iu-dashboard-funnel`, an *additive single-device* tag because Funnel is
   a whole-device capability and `tag:mac` would expose the work MacBook. That port
   is one of the machine's two public surfaces, with the guest tunnel (`:10000`, Athena Teamchat, was retired 2026-11-24).

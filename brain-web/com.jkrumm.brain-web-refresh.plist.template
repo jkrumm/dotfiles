@@ -30,8 +30,8 @@
   <!-- launchd hands agents a minimal PATH (/usr/bin:/bin:/usr/sbin:/sbin).
        `make refresh` shells out to `bun`, which is Homebrew-managed on this
        machine — pointing ProgramArguments at bun directly instead of this
-       script is exactly the mistake already paid for on the opbackup/collie
-       agents: macOS Background Task Management denies a raw Homebrew binary
+       script is exactly the mistake already paid for on the opbackup
+       agent: macOS Background Task Management denies a raw Homebrew binary
        as the entry point and silently downgrades the agent to
        `[enabled, disallowed]`, skipping RunAtLoad. -->
   <key>EnvironmentVariables</key>

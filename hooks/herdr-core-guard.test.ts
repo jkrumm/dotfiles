@@ -270,7 +270,7 @@ describe("allow", () => {
     allowed("launchctl print gui/501/com.jkrumm.herdr-core");
     allowed("launchctl list | grep herdr-core");
     allowed("launchctl kickstart -k gui/501/com.jkrumm.hc-resume");
-    allowed("launchctl bootout gui/501/com.jkrumm.collie");
+    allowed("launchctl bootout gui/501/com.jkrumm.hc-reap");
   });
 
   test("kills of other things", () => {

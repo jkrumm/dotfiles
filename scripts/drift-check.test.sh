@@ -151,7 +151,6 @@ export DRIFT_STATE_DIR="$TMP/state" BREW_UPGRADE_STAMP="$TMP/brew-stamp"
 export DRIFT_PUSH_URL_FILE="$TMP/push-url" BACKEND_FILE="$TMP/backend"
 export HC_BIN="$BIN/hc" PLUTIL_BIN="$BIN/plutil" APP_PLIST="$TMP/Info.plist"
 
-COLLIE_SHA=aaaaaaa1111111111111111111111111111111aa
 touch_age() {  # $1 file, $2 age in days relative to NOW
   python3 -c 'import os,sys; t=int(sys.argv[2]); os.utime(sys.argv[1], (t, t))' "$1" $((NOW - $2 * DAY))
 }
@@ -159,18 +158,17 @@ tags() {  # $1 owner_repo, then lines
   local f=$1; shift; printf '%s\n' "$@" > "$ST/tags/$f"
 }
 
+pins_behind() { printf 'XCADDY_VERSION = v0.4.1\nCADDY_DNS_MODULE_VERSION = v0.0.2\n' > "$DRIFT_MAKEFILE"; }
+
 # reset (ts_current is defined below, called at run time): everything current, push configured, not the dev host.
 reset() {
   rm -rf "$ST" "$HOME" "$DRIFT_STATE_DIR" "$BREW_UPGRADE_STAMP" "$TS/sock" "$TS/app" "$BACKEND_FILE"
   mkdir -p "$ST/tags" "$HOME" "$DRIFT_STATE_DIR"
-  printf 'COLLIE_REF := %s\nXCADDY_VERSION ?= v0.4.2 # c\nCADDY_DNS_MODULE_VERSION = v0.0.3\n' "$COLLIE_SHA" > "$DRIFT_MAKEFILE"
-  tags AltanS_collie "1111111111111111111111111111111111111111	refs/tags/v0.21.0" \
-    "2222222222222222222222222222222222222222	refs/tags/v0.22.0" \
-    "$COLLIE_SHA	refs/tags/v0.22.0^{}" \
-    "3333333333333333333333333333333333333333	refs/tags/v0.23.0-rc1"
+  printf 'XCADDY_VERSION ?= v0.4.2 # c\nCADDY_DNS_MODULE_VERSION := v0.0.3\n' > "$DRIFT_MAKEFILE"
   tags caddyserver_xcaddy "4444444444444444444444444444444444444444	refs/tags/v0.4.1" \
     "5555555555555555555555555555555555555555	refs/tags/v0.4.2"
-  tags caddy-dns_cloudflare "6666666666666666666666666666666666666666	refs/tags/v0.0.3"
+  tags caddy-dns_cloudflare "6666666666666666666666666666666666666666	refs/tags/v0.0.3" \
+    "7777777777777777777777777777777777777777	refs/tags/v0.0.4-rc1"
   printf 'a\nb\n' > "$ST/brew_outdated"; printf 'c\n' > "$ST/brew_casks"
   : > "$BREW_UPGRADE_STAMP"; touch_age "$BREW_UPGRADE_STAMP" 1
   touch "$ST/defaults_none"
@@ -220,45 +218,43 @@ reset; run
 assert_eq "exit 0" "$RC" 0
 assert_eq "push status up" "$(push_status)" up
 assert_eq "summary" "$(push_msg)" "everything current"
-assert_contains "pinned commit peeled from the annotated tag" "$OUT" "· collie current (v0.22.0)"
 assert_contains "version pins compared by tag" "$OUT" "· xcaddy current (v0.4.2)"
 assert_contains "prerelease tags are ignored" "$OUT" "· caddy-dns current (v0.0.3)"
 assert_contains "brew counts ride along" "$OUT" "· brew: 2 outdated (1 cask)"
 assert_contains "brew-upgrade age is info" "$OUT" "· brew-upgrade 1d ago"
 assert_contains "no pending macOS update" "$OUT" "· macOS: no pending updates"
 
-echo "pinned commit / version drift and the grace clock"
-reset; printf 'COLLIE_REF := bbbbbbb2222222222222222222222222222222bb\nXCADDY_VERSION = v0.4.1\nCADDY_DNS_MODULE_VERSION = v0.0.3\n' > "$DRIFT_MAKEFILE"
-run
+echo "version drift and the grace clock"
+reset; pins_behind; run
 assert_eq "fresh drift does not page: exit 0" "$RC" 0
 assert_eq "fresh drift pushes up" "$(push_status)" up
-assert_contains "commit drift names latest tag, short pin and fix" "$(push_msg)" "drifting: collie → v0.22.0 (pin bbbbbbb, fix: bump COLLIE_REF + COLLIE_VERSION, then make collie-setup) [0d]"
-assert_contains "version drift names pin -> latest" "$(push_msg)" "xcaddy v0.4.1 → v0.4.2 (fix: bump XCADDY_VERSION, then make caddy-dns-build) [0d]"
+assert_contains "version drift names pin -> latest and fix" "$(push_msg)" "xcaddy v0.4.1 → v0.4.2 (fix: bump XCADDY_VERSION, then make caddy-dns-build) [0d]"
+assert_contains "second pin drifts too" "$(push_msg)" "caddy-dns v0.0.2 → v0.0.3"
 assert_not_contains "no STALE section yet" "$(push_msg)" "STALE"
-assert_contains "first-seen records the component at NOW" "$(cat "$DRIFT_STATE_DIR/first-seen")" "collie	$NOW"
+assert_contains "first-seen records the component at NOW" "$(cat "$DRIFT_STATE_DIR/first-seen")" "caddy-dns	$NOW"
 
-first_seen collie:13 xcaddy:14 gone:99
+first_seen caddy-dns:13 xcaddy:14 gone:99
 run
-assert_eq "13d is still inside the grace" "$(printf '%s' "$(push_msg)" | grep -c 'drifting: collie')" 1
+assert_eq "13d is still inside the grace" "$(printf '%s' "$(push_msg)" | grep -c 'drifting: caddy-dns')" 1
 assert_contains "14d is stale (>=)" "$(push_msg)" "STALE: xcaddy v0.4.1 → v0.4.2 (fix: bump XCADDY_VERSION, then make caddy-dns-build) [14d]"
 assert_eq "one stale entry pages: status down" "$(push_status)" down
 assert_eq "one stale entry: exit 1" "$RC" 1
-assert_contains "stale and fresh are joined with ' | '" "$(push_msg)" "[14d] | drifting: collie"
+assert_contains "stale and fresh are joined with ' | '" "$(push_msg)" "[14d] | drifting: caddy-dns"
 assert_contains "terminal report marks stale with ✗" "$OUT" "✗ xcaddy v0.4.1"
-assert_contains "clock survives across runs, keyed on component" "$(cat "$DRIFT_STATE_DIR/first-seen")" "collie	$((NOW - 13 * DAY))"
+assert_contains "clock survives across runs, keyed on component" "$(cat "$DRIFT_STATE_DIR/first-seen")" "caddy-dns	$((NOW - 13 * DAY))"
 assert_not_contains "resolved/unknown keys are dropped from first-seen" "$(cat "$DRIFT_STATE_DIR/first-seen")" "gone"
 
-first_seen collie:20 xcaddy:15
+first_seen caddy-dns:20 xcaddy:15
 run
-assert_contains "several stale entries are joined with '; '" "$(push_msg)" "[20d]; xcaddy"
+assert_contains "several stale entries are joined with '; '" "$(push_msg)" "[15d]; caddy-dns"
 
 echo "skips never page"
 reset; touch "$ST/git_fail"; run
 assert_eq "github down: exit 0" "$RC" 0
 assert_eq "github down: push up" "$(push_status)" up
-assert_eq "github down: every pin skipped" "$(push_msg)" "skipped: collie (github unreachable); xcaddy (github unreachable); caddy-dns (github unreachable)"
+assert_eq "github down: every pin skipped" "$(push_msg)" "skipped: xcaddy (github unreachable); caddy-dns (github unreachable)"
 reset; printf 'XCADDY_VERSION = v0.4.2\n' > "$DRIFT_MAKEFILE"; run
-assert_contains "unreadable pin is skipped, not drifted" "$(push_msg)" "collie (pin unreadable in Makefile)"
+assert_contains "unreadable pin is skipped, not drifted" "$(push_msg)" "caddy-dns (pin unreadable in Makefile)"
 reset; tags caddy-dns_cloudflare "6666666666666666666666666666666666666666	refs/tags/v0.1.0-rc1"; run
 assert_contains "only-prerelease tags: skipped, never drift" "$(push_msg)" "skipped: caddy-dns ("
 
@@ -351,7 +347,7 @@ assert_eq "a leftover stamp is deleted on the next run" "$([ -e "$DRIFT_STATE_DI
 
 echo "a pending macOS update never pages, whatever its age"
 pend; first_seen macos:19 xcaddy:15
-printf 'COLLIE_REF := bbbbbbb2222222222222222222222222222222bb\nXCADDY_VERSION = v0.4.1\nCADDY_DNS_MODULE_VERSION = v0.0.3\n' > "$DRIFT_MAKEFILE"; run
+pins_behind; run
 assert_eq "a pin stale 14d+ still pushes down beside a pending macOS update" "$(push_status)" down
 assert_contains "the stale pin is STALE, the pending update is not" "$(push_msg)" "STALE: xcaddy v0.4.1 → v0.4.2 (fix: bump XCADDY_VERSION, then make caddy-dns-build) [15d] | "
 assert_contains "the pending update is still named" "$(push_msg)" "waiting for a restart window: macOS update pending"
@@ -433,9 +429,9 @@ reset; run --no-push
 assert_eq "--no-push does not push" "$(pushed)" no
 assert_eq "--no-push still exits 0 when clean" "$RC" 0
 assert_contains "--no-push still reports" "$OUT" "drift-check (2027-01-15 08:00)"
-reset; touch "$ST/git_fail"; first_seen collie:30; run --no-push
+reset; touch "$ST/git_fail"; first_seen xcaddy:30; run --no-push
 assert_eq "--no-push with only skips exits 0" "$RC" 0
-reset; printf 'COLLIE_REF = bbbbbbb\nXCADDY_VERSION = v0.4.2\nCADDY_DNS_MODULE_VERSION = v0.0.3\n' > "$DRIFT_MAKEFILE"; first_seen collie:30; run --no-push
+reset; pins_behind; first_seen xcaddy:30; run --no-push
 assert_eq "--no-push with stale drift exits 1" "$RC" 1
 reset; rm "$DRIFT_PUSH_URL_FILE"; run
 assert_eq "no push URL file: no push" "$(pushed)" no
@@ -448,22 +444,17 @@ reset; touch "$ST/push_fail"; run
 assert_eq "failed push fails the run even when clean" "$RC" 1
 
 echo "findings (the factory's hygiene probe)"
-collie_drifted() { printf 'COLLIE_REF = bbbbbbb\nXCADDY_VERSION = v0.4.2\nCADDY_DNS_MODULE_VERSION = v0.0.3\n' > "$DRIFT_MAKEFILE"; }
 findings_n() { printf '%s\n' "$OUT" | grep -c '^FACTORY-FINDING ' || true; }
 reset; run --findings
 assert_eq "clean state: exit 0" "$RC" 0
 assert_eq "clean state: no finding" "$(findings_n)" 0
-reset; collie_drifted; printf 'Client: 1.101.0\nDaemon: 1.101.0\n' > "$ST/ts_daemon"; printf 'hc 0.1.21\n' > "$ST/hc_version"
-first_seen collie:20 tailscale:20 herdr-core:20; run --findings
+reset; pins_behind; printf 'Client: 1.101.0\nDaemon: 1.101.0\n' > "$ST/ts_daemon"; printf 'hc 0.1.21\n' > "$ST/hc_version"
+first_seen xcaddy:20 tailscale:20 herdr-core:20; run --findings
 assert_eq "aged drift of three classes: exit 0" "$RC" 0
-assert_eq "only the collie class is filed" "$(findings_n)" 1
-assert_contains "collie finding: key, repo, figure in days, fixed at 0" "$OUT" 'FACTORY-FINDING {"key":"mini-collie","repo":"dotfiles","figure":{"value":20,"unit":"days"},"fixed":{"op":"<=","value":0},'
-assert_contains "collie evidence names the guarded command" "$OUT" "COLLIE_UPGRADE_YES=1 make collie-upgrade"
+assert_eq "report-only classes are not filed" "$(findings_n)" 0
 assert_eq "findings never push" "$(pushed)" no
-reset; collie_drifted; first_seen collie:13; run --findings
-assert_eq "collie drift inside the grace: no finding" "$(findings_n)" 0
 reset; touch_age "$BREW_UPGRADE_STAMP" 31; first_seen brew-upgrade:20; run --findings
-assert_contains "aged brew-upgrade: mini-brew-upgrade" "$OUT" '"key":"mini-brew-upgrade"'
+assert_contains "brew finding: key, repo, figure in days, fixed at 0" "$OUT" 'FACTORY-FINDING {"key":"mini-brew-upgrade","repo":"dotfiles","figure":{"value":20,"unit":"days"},"fixed":{"op":"<=","value":0},'
 assert_contains "brew evidence: dry run first, then the guarded upgrade" "$OUT" "make brew-upgrade-dry, then make brew-upgrade"
 reset; rm -f "$DRIFT_STATE_DIR/first-seen"; mkdir "$DRIFT_STATE_DIR/first-seen"; run --findings
 assert_eq "unreadable state: exit 1" "$RC" 1

@@ -10,7 +10,7 @@
 # restart / interface flap, while sshd binds 127.0.0.1 (which never flaps). That
 # makes the door self-healing across reboot, login, sshd crash (KeepAlive),
 # tailscaled restart (serve re-applied), and even a node re-auth that changes the
-# tailnet IP (serve forwards by port, not IP). Same pattern Collie uses.
+# tailnet IP (serve forwards by port, not IP).
 set -euo pipefail
 
 TS_BIN="/Applications/Tailscale.app/Contents/MacOS/Tailscale"

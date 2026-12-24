@@ -1,6 +1,6 @@
 # A mini-drift finding (factory lead)
 
-A `mini-brew-upgrade` or `mini-collie` finding (`make drift-findings`, the weekly hygiene probe) names its fix in the evidence.
+A `mini-brew-upgrade` finding (`make drift-findings`, the weekly hygiene probe) names its fix in the evidence.
 
 1. Run that command on the mini.
 2. Run `make doctor` on the mini and compare its failures with their `persisted N runs` count.

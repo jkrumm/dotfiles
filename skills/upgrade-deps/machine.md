@@ -45,8 +45,6 @@ headless, and `factory` needs `PATH=$HOME/.local/bin:/opt/homebrew/bin:$PATH` in
      `hermes-update` skill (in the `hermes-agent` repo) through an agent in the mini's `hermes-agent` workspace
      (`rd work hermes-agent` + `rd say`); `make patch-check` there must end green.
    - **herdr-core and the Herdr app:** read `herdr.md`.
-   - **collie:** `make collie-upgrade` on the mini. Read the scope it prints; unattended needs `COLLIE_UPGRADE_YES=1`. A phone
-     refused after the upgrade re-pairs with `make collie-pair`.
    - **Pinned npm and binary tools** (`FALLOW_VERSION` in the Makefile): bump the pin, `make _setup-tools` on the mini, install
      the same version on the MacBook.
    - **Bun (the system formula, `oven-sh/bun/bun`), both Macs, in this order.** A plain `brew upgrade` cleans up and deletes

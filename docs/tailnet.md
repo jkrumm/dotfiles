@@ -18,7 +18,7 @@ by design.
 - **Applying serve does `tailscale serve reset` first** — a device rename leaves
   bindings under the old name that no per-port `off` can address. Row column 4 is
   an optional human label the applier normalises away, so it cannot cause drift.
-- Rows: `:7730` (rb) and `:8788` (Collie), tailnet-only; **`:8443` — Funnel,
+- Rows: `:7730` (rb), tailnet-only; **`:8443` — Funnel,
   public internet**, the IU dashboard, gated by `tag:iu-dashboard-funnel`, an
   *additive single-device* tag because Funnel is a whole-device capability and
   `tag:mac` would expose the work MacBook. **That port is one of the machine's two public surfaces**, the other being the guest tunnel (`docs/architecture.md`, johome row) (Athena Teamchat's `:10000` went with its retirement, 2026-11-24) — don't "clean up" the tag.

@@ -11,7 +11,7 @@
 # forwarder (set by tailnet-sshd.sh) — tailscaled owns the tailnet exposure and
 # re-applies it across every daemon restart, so a tailscaled restart / interface
 # flap never invalidates sshd's bound socket (127.0.0.1 never flaps). This is the
-# same loopback-bridge-behind-serve pattern Collie uses on the mini.
+# same loopback-bridge-behind-serve pattern.
 #
 # Rendered from this template by tailnet-sshd.sh at every (re)start — sshd wants
 # absolute paths (no ~ expansion). __HOME__, __USER__ are substituted; do not

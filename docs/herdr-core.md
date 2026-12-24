@@ -45,14 +45,13 @@ Decided 2026-10-31 (Wave 1); all of it is done and classic herdr is gone (§Remo
 | `herdr-events.ts` + `com.jkrumm.herdr-events` | port | `events.subscribe` recorder, same JSONL dir; gap markers from `missed`, from stream EOF (core restart) and from an unparseable line |
 | `herdr-groups.py`, `make herdr-groups*` | retire | `jk-spaces` folders; `groups.json` moved to `config/herdr-app/` (Wave 4) |
 | `make agent-overview` pane + heartbeat `overview pane` component | **retire** | the app's sidebar status dots and agents list. Agent state comes from the factory's session view (software-factory, `factory read sessions`), the one producer; `agw agents` is its client (agent-workflows Wave 8) |
-| collie + ACL/serve rows | **port** | upstream ColliePWA runs on herdr-core with `COLLIE_MUX=herdr-core` (experimental, core ≥ 0.1.14). Bump `COLLIE_REF`, run it standalone (not a herdr plugin), and keep the `:8787/:8788` rows. If its behavioural check fails on hc, collie retires and the rows go. Shepherdr (`eliasstravik/shepherdr`) is the alternative, not adopted |
 | `desk` (`herdr --remote mini`) | replace | the app (MacBook); terminal-only fallback `ssh -t mini hc` |
 | `claude-relogin.sh --machine mini` | port | `hc run --on mini` labelled into a `relogin` tab. The mini core is a launchd GUI-session child with the keychain |
 | `claude-appearance.sh` / `appearance-sync.sh` | **port** (Wave 4, `scripts/hc-raw-input.ts`) | still needed (fact 6): an unattached terminal gets fixed dark answers, and a running program gets no push on a switch. The push moves from `herdr pane send-text` to raw input over `terminal.attach` (`hc send` always adds Enter). Drop it only when a core release does both: unattached terminals answer from the Mac's appearance, and running programs get `?997` on a switch |
 | `brain-note.sh` (prefix+e popup) | port (Wave 4, `jk-keys`, cmd-e) | a small mod: `keys.json` `"<key>": "jk-keys.brain-note"` reaches the mod's `nextCommand()`, which starts the script with `hc run --bg` and shows it with `terminal.peek` (fact 8) |
 | `herdr-agent-state.sh` SessionStart hook | retire | Claude reports to the core natively over OSC 7501 (fact 7) |
 | `herdr-server-start.py`, `_herdr-supervise`, `lib/herdr-ready.sh`, `herdr-upgrade.sh`, `herdr-wait-quiet.sh`, `herdr-skill-sync.sh`, `make herdr-{setup,upgrade,restart,status,launchd-status,server-start-test}` | retire | `com.jkrumm.herdr-core` + the Wave 8 upgrade target |
-| heartbeat herdr component, `doctor.sh`, `brew-upgrade.sh`, `architecture-check` `herdr.*` regex, `log-rotate` collie log, `mini-macos-update` pane snapshot | port | core up (`lib/core-up.sh`) + `hc server status` + responsibility + MacBook/mini version parity; the resume labels are the pre-reboot snapshot |
+| heartbeat herdr component, `doctor.sh`, `brew-upgrade.sh`, `architecture-check` `herdr.*` regex, `mini-macos-update` pane snapshot | port | core up (`lib/core-up.sh`) + `hc server status` + responsibility + MacBook/mini version parity; the resume labels are the pre-reboot snapshot |
 | `Brewfile` `herdr`, cask `penso/tap/herdr-gpui`, tinycast `so.pen.herdr-gpui` hotkey, `config/herdr/config.toml`, `config-gpui.local.toml` | retire | Herdr.app, bundle id `dev.herdr.app` (its `Info.plist`) |
 | agent-workflows `agw agents` collectors (+ argo `herdrStatus`) | **retired** | the factory reads hc and is the one producer of agent state; `agw agents` reads `factory read sessions --live` and adds only recommendations and the Max quota (agent-workflows Wave 8). argo's `herdrStatus` carries hc's word through the factory |
 | iris herdr destination (raw `herdr.sock`) | port | `terminal.list` (labels) + `terminal.send` over `hc connect`; the destination value stays `"herdr"` |
@@ -275,7 +274,7 @@ what replaced each part, from §Port design:
 | Classic had | Replaced by |
 |-|-|
 | Agents: the server hosting every pane, the `herdr-agent-state.sh` hook, `herdr agent list/wait`, `desk` (`herdr --remote mini`), `resume_agents_on_restore` | `hc` terminals under `com.jkrumm.herdr-core`, Claude's native OSC 7501 reports, `hc wait --children`, the Herdr app on the MacBook (`ssh -t mini hc` without it), `hc-resume` over the `jk.claude.*` labels |
-| Jobs: `herdr-reap`, `herdr-events`, the supervised `sh.brew.herdr` boot path (`herdr-server-start.py`), `herdr.collie` | `hc-reap`, `hc-events`, `com.jkrumm.herdr-core` (starter) and `make herdr-core-update`, `com.jkrumm.collie` on herdr-core |
+| Jobs: `herdr-reap`, `herdr-events`, the supervised `sh.brew.herdr` boot path (`herdr-server-start.py`), the phone bridge | `hc-reap`, `hc-events`, `com.jkrumm.herdr-core` (starter) and `make herdr-core-update`, Herdr mobile |
 | Files: `~/.config/herdr`, `herdr/`, `config/herdr/config.toml`, the `herdr-*` scripts and `make herdr-*` targets, the heartbeat `herdr` component and its two `doctor.sh` checks, the overview pane, `make herdr-groups` | `config/herdr-app/` (layout, mods, themes, `groups.json`), `make herdr-core-setup` / `herdr-app-setup`, the `core` heartbeat component and `section_core`, the app's sidebar dots and agents list, `jk-spaces` folders |
 
 `~/.config/herdr` was archived to `~/.local/share/herdr-classic-archive/` rather than deleted.
@@ -284,8 +283,7 @@ what replaced each part, from §Port design:
 
 agw research run `01a191f9-802c-75f1-ab6a-b3914a286ec5` (deep, 39/39 citations grounded, 78 pages). It covers
 herdr-core #13/#15 (resume: closed / open, unanswered), herdr-app #207 (no auto-update switch, open), #219 (quit kills
-an app-started core, open, no fix version), phone clients and the cadence. ColliePWA and Shepherdr name herdr-core
-in their docs. Ovis, Nenu and several web UIs are classic-era. Earlier runs: `01a19101` (evaluation),
+an app-started core, open, no fix version), phone clients and the cadence. Ovis, Nenu and several web UIs are classic-era. Earlier runs: `01a19101` (evaluation),
 `01a19165` (ecosystem).
 
 | herdr-core | Date | | herdr-app | Date |
@@ -337,8 +335,8 @@ removes a stale `com.jkrumm.herdr-core` / `-update` LaunchAgent.
 
 **Core up** is defined once, in `scripts/lib/core-up.sh`: the default socket answers (bare `nc -U`, never an `hc` call)
 **and** a launchd-born core exists (`ps`: `herdr-core --hc-launchd`, parent pid 1). Used by `lib/core-health.sh`
-(heartbeat component `core`, `doctor.sh`), `rd`'s `require_core`, `claude-relogin`, `hc-events`, `hc-resume`, `hc-reap`,
-`collie-setup` and `recovery-check`. Any `hc` call auto-starts a core when none answers, which is why every consumer asks `core_up` first.
+(heartbeat component `core`, `doctor.sh`), `rd`'s `require_core`, `claude-relogin`, `hc-events`, `hc-resume`, `hc-reap`
+and `recovery-check`. Any `hc` call auto-starts a core when none answers, which is why every consumer asks `core_up` first.
 
 **Strays.** A core started by a client (`herdr-core connect` over ssh, upstream herdr-core #12; a `hc` call while no core
 runs) answers on the same socket but is attributed to sshd and has no keychain: Claude silently falls back to API
@@ -541,6 +539,6 @@ A snapshot from agw research run `01a19165` (deep, partial: 22/34 citations grou
 | Light chrome as a design, not a palette | ritiksahni/herdr-linen | Basalt tokens in the theme `colors` |
 | Import classic workspaces into the app | CiprianSpiridon/herdr-migration (claims conversation resume; **unverified**) | Not used: classic sessions are not carried over |
 | Resume after a reboot | herdr-agent-resume stopgap in herdr-core #13 (SessionStart hook → labels, a key types `claude --resume`) | Same idea as ours, triggered by events instead of a key |
-| Phone client on herdr-core | ColliePWA (`COLLIE_MUX=herdr-core`), Shepherdr | Collie ports (§Port design) |
+| Phone client on herdr-core | Herdr mobile | Herdr mobile and Hermes |
 
 The official `herdrdev/herdr-layout-examples` (board, call, chat, code, mission, pasture, threads, tmux-prefix) is the best API tour; several of its controls are decorative. App telemetry is on by default; `HERDR_TELEMETRY=0` or `DO_NOT_TRACK=1` turns it off (`~/.config/herdr-app/AGENTS.md`).

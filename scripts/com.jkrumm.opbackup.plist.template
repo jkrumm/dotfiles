@@ -39,8 +39,8 @@
   <key>RunAtLoad</key><false/>
   <!-- launchd hands an agent /usr/bin:/bin:/usr/sbin:/sbin. `op`, `age`, `uv`
        (the backup's shebang is `uv run --script`) and `rsync` are all Homebrew,
-       so the PATH has to be pinned here — same failure class as the
-       collie LaunchAgent's missing `bun`. -->
+       so the PATH has to be pinned here — the failure class of
+       an agent that cannot find `bun`. -->
   <key>EnvironmentVariables</key>
   <dict>
     <key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>

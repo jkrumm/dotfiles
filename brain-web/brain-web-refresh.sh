@@ -21,7 +21,7 @@ set -euo pipefail
 # (install + two package builds + a Vite build), which is Homebrew-managed on
 # this machine — NOT pointing ProgramArguments at bun (or any Homebrew
 # binary) directly is the same lesson already paid for elsewhere in this repo
-# (see the opbackup/collie plists): macOS Background Task Management denies a
+# (see the opbackup plist): macOS Background Task Management denies a
 # raw Homebrew binary as the entry point and silently downgrades the agent to
 # `[enabled, disallowed]`, skipping RunAtLoad. This script is the entry point
 # instead; EnvironmentVariables > PATH in the plist carries Homebrew forward

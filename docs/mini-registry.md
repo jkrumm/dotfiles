@@ -202,7 +202,7 @@ Postgres is the exception that proves why the check exists: brew writes its plis
 Measured 2026-11-14 before this change (`ps -o pri=` of the main process, 31 = Interactive): the factory server, its
 door, agent-workflows-host, research-chrome (on demand) and Postgres at 31 (the factory's own plists and the owner's hand
 edit of Postgres had landed that evening); every other core job at 20 (a timer between runs has no process); `walkingpad` at 37.
-Declared Interactive here: Postgres, software-factory, factory-door, agent-workflows-host, kuma-door, collie, hc-events,
+Declared Interactive here: Postgres, software-factory, factory-door, agent-workflows-host, kuma-door, hc-events,
 hc-resume, argo. mail-core followed on 2026-12-10 (its port stayed closed 15 s in a restart under load). Left at 20 on purpose: Caddy, dnsmasq and tailscaled (system daemons at 20; their plists are root-owned and a
 restart drops every door or the tailnet, so a sudo step of the owner's: `caddy/caddy.plist.template` carries the key and
 `make caddy-boot-order` applies it), colima (a restart takes Docker down), the agw gateway and audio (agent-workflows' plists:

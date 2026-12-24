@@ -48,16 +48,6 @@ COLIMA_MEMORY ?= 5
 COLIMA_DISK   ?= 60
 endif
 
-# Collie — phone web-UI control surface for the herd: upstream's compiled Bun
-# bridge, standalone under its own LaunchAgent, driving herdr-core
-# (COLLIE_MUX=herdr-core). Installed by `make collie-setup`.
-# Pinned to a COMMIT, never a tag: tags move, and collie-setup builds whatever
-# the pin resolves to on a host that runs every agent, so an upgrade has to be a
-# reviewed diff of this pin (`make collie-upgrade`).
-COLLIE_SOURCE  := AltanS/collie
-COLLIE_REF     := d7d7ca29d3a740ad36e8ad6d0214d920f913b88d
-COLLIE_VERSION := 1.32.2
-
 # kiri — the container-runtime trial beside Colima (docs/kiri-trial.md). Pinned release, its
 # tarball's sha256 (from the release's SHA256SUMS) and the Developer ID team that signs it.
 KIRI_VERSION    := 0.2.0
@@ -74,7 +64,7 @@ KIRI_ENV        := KIRI_VERSION=$(KIRI_VERSION) KIRI_SHA256=$(KIRI_SHA256) KIRI_
 
 # xcaddy + the Cloudflare DNS module, used by `make caddy-dns-build` to bake
 # DNS-01 support into the Homebrew Caddy binary (stock Homebrew Caddy ships
-# zero DNS provider modules). Same pinning discipline as COLLIE_REF: xcaddy fetches and compiles arbitrary Go modules on every
+# zero DNS provider modules). An exact version pin: xcaddy fetches and compiles arbitrary Go modules on every
 # invocation, so an upgrade has to be a reviewed diff of these lines, not
 # whatever `@latest` resolves to on the day it happens to run.
 XCADDY_VERSION           ?= v0.4.7
@@ -993,9 +983,9 @@ caddy-tailnet:
 # clean https://<app>.$DEV_DOMAIN door in scripts/caddy-tailnet.sh needs for
 # its wildcard cert — is impossible with the stock binary. xcaddy is not in
 # Homebrew, so it's installed straight from source via `go install`, pinned
-# above like COLLIE_REF.
+# above.
 #
-# Dev-host only, same gate `collie-setup` uses: the mini is the only machine
+# Dev-host only: the mini is the only machine
 # that runs the tailnet Caddyfile include this unlocks.
 #
 # Deliberately targets the SAME Caddy version already installed (read live
@@ -1010,9 +1000,8 @@ caddy-tailnet:
 # The whole recipe is ONE continued shell line, deliberately. `exit 0` in a
 # make recipe ends only that line's shell — make happily runs the next one — so
 # a dev-host gate written as its own line does not actually gate anything.
-# (collie-setup has that shape and that latent bug; not fixed here, but do not
-# copy it.) Chaining everything after the gate with `; \` is what makes the
-# skip real, which matters more here than for collie: the tail of this target
+# Chaining everything after the gate with `; \` is what makes the
+# skip real, which matters here: the tail of this target
 # is a Go toolchain install, a multi-minute compile, and three sudo calls.
 #
 # Related, and the reason the restart failure is spelled out inline instead of
@@ -4153,13 +4142,12 @@ caddy-boot-order:
 # See obsidian/com.jkrumm.obsidian-autostart.plist.template for why `open -a`
 # and no KeepAlive.
 #
-# Dev-host gated on the `cache` backend marker, the same signal collie-setup and
-# caddy-dns-build use — the MacBook opens Obsidian when a human wants it.
+# Dev-host gated on the `cache` backend marker, the same signal
+# caddy-dns-build uses — the MacBook opens Obsidian when a human wants it.
 #
 # The WHOLE recipe is one continued shell line, deliberately. `exit 0` in a make
 # recipe ends only that line's shell and make happily runs the next one, so a
-# gate written as its own line does not gate anything (collie-setup has exactly
-# that latent bug — do not copy its shape here).
+# gate written as its own line does not gate anything.
 .PHONY: obsidian-autostart obsidian-autostart-teardown
 obsidian-autostart:
 	@BACKEND=$$(tr -d '[:space:]' < "$(HOME)/.config/secrets/backend" 2>/dev/null || echo ""); \
@@ -4203,53 +4191,6 @@ herdr-glance-sync-test: ## Hermetic test for herdr-glance-sync.sh (stub hc and h
 .PHONY: herdr-app-keys-test
 herdr-app-keys-test: ## Hermetic test for herdr-app-keys.sh (jq merge into a temp keys.json)
 	@bash $(DOTFILES_DIR)/scripts/herdr-app-keys.test.sh
-
-# Collie — phone web-UI control surface for the herd, standalone on herdr-core.
-# See docs/collie.md for the full model: what it is, the ACL gate, why
-# COLLIE_SKIP_SERVE=1 is mandatory here, why the install is not a git checkout.
-# Opt-in per machine, NOT in the default `setup` chain — same policy as
-# remote-access/devhost-health-setup/batt-setup. Gated on the dev-host marker
-# (same signal git-headless uses) because Collie only makes
-# sense pointed at the mini's core. The logic lives in scripts/collie-setup.sh
-# (setup | status | teardown) and scripts/collie-check.sh (the behavioural check).
-.PHONY: collie-setup collie-upgrade collie-status collie-teardown collie-pair collie-hc-proof
-# The other half of `make drift-check`. That one NOTICES a drifted pin and
-# deliberately never applies it; this applies one, with the review kept and the
-# mechanical steps gone — resolve the newest tag, show the changelog + diffstat
-# + a scope verdict (did anything outside web/ move?), then on your `y` bump the
-# pin, rebuild, assert, and commit. Rolls the pin back if collie-setup's
-# behavioural check fails. No `-dry` sibling on purpose: the prompt IS the
-# preview, and a second "same thing but more thorough" target is the choice this
-# repo's makefile-conventions rule exists to avoid.
-collie-upgrade:
-	@bash $(DOTFILES_DIR)/scripts/collie-upgrade.sh
-
-# Clone the pinned commit, build it, render com.jkrumm.collie, bootstrap it,
-# then ASSERT: bridge up, spoofed Host
-# 403, the core's terminals listed. Launchd-first — it refuses while
-# com.jkrumm.herdr-core is not running, and the bridge never starts a core.
-collie-setup:
-	@COLLIE_SOURCE=$(COLLIE_SOURCE) COLLIE_REF=$(COLLIE_REF) COLLIE_VERSION=$(COLLIE_VERSION) \
-		bash $(DOTFILES_DIR)/scripts/collie-setup.sh setup
-
-# Read-only. `tailscale` is an alias to the app bundle in interactive shells,
-# not in make — collie-setup.sh resolves the CLI the way devhost-health-check.sh does.
-collie-status:
-	@COLLIE_REF=$(COLLIE_REF) bash $(DOTFILES_DIR)/scripts/collie-setup.sh status
-
-collie-teardown:
-	@bash $(DOTFILES_DIR)/scripts/collie-setup.sh teardown
-
-# A one-time code for a phone to pair with (Settings → enter the code). Every /api
-# route needs a paired device, so a phone that is refused after an upgrade re-pairs here.
-collie-pair:
-	@bash $(DOTFILES_DIR)/scripts/collie-setup.sh pair
-
-# Re-prove the pinned build against a scratch herdr-core (own session + LaunchAgent,
-# torn down on exit): setup, list, read, type, and "core gone, nothing starts one".
-# Run it after a collie-upgrade or a core bump, before trusting the live install.
-collie-hc-proof:
-	@bash $(DOTFILES_DIR)/scripts/collie-hc-proof.sh
 
 # kiri trial (docs/kiri-trial.md). Colima and the default docker context are never touched:
 # every docker command here names --context kiri. `kiri setup` is never run.
@@ -4421,7 +4362,7 @@ human-queue-deny:
 # ----------------------------------------------------------------------------
 # Drift check (dev host only)
 #
-# Reports what has fallen behind upstream — the commit-pinned collie build, the
+# Reports what has fallen behind upstream — the
 # xcaddy/caddy-dns modules built into caddy, brew-upgrade recency, pending macOS
 # updates. It NEVER upgrades anything; the full argument for that restraint is
 # scripts/drift-check.sh's header, and it is the same one that keeps the runaway
@@ -4440,13 +4381,13 @@ DRIFT_PUSH_URL_FILE ?= $(HOME)/.config/uptime-kuma/drift-push-url
 .PHONY: drift-check-setup drift-check-teardown drift-findings
 
 # The factory's weekly hygiene probe (project.yaml hygiene.probes, name mini-drift): one FACTORY-FINDING line per aged
-# brew-upgrade or collie drift, nothing for the classes a person applies. Exits 0 whenever the drift state was read.
+# brew-upgrade drift, nothing for the classes a person applies. Exits 0 whenever the drift state was read.
 drift-findings:
 	@/bin/bash $(DOTFILES_DIR)/scripts/drift-check.sh --findings
 
 # ----------------------------------------------------------------------------
 # The applier for the one drift item drift-check cannot clear on its own. Paired
-# with it exactly like collie-upgrade: notice unattended, apply attended — this
+# with it: notice unattended, apply attended — this
 # needs a TTY (or YES=1), reboots the dev host, and asserts the version actually
 # moved. The procedure is not obvious: `softwareupdate -R` prints "Restarting..."
 # and returns without restarting, and forcing a reboot there boots the OLD OS
@@ -4494,7 +4435,7 @@ drift-check-setup:
 	@# The monitor is OPTIONAL here, unlike devhost-health-setup which refuses
 	@# without one. Drift is a report a human reads; the agent is useful on a
 	@# machine with no Kuma wiring at all, and drift-check.sh skips the push
-	@# silently when the URL file is absent (same contract as collie/secrets).
+	@# silently when the URL file is absent (same contract as secrets).
 	@if [ -f "$(DRIFT_PUSH_URL_FILE)" ]; then \
 		chmod 600 "$(DRIFT_PUSH_URL_FILE)" || { \
 			echo "  ✗ cannot chmod 600 $(DRIFT_PUSH_URL_FILE) — refusing to install a forgeable heartbeat"; exit 1; }; \
@@ -4869,7 +4810,7 @@ help:
 	@echo "  make obsidian-autostart-teardown  Unload + remove the autostart agent"
 	@echo "  make drift-check-setup          Dev-host only: seed the drift stamps, retire the old drift agent (drift now rides the heartbeat daily)"
 	@echo "  make drift-check-teardown       Unload + remove the retired drift agent"
-	@echo "  make drift-findings            The factory's mini-drift probe: FACTORY-FINDING lines for aged brew-upgrade and collie drift"
+	@echo "  make drift-findings            The factory's mini-drift probe: FACTORY-FINDING lines for aged brew-upgrade drift"
 	@echo "  make agent-setup                Both machines: build the pinned host-agent collector, install + load it (host metrics + loopback OTLP → ClickStack, plus mactop)"
 	@echo "  make agent-status               host-agent health (LaunchAgent, receiver, export errors, queue)"
 	@echo "  make agent-uninstall            Unload + remove the host-agent LaunchAgent (leaves binary, queue, env file alone)"
@@ -4880,11 +4821,6 @@ help:
 	@echo "  make caddy-tailnet              Dev-host only: regenerate + validate + reload the clean https://<app>.\$$DEV_DOMAIN doors from config/Caddyfile"
 	@echo "  make caddy-dns-build            Dev-host only: build Caddy w/ Cloudflare DNS module (needed for the clean https://<app>.\$$DEV_DOMAIN door; re-run after any brew upgrade of caddy)"
 	@echo "  make caddy-boot-order           NEEDS SUDO: order the caddy daemon behind the tailnet address it binds (re-run after any brew upgrade of caddy)"
-	@echo ""
-	@echo "  make collie-setup       Dev-host only: install the phone control-surface bridge as a LaunchAgent"
-	@echo "  make collie-upgrade     Dev-host only: show the newest release (changelog, diffstat, scope), apply on y"
-	@echo "  make collie-status      Show LaunchAgent + bridge + tailscale serve state (read-only)"
-	@echo "  make collie-teardown    Unload the LaunchAgent + uninstall the plugin (leaves serve config untouched)"
 	@echo ""
 	@echo "  make tailscale-serve        Apply this machine's declared serve/funnel bindings"
 	@echo "  make tailscale-serve-check  Report drift between declared and live bindings"

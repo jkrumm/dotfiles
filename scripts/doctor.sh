@@ -9,7 +9,7 @@ set -u -o pipefail   # NOT -e: one section failing must not abort the rest
 #
 # Nothing here writes, restarts, or pushes to Uptime Kuma. The daily drift
 # push, the 300s devhost heartbeat, and every applier (brew-upgrade,
-# mini-macos-update, collie-upgrade, caddy-tailnet) stay separate and
+# mini-macos-update, caddy-tailnet) stay separate and
 # attended — this is read-only by construction, not by discipline.
 #
 # Self-routes on ~/.config/secrets/backend, same signal remote-dev.sh and
@@ -28,7 +28,7 @@ set -u -o pipefail   # NOT -e: one section failing must not abort the rest
 #                     LaunchAgent not pointing into this checkout, an unclassified TCC program, a DOWN Kuma
 #                     monitor. Still FAIL there: herdr-core, Claude account routing, an agent whose plist
 #                     points into this checkout, an unmapped label of this checkout, a registry rule breach.
-#                     (Pending OS/tailscale/collie updates, failing jobs and storage are WARN in both.)
+#                     (Pending OS/tailscale updates, failing jobs and storage are WARN in both.)
 #
 # THREE GRADES, ONE VERDICT. ok = a check that held; warn = a condition somebody should act on; info = a fact (a count something else
 # pages, a section that does not apply). The last line says "clean" only with zero failures AND zero warnings, otherwise
@@ -349,7 +349,7 @@ section_drift() {
   if [ "$rc" -eq 0 ]; then
     ok "drift-check" "clean"
   elif [ "$rc" -eq 1 ] && grep -q '^ *✗ ' < <(printf '%s\n' "$out"); then
-    # Pending maintenance that waits for the owner's window (a tailscale or collie release, a macOS update that needs a restart):
+    # Pending maintenance that waits for the owner's window (a tailscale release, a macOS update that needs a restart):
     # the Drift monitor pages it, so here it is a fact with a count, not a second alarm that keeps "clean" out of reach.
     info "drift-check" "$(printf '%s\n' "$out" | grep -c '^ *✗ ') past its grace — see above (the Drift monitor pages it)"
   else

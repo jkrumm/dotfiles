@@ -13,7 +13,7 @@ Read the one reference file for the ask, one level down in this directory. Each 
 | Update a Mac or both Macs: brew formulae and casks, caddy, agent tooling, reboot, verify | `machine.md` |
 | herdr-core, the Herdr app, `hc update`, a Herdr changelog | `herdr.md` |
 | Tailscale on any node | `tailscale.md` |
-| A `mini-brew-upgrade` or `mini-collie` drift finding, as a factory lead | `drift.md` |
+| A `mini-brew-upgrade` drift finding, as a factory lead | `drift.md` |
 
 "Update everything on both Macs" starts in `machine.md`, which names `herdr.md` and `tailscale.md` at their steps.
 

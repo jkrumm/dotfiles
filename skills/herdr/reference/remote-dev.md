@@ -124,8 +124,7 @@ When something is red, in order:
    tailscaled, the transport the ssh session rides on).
 4. `make mini-macos-update` from the MacBook, if one is pending — never force a
    reboot mid-prepare.
-5. One attended applier per remaining drift row: `make collie-upgrade` (needs a
-   TTY), a reviewed `XCADDY_VERSION` bump + `make caddy-dns-build`,
+5. One attended applier per remaining drift row: a reviewed `XCADDY_VERSION` bump + `make caddy-dns-build`,
    `make secrets-seed` from the MacBook.
 6. `make doctor` again.
 

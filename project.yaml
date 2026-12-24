@@ -11,7 +11,7 @@ deploy:
 doctor: make host-ready
 ship:
   - { via: push }
-# The weekly hygiene probe: the two drift classes a lead applies unattended, brew-upgrade and collie; the rest stay report-only.
+# The weekly hygiene probe: the one drift class a lead applies unattended, brew-upgrade; the rest stay report-only.
 hygiene:
   probes:
     - { name: mini-drift, target: drift-findings }

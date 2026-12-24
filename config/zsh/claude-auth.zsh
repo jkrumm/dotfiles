@@ -67,7 +67,7 @@
 #
 # DEV HOST ONLY (the token fallback; the pick applies on every machine). Gated on
 # the `cache` secrets backend marker — the same signal
-# `git-headless`, `collie-setup` and `caddy-tailnet` use. On the MacBook the
+# `git-headless` and `caddy-tailnet` use. On the MacBook the
 # backend is `op`, where `secrets-run` passes through to live biometric `op`:
 # wiring this there would pop a Touch ID prompt on every single `claude` launch.
 # The gate is a file read, so a non-dev-host shell pays nothing at all.

@@ -547,7 +547,7 @@ over 8 on 2026-12-20). A container reaching its own limit (`CONSTRAINT_MEMCG`) s
 ## Upstream drift
 
 `make brew-upgrade` asserts its own invariants and the heartbeat fails loudly on
-a broken host, but neither ever says *a pin has drifted* — so the collie plugin
+a broken host, but neither ever says *a pin has drifted* — so a pinned plugin once
 sat five releases behind (two security fixes on a shell-equivalent surface) and
 was found by accident, months later. `scripts/drift-check.sh` closes that: the
 heartbeat runs it once a day as a bounded side job after its composite push (the
@@ -578,21 +578,17 @@ than 200 s: the composite push is reached by ~230 s (200 s budget from script st
 `MacMini Drift - Push` itself (2-day Kuma interval, valid while a push arrives
 daily). `DEVHOST_DRIFT_CHECK_BIN` overrides the script path for tests.
 
-It watches the collie commit pin (`COLLIE_REF`), the versions compiled into caddy
+It watches the versions compiled into caddy
 (`XCADDY_VERSION`, `CADDY_DNS_MODULE_VERSION`), brew-upgrade recency, pending
 macOS updates, the Herdr core against its release feed (drift; `make herdr-core-update` in a quiet window, an agent may run the mini's, the owner the MacBook's) and, on the dev host, the two automatic-install keys. The Herdr app is info only. **Pins are read out of the Makefile, never duplicated.** Tag
-resolution is shared with `make collie-upgrade` via `scripts/lib/github-tags.sh`:
-the subtle half is `tag_commit`'s annotated-tag peel, since
-Collie is built from the *dereferenced* commit, and reading the tag
-object's own sha reports drift no upgrade can clear.
+resolution lives in `scripts/lib/github-tags.sh`.
 
 **It reports and never upgrades, deliberately.** The hazard here is not a
 compromised release, it is *silent config revert*: caddy loses its DNS module and
 nothing fails for ~60 days; colima's plist reverts and nothing fails until the
 next power cut. An unattended upgrader on the host running herdr-core, colima,
 agent-workflows, Hermes and every dev door is a mechanism for introducing exactly that
-at 3am with nobody watching. `make collie-upgrade` is the paired human-invoked
-applier (needs a TTY, refuses automation): **notice unattended, apply attended.**
+at 3am with nobody watching: **notice unattended, apply attended.**
 
 `make mini-macos-update` (the macOS applier) writes a best-effort record on the mini before it
 reboots it: `herdr-core-resume-pre-reboot-<stamp>.tsv` (one line per terminal that carries a

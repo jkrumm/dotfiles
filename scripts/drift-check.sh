@@ -8,9 +8,9 @@ set -euo pipefail
 # WHY THIS EXISTS. Two halves of the update story were already built and the
 # middle was missing. `make brew-upgrade` is a guarded upgrader that asserts its
 # own invariants afterwards; devhost-health-check.sh is a 300s heartbeat that
-# fails loudly. Neither ever says "a pin has drifted" — so the collie plugin sat
-# FIVE releases behind (0.17.0 → 0.22.0, two of them security fixes on a
-# shell-equivalent surface) and was found by hand, months later, by accident.
+# fails loudly. Neither ever says "a pin has drifted" — so a pinned plugin once
+# sat FIVE releases behind (two of them security fixes on a shell-equivalent
+# surface) and was found by hand, months later, by accident.
 # That is the gap this closes: notice, not repair.
 #
 # WHY IT DOES NOT SELF-HEAL, DELIBERATELY. The hazard on this machine is not a
@@ -22,9 +22,9 @@ set -euo pipefail
 # exactly that class of fault at 3am with nobody watching. So this reports and a
 # human applies — the same trade the caddy pin already makes, and the same one
 # the runaway reaper in devhost-health-check.sh makes when it refuses to kill.
-# The one place a lead applies is --findings (below): the factory's hygiene probe files a brew-upgrade or collie drift
-# only, the two classes that run unattended by design (brew-upgrade.sh asserts its own invariants; collie-upgrade.sh
-# refuses without COLLIE_UPGRADE_YES=1). This script itself still applies nothing.
+# The one place a lead applies is --findings (below): the factory's hygiene probe files a brew-upgrade drift
+# only, the one class that runs unattended by design (brew-upgrade.sh asserts its own invariants). This script itself
+# still applies nothing.
 #
 # WHY IT RIDES THE HEARTBEAT, ONCE A DAY. It had its own LaunchAgent (retired
 # 2026-11-06) because every check in here is a NETWORK call — GitHub for the pins,
@@ -56,7 +56,7 @@ set -euo pipefail
 # report without touching Kuma — the daily heartbeat side job is still the only
 # thing that pushes on a schedule.
 # --findings: the factory's hygiene probe (project.yaml hygiene.probes, name mini-drift). It implies --no-push and
-# prints one FACTORY-FINDING line per aged drift a lead can apply unattended: brew-upgrade and collie only. Every other
+# prints one FACTORY-FINDING line per aged drift a lead can apply unattended: brew-upgrade only. Every other
 # class stays report-only. Exits 0 whenever the state could be read; it fails before any line when it could not.
 NO_PUSH=0
 FINDINGS=0
@@ -122,10 +122,7 @@ info_add()  { INFO="${INFO}${1}
 "; }
 
 # --- Makefile pin readers + remote tag resolution ----------------------------
-# makefile_var / remote_tags / latest_tag / tag_commit live in the shared lib,
-# because scripts/collie-upgrade.sh needs the same annotated-tag peel to APPLY
-# what this file REPORTS — and two implementations of that peel is two chances
-# to get it backwards. See the lib header for why that failure is invisible.
+# makefile_var / remote_tags / latest_tag live in lib/github-tags.sh.
 # shellcheck source=lib/github-tags.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/github-tags.sh"
 # shellcheck source=lib/tailscale-cli.sh
@@ -133,21 +130,6 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/tailscale-cli.sh"
 trap 'gh_tags_cleanup' EXIT
 
 # --- Checks ------------------------------------------------------------------
-
-# A commit-pinned upstream (collie). There is no `plugin update` — upgrading is a
-# reviewed diff of the pin — so nothing anywhere notices these moving.
-check_pinned_commit() {
-  local key="$1" repo="$2" pinned="$3" fixup="$4" latest sha
-  [[ -n "$pinned" ]] || { skip_add "$key (pin unreadable in Makefile)"; return; }
-  latest=$(latest_tag "$repo") || { skip_add "$key (github unreachable)"; return; }
-  [[ -n "$latest" ]] || { skip_add "$key (no tags found)"; return; }
-  sha=$(tag_commit "$repo" "$latest") || { skip_add "$key (tag $latest unresolvable)"; return; }
-  if [[ "$sha" == "$pinned" ]]; then
-    info_add "$key current ($latest)"
-  else
-    drift_add "$key" "$key → $latest (pin ${pinned:0:7}, fix: $fixup)"
-  fi
-}
 
 # A version-pinned Go module built into the caddy binary by `make caddy-dns-build`.
 # Compared by tag name, since these pins are versions rather than commits.
@@ -379,7 +361,6 @@ check_power_posture() {
 }
 
 # --- Run ---------------------------------------------------------------------
-check_pinned_commit  collie       AltanS/collie             "$(makefile_var COLLIE_REF)"      "bump COLLIE_REF + COLLIE_VERSION, then make collie-setup"
 check_pinned_version xcaddy       caddyserver/xcaddy        "$(makefile_var XCADDY_VERSION)"  "bump XCADDY_VERSION, then make caddy-dns-build"
 check_pinned_version caddy-dns    caddy-dns/cloudflare      "$(makefile_var CADDY_DNS_MODULE_VERSION)" "bump CADDY_DNS_MODULE_VERSION, then make caddy-dns-build"
 check_brew
@@ -482,7 +463,7 @@ if (( stale_n > 0 )); then printf '%s' "$STALE" | /usr/bin/grep -v '^$' | /usr/b
 if (( wait_n > 0 )); then printf '%s' "$WAITING" | /usr/bin/grep -v '^$' | /usr/bin/sed 's/^/    … /'; fi
 if (( skip_n > 0 )); then printf '%s' "$SKIPPED" | /usr/bin/grep -v '^$' | /usr/bin/sed 's/^/    ? /'; fi
 
-# Only two classes are filed: a lead applies each unattended, and the evidence names the command. tailscale (Touch ID),
+# Only one class is filed: a lead applies it unattended, and the evidence names the command. tailscale (Touch ID),
 # macos (restart window), herdr-core (the core guard) and the caddy pins (a reviewed bump) stay report-only.
 findings_for_factory() {
   local key age evidence
@@ -490,7 +471,6 @@ findings_for_factory() {
     [[ -n "$key" ]] || continue
     case "$key" in
       brew-upgrade) evidence="make brew-upgrade-dry, then make brew-upgrade in a quiet hour (factory read flow)" ;;
-      collie) evidence="COLLIE_UPGRADE_YES=1 make collie-upgrade, read the scope it prints" ;;
       *) continue ;;
     esac
     printf 'FACTORY-FINDING {"key":"mini-%s","repo":"dotfiles","figure":{"value":%s,"unit":"days"},"fixed":{"op":"<=","value":0},"evidence":"%s"}\n' \
@@ -506,7 +486,7 @@ if (( FINDINGS )); then
 fi
 
 # The push URL file is optional and its absence is silent — same contract as the
-# collie and secrets monitors. A machine that never wired this must not fail.
+# secrets monitor. A machine that never wired this must not fail.
 push_rc=0
 if (( NO_PUSH )); then
   : # --no-push: report only, requested by an on-demand caller

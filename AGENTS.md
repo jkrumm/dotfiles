@@ -86,7 +86,6 @@ Each row holds the rule that applies before you read the file.
 | Brewfile | `brew install X`, `make brew-dump`, review the diff; auto-upgrade stays off | `docs/homebrew.md` |
 | Heartbeat, drift, boot posture | The doctor and heartbeat are read-only views; `pmset -a autorestart 1` must stay on, its absence is silent | `docs/devhost-health.md`, `docs/make-targets.md` |
 | The Kuma door | Monitors are generated, never hand-edited | `kuma-door/AGENTS.md` |
-| Collie | It is remote shell access by design: treat its URL like a root login | `docs/collie.md` |
 | MacBook-only jobs (opbackup, battery, db-tunnel, smb-keepalive) | They cost every mini agent context for no benefit, so they stay out of mini docs | `docs/macbook.md` |
 | Disk, external volume, storage, HomeLab files (`hl`) | Never format or erase the external drive; one home per data class; the budget is `config/mini/disk-budget.yaml`, an over-cap row files a signal on its owner | `docs/disk.md`, `docs/external-ssd.md`, `docs/storage.md` |
 | Theme | Zinc `#1f1f23` / `#f2f2f5`, never black or white; `make theme` | `docs/theme.md` |
