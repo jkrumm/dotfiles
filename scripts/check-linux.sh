@@ -12,6 +12,7 @@ read -r -a suites <<<"$2"
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(dirname "$here")
 store="$(git -C "$root" rev-parse --path-format=absolute --git-common-dir)/check-record"
+keep="${CHECK_KEEP_GOING:-}"
 
 lines=""
 if [ -z "${CHECK_ALL:-}" ] && [ -d "$store" ] && out=$(python3 -I "$here/check-select.py" select --root "$root" --store "$store" --force "${CHECK_ALWAYS:-}" "${suites[@]}"); then
@@ -34,10 +35,23 @@ slot=()
 if [ "${FACTORY_SLOT_ACTIVE:-}" != 1 ] && command -v factory >/dev/null 2>&1; then
   slot=(factory slot run --name "dotfiles linux" --)
 fi
-${slot[@]+"${slot[@]}"} "$MAKE_BIN" check-linux-step LINUX_RUN="$run" || exit $?
+mark() { # a green step stamps its suites; a red one takes their stamps away, as check-run.sh stamp() does
+  local verb t digest
+  while read -r verb t digest; do
+    [ "$verb" = run ] && [ "$digest" != - ] || continue
+    if [ "$1" = 0 ]; then
+      mkdir -p "$store/green/$t" && : >"$store/green/$t/$digest"
+    else
+      rm -f "$store/green/$t/$digest"
+    fi
+  done <<<"$lines"
+}
 
-while read -r verb t digest; do
-  [ "$verb" = run ] && [ "$digest" != - ] || continue
-  mkdir -p "$store/green/$t" && : >"$store/green/$t/$digest"
-done <<<"$lines"
-echo "  ✓ dotfiles linux: $run"
+if ${slot[@]+"${slot[@]}"} "$MAKE_BIN" check-linux-step LINUX_RUN="$run" CHECK_KEEP_GOING="$keep"; then
+  mark 0
+  echo "  ✓ dotfiles linux: $run"
+  exit 0
+fi
+rc=$?
+mark 1
+exit "$rc"

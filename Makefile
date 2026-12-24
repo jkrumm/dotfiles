@@ -876,7 +876,7 @@ LINUX_RUN ?= $(LINUX_SUITES)
 .PHONY: check check-slow check-run-test
 check: ## All local validation: hermetic suites whose recorded inputs changed (ALL=1: every one; the live architecture-map probe runs in `make doctor` / `verify`)
 	@log=$$(mktemp); \
-	CHECK_ALL='$(ALL)' CHECK_ALWAYS='$(CHECK_ALWAYS)' /bin/bash $(DOTFILES_DIR)/scripts/check-linux.sh "$(MAKE)" "$(LINUX_SUITES)" >"$$log" 2>&1 & lp=$$!; \
+	CHECK_ALL='$(ALL)' CHECK_ALWAYS='$(CHECK_ALWAYS)' CHECK_KEEP_GOING='$(CHECK_KEEP_GOING)' /bin/bash $(DOTFILES_DIR)/scripts/check-linux.sh "$(MAKE)" "$(LINUX_SUITES)" >"$$log" 2>&1 & lp=$$!; \
 	CHECK_ALL='$(ALL)' CHECK_ALWAYS='$(CHECK_ALWAYS)' CHECK_KEEP_GOING='$(CHECK_KEEP_GOING)' CHECK_JOBS='$(CHECK_JOBS)' /bin/bash $(DOTFILES_DIR)/scripts/check-run.sh "$(MAKE)" "$(CHECK_SERIAL)" "$(CHECK_SLOW)" "$(CHECK_ALONE)"; mrc=$$?; \
 	wait $$lp; lrc=$$?; cat "$$log"; rm -f "$$log"; \
 	[ $$mrc -eq 0 ] && [ $$lrc -eq 0 ]
@@ -890,7 +890,7 @@ CHECK_ALWAYS := cli-refs-check mini-registry-lint context-load-check
 
 .PHONY: check-suites check-record check-select-test check-record-setup check-record-teardown
 check-suites: ## Every suite of `make check`, one line (scripts/check-select.py reads it)
-	@echo $(CHECK_SERIAL) $(CHECK_SLOW) $(CHECK_ALONE)
+	@echo $(CHECK_SERIAL) $(CHECK_SLOW) $(CHECK_ALONE) $(LINUX_SUITES)
 
 check-record: ## Every suite one at a time in a private clone of HEAD: record what each reads, stamp the green ones (SUITES="a b" for some; ~20 min)
 	@/usr/bin/nice -n 10 python3 -I $(DOTFILES_DIR)/scripts/check-select.py record --root $(DOTFILES_DIR) $(SUITES)
@@ -923,7 +923,7 @@ check-linux: $(LINUX_SUITES) ## Linux-safe subset of `check` (CI)
 
 .PHONY: check-linux-step
 check-linux-step: ## The Linux suites named in LINUX_RUN, in order: the factory's step `linux` (scripts/check-linux.sh; project.yaml steps.linux)
-	@for t in $(LINUX_RUN); do $(MAKE) --no-print-directory $$t || exit $$?; done
+	@rc=0; for t in $(LINUX_RUN); do $(MAKE) --no-print-directory $$t || { rc=$$?; [ -z "$(CHECK_KEEP_GOING)" ] && exit $$rc; }; done; exit $$rc
 
 shellcheck-all: ## shellcheck -S warning over every tracked bash script (zsh scripts excluded)
 	@command -v shellcheck >/dev/null 2>&1 || { echo "  ✗ shellcheck not installed — run 'brew bundle'"; exit 1; }

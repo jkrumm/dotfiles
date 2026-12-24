@@ -29,7 +29,7 @@ lanes:
 # The Linux-safe suites of `make check` (LINUX_SUITES): one step, on a step host when one takes it. The factory's step image
 # has no python3, so the step names its own image (scripts/linux-step.Dockerfile). bun is .bun-version: no package.json here.
 steps:
-  linux: { make: check-linux-step, needs: [git], remote: true, bun: "1.5.0", dockerfile: scripts/linux-step.Dockerfile, vars: [LINUX_RUN] }
+  linux: { make: check-linux-step, needs: [git], remote: true, bun: "1.5.0", dockerfile: scripts/linux-step.Dockerfile, vars: [LINUX_RUN, CHECK_KEEP_GOING] }
 signals:
   github:
     author: jkrumm
