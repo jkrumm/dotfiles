@@ -1883,6 +1883,7 @@ MAIL_CORE_TOKEN_SESSION=op://mini/mail-core/SESSION_TOKEN
 MAIL_CORE_TOKEN_WRITER=op://mini/mail-core/WRITER_TOKEN
 MAIL_CORE_TOKEN_VERIFY=op://mini/mail-core/TOKEN_VERIFY
 MAIL_CORE_WRITE_KEYS=writer,verify
+MAIL_CORE_PASSKEY_ORIGIN=op://mini/mail-core/PASSKEY_ORIGIN
 DOCUMENTS_DIR=$(HOME)/HomeLab/SSD/Dokumente
 LLM_WIRE=anthropic
 LLM_BASE_URL=http://127.0.0.1:7794/anthropic
@@ -1893,10 +1894,10 @@ OTEL_EXPORTER_OTLP_ENDPOINT=op://mini/agent-workflows/OTEL_EXPORTER_OTLP_ENDPOIN
 OTEL_EXPORTER_OTLP_AUTHORIZATION=op://vps/argo/HYPERDX_API_KEY_PROD
 endef
 export MAIL_CORE_ENV
-# argo's CLI token for `argo mail`: the writer key (argo reads this template through `secrets-run export` when neither MAIL_TOKEN
-# nor MAIL_TOKEN_REF is set).
+# argo's CLI token for `argo mail`: the read-only `agent` key (argo reads this template through `secrets-run export` when neither
+# MAIL_TOKEN nor MAIL_TOKEN_REF is set). A write asks for the writer key by name, MAIL_TOKEN_REF on that one command (skills/mail).
 define MAIL_CORE_CLI_ENV
-MAIL_TOKEN=op://mini/mail-core/WRITER_TOKEN
+MAIL_TOKEN=op://mini/mail-core/AGENT_TOKEN
 endef
 export MAIL_CORE_CLI_ENV
 CHECK_SERIAL += door-token-test
