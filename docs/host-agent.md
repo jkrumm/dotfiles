@@ -18,13 +18,13 @@ the ClickStack alerts below covered the mini; the heartbeat keeps running beside
 ## What it does
 
 - **Host metrics.** Every 30 s: `cpu` (`system.cpu.utilization`; the raw time series is off), `memory` (with utilization), `load`, `paging`
-  (with utilization), `network` (`en*` only), `processes` (counts). Every 60 s: `disk` (`disk*` devices), `filesystem` (with utilization),
+  (with utilization), `network` (`en*` only). Every 60 s: `disk` (`disk*` devices), `filesystem` (with utilization),
   `system` (uptime). Resource: `host.name`, `deployment.environment.name=prod`, `service.name=host-agent`, `service.namespace=infra`, `service.version` (the collector release, equal to the `HOST_AGENT_VERSION` pin; bump both together).
 - **Filesystems.** `df` on the mini shows eleven mounts. Only two are real: `/System/Volumes/Data` (the user data volume; `/` is the sealed
   system volume and always the same) and the external volume under `/Volumes/`. Left out: the sealed system volume, VM, Preboot, Update,
   xarts, iSCPreboot and Hardware, two CoreSimulator images, and the two `smbfs` HomeLab shares (an unreachable share would stall the scrape).
   The rule is a mount-point include (`^/System/Volumes/Data$`, `^/Volumes/[^/]+$`) plus `apfs` and `hfs`.
-- **Not scraped on purpose.** `system.network.connections` (one `lsof` run per scrape), the per-process scraper (one series per process),
+- **Not scraped on purpose.** `system.network.connections` (one `lsof` run per scrape), `system.processes.*` (the `processes` scraper runs one `ps` per process on every scrape on macOS), the per-process scraper (one series per process),
   `icmp_check` (linewatch probes the line and exports through this agent), Docker (the mini's services are launchd-native), `host_metrics`
   temperature (Linux only; the Macs' comes from mactop, below).
 - **OTLP in.** An app sends traces, metrics and logs to `127.0.0.1:4417` with no key. The agent adds `host.name`, adds

@@ -43,7 +43,8 @@ receivers:
           # One lsof run per scrape on macOS: too heavy for a 30 s tick on a busy host.
           system.network.connections:
             enabled: false
-      processes: {}
+      # The `processes` scraper (process counts) is off: on macOS it runs one `ps` per process every scrape
+      # (1,235 processes, about 0.13 cores on the mini, 2026-12-24). The factory's host samples hold process starts and load.
   host_metrics/slow:
     collection_interval: 60s
     scrapers:
