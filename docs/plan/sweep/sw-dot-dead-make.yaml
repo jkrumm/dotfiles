@@ -1,0 +1,21 @@
+title: "Delete the finished kiri trial, the Postgres cutover verbs and old setup migrations"
+kind: chore
+after: [sw-dot-setup-loud, sw-dot-heartbeat-registry]
+facts:
+  why: |-
+    The kiri trial ended on 16 November with "stay on Colima". Of pg-cutover.sh only fresh-build can still run. make setup still removes links, wrappers and agents that are gone from both Macs. The heartbeat warned in 1,876 of 1,876 runs that a Claude Code version is not stamped, and nobody stamps it; the daily doctor runs the same check. Read at commit 9b86a41, lines opened again on 25 December; a second reader confirmed it. Re-check each line before acting.
+  what: |-
+    kiri/ and Makefile 51 to 63, 4249 to 4293; scripts/pg-cutover.sh 143 to 379 and its two targets; config/retired-links and Makefile 1540 to 1559, 1806 to 1813, 2159 to 2164, 2695 to 2721; check_claude_version (scripts/devhost-health-check.sh 1124), the version row of scripts/claude-accounts-verify.sh 292, claude-accounts-stamp; the docs named above.
+  change: |-
+    1. Delete kiri/, its variables, targets and help lines. Keep in colima/AGENTS.md one line: the verdict and that sleep and wake would reopen it.
+    2. Cut pg-cutover.sh to fresh-build; make pg-fresh-build works as before. Write the restart recipe of docs/postgres.md out with today's clients.
+    3. Delete the finished migrations and orbstack-remove.
+    4. Delete the version stamp: check, row, target and text.
+  acceptance: |-
+    - Each deleted link, agent and wrapper was looked for on both Macs first (ls, launchctl list); the result is in the ship note.
+    - make setup and make doctor on the mini show no new failure; the heartbeat has no version line.
+    - Lines removed are in the ship note. make check passes.
+  decided: |-
+    The removal of a herdr-core agent on a machine without the cache backend stays: it is a rule, not a migration: the sweep's.
+  not: |-
+    colima/, the VPN container, make pg-plan and pg-apply; a generated make help.

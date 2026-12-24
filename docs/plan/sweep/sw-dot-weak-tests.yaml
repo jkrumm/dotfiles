@@ -1,0 +1,21 @@
+title: "Tests that cannot fail go or get teeth, and three risky paths get a test"
+kind: chore
+after: [sw-dot-dead-make]
+facts:
+  why: |-
+    make verify runs doctor.sh --verify, which decides whether a deploy of this repo holds, and no test runs that flag. The deny paths of two hooks are never run. context-load asserts 2 s of wall time and can go red on a loaded host. Other cases pin sentences of rules. Two side suites of the secrets seed mostly repeat the main one. Read at commit 9b86a41, lines opened again on 25 December; a second reader confirmed it. Re-check each line before acting.
+  what: |-
+    The files listed: doctor.test.sh 28; context-load.test.ts 89 to 93 and 149 to 156; run-on-mini.test.ts 44 to 77; browser-rule.test.ts 19 to 54; human-queue.test.sh 862 to 1036; both hook tests; the three secrets-seed suites; secrets-lint in the Makefile 2918 to 2938.
+  change: |-
+    1. Add: doctor.sh --verify with a stubbed registry and one agent inside and outside this checkout; the deny, block and silent paths of model-discipline and iu-model-guard.
+    2. Remove: the wall time assertion, the cases that pin prose, the repeat of context-load-check.
+    3. human-queue: a section that aborts halfway fails the suite.
+    4. Move the unique seed cases into secrets-seed.test.sh (no coreutils timeout around op, the classifier table, op off PATH, the signin hint, a hang per ref), then delete both side suites.
+  acceptance: |-
+    - For each new case: the line whose removal turns it red.
+    - A table in the ship note maps each deleted case to the one that covers it, or says what it pinned.
+    - make secrets-test, make secrets-lint, make hooks-test and make check pass.
+  decided: |-
+    Paths and front matter of rules stay tested, their wording does not: the sweep's.
+  not: |-
+    The code under test. dotfiles-private's design.md names the two suites: say so in the ship note.

@@ -1,0 +1,19 @@
+title: "The Herdr sidebar stops running git status for fields it does not draw"
+kind: chore
+prio: 10
+facts:
+  why: |-
+    jk-spaces runs git status and two rev-parse for a repo when it is new, after each command or agent turn, on file changes and every 60 s, but row() draws neither branch nor ahead and behind. git status walks the whole tree. Seven identical jsconfig.json files the app writes itself are tracked beside it. Read at commit 9b86a41, lines opened again on 25 December; a second reader confirmed it. Re-check each line before acting.
+  what: |-
+    config/herdr-app/mods/jk-spaces/main.js (7 to 10, 44, 104 to 160, 261 to 316); forecastWords in config/herdr-app/mods/jk-status/main.js 85 and its test in scripts/herdr-mods-accounts.test.ts; the seven config/herdr-app/mods/jk-*/jsconfig.json; .gitignore.
+  change: |-
+    1. One git rev-parse with --show-toplevel and --git-common-dir; remove the status parsing and the file watch. Keep a timed retry for places it is unsure of, and look again at a place that was no repo when a command ends.
+    2. Delete the unused forecastWords copy in jk-status and its test case. Untrack and ignore the jsconfig files. Correct the header comment.
+  acceptance: |-
+    - git processes started in 10 minutes with the app in front, before and after, in the ship note.
+    - Folders and nested worktrees look the same: one screenshot before and after; git init in an open space is noticed after the command.
+    - make check passes.
+  decided: |-
+    No change of what is drawn: the sweep's.
+  not: |-
+    Any new design of the sidebar.

@@ -1,0 +1,19 @@
+title: "An interrupted sync or planned restart is picked up again, not left half done"
+kind: bug
+prio: 20
+facts:
+  why: |-
+    dotfiles-sync moves the checkout first and runs its make targets after. When a target fails, the next run sees no new commit, prints "up to date" and exits 0; the factory closes its Errand on that. planned-restart started from the MacBook leaves the factory queue drained when it is killed in the grace time: the trap for HUP, INT and TERM is only set on the mini path. Read at commit 9b86a41, lines opened again on 25 December; a second reader confirmed it. Re-check each line before acting.
+  what: |-
+    scripts/macbook-sync.sh 65 to 101, scripts/planned-restart.sh 140 to 162 and 209 to 215, and their tests.
+  change: |-
+    1. Keep the last fully applied commit in a state file outside the checkout, written only when all targets ended 0. When it trails HEAD, run the targets from there, also with nothing to pull.
+    2. Set the signal trap next to "trap on_exit EXIT", so both paths have it.
+    3. When the session list cannot be read, planned-restart stops before the restart and puts the queue back.
+  acceptance: |-
+    - Tests: a failed target runs again on the next call and exits non-zero until it passes; a stored commit that is no ancestor any more is handled; a signal to the process group in the grace time ends in "queue set run".
+    - From the restart step on the queue still stays drained. make check passes.
+  decided: |-
+    State file under ~/.local/state: the sweep's.
+  not: |-
+    Stashing, or a sync of a dirty tree.

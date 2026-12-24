@@ -1,0 +1,19 @@
+title: "A disk row that was not measured is reported, and one sweep step does half the walking"
+kind: bug
+prio: 10
+facts:
+  why: |-
+    The walk of /private/var hit its 300 s limit on 22, 23 and 24 December. The row is empty, the run counts no failure and files nothing, so its 50 GiB cap is not checked. In the sweep, the 3-day pass of node-cache removed 0 files in all ten logged runs while the size cap removed thousands: the first walk is wasted. Read at commit 9b86a41, lines opened again on 25 December; a second reader confirmed it. Re-check each line before acting.
+  what: |-
+    scripts/disk-budget.ts 224 to 233 and 342 to 351; scripts/disk-sweep.sh 367 to 410 and the xargs -0 lists at 255, 310, 349, 659, 704, 738; their tests; docs/disk.md 73 and 83.
+  change: |-
+    1. Count the unmeasured runs of a row in a row; file one signal at the third, clear it on a measurement.
+    2. Delete the age pass of node-cache and move its guard to the cap pass: an unreadable tree fails the step and removes nothing.
+    3. Drop an unterminated last entry of a list before a recursive delete, so a full disk cannot hand rm a cut path.
+  acceptance: |-
+    - Tests: three unmeasured runs file one signal, a fourth none; an unreadable subdirectory removes nothing; a list cut in the middle of a path deletes only whole entries.
+    - make check passes.
+  decided: |-
+    One stalled walk stays quiet, as docs/disk.md records; three in a row do not: the sweep's.
+  not: |-
+    The caps; making the walk faster.

@@ -1,0 +1,21 @@
+title: "make setup fails loudly instead of installing an empty plist or skipping half a gate"
+kind: bug
+prio: 20
+after: [sw-dot-red-record]
+facts:
+  why: |-
+    _render-plists ignores the exit code of sed, so a missing template moves an empty file over a live plist; launchctl load's result is dropped, "installed + loaded" prints, and the next run calls the identical file up to date. Seven gates end in exit 0 on a recipe line of their own, which ends only that shell, so make runs the rest. make brew-dump drops every hand-written comment and condition from the Brewfile. Read at commit 9b86a41, lines opened again on 25 December; a second reader confirmed it. Re-check each line before acting.
+  what: |-
+    Makefile: _render-plists 2791 to 2807; the gates at 741, 1118, 1133, 1219, 1350, 1369, 4483; brew-dump 2740 and its help line. Brewfile line 9, docs/homebrew.md 21 to 23, the Brewfile row of AGENTS.md.
+  change: |-
+    1. _render-plists stops on a failed sed, plutil -lint or mv. "Up to date" also needs launchctl print to find the label, and a label missing after the load is a failure. The loop at 1976 to 1989 has this form.
+    2. Join each gate and its body into one shell line.
+    3. Delete brew-dump; the docs say: edit the Brewfile by hand, make brew-diff shows what is missing.
+  acceptance: |-
+    - Shown in the ship note on a scratch copy: a wrong PLIST_DIR leaves the installed plist alone and exits non-zero.
+    - Every caller of _render-plists was read for a label that stays unloaded on purpose (disabled, host-gated); the list is in the ship note.
+    - make setup on the mini ends green twice in a row; make check passes.
+  decided: |-
+    launchctl print is the proof of a load, because launchctl load exits 0 on many failures: the sweep's.
+  not: |-
+    mail-core and basalt-reference (installed, never loaded here); table-driven setup targets.

@@ -1,0 +1,20 @@
+title: "The status line reads a small ledger and asks for the account once an hour"
+kind: chore
+prio: 10
+facts:
+  why: |-
+    token_ledger.json keeps every session for 30 days and every render parses all of it: 399 KB and 545 sessions after one day. Killed renders left 115 temp files, 21.5 MB. Once a minute per account the feed also starts claude-account twice for an id and a badge that are already cached. Read at commit 9b86a41, lines opened again on 25 December; a second reader confirmed it. Re-check each line before acting.
+  what: |-
+    scripts/statusline.sh 48 to 63, 178 to 183, 260 to 276, 309 to 334, 465 to 473; scripts/statusline.test.sh; docs/statusline.md.
+  change: |-
+    1. One ledger file per session id, so a render reads only its own, and remove files and leftovers older than a day.
+    2. The feed uses the cached account id and asks again only when it is missing, a placeholder or older than an hour.
+    3. Correct docs/statusline.md: 30 days, the number of lines, the worktree prefix. Drop the test cases for the removed uv path.
+  acceptance: |-
+    - Bytes parsed per render, before and after, in the ship note.
+    - The ledger cases stay green: a corrupt entry is never evaluated, a shrunk transcript is summed again; a changed badge shows within the hour.
+    - make check passes.
+  decided: |-
+    One file per session instead of a shorter window, because it also ends lost updates between renders: the sweep's.
+  not: |-
+    What the line shows.

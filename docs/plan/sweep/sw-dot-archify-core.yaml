@@ -1,0 +1,18 @@
+title: "Archify ships without its unused code-analysis module"
+kind: chore
+seat: { tier: opus, effort: medium, why: "Seat: opus because it deletes 350 files and re-records the vendor patch." }
+facts:
+  why: |-
+    skills/archify is 468,000 of about 640,000 tracked lines. modules/code-analysis is 350 of its 672 files, 339,285 lines and 16.6 MB, mostly a TypeScript compiler. No transcript on the mini since 8 December calls it, and it carries 322 of the 881 lines of our patch. Commit b489597 vendored it whole and wrote down how to go back. No CPU gain is claimed. Read at commit 9b86a41, lines opened again on 25 December; a second reader confirmed it. Re-check each line before acting.
+  what: |-
+    scripts/archify-vendor.sh 20 (EXCLUDES); skills/archify/modules/; skills/archify/SKILL.md 3, 56, 115 and the offer in step 4; the Architecture Diagnosis section of references/delivery-contract.md; diagramButton in renderers/shared/cli.mjs 245; config/archify/basalt.patch; .upstream-ref; skills/AGENTS.md.
+  change: |-
+    Exclude /modules/, delete the directory by hand (rsync keeps excluded files), take the text that offers it out of the skill, then make archify-patch-save (needs the network), which drops the Rust hunks and writes the new digest.
+  acceptance: |-
+    - make archify-test passes: architecture, workflow, SVG export, story and compare render.
+    - node bin/archify.mjs doctor passes, and a finalize with --repo-root works without the module.
+    - No file of the skill names a command that is gone. Lines and bytes before and after in the ship note.
+  decided: |-
+    The way back named in commit b489597; /analyze and fallow stay for JavaScript and TypeScript: the sweep's.
+  not: |-
+    Fetching archify at setup, or a repo of its own: both were judged and break the offline, exact check.

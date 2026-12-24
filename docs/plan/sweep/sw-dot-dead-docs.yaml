@@ -1,0 +1,16 @@
+title: "Delete finished plans and the retired-era archive"
+kind: docs
+facts:
+  why: |-
+    docs/archive (15,937 lines) stays for one stated reason, that jkrumm.com copies its diagram; jkrumm.com took that page down on 19 December. docs/waves and docs/agent-workflows hold finished plans, docs/agents-md-split.md a one-time ledger nothing points at. Git keeps all of it. Read at commit 9b86a41, lines opened again on 25 December; a second reader confirmed it. Re-check each line before acting.
+  what: |-
+    docs/archive/, docs/waves/, docs/agent-workflows/, docs/agents-md-split.md; the pointers in docs/agent-platform.md 27 to 28, docs/architecture.md 38 and 376, docs/background-jobs.md, docs/ops-signals.md 9 and 20, scripts/jobrun-canary.ts 2.
+  change: |-
+    Delete the four. Point docs/agent-platform.md at docs/concept.md of agent-workflows. Turn the other pointers into "in git history" or drop them. In docs/ops-signals.md also remove the sentence that a component failure reaches nobody: the detail monitor exists.
+  acceptance: |-
+    - A search for the four paths finds only the fixture in scripts/cli-refs.test.ts and the general convention in scripts/cli-refs.ts and the maturation-cycle skill.
+    - Lines removed are in the ship note. make check passes, architecture-check-test included.
+  decided: |-
+    The archive README says keep; its reason is gone: the sweep's.
+  not: |-
+    docs/plan; the docs/waves/PLAN.md that docs/apple-signing.md cites is ntfy-mac's.

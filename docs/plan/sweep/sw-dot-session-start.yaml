@@ -1,0 +1,21 @@
+title: "Sessions and shells start fewer processes that find nothing to do"
+kind: chore
+prio: 10
+facts:
+  why: |-
+    hermes-notify starts bun on every stop and notification (806 runs in three days, p90 434 ms) and returns unless RD_STARTED_BY is hermes. iu-model-guard starts on every prompt and returns unless a base URL is set. The appearance hook sends three times on compaction and clear too, where the theme did not change. Each interactive shell runs brew --prefix for an alias and exports an empty secrets baseline. Read at commit 9b86a41, lines opened again on 25 December; a second reader confirmed it. Re-check each line before acting.
+  what: |-
+    config/settings.template.json 66 to 73, 104 to 124, 147 to 169; docs/macbook.md 181; docs/hooks.md; config/zsh/aliases.zsh 15; config/zsh/secrets-cache.zsh 15; config/zsh/secrets.zsh 1 to 40; config/zshrc 45.
+  change: |-
+    1. Guard both hooks in the settings line: [ "$RD_STARTED_BY" != hermes ] || ~/.claude/hooks/hermes-notify.ts and [ -z "$ANTHROPIC_BASE_URL" ] || ~/.claude/hooks/iu-model-guard.ts (both entries).
+    2. The appearance hook matches startup|resume.
+    3. Resolve the brew path when the alias is used; skip the export with shell builtins when the template has no line but comments.
+    4. Remove the commented-out exports, the help line for rebuild-vps and what else is dead in these zsh files.
+  acceptance: |-
+    - scripts/factory-hooks.test.sh stays green: it matches the ends of these commands.
+    - With a base URL set the model guard still blocks; with RD_STARTED_BY=hermes a stop still posts: both shown.
+    - Time of zsh -ic exit before and after, 10 runs each, in the ship note. make check passes.
+  decided: |-
+    iu-model-guard is a spend guard: the shell test skips it only when no base URL is set: the sweep's.
+  not: |-
+    The Bash guard: measured, one bun start, nothing to gain.

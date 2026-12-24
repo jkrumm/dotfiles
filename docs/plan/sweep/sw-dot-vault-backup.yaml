@@ -1,0 +1,21 @@
+title: "The 1Password backup holds the files too, and its pruning is tested"
+kind: chore
+prio: 20
+facts:
+  why: |-
+    The export calls only item get, which returns the name and size of a file, not its content. Documents and attachments (signing keys are among them) are missing from the offsite copy. prune_remote deletes old full backups with no test of what it keeps, and a failed prune after a good upload reports the whole backup as failed. Read at commit 9b86a41, lines opened again on 25 December; a second reader confirmed it. Re-check each line before acting.
+  what: |-
+    scripts/backup-1password.py (152 to 226, 271 to 286), scripts/backup-1password.test.py, scripts/opbackup-auto.sh 172 to 185, scripts/opbackup-auto.test.sh, docs/opbackup.md.
+  change: |-
+    1. For document items and items with files, read the bytes into the same in-memory JSON; a failed read aborts the export.
+    2. Move the choice of what prune keeps into a function of its own and test it.
+    3. A failed prune is a warning after a recorded success.
+  acceptance: |-
+    - Tests with a stubbed op: a document's bytes are in the export; one failed file read uploads nothing.
+    - Prune test: the newest 8 and the newest of each month stay, over a year of dates.
+    - One attended run by the owner (ask-human) shows no more prompts than before; its size and item count are in the ship note, no names.
+    - make check passes.
+  decided: |-
+    Bytes inside the same encrypted file, never on disk as plain text: the sweep's.
+  not: |-
+    Recipient, retention numbers, a new destination.
