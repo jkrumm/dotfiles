@@ -1,0 +1,17 @@
+title: "Measure whether Finder costs the mini a third of the file event daemon"
+kind: chore
+prio: 10
+facts:
+  why: |-
+    fseventsd used 0.18 cores on average over the week (host-churn.tsv), about 30 CPU h, with peaks of 2.8. In a spindump of 24 December, 11:45, Finder was its largest single client with 30 %. That was one quiet window of 10 s, so it shows who, not how much. Found by the host sweep; not judged by a second reader.
+  what: |-
+    docs/host-waste.md. The figures: ~/Library/Logs/host-churn.tsv. The spindump is kept as spin-2026-12-24.txt under ~/.local/state/plan/sweep/out/host/, from line 302961.
+  change: |-
+    Compare the cores of fseventsd over a busy hour before and after Finder was restarted with no window open: end it by its pid, launchd starts it again. Under 0.03 cores saved, write the figure into docs/host-waste.md and close. Above it, name the setting that keeps Finder without windows on the mini and what it would change, as a finding for the owner.
+  acceptance: |-
+    - Both hours stand in docs/host-waste.md with their load, their count of processes started and the cores of fseventsd.
+    - Finder runs again afterwards. No sudo, no change of a macOS default in this row.
+  decided: |-
+    A measurement with a stop, because one quiet window proves no saving: the sweep's.
+  not: |-
+    Claude's file watchers, the fseventsd watch, Spotlight, and no_log, which docs/remote-dev.md already found useless.
