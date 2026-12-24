@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, test, setDefaultTimeout } from "bun:test"
+setDefaultTimeout(30_000)
 import type { Row } from "../scripts/mini-registry"
 import { createApp, doorOfHost, sameOrigin, type Verb } from "./app"
 

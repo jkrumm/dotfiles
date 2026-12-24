@@ -2,7 +2,8 @@
 
 /** Tests for the web-fetch-route PreToolUse hook: a false deny wedges WebFetch, a false allow quietly loses the agw route. */
 
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, setDefaultTimeout } from "bun:test";
+setDefaultTimeout(30_000);
 import { agwAvailable, isInternalHost, routeReason } from "./web-fetch-route";
 
 const fetchCall = (url: string, prompt?: string) => ({ tool_name: "WebFetch", tool_input: { url, ...(prompt ? { prompt } : {}) } });

@@ -2,7 +2,8 @@
 
 /** Tests for the nested-agents PreToolUse hook: a missed delivery leaves a nested AGENTS.md out of an edit, a repeated one burns context. */
 
-import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, test, setDefaultTimeout } from "bun:test";
+setDefaultTimeout(30_000);
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

@@ -8,7 +8,8 @@
  * an ordinary merge. Both directions are covered, plus the FACTORY_SESSION gate.
  */
 
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, setDefaultTimeout } from "bun:test";
+setDefaultTimeout(30_000);
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

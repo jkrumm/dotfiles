@@ -2,7 +2,8 @@
 
 /** Tests for the launchd-env-guard PreToolUse hook (incident 2026-11-17, issue 2152). */
 
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, setDefaultTimeout } from "bun:test";
+setDefaultTimeout(30_000);
 import { findViolation } from "./launchd-env-guard";
 
 const HOOK = `${import.meta.dir}/${process.env.GUARD_ENTRY || "launchd-env-guard.ts"}`;

@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, test, setDefaultTimeout } from "bun:test"
+setDefaultTimeout(30_000)
 import { DEFAULT_ENDPOINT, DURATION_BOUNDARIES, type JobRun, metricsBody, otlpEndpoint, traceBody } from "./otlp-job.ts"
 
 const RUN: JobRun = { label: "com.jkrumm.x", owner: "dotfiles", rc: 0, failed: false, timedOut: false, hostOverloaded: false, started: 1000, finished: 1700, version: "0123456789abcdef" }

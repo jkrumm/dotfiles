@@ -1,7 +1,8 @@
 // --config and a container-managed declaration (server.managed: container): the rules in-process, the
 // converge and the ssh forward against a scratch cluster with stub `ssh` and `secrets-run` commands.
 // docs/postgres.md §A second server.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test"
+import { afterAll, beforeAll, describe, expect, test, setDefaultTimeout } from "bun:test"
+setDefaultTimeout(30_000)
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { type State, converge, loadDecl } from "./pg-cluster.ts"

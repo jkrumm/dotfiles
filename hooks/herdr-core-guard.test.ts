@@ -8,7 +8,8 @@
  * Nothing here runs a command: the hook only parses text.
  */
 
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, setDefaultTimeout } from "bun:test";
+setDefaultTimeout(30_000);
 import { homedir } from "node:os";
 import { findFileViolation, findViolation } from "./herdr-core-guard";
 

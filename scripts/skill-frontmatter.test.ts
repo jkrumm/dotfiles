@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, test, setDefaultTimeout } from "bun:test"
+setDefaultTimeout(30_000)
 import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 

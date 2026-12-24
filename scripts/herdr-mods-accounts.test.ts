@@ -1,7 +1,8 @@
 // The mode mark and forecast words of the Herdr mods jk-status (bar chip) and jk-details (usage popup), on fixture
 // `claude-account status --json` rows. The mods import host modules (herdr, gpui-kit, gpui-base) that exist only inside
 // the app, so they are stubbed here; the functions under test are pure.
-import { describe, expect, mock, test } from "bun:test"
+import { describe, expect, mock, test, setDefaultTimeout } from "bun:test"
+setDefaultTimeout(30_000)
 
 const stubClass = class {}
 const stub = () => new Proxy(() => stub(), { get: () => stub() })

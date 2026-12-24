@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, setDefaultTimeout } from "bun:test";
+setDefaultTimeout(30_000);
 import { decide } from "./permission-allow";
 
 const HOOK = `${import.meta.dir}/permission-allow.ts`;

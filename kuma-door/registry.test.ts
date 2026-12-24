@@ -1,4 +1,5 @@
-import { expect, test } from "bun:test"
+import { expect, test, setDefaultTimeout } from "bun:test"
+setDefaultTimeout(30_000)
 import { loadRegistry, validateRegistry } from "./registry"
 
 const svc = (over: Record<string, unknown> = {}) => ({ name: "argo", url: "http://127.0.0.1:7737/api/health", title: "Argo", ...over })

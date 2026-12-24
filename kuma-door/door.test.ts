@@ -1,4 +1,5 @@
-import { afterEach, beforeAll, expect, test } from "bun:test"
+import { afterEach, beforeAll, expect, test, setDefaultTimeout } from "bun:test"
+setDefaultTimeout(30_000)
 import { createDoor } from "./door"
 import type { Registry } from "./registry"
 

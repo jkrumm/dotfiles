@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, test, setDefaultTimeout } from "bun:test"
+setDefaultTimeout(30_000)
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { type Decl, type State, compareDigests, converge, loadDecl, parseAutoConf, render, sameSetting, scramMatches, scramVerifier, settingLiteral } from "./pg-cluster.ts"

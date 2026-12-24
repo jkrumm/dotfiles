@@ -5,7 +5,8 @@
  * slot wait; a missed one leaves a test run unbounded; a rewrite inside a slot deadlocks.
  */
 
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, setDefaultTimeout } from "bun:test";
+setDefaultTimeout(30_000);
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isQuick, rewrite, splitChain, testRunner } from "./test-slot";

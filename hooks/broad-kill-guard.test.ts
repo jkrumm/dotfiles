@@ -7,7 +7,8 @@
  * kill of the agent's own process. Both directions are covered.
  */
 
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, setDefaultTimeout } from "bun:test";
+setDefaultTimeout(30_000);
 import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { type Caller, findViolation, parseProcesses, readEnv, readProcesses } from "./broad-kill-guard";

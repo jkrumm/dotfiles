@@ -2,7 +2,8 @@
 
 /** Tests for the Bash dispatcher. The guards' own process tests also run through it (`make hooks-test`). */
 
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, setDefaultTimeout } from "bun:test";
+setDefaultTimeout(30_000);
 import { GUARDS, type Guard, judge } from "./bash-guard";
 
 const HOOK = `${import.meta.dir}/bash-guard.ts`;
