@@ -148,7 +148,8 @@ describe("supervisor against a fake Chrome", () => {
   const dir = mkdtempSync(join(tmpdir(), "shared-chrome-"))
   const port = 20000 + Math.floor(Math.random() * 20000)
   const fakeBin = join(dir, "fake-chrome")
-  writeFileSync(fakeBin, `#!/bin/sh\nexec ${process.execPath} ${join(import.meta.dir, "lib/shared-chrome-fake.ts")} "$@"\n`)
+  const argsFile = join(dir, "chrome-args")
+  writeFileSync(fakeBin, `#!/bin/sh\nprintf '%s\\n' "$@" > ${argsFile}\nexec ${process.execPath} ${join(import.meta.dir, "lib/shared-chrome-fake.ts")} "$@"\n`)
   chmodSync(fakeBin, 0o755)
   // A stand-in for the chrome-devtools CLI: one daemon per "user", its state in a file.
   const daemonFile = join(dir, "daemon")
@@ -207,6 +208,8 @@ esac
     const r = cli("ensure")
     expect(r.stdout.toString().trim()).toBe(base)
     expect(await up()).toBe(true)
+    // A probe is no visitor: this flag is what makes navigator.webdriver true for every page.
+    expect(readFileSync(argsFile, "utf8").split("\n")).toContain("--enable-automation")
     expect(cli("ensure").stdout.toString().trim()).toBe(base)
   })
 

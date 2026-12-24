@@ -46,7 +46,7 @@ ${VERB_HELP.filter((v) => !v.caller).map((v) => `  shared-chrome ${v.name}\n    
 Not for agents:
 ${VERB_HELP.filter((v) => v.caller).map((v) => `  shared-chrome ${v.name}\n      ${v.summary}\n      caller: ${v.caller}`).join("\n")}
 
-No verb takes a flag. Chrome listens on 127.0.0.1 only; every agent works in its own isolated context
+No verb takes a flag. Chrome listens on 127.0.0.1 only and reports navigator.webdriver as true; every agent works in its own isolated context
 (playwright-cli \`tab-new --isolated-context=<name>\`). A context idle for 15 min is closed; Chrome stops 60 s after the last one.
 The chrome-devtools daemon is one per user and shared-chrome owns it: agents never run its \`start\` or \`stop\`; it stops with Chrome. A daemon with no attach flag launched a Chrome of its own: it is a stray and is reaped after 10 min.
 Environment (defaults in CONFIG): SHARED_CHROME_PORT (9223), SHARED_CHROME_BIN, SHARED_CHROME_PROFILE, SHARED_CHROME_STATE,
@@ -375,6 +375,8 @@ async function run(): Promise<number> {
         `--user-data-dir=${CONFIG.profile}`,
         "--no-first-run",
         "--no-default-browser-check",
+        // navigator.webdriver is true on every page, so a site's telemetry counts no probe as a visitor.
+        "--enable-automation",
         "about:blank",
       ],
       { stdio: "ignore" },
