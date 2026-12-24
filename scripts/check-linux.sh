@@ -30,11 +30,22 @@ if [ -z "$run" ]; then
 fi
 echo "  · dotfiles linux: $run"
 
-# Inside a factory slot the step runs here: a nested `factory slot run` would take a second slot for the same work.
-slot=()
-if [ "${FACTORY_SLOT_ACTIVE:-}" != 1 ] && command -v factory >/dev/null 2>&1; then
-  slot=(factory slot run --name "dotfiles linux" --)
-fi
+# Inside a factory slot only `--off-mini` may queue the step: a second slot on the mini could wait on the one held.
+# It refuses while FACTORY_SLOT_ACTIVE is set, and exits 75 when no host judged the step, which then runs in the held slot.
+run_step() {
+  local rc
+  local step=("$MAKE_BIN" check-linux-step LINUX_RUN="$run" CHECK_KEEP_GOING="$keep")
+  if ! command -v factory >/dev/null 2>&1; then
+    "${step[@]}"
+  elif [ "${FACTORY_SLOT_ACTIVE:-}" != 1 ]; then
+    factory slot run --name "dotfiles linux" -- "${step[@]}"
+  else
+    env -u FACTORY_SLOT_ACTIVE factory slot run --off-mini --name "dotfiles linux" -- "${step[@]}"
+    rc=$?
+    [ "$rc" -eq 75 ] || return "$rc"
+    "${step[@]}"
+  fi
+}
 mark() { # a green step stamps its suites; a red one takes their stamps away, as check-run.sh stamp() does
   local verb t digest
   while read -r verb t digest; do
@@ -47,7 +58,7 @@ mark() { # a green step stamps its suites; a red one takes their stamps away, as
   done <<<"$lines"
 }
 
-if ${slot[@]+"${slot[@]}"} "$MAKE_BIN" check-linux-step LINUX_RUN="$run" CHECK_KEEP_GOING="$keep"; then
+if run_step; then
   mark 0
   echo "  ✓ dotfiles linux: $run"
   exit 0
