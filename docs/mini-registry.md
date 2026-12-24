@@ -58,6 +58,7 @@ services:
 | `container`, `project`, `vm` | A compose service: the container, its compose project, the Colima profile (`default` if omitted). An `apple-container` service has only `container`, its id in `container ls` |
 | `ports` | TCP ports the service listens on (127.0.0.1 only): `ports: [4416, 4417]`. A port two registered services claim fails the check; a port no entry claims is not looked up |
 | `process_type` | `interactive`, for a `core` launchd service others wait on: `make mini-ps` and the check fail while it runs lower (§Process type) |
+| `fix` | With `process_type`: the command the below-band FAIL names as its fix (default: reload the job), e.g. `sccache --stop-server` |
 | `shared_memory` | Postgres: every process's footprint counts the shared buffers again (below) |
 | `idle_minutes` | A dev server: minutes with no request to its door before the idle stop ends it (default 30) |
 | `start`, `stop`, `status` | The owner repo's own command (`make -C <repo> <target>`; `~/` expands). A launchd job without `start`/`stop` gets `launchctl bootstrap`/`kickstart` and `bootout`; anything else refuses the verb |

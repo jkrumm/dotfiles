@@ -515,6 +515,13 @@ describe("process type", () => {
     expect(reg("{ name: c, repo: r, kind: compose, tier: core, container: c, process_type: interactive, memory_mib: 1 }").errors.join()).toContain("only for a launchd service of tier core")
   })
 
+  test("a fix replaces the default hint on the below-band FAIL, and needs a process_type", () => {
+    const services = reg('{ name: pg, repo: dotfiles, kind: launchd, tier: core, label: "sh.brew.postgresql@18", process_type: interactive, fix: "sccache --stop-server", memory_mib: 1000 }').services
+    const g = grade(services, snap({ procs, pri: parsePri("10 20\n11 20\n"), loaded, plists: [{ ...plist("sh.brew.postgresql@18"), processType: "Interactive" }] }))
+    expect(findings(g.rows, g.drift).lines.join("\n")).toContain("(sccache --stop-server; docs/mini-registry.md §Process type)")
+    expect(reg("{ name: j, repo: r, kind: launchd, tier: core, label: l, fix: x, memory_mib: 1 }").errors.join()).toContain("fix is only for a service with process_type")
+  })
+
   test("parsePri reads `ps -axo pid=,pri=`", () => {
     expect([...parsePri("    1  20\n 4242  31\n")]).toEqual([[1, 20], [4242, 31]])
   })

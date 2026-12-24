@@ -69,6 +69,8 @@ export type Service = {
   shared_memory?: boolean
   // the launchd ProcessType the service must run at: a running service below its band fails the check
   process_type?: ProcessType
+  // the command the below-band FAIL names as its fix (default: reload the job)
+  fix?: string
   start?: string
   stop?: string
   status?: string
@@ -179,6 +181,9 @@ export function parseRegistry(text: string, source: string, repoDefault?: string
       else if (kind !== "launchd" || tier !== "core") err("process_type is only for a launchd service of tier core")
       else s.process_type = raw.process_type as ProcessType
     }
+    const fix = str(raw.fix)
+    if (fix && !s.process_type) err("fix is only for a service with process_type")
+    else if (fix) s.fix = fix
     if (raw.idle_minutes != null && !(typeof raw.idle_minutes === "number" && raw.idle_minutes > 0)) err("idle_minutes must be a positive number of minutes")
     if (kind === "launchd" && !s.label) err("a launchd service needs a label")
     if (kind === "compose" && !s.container) err("a compose service needs a container")
@@ -509,6 +514,7 @@ export type Row = {
   pri: number | null
   process_type?: ProcessType
   below_band: boolean
+  fix?: string
   plist_process_type?: string | null // the plist file's ProcessType, for a declared service
   // what the apps page may offer: a verb the registry can run for this service
   can_start: boolean
@@ -613,7 +619,7 @@ export function grade(services: Service[], snap: Snapshot): { rows: Row[]; drift
     return {
       name: s.name, tier: s.tier, kind: s.kind, profile: s.profile, state, footprint_mib: mib === null ? null : Math.round(mib),
       budget_mib: s.memory_mib, over: mib !== null && s.memory_mib > 0 && mib > s.memory_mib, doors: s.doors, note: s.note,
-      pri, process_type: s.process_type, below_band: s.process_type === "interactive" && pri !== null && pri < INTERACTIVE_PRI,
+      pri, process_type: s.process_type, fix: s.fix, below_band: s.process_type === "interactive" && pri !== null && pri < INTERACTIVE_PRI,
       plist_process_type: s.process_type && plistFile ? plistFile.processType ?? null : undefined,
       can_start: canVerb(s, "start"), can_stop: canVerb(s, "stop"), repo: s.repo,
       idle_minutes: s.kind === "dev-server" ? s.idle_minutes ?? IDLE_MINUTES : undefined,
@@ -753,7 +759,7 @@ export function findings(rows: Row[], drift: Drift, rules?: RuleReport): { lines
   for (const l of worktree) lines.push(`FAIL job program inside a worktree: ${l}`)
   for (const b of rules?.failures ?? []) lines.push(`FAIL ${b.service} breaks rule ${b.rule}: ${b.detail}`)
   for (const s of rules?.stale ?? []) lines.push(`FAIL ${s.service}: the ${s.rule} breach is gone, remove its debt/exception field`)
-  for (const r of rows.filter((r) => r.below_band)) lines.push(`FAIL runs below its declared process type: ${r.name} at priority ${r.pri}, ${r.process_type} is ${INTERACTIVE_PRI} (reload the job; docs/mini-registry.md §Process type)`)
+  for (const r of rows.filter((r) => r.below_band)) lines.push(`FAIL runs below its declared process type: ${r.name} at priority ${r.pri}, ${r.process_type} is ${INTERACTIVE_PRI} (${r.fix ?? "reload the job"}; docs/mini-registry.md §Process type)`)
   // the running process can still be fine while the file launchd reads at the next boot is not: brew rewrites its plists on a restart
   for (const r of rows.filter((r) => r.process_type && r.plist_process_type !== undefined && r.plist_process_type?.toLowerCase() !== r.process_type)) {
     lines.push(`FAIL plist has no ProcessType ${r.process_type}: ${r.name} (${r.plist_process_type ?? "key missing"}; the next start loses the band)`)
