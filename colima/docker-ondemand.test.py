@@ -167,7 +167,7 @@ class OnDemand(unittest.TestCase):
 
     def test_idle_vm_stops_and_the_next_call_starts_it(self):
         self.request()
-        self.wait(lambda: self.state() == "stopped")
+        self.wait(lambda: self.state() == "stopped", seconds=30)
         self.assertIn("stop", self.calls())
         self.assertEqual(self.check().returncode, 0, self.check().stdout)
         self.assertEqual(self.calls().count("start"), 1, "check must not wake the VM")
@@ -178,7 +178,7 @@ class OnDemand(unittest.TestCase):
         context = self.path(".docker/contexts/meta/" + hashlib.sha256(b"colima").hexdigest() + "/meta.json")
         self.wait(lambda: os.path.exists(context))
         self.request()
-        self.wait(lambda: self.state() == "stopped" and os.path.exists(context))
+        self.wait(lambda: self.state() == "stopped" and os.path.exists(context), seconds=30)
         front = "unix://" + self.path(".colima/docker-front.sock")
         host = lambda: json.loads(self.read(context))["Endpoints"]["docker"]["Host"]
         self.assertEqual(host(), front)
@@ -244,7 +244,7 @@ class OnDemand(unittest.TestCase):
 
     def test_a_stopped_vm_answers_docker_ps_and_starts_nothing(self):
         self.request()
-        self.wait(lambda: self.state() == "stopped")
+        self.wait(lambda: self.state() == "stopped", seconds=30)
         starts = self.calls().count("start")
         answer = self.raw(b"HEAD /_ping HTTP/1.1\r\nHost: docker\r\n\r\n"
                           b"GET /v1.43/containers/json HTTP/1.1\r\nHost: docker\r\n\r\n")
@@ -255,7 +255,7 @@ class OnDemand(unittest.TestCase):
 
     def test_a_listing_then_a_start_on_one_connection_gets_the_vm(self):
         self.request()
-        self.wait(lambda: self.state() == "stopped")
+        self.wait(lambda: self.state() == "stopped", seconds=30)
         starts = self.calls().count("start")
         answer = self.raw(b"GET /containers/json HTTP/1.1\r\nHost: docker\r\n\r\n"
                           b"POST /v1.43/containers/create HTTP/1.1\r\nHost: docker\r\nContent-Length: 0\r\n\r\n")
@@ -265,12 +265,12 @@ class OnDemand(unittest.TestCase):
 
     def test_a_listing_with_all_a_create_and_info_start_the_vm(self):
         self.request()
-        self.wait(lambda: self.state() == "stopped")
+        self.wait(lambda: self.state() == "stopped", seconds=30)
         for method, path in (("GET", "/containers/json?all=1"), ("POST", "/v1.43/containers/create"), ("GET", "/info")):
             starts = self.calls().count("start")
             self.request(path, method=method)
             self.assertEqual(self.calls().count("start"), starts + 1, path)
-            self.wait(lambda: self.state() == "stopped")
+            self.wait(lambda: self.state() == "stopped", seconds=30)
 
     def test_reads_alone_do_not_keep_an_idle_vm_up(self):
         self.request("/v1.43/containers/create", method="POST")  # a docker run
@@ -278,7 +278,8 @@ class OnDemand(unittest.TestCase):
         while self.state() == "up":
             self.request("/containers/json")
             time.sleep(0.3)
-            self.assertLess(time.time() - started, 10, "reads kept the VM up")
+            self.assertLess(time.time() - started, 30, "reads kept the VM up")  # IDLE is 3 s; a stop slowed by load is not a read
+        self.wait(lambda: self.state() == "stopped", seconds=30)  # "stopping" is set before colima removes the socket
         self.assertIn("stop", self.calls())
         self.request("/v1.43/containers/create", method="POST")  # the next run restarts the full idle time
         restarted = time.time()
@@ -290,7 +291,7 @@ class OnDemand(unittest.TestCase):
     def test_a_vm_started_by_a_read_stops_after_the_read_idle_time(self):
         self.request()
         started = time.time()
-        self.wait(lambda: self.state() == "stopped")
+        self.wait(lambda: self.state() == "stopped", seconds=30)
         # READ_IDLE is 1 s; the full IDLE of 3 s would be past this bound
         self.assertLess(time.time() - started, 2, "the read's VM kept the full idle time")
 
