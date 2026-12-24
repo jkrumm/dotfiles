@@ -1858,7 +1858,8 @@ basalt-reference-setup: ## Install the basalt-reference env.tpl and LaunchAgent 
 # MAIL_CORE_TOKEN_WRITER is the host's write key (drafts, labels, flags, calendar events) and MAIL_CORE_TOKEN_VERIFY the key of
 # the live write check (argo's `make verify-mail-core-writes`): MAIL_CORE_WRITE_KEYS=writer,verify names both (the lowercase name of a
 # MAIL_CORE_TOKEN_ entry; an unknown name stops the boot). Besides `session`, every other key gets 403 on the write routes. The
-# CLI file below carries the writer key: agents draft, label, flag and change calendar events, never send (owner, 2026-12-07).
+# CLI file below carries the read-only `agent` key: an agent session asks for the writer key by name to draft, label, flag or change
+# calendar events, and never sends.
 # The classifier runs on Haiku through the agw inference gateway on loopback, paid by the Claude API credit (owner, 2026-12-07;
 # effort low from email-gateway's replay of stored verdicts). LLM_API_KEY is the gateway's door token for caller `mail-core`:
 # setup writes the same value into the gateway's door-token file (scripts/door-token.sh).
