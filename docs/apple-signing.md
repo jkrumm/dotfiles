@@ -45,30 +45,32 @@ An entitlement in the tracked `*.entitlements` that the portal's App ID lacks fa
 |-|-|
 | App Group missing: three-target build failure | portal steps 1-2 above; nothing in code or the API key helps |
 | `devicectl list devices` shows the phone `disconnected` but `available (paired)` | the tunnel comes up on first use: accept `disconnected`, skip only `unavailable`; the phone must be awake/unlocked for `launch`, not for install |
-| Two Apple jobs at once | every xcodebuild/devicectl/archive runs through the shared Apple slot (*The Apple slot* below); a release job (notarization up to 40 min) holds it, a 900 s wait times out |
+| Two Apple jobs at once | every xcodebuild/devicectl/archive runs through the shared Apple slot (*The Apple slot* below); a release job (notarization up to 40 min) holds it, so a short `FACTORY_SLOT_WAIT_MS` times out |
 | APNs sandbox vs production | Xcode Debug builds use the sandbox host and tokens; TestFlight/App Store builds use production: `apnsEnv` follows the channel (`#if DEBUG`) |
 | `devicectl device copy from --domain-type appGroupDataContainer` refuses a file at the container root | only `Library`, `Documents`, `tmp` are readable: prove a write by a device-log line, not by the file |
 | No device log access without root | the app's own telemetry relay (HyperDX, `agw otel`) is the log; add an event for anything you need to prove |
 | Build number | `CFBundleVersion` from `git rev-list --count HEAD`, never committed. A repo whose releases carry a semantic-release version can stamp that `x.y.z` instead (ntfy-mac `scripts/stamp-version.sh`, working tree only): Sparkle needs only a value that grows |
 
-## The Apple slot: one lock for every app
+## The Apple slot: one Apple job at a time
 
-The mini runs one Apple job at a time across all repos: Xcode builds, archives, `devicectl`, notarization. Two guards hold it: the factory's host-wide `apple` class (below) and **one lock file, `/tmp/iris-apple.lock`** (the name is historical; renaming it in one repo splits the lock, which the class still covers). The wrapper:
+The mini runs one Apple job at a time across all repos: Xcode builds, archives, `devicectl`, notarization. **One guard holds it: the factory's host-wide `apple` class** (software-factory issue 1743). `factory slot run` treats every step named `<repo>-apple` (or `<project> apple`) as that class, one holder at a time across repos, so the `--name` must end in `-apple`: a differently named step is an ordinary slot and gets no class. A waiter held by the class is passed by other steps and shows in the factory's line. The wrapper:
 
 ```bash
-# on the mini (factory present): lock first, then a factory test slot named per repo; anywhere else (CI, MacBook): the bare command
-exec lockf -t "${APPLE_LOCK_WAIT:-1800}" /tmp/iris-apple.lock factory slot run --name <repo>-apple -- "$@"
+#!/usr/bin/env bash
+# on the mini (factory present): a factory test slot of the apple class; anywhere else (CI, MacBook): the bare command
+command -v factory >/dev/null 2>&1 || exec "$@"
+exec factory slot run --name <repo>-apple -- "$@"
 ```
 
-- Reference implementations: iris `scripts/apple-slot` (adds `--sim`: shuts every simulator down when the job ends, and `IRIS_APPLE_SLOT` re-entrancy so a make target called by another runs bare) and ntfy-mac `scripts/apple-slot.sh` (the minimal form, 17 lines). Copy the minimal one.
-- Exit 75 = no lock or slot within the wait. Retry later; never remove the lock file.
-- The factory serialises Apple jobs itself (software-factory issue 1743): `factory slot run` treats every step named `<repo>-apple` (or `<project> apple`) as the host-wide class `apple`, one holder at a time across repos. A waiter held by the class is passed by other steps and never holds the line, so an Apple wait does not block the host's other test slots. This is why the `--name` must end in `-apple`: a differently named step is an ordinary slot and gets no class.
-- The `lockf` is now a second, redundant guard, kept because it is harmless and every repo's wrapper still has it. Its cost: a wait inside `lockf` is invisible to the factory, while a wait in the class shows in the factory's line. A repo may drop the `lockf` and keep only `factory slot run --name <repo>-apple`; do it in all wrappers together, since a wrapper without the lock and one with it still serialise through the class.
-- Order when both are present is lock, then slot.
+- **No lock file around the slot.** The wrappers used to take `lockf /tmp/iris-apple.lock` first and then ask for the slot, so on a loaded host the lock was held while nothing ran, and another repo's release timed out on it (2026-12-24). A wrapper that still has the `lockf` serialises with one that does not, through the class, so each repo drops it on its own.
+- Exit 75 = no slot within the wait (`FACTORY_SLOT_WAIT_MS`, default 45 min). Retry later; a release raises the wait.
+- Anything that must not overlap an Apple job (a late `simctl shutdown all`) runs through the same class, not through a lock.
+- While the factory server is down, `factory slot run` falls back to host-local slots, which know no class: two Apple jobs can run at once then.
+- What iris's `scripts/apple-slot` adds on top: `--sim` shuts every simulator down when the job ends, and `IRIS_APPLE_SLOT` re-entrancy runs a make target called by another one bare.
 
 **A new Mac or iOS app adopts it in three steps:**
 
-1. Copy `scripts/apple-slot.sh` from ntfy-mac. Keep the lock path `/tmp/iris-apple.lock`; change only `--name` to `<repo>-apple`.
+1. Save the wrapper above as `scripts/apple-slot.sh` (executable), with `--name <repo>-apple`.
 2. In the Makefile, prefix every `xcodebuild`, `devicectl`, archive and release target with it (`APPLE := scripts/apple-slot.sh`, then `$(APPLE) xcodebuild …`). A release script runs inside the wrapper as a whole (`$(APPLE) scripts/mac-release.sh`), not wrapping each call.
 3. A bare script call from a shell: `scripts/apple-slot.sh timeout 2400 make mac-release …`. A hook or poller that starts a release wraps its whole `make` call the same way.
 
