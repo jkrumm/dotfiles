@@ -34,6 +34,8 @@ ENGINE = os.path.join(HOME, ".colima/default/engine.sock")
 FRONT = os.path.join(HOME, ".colima/docker-front.sock")
 HA_PID = os.path.join(HOME, ".colima/_lima/colima/ha.pid")
 STATE = os.path.join(HOME, ".local/state/docker-ondemand/state.json")
+# the heartbeat pages a launchd restart nobody marked (scripts/lib/launchd-restarts.sh)
+RESTART_MARK = os.path.join(HOME, ".local/state/devhost/deliberate-restart/com.jkrumm.docker-ondemand")
 DOCKER_CONFIG = os.environ.get("DOCKER_CONFIG") or os.path.join(HOME, ".docker")
 CONTEXT = os.path.join(DOCKER_CONFIG, "contexts/meta", hashlib.sha256(b"colima").hexdigest(), "meta.json")
 
@@ -192,6 +194,15 @@ def peer_command(writer):
         return subprocess.run(["/bin/ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True, timeout=5).stdout.strip()[:160]
     except (OSError, AttributeError, subprocess.SubprocessError):
         return ""
+
+
+def mark_restart():
+    try:
+        os.makedirs(os.path.dirname(RESTART_MARK), exist_ok=True)
+        with open(RESTART_MARK, "a") as handle:
+            handle.write(f"{int(time.time())}\n")
+    except OSError as exc:
+        log(f"no restart marker, the heartbeat will page this restart: {exc}")
 
 
 class Daemon:
@@ -407,6 +418,7 @@ class Daemon:
                 # a deploy changed this file: take it over when nothing is connected (launchd starts it again)
                 if os.stat(__file__).st_mtime != own and not self.connections and not self.lock.locked():
                     log("this file changed: exiting for launchd to start the new one")
+                    mark_restart()
                     return
 
     async def poll_logged(self):

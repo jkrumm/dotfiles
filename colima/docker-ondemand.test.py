@@ -184,6 +184,18 @@ class OnDemand(unittest.TestCase):
         self.wait(lambda: os.path.exists(context) and os.path.exists(config))
         self.assertEqual(json.loads(self.read(config))["currentContext"], "colima")
 
+    def test_a_restart_for_a_new_file_is_marked_deliberate(self):
+        copy = self.path("activator.py")
+        shutil.copy(DAEMON, copy)
+        self.stop_daemon()
+        self.daemon = subprocess.Popen([sys.executable, copy, "run"], env=self.env, stdout=subprocess.DEVNULL)
+        state = self.path(".local/state/docker-ondemand/state.json")
+        self.wait(lambda: json.loads(self.read(state))["pid"] == self.daemon.pid)
+        os.utime(copy, (1, 1))  # a deploy
+        self.assertEqual(self.daemon.wait(10), 0)
+        mark = self.read(".local/state/devhost/deliberate-restart/com.jkrumm.docker-ondemand")
+        self.assertAlmostEqual(int(mark.split()[0]), time.time(), delta=60)
+
     def test_running_container_keeps_the_vm_up(self):
         self.write("containers", "1")
         self.request()
