@@ -1,0 +1,20 @@
+title: "mail-core's telemetry survives a ClickStack restart"
+kind: bug
+prio: 35
+paths:
+  - Makefile
+  - docs/mail-secrets.md
+facts:
+  why: |-
+    argo's row sw-ship-argo-otel-agent (fd5846a45) moved the API and finances to the host agent, which queues on disk. mail-core still sends to the public door, so each ClickStack restart (about 55 s) drops its batches: its exporters give up after 10 s. Its env file is rendered from MAIL_CORE_ENV in this repo.
+  what: |-
+    Makefile, MAIL_CORE_ENV (the two OTEL_EXPORTER_OTLP lines at its end), docs/mail-secrets.md:27, docs/host-agent.md (for reading). In argo, for reading: apps/mail-core/scripts/launch.sh:19-34 (the header is optional), .env.tpl:14.
+  change: |-
+    OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4417 in MAIL_CORE_ENV, the OTEL_EXPORTER_OTLP_AUTHORIZATION line goes, and the row of docs/mail-secrets.md says so.
+  acceptance: |-
+    - After "make mail-core-setup" and one restart of mail-core: its health answers, and "agw hdx query" shows its spans, logs and process.uptime from after the restart. The ship quotes the three counts.
+    - make check passes.
+  decided: |-
+    The sweep's: the smallest change that closes the fault. A second reader confirmed it by walking the code. Re-check each line before acting; drop a point that no longer holds and say so.
+  not: |-
+    argo's launch.sh, a restart of ClickStack, any other line of the env file.

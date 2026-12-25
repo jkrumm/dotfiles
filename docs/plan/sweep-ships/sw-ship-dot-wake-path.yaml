@@ -1,0 +1,23 @@
+title: "The MacBook's wake hook can start the programs that report a failed job"
+kind: bug
+prio: 35
+paths:
+  - scripts/wakeup.sh
+  - scripts/wakeup.test.sh
+  - Makefile
+facts:
+  why: |-
+    9e047bbb0 (row sw-ship-dot-brain-mirror) made a parked brain stash end the MacBook's sync with exit 1, so that jobs-grade shows it on wake. The hook cannot start jobs-grade: sleepwatcher runs with launchd's default PATH (/usr/bin:/bin:/usr/sbin:/sbin), jobs-grade starts with "env bun", and bun lies only in Homebrew's bin. It ends with 127 and its output goes to /dev/null. The hook is the MacBook's only automatic report of a failed job (docs/ops-signals.md), so no MacBook job has reported on wake. Older than that change.
+  what: |-
+    scripts/wakeup.sh:3 (BREW), 30-32 (PATH set for the colima step only), 40-50 (steps 3 and 4), scripts/lib/jobs-grade.ts:1.
+  change: |-
+    1. After BREW is set, export PATH="${HOME}/.local/bin:${BREW}/bin:/usr/bin:/bin:/usr/sbin:/sbin".
+    2. Steps 3 and 4 write their stderr to one log each in ~/Library/Logs (last run kept), not to /dev/null.
+  acceptance: |-
+    - New test, red before: the hook under env -i with launchd's default PATH, a HOME of its own and stubs reaches a jobs-grade whose shebang is "env bun". It must not wait the real pauses of 120 and 30 seconds. It is wired into make check like the other script tests.
+    - Shown once on the MacBook itself: "jobs-grade --notify" started with the hook's PATH under env -i ends without 127; the ship quotes it. Say whether the MacBook's checkout has the change (~/.wakeup links to it).
+    - make check passes.
+  decided: |-
+    The sweep's: the smallest change that closes the fault. A second reader confirmed it by walking the code. Re-check each line before acting; drop a point that no longer holds and say so.
+  not: |-
+    brain-sync.sh and its exit codes. No forced sleep of the MacBook.
