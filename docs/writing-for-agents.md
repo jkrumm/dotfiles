@@ -97,7 +97,7 @@ The three marked "our choice" are defaults to test, not findings.
   so every injected line ends in `|| echo "<cli> is not on this machine"`, and `scripts/cli-refs.ts` runs each one with and
   without its CLI.
 - **The skill listing (2026-11-16) drops descriptions on a 200,000-token window, and `skillListingBudgetFraction` fixes it.**
-  Models here are natively 1M tokens and `autoCompactWindow` is 600,000: `/context` listed all 26 descriptions (the whole
+  Models here are natively 1M tokens and `autoCompactWindow` was 600,000 at the measurement: `/context` listed all 26 descriptions (the whole
   Skills category is 5.5k tokens with the built-in skills). With `CLAUDE_CODE_DISABLE_1M_CONTEXT=1` the window is 200,000
   and every one of our 26 skills was listed by name only, while the built-in skills kept theirs. A smaller
   `autoCompactWindow` (300,000) dropped nothing, so the budget follows the model's own window. With

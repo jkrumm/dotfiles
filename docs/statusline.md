@@ -23,7 +23,7 @@ dotfiles | * master
 - Lane (`MAX`/`IU`) · model · effort — effort is stdin `.effort.level` (per-model
   since 2.1.251, so `settings.json`'s `effortLevel` is not what runs); `·no-think`
   when `.thinking.enabled` is false
-- Context: `{used}k/{usable}k {color-coded %}` — usable = the auto-compact point (`autoCompactWindow`, 600k) or, unset, total minus a 30k buffer
+- Context: `{used}k/{usable}k {color-coded %}` — usable = the auto-compact point (`autoCompactWindow`, 400k) or, unset, total minus a 30k buffer
 - Total tokens (main loop + subagents, cache reads excluded, each model call once), formatted as `308k` or `1.2M`
 - Prompt cache: `⚡{hit ratio}` from stdin `.prompt_cache`, `cold` once the TTL lapsed
 - Session duration
