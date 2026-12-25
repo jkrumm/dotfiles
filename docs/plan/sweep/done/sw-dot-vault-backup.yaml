@@ -1,6 +1,8 @@
 title: "The 1Password backup holds the files too, and its pruning is tested"
 kind: chore
 prio: 20
+issue: 10688
+outcome: done
 facts:
   why: |-
     The export calls only item get, which returns the name and size of a file, not its content. Documents and attachments (signing keys are among them) are missing from the offsite copy. prune_remote deletes old full backups with no test of what it keeps, and a failed prune after a good upload reports the whole backup as failed. Read at commit 9b86a41, lines opened again on 25 December; a second reader confirmed it. Re-check each line before acting.
