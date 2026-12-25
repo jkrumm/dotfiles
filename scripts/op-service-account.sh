@@ -12,7 +12,6 @@ ulimit -c 0 2>/dev/null || true  # a core dump would capture the token
 #   scripts/op-service-account.sh create   the MacBook, owner present (make secrets-service-account)
 #   scripts/op-service-account.sh check    the mini: op under the cached token is a SERVICE_ACCOUNT
 #                                          (exit 0 yes, 3 no token in the cache yet, 1 broken)
-#   scripts/op-service-account.sh needed   Errand check: 0 = no token cached, 1 = cached, 126 = cannot tell
 #
 #   scripts/op-service-account.sh check --cut
 #                                          the mini, after `create` with a cut: the token's account is
@@ -68,14 +67,6 @@ cached_ref() {
   local keys
   keys=$(jq -r 'keys[]' "$CACHE_FILE") || return 1
   printf '%s\n' "$keys" | grep -E "$REF_RE" | LC_ALL=C sort -t/ -k4 | tail -n 1 || true
-}
-
-cmd_needed() {
-  local ref
-  command -v jq >/dev/null 2>&1 && [[ -f "$CACHE_FILE" ]] || exit 126
-  ref=$(cached_ref 2>/dev/null) || exit 126
-  [[ -z "$ref" ]] && exit 0
-  exit 1
 }
 
 # op under the token in $SA_TOKEN, exported in a subshell, never an `env VAR=…` argument. The desktop
@@ -368,6 +359,5 @@ $missing"
 case "${1:-}" in
   create) cmd_create ;;
   check) shift; cmd_check "$@" ;;
-  needed) cmd_needed ;;
-  *) echo "usage: op-service-account.sh create|check [--cut]|needed" >&2; exit 2 ;;
+  *) echo "usage: op-service-account.sh create|check [--cut]" >&2; exit 2 ;;
 esac

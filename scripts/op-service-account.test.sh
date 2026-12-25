@@ -138,18 +138,15 @@ check "no value in any argument" bash -c '! grep -q ops_SECRET "$STATE/argv"'
 
 echo cache >"$TMP/backend"
 out=$(bash "$SCRIPT" create 2>&1); rc=$?
-check "create refuses the cache backend" test "$rc" -eq 1
+check "create refuses the cache backend" bash -c '[ "$1" -eq 1 ] && grep -q "this machine is the cache backend" <<<"$2"' _ "$rc" "$out"
 out=$(STUB_VERSION=2.13.1 bash "$SCRIPT" check 2>&1); rc=$?
-check "check fails on an old op" test "$rc" -eq 1
+check "check fails on an old op" bash -c '[ "$1" -eq 1 ] && grep -q "2.13.1 .*is older than 2.18.0" <<<"$2"' _ "$rc" "$out"
 
 mkdir -p "$TMP/private/cache"; cache="$TMP/private/cache/secrets.enc.json"
-bash "$SCRIPT" needed; check "needed: no cache means cannot tell" test $? -eq 126
 echo '{"op://alpha/a/x":"ENC"}' >"$cache"
-bash "$SCRIPT" needed; check "needed: no token cached" test $? -eq 0
 out=$(bash "$SCRIPT" check 2>&1); rc=$?
 check "check without a token exits 3" test "$rc" -eq 3
 echo '{"op://alpha/mini-service-account-1/credential":"ENC"}' >"$cache"
-bash "$SCRIPT" needed; check "needed: token cached" test $? -eq 1
 out=$(bash "$SCRIPT" check 2>&1); rc=$?
 check "check passes on SERVICE_ACCOUNT" test "$rc" -eq 0
 check "check prints the type" grep -q 'Type: SERVICE_ACCOUNT' <<<"$out"

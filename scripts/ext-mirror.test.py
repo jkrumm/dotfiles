@@ -233,13 +233,22 @@ class ExtMirror(unittest.TestCase):
         self.assertIn("not due", out)
         self.assertNotIn("sync ssd", out)
 
-    def test_a_run_made_before_the_stamps_existed_is_stamped_when_it_is_not_due(self):
+    def test_a_missing_last_run_record_falls_back_to_the_status_file(self):
         self.run_job()
-        fin = self.hours_ago(2)
-        self.set_status(finished=fin)
-        shutil.rmtree(os.path.join(self.home, ".local"))  # the state is lost: only the volume's status file remembers the run
-        self.run_job("--if-due")
-        self.assertEqual(self.stamps(), {"ssd": fin, "fuji": fin, "videos": fin})
+        last = os.path.join(self.home, ".local", "state", "ext-mirror", "last-run.json")
+        self.set_status(finished=self.hours_ago(2))
+        os.remove(last)
+        rc, out = self.run_job("--if-due")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("not due", out)
+        self.assertNotIn("sync ssd", out)
+        self.set_status(finished=self.hours_ago(20))
+        os.remove(last)
+        rc, out = self.run_job("--if-due")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("sync ssd", out)
+        with open(last) as f:
+            self.assertEqual(json.load(f), {"finished": self.status()["finished"], "ok": True})
 
     def test_if_due_runs_once_the_last_run_is_old_enough(self):
         self.run_job()

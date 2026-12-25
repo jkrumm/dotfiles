@@ -57,20 +57,7 @@ link "$SRC/layouts/jk.json" "$HOME_DIR/layouts/jk.json"
 # The + menu's agents: the four Claude launchers (jk-new shows only these).
 link "$SRC/programs.json" "$HOME_DIR/programs.json"
 
-# keys.json is the app's own file (not tracked): drop the retired board toggle, only when it is exactly ours.
-KEYS="$HOME_DIR/keys.json"
-if [ -f "$KEYS" ] && [ "$(jq -r '.global["cmd-shift-b"] // ""' "$KEYS")" = "layout.toggle:board" ]; then
-  jq 'del(.global["cmd-shift-b"])' "$KEYS" > "$KEYS.tmp" && mv "$KEYS.tmp" "$KEYS" && say "✓ removed stale key cmd-shift-b (layout.toggle:board)"
-fi
-if [ -f "$KEYS" ] && [ "$(jq -r '.global["cmd-alt-b"] // ""' "$KEYS")" = "jk-keys.board" ]; then
-  jq 'del(.global["cmd-alt-b"])' "$KEYS" > "$KEYS.tmp" && mv "$KEYS.tmp" "$KEYS" && say "✓ removed stale key cmd-alt-b (jk-keys.board)"
-fi
 "$(dirname "$0")/herdr-app-keys.sh" "$HOME_DIR"
-
-# The mod was jk-waves: drop its stale link (only a symlink).
-if [ -L "$HOME_DIR/mods/jk-waves" ]; then rm "$HOME_DIR/mods/jk-waves"; say "✓ removed stale jk-waves link"; fi
-# The board mod is gone (jk-glance replaced it): drop its stale link (only a symlink).
-if [ -L "$HOME_DIR/mods/jk-board" ]; then rm "$HOME_DIR/mods/jk-board"; say "✓ removed stale jk-board link"; fi
 
 for mod in "${MODS[@]}"; do
   herdr-app check "$HOME_DIR/mods/$mod" >/dev/null || { echo "✗ herdr-app check $mod failed:"; herdr-app check "$HOME_DIR/mods/$mod"; exit 1; }

@@ -19,8 +19,7 @@ status (`terminal.list` `status`); shells, servers and finished terminals are no
            children, terminals whose cwd is not inside a git repo (the ~/SourceRoot design terminals), the
            caller's own terminal (HC_TERMINAL_ID), terminals of a linked machine
 
-Also stops `claude --bg` sessions older than 24 h whose state is blocked/idle/done (`claude stop` keeps the
-conversation). --dry-run prints the plan and writes nothing. Every live action is one line in
+--dry-run prints the plan and writes nothing. Every live action is one line in
 ~/Library/Logs/hc-reap.log. "Close" is `terminal.kill` then `terminal.rm`.
 
 Idle age comes from the last timestamped record of the agent's Claude session transcript, found through the
@@ -46,12 +45,10 @@ HOME = os.path.expanduser("~")
 LOG = os.path.join(HOME, "Library/Logs/hc-reap.log")
 STATE = os.path.join(HOME, ".local/state/hc-reap/messaged.json")
 MESSAGE_EVERY_S = 24 * 3600
-BG_MAX_AGE_S = 24 * 3600
 FINISHED = {"done", "idle"}
 SHELLS = {"zsh", "bash", "sh", "dash", "fish"}
 SHELL_IDLE_S = 7 * 24 * 3600
 NET_TIMEOUT_S = 30
-BG_STOPPABLE = {"blocked", "idle", "done"}
 SESSION_LABEL = "jk.claude.session"
 FACTORY_KEY_LABEL = "factory.key"
 PLAN_KEY_PREFIX = "plan:"
@@ -62,10 +59,10 @@ class HcError(Exception):
     pass
 
 
-def sh(*cmd: str, cwd: str | None = None, env: dict | None = None, timeout: float | None = None) -> tuple[int, str]:
+def sh(*cmd: str, cwd: str | None = None, timeout: float | None = None) -> tuple[int, str]:
     """rc 124 and no output when `timeout` expires: callers treat that like any failure, i.e. keep."""
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, cwd=cwd, env=env, timeout=timeout)
+        r = subprocess.run(cmd, capture_output=True, text=True, cwd=cwd, timeout=timeout)
     except subprocess.TimeoutExpired:
         return 124, ""
     return r.returncode, r.stdout
@@ -330,7 +327,7 @@ def reap_terminals(idle_h: float, j: Journal) -> None:
         close_terminal(j, t, tops, repo=repo, idle=f"{age:.0f}h", label=f'"{tab_name(t)}"')
 
     if not j.dry:
-        save_messaged({k: v for k, v in messaged.items() if k.startswith('bg:') or k.startswith('shell:') or now - v < 7 * 86400})
+        save_messaged({k: v for k, v in messaged.items() if k.startswith('shell:') or now - v < 7 * 86400})
     print(f"kept {len(kept)} terminal(s) of {len(agents)} agent(s):")
     for k in kept:
         print(f"  keep {k}")
@@ -403,71 +400,6 @@ def reap_shells(j: Journal) -> None:
         save_messaged({**{k: v for k, v in load_messaged().items() if not k.startswith("shell:")}, **seen})
 
 
-def account_envs() -> list[dict]:
-    """One process env per enabled Claude account (config/claude-accounts.json): the background daemon
-    is bound to one identity, so `claude agents` / `claude stop` run once per account."""
-    registry = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "config", "claude-accounts.json")
-    try:
-        with open(registry) as f:
-            dirs = [a.get("dir") for a in json.load(f)["accounts"].values() if a.get("enabled")]
-    except Exception as e:
-        print(f"claude-accounts registry unreadable ({e}); bg leftovers checked for the default account only")
-        dirs = [None]
-    envs = []
-    for d in dirs:
-        env = dict(os.environ)
-        env.pop("CLAUDE_CONFIG_DIR", None)
-        if d is not None:
-            for k in ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY"):
-                env.pop(k, None)  # credentials for the default account must not follow another account's dir
-            env["CLAUDE_CONFIG_DIR"] = os.path.expanduser(d)
-        envs.append(env)
-    return envs
-
-
-def reap_bg(j: Journal) -> None:
-    for env in account_envs():
-        reap_bg_account(j, env)
-
-
-def reap_bg_account(j: Journal, env: dict) -> None:
-    try:
-        r = subprocess.run(["claude", "agents", "--json"], capture_output=True, text=True, env=env, timeout=NET_TIMEOUT_S)
-    except subprocess.TimeoutExpired:
-        print(f"claude agents --json timed out after {NET_TIMEOUT_S}s ({env.get('CLAUDE_CONFIG_DIR', 'default account')}); skipping its bg leftovers")
-        return
-    if r.returncode != 0:
-        print(f"claude agents --json failed ({env.get('CLAUDE_CONFIG_DIR', 'default account')}, rc={r.returncode}): "
-              f"{(r.stderr or r.stdout).strip()[:160]!r}; skipping its bg leftovers")
-        return
-    out = r.stdout
-    now = time.time() * 1000
-    seen = load_messaged()
-    for a in json.loads(out):
-        # Only a state known to be finished is stopped; an unknown or missing one is left alone.
-        if a.get("kind") != "background" or (a.get("state") or a.get("status")) not in BG_STOPPABLE:
-            continue
-        if now - a["startedAt"] < BG_MAX_AGE_S * 1000:
-            continue
-        key = f"bg:{a['id']}"
-        if key in seen:
-            continue  # stop already failed once (daemon gone): the record stays, logging it every run is noise
-        desc = dict(id=a["id"], name=f'"{a.get("name", "")}"', state=str(a.get("state")),
-                    cwd=a.get("cwd", ""), age=f"{(now - a['startedAt']) / 3.6e6:.0f}h")
-        if j.dry:
-            j.line("bg-stop", **desc)
-            continue
-        rc, _ = sh("claude", "stop", a["id"], env=env, timeout=NET_TIMEOUT_S)
-        if rc == 0:
-            j.line("bg-stop", **desc)
-        elif rc == 124:
-            j.line("bg-stop-timeout", **desc, why='"claude stop timed out; retried on the next run"')
-        else:
-            j.line("bg-stop-failed", **desc, why='"claude stop could not reach the background daemon; record left in place"')
-            seen[key] = now
-            save_messaged(seen)
-
-
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dry-run", action="store_true", help="print the plan, change nothing")
@@ -492,7 +424,6 @@ def main() -> None:
         reap_shells(j)
     except HcError as e:
         print(f"shell pass skipped: {e}")
-    reap_bg(j)
     if not args.dry_run:
         j.line("run-complete", idle_h=f"{idle_h:g}")
 

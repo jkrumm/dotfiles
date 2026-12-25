@@ -1060,8 +1060,8 @@ rd reap [--dry-run | -n]
 
   --dry-run, -n   report what would be closed or messaged; touch nothing
 The janitor (scripts/hc-reap.py, also com.jkrumm.hc-reap every 30 min): closes finished factory-spawned agent terminals
-(idle past REAP_IDLE_H hours, default 12; clean and pushed tree), messages a dirty one, closes orphan shells, stops old
-background sessions. Never a working agent.
+(idle past REAP_IDLE_H hours, default 12; clean and pushed tree), messages a dirty one, closes orphan shells.
+Never a working agent.
 EOF
       ;;
     issue | issues | signal) cat <<'EOF'

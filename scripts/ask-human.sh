@@ -44,9 +44,7 @@ set -euo pipefail
 # human-queue.sh once a human has acted). "Pending" means a .req with no
 # matching .res yet.
 #
-# No `jq` hard dependency (this machine's cache-backend allowlist is narrow and
-# must not gain a package requirement for a queue file) — used opportunistically
-# when present, hand-rolled JSON otherwise.
+# Needs `jq`, which macOS ships (/usr/bin/jq).
 #
 # Self-cleaning: `ask --key K` supersedes every older pending request with key K,
 # a producer's success path calls `clear K`, and every request expires (default 3d
@@ -837,8 +835,8 @@ iso_to_epoch() {
 }
 
 # One JSON array on stdout, every request with no result yet. All-or-nothing:
-# the array is assembled first, so a request json_field cannot read (no jq and
-# an escape sequence in the text) fails the command instead of dropping a row.
+# the array is assembled first, so a request json_field cannot read
+# (no valid JSON) fails the command instead of dropping a row.
 # askedAt is the request's own `created`; ageSeconds counts from it (the file's
 # mtime stands in when `created` is missing or malformed). state is "queued"
 # once a push found the MacBook unreachable (the .queued marker, dropped when

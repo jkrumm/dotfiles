@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Hermetic tests for hc-reap.py: fake `hc` and `claude` on PATH, a fake lib/core-up.sh (CORE_UP_SH), real throwaway git repos,
+"""Hermetic tests for hc-reap.py: a fake `hc` on PATH, a fake lib/core-up.sh (CORE_UP_SH), real throwaway git repos,
 HOME pointed at a tmpdir (transcripts, state, log). Run: python3 scripts/hc-reap.test.py"""
 import json
 import os
@@ -56,16 +56,6 @@ echo "core-up" >> "$FAKE_CALLS"
 [ -f "$FAKE_CORE_DOWN" ] && exit 1
 exit 0
 '''
-FAKE_CLAUDE = r'''#!/usr/bin/env python3
-import json, os, sys
-with open(os.environ["FAKE_WORLD"]) as f:
-    d = json.load(f)
-with open(os.environ["FAKE_CALLS"], "a") as f:
-    f.write("claude " + " ".join(sys.argv[1:]) + "\n")
-if sys.argv[1:3] == ["agents", "--json"]:
-    print(json.dumps(d.get("bg", [])))
-'''
-
 
 def write(path, text):
     with open(path, "w") as f:
@@ -84,7 +74,7 @@ class Reap(unittest.TestCase):
         self.bin = os.path.join(self.t, "bin")
         os.makedirs(self.bin)
         os.makedirs(os.path.join(self.home, ".claude/projects/p"))
-        for n, body in (("hc", FAKE_HC), ("claude", FAKE_CLAUDE), ("core-up.sh", FAKE_CORE_UP)):
+        for n, body in (("hc", FAKE_HC), ("core-up.sh", FAKE_CORE_UP)):
             with open(os.path.join(self.bin, n), "w") as f:
                 f.write(body)
             os.chmod(os.path.join(self.bin, n), 0o755)
@@ -118,11 +108,11 @@ class Reap(unittest.TestCase):
                 "status": {"app": "claude-code", "state": status},
                 "labels": {"jk.claude.session": sid, "where": f"proj / {tab}", **({"factory.key": key} if key else {})}}
 
-    def run_reap(self, terminals, bg=(), *flags, flip_after=None, flip_terminals=None, child_after=None,
+    def run_reap(self, terminals, *flags, flip_after=None, flip_terminals=None, child_after=None,
                  child_of="t1", replace_after=None, replace_addr="t1", core_down=False,
                  own="own", extra_env=None, **world):
         with open(self.world, "w") as f:
-            json.dump({"terminals": list(terminals), "bg": list(bg), "flip_after": flip_after,
+            json.dump({"terminals": list(terminals), "flip_after": flip_after,
                        "flip_terminals": flip_terminals, "child_after": child_after, "child_of": child_of,
                        "replace_after": replace_after, "replace_addr": replace_addr, **world}, f)
         down = os.path.join(self.t, "core_down")
@@ -208,7 +198,7 @@ class Reap(unittest.TestCase):
 
     def test_dry_run_lists_the_shell_and_changes_nothing(self):
         self.seed_shell("s1")
-        calls = self.run_reap([self.shell("s1")], (), "--dry-run")
+        calls = self.run_reap([self.shell("s1")], "--dry-run")
         self.assertNotIn("kill", calls)
         self.assertIn("close terminal=s1", self.last_out)
         self.assertEqual(self.log(), "")
@@ -266,7 +256,7 @@ class Reap(unittest.TestCase):
 
     def test_dry_run_changes_nothing(self):
         r = self.repo("a")
-        calls = self.run_reap([self.agent("p1", "t1", "idle", r)], (), "--dry-run")
+        calls = self.run_reap([self.agent("p1", "t1", "idle", r)], "--dry-run")
         self.assertNotIn("kill", calls)
         self.assertEqual(self.log(), "")
 
@@ -373,17 +363,6 @@ class Reap(unittest.TestCase):
         other = self.agent("p2", "t2", "idle", r)  # idle at plan time, working at the re-query
         calls = self.run_reap([self.agent("p1", "t1", "idle", r), other], flip_after=1, flip_terminals=["t2"])
         self.assertNotIn("kill", calls)
-
-    def test_bg_filter(self):
-        old = int((time.time() - 48 * 3600) * 1000)
-        bg = [{"id": "aaa", "kind": "background", "state": "blocked", "startedAt": old, "name": "n", "cwd": "/x"},
-              {"id": "bbb", "kind": "background", "state": "working", "startedAt": old, "name": "n", "cwd": "/x"},
-              {"id": "ccc", "kind": "background", "startedAt": old, "name": "n", "cwd": "/x"},
-              {"id": "ddd", "kind": "background", "state": "blocked", "startedAt": int(time.time() * 1000), "name": "n", "cwd": "/x"}]
-        calls = self.run_reap([], bg)
-        self.assertIn("claude stop aaa", calls)
-        for x in ("bbb", "ccc", "ddd"):
-            self.assertNotIn(f"claude stop {x}", calls)
 
 
 def run_parallel() -> bool:

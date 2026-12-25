@@ -3121,7 +3121,7 @@ bun-move-test:
 bun-upgrade: ## Upgrade the oven-sh/bun formula only, install cleanup off, no restart; lists the bun processes still on the old path
 	@/bin/bash $(DOTFILES_DIR)/scripts/bun-move.sh upgrade
 
-bun-cleanup: ## After the proofs: remove ~/.bun/bin/bun and the old Cellar path; refuses while a process or plist still uses an old Bun
+bun-cleanup: ## After the proofs: remove the old Cellar path; refuses while a process still runs from it
 	@/bin/bash $(DOTFILES_DIR)/scripts/bun-move.sh cleanup
 
 drift-check-test:
@@ -3920,7 +3920,7 @@ hc-resume-status:
 	tail -3 "$(HOME)/Library/Logs/hc-resume.log" 2>/dev/null
 
 .PHONY: hc-reap-test
-hc-reap-test: ## Hermetic suite for hc-reap.py (fake hc/claude/core-up, real throwaway git repos)
+hc-reap-test: ## Hermetic suite for hc-reap.py (fake hc/core-up, real throwaway git repos)
 	@python3 -W ignore $(DOTFILES_DIR)/scripts/hc-reap.test.py
 
 # The herdr-core janitor (`rd reap`), every 30 min under jobrun. Dev host only; talks to the core through
@@ -4753,7 +4753,7 @@ help:
 	@echo "  make brew-upgrade       Upgrade outdated homebrew/core formulae (skips pinned caddy + casks + third-party taps, then asserts the invariants)"
 	@echo "  make brew-upgrade-dry   Preview without upgrading"
 	@echo "  make bun-upgrade        Move the system Bun (oven-sh/bun only, cleanup off, no restart); lists processes on the old path"
-	@echo "  make bun-cleanup        After the proofs: drop ~/.bun/bin/bun and the old Cellar path (refuses while any still runs)"
+	@echo "  make bun-cleanup        After the proofs: drop the old Cellar path (refuses while a process still runs from it)"
 	@echo "  make brew-upgrade-container  Deliberate container upgrade: stops container services, needs a click at the mini's screen"
 	@echo "  make update-inventory   Read-only: what is pending on this Mac (and the mini from the MacBook) — brew, casks with cooldown, Claude Code, herdr, factory"
 	@echo "  make architecture-check Assert every loaded/on-disk launchd label is in docs/architecture.md, and every mapped label for this machine exists"

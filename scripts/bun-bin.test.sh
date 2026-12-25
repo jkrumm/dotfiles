@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# bun-bin.test — hermetic suite for scripts/lib/bun-bin.sh (bun_bin_dir, bunx_path_dir).
+# bun-bin.test — hermetic suite for scripts/lib/bun-bin.sh (bun_bin_dir).
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/bun-bin-test.XXXXXX") || exit 1
@@ -14,19 +14,8 @@ source "$HERE/lib/bun-bin.sh"
 export PATH="/usr/bin:/bin"
 export BUN_BIN_BREW_DIR="$TMP/nobrew"   # the real Homebrew prefix must not answer
 
-mkdir -p "$TMP/a" "$TMP/b"
+mkdir -p "$TMP/a"
 printf '#!/bin/sh\necho "bun-called $*"\n' > "$TMP/a/bun"; chmod +x "$TMP/a/bun"
-
-echo "bunx_path_dir"
-assert_eq "bun with no bunx: shim dir returned" "$(bunx_path_dir "$TMP/a" "$TMP/shims")" "$TMP/shims"
-[ -x "$TMP/shims/bunx" ] && ok "shim is executable" || bad "shim is executable"
-assert_eq "shim runs 'bun x …'" "$("$TMP/shims/bunx" tsc --noEmit)" "bun-called x tsc --noEmit"
-cp "$TMP/shims/bunx" "$TMP/a/bunx"
-assert_eq "bunx beside bun: bun dir returned" "$(bunx_path_dir "$TMP/a" "$TMP/shims2")" "$TMP/a"
-[ -d "$TMP/shims2" ] && bad "no shim dir created when bunx exists" || ok "no shim dir created when bunx exists"
-rm "$TMP/a/bunx"
-cp "$TMP/shims/bunx" "$TMP/b/bunx"
-assert_eq "bunx elsewhere on PATH: bun dir returned" "$(PATH="$TMP/b:$PATH" bunx_path_dir "$TMP/a" "$TMP/shims3")" "$TMP/a"
 
 echo "bun_bin_dir"
 assert_eq "bun on PATH resolves its dir" "$(PATH="$TMP/a:$PATH" bun_bin_dir)" "$TMP/a"

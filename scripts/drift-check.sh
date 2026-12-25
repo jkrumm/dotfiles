@@ -113,7 +113,6 @@ drift_add() { DRIFTED="${DRIFTED}${1}	${2}
 # pages on its first sight instead of after DRIFT_GRACE_DAYS (the 2026-11-15 restart came the night the
 # setting was found on, not two weeks later).
 IMMEDIATE_KEYS=""
-STALE_KEYS=""
 drift_now_add() { IMMEDIATE_KEYS="${IMMEDIATE_KEYS}${1}
 "; drift_add "$1" "$2"; }
 skip_add()  { SKIPPED="${SKIPPED}${1}
@@ -376,7 +375,6 @@ check_power_posture
 # never the version — keying on the version would let a fast-releasing upstream
 # reset the clock to zero forever and the grace would never expire.
 /bin/mkdir -p "$STATE_DIR" 2>/dev/null || true
-/bin/rm -f "$STATE_DIR/macos-window-signal" 2>/dev/null || true
 
 # --findings reads the state its ages come from. A first-seen it cannot read or write, or a state dir it cannot
 # write, would age every drift 0 and file nothing without a word, so it fails before any line is printed.
@@ -406,8 +404,6 @@ while IFS=$'\t' read -r key desc; do
 "
   age_d=$(( (NOW - seen) / 86400 ))
   if (( age_d >= DRIFT_GRACE_DAYS )) || /usr/bin/grep -qxF -- "$key" < <(printf '%s' "$IMMEDIATE_KEYS"); then
-    STALE_KEYS="${STALE_KEYS}${key}
-"
     if (( age_d >= DRIFT_GRACE_DAYS )); then
       STALE_AGED="${STALE_AGED}${key}	${age_d}
 "

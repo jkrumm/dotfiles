@@ -11,10 +11,9 @@ assert_eq() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 — got '$2', want 
 assert_has() { case "$2" in *"$3"*) ok "$1" ;; *) bad "$1 — '$3' not in: $2" ;; esac; }
 
 P="$TMP/prefix"; H="$TMP/home"
-mkdir -p "$P/bin" "$P/Cellar/bun/1.4.5/bin" "$P/Cellar/bun/1.5.0/bin" "$H/.bun/bin" "$H/Library/LaunchAgents"
+mkdir -p "$P/bin" "$P/Cellar/bun/1.4.5/bin" "$P/Cellar/bun/1.5.0/bin" "$H"
 for v in 1.4.5 1.5.0; do printf '#!/bin/sh\necho %s\n' "$v" > "$P/Cellar/bun/$v/bin/bun"; chmod +x "$P/Cellar/bun/$v/bin/bun"; done
 ln -s ../Cellar/bun/1.4.5/bin/bun "$P/bin/bun"
-printf 'x' > "$H/.bun/bin/bun"; ln -s bun "$H/.bun/bin/bunx"; ln -s elsewhere "$H/.bun/bin/basalt"
 
 CALLS="$TMP/brew.calls"
 cat > "$TMP/brew" <<'STUB'
@@ -33,14 +32,13 @@ export CALLS PROCS="$TMP/procs"
 mv_run() { env HOME="$H" HOMEBREW_PREFIX="$P" BUN_MOVE_BREW="$TMP/brew" BUN_MOVE_LSOF="$TMP/lsof" /bin/bash "$HERE/bun-move.sh" "$@" 2>&1; }
 
 echo "upgrade"
-printf 'p10\nn%s\np11\nn%s\n' "$P/Cellar/bun/1.4.5/bin/bun" "$H/.bun/bin/bun" > "$PROCS"
+printf 'p10\nn%s\n' "$P/Cellar/bun/1.4.5/bin/bun" > "$PROCS"
 : > "$CALLS"
 out=$(mv_run upgrade); rc=$?
 assert_eq "upgrade: exit 0" 0 "$rc"
 assert_eq "upgrade: one brew call, the formula only, install cleanup off" "upgrade oven-sh/bun/bun cleanup=1" "$(cat "$CALLS")"
 assert_has "upgrade: prints both versions" "$out" "1.4.5 -> 1.5.0"
 assert_has "upgrade: names the process on the old Cellar path" "$out" "10 $P/Cellar/bun/1.4.5/bin/bun"
-assert_has "upgrade: names the process on ~/.bun/bin/bun" "$out" "11 $H/.bun/bin/bun"
 printf 'p12\nn%s\n' "$P/Cellar/bun/1.5.0/bin/bun" > "$PROCS"
 out=$(mv_run upgrade)
 assert_has "upgrade: a process on the current path is not stale" "$out" "no bun process on an old path"
@@ -51,31 +49,13 @@ out=$(mv_run cleanup); rc=$?
 assert_eq "old Cellar process: refuses" 1 "$rc"
 assert_has "old Cellar process: names it" "$out" "10 $P/Cellar/bun/1.4.5/bin/bun"
 assert_eq "old Cellar process: no brew call" "" "$(cat "$CALLS")"
-[ -e "$H/.bun/bin/bun" ] && ok "old Cellar process: ~/.bun/bin/bun kept" || bad "old Cellar process: ~/.bun/bin/bun kept"
 
-printf 'p11\nn%s\n' "$H/.bun/bin/bun" > "$PROCS"
-out=$(mv_run cleanup); rc=$?
-assert_eq "process on ~/.bun/bin/bun: refuses" 1 "$rc"
-assert_has "process on ~/.bun/bin/bun: names it" "$out" "11 $H/.bun/bin/bun"
-
-: > "$PROCS"
-printf '<string>%s/.bun/bin/bun</string>\n' "$H" > "$H/Library/LaunchAgents/com.example.job.plist"
-out=$(mv_run cleanup); rc=$?
-assert_eq "plist naming ~/.bun/bin/bun: refuses" 1 "$rc"
-assert_has "plist naming ~/.bun/bin/bun: names it" "$out" "com.example.job.plist"
-[ -e "$H/.bun/bin/bun" ] && ok "plist: ~/.bun/bin/bun kept" || bad "plist: ~/.bun/bin/bun kept"
-
-printf '<string>%s/.bun/bin:/opt/homebrew/bin</string>\n' "$H" > "$H/Library/LaunchAgents/com.example.job.plist"
-printf 'p12\nn%s\n' "$P/Cellar/bun/1.4.5/bin/bun" > "$PROCS"
 ln -sf ../Cellar/bun/1.5.0/bin/bun "$P/bin/bun"
 printf 'p13\nn%s\n' "$P/Cellar/bun/1.5.0/bin/bun" > "$PROCS"
 : > "$CALLS"
 out=$(mv_run cleanup); rc=$?
 assert_eq "nothing on an old Bun: exit 0" 0 "$rc"
 assert_eq "cleanup: one brew call, the formula only" "cleanup oven-sh/bun/bun cleanup=unset" "$(cat "$CALLS")"
-[ -e "$H/.bun/bin/bun" ] && bad "cleanup: removes ~/.bun/bin/bun" || ok "cleanup: removes ~/.bun/bin/bun"
-[ -L "$H/.bun/bin/bunx" ] && bad "cleanup: removes bunx" || ok "cleanup: removes bunx"
-[ -L "$H/.bun/bin/basalt" ] && ok "cleanup: leaves the other links" || bad "cleanup: leaves the other links"
 
 rm "$P/bin/bun"; : > "$CALLS"
 out=$(mv_run cleanup); rc=$?

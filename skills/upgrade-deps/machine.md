@@ -56,8 +56,8 @@ headless, and `factory` needs `PATH=$HOME/.local/bin:/opt/homebrew/bin:$PATH` in
      4. Proofs: `make bun-upgrade` again prints "no bun process on an old path", and `make doctor` is green. On the mini,
         macOS asks again for **Removable Volumes** for the new `bun` (`docs/external-ssd.md` §TCC): a click at its screen
         (Errand, need hands), proven by `external volume present` in `~/Library/Logs/devhost-health.log`.
-     5. `make bun-cleanup`: removes `~/.bun/bin/bun` and `bunx`, then `brew cleanup oven-sh/bun/bun`. It refuses, naming
-        them, while a process runs from an old path or a plist in `~/Library/LaunchAgents` names `~/.bun/bin/bun`.
+     5. `make bun-cleanup`: `brew cleanup oven-sh/bun/bun`, which deletes the old Cellar path. It refuses, naming them, while
+        processes run from an old path.
      - Way back before step 5: `brew install oven-sh/bun/bun@<old> && brew unlink bun && brew link --overwrite bun@<old>`.
    - **Bun services:** in agent-workflows on the mini, `make install-opencode` (the pinned OpenCode), then `make deploy`
      (rolls the LaunchAgents to the new release).

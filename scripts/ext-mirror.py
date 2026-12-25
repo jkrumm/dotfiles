@@ -309,13 +309,12 @@ def run_due(cfg, status):
     return False, f"the last run{'' if status.get('ok') else ' (FAILED)'} finished {age_h:.1f} h ago, due after {limit:g} h"
 
 
-def stamp_ok_sources(cfg, results, finished, keep_newer=False):
-    """Remember, outside the volume, when each source last synced clean. A source that failed keeps its older stamp;
-    keep_newer: never move a stamp back (stamping from an old status file)."""
+def stamp_ok_sources(cfg, results, finished):
+    """Remember, outside the volume, when each source last synced clean. A source that failed keeps its older stamp."""
     path = os.path.join(cfg.state_dir, "last-ok.json")
     stamps = read_status(path)
     for name, r in results.items():
-        if r.get("ok") and not (keep_newer and stamps.get(name, "") >= finished):
+        if r.get("ok"):
             stamps[name] = finished
     os.makedirs(cfg.state_dir, exist_ok=True)
     write_json(path, stamps)
@@ -378,13 +377,10 @@ def run_inside_gate(cfg, args):
         return 0
 
     if "--if-due" in args and not dry:
-        due, why = run_due(cfg, read_status(status_path))
+        prev = read_status(status_path)
+        due, why = run_due(cfg, prev)
         if not due:
-            prev = read_status(status_path)
             red = not prev.get("ok")
-            if prev.get("finished"):  # a run made before the stamps existed (or with the state lost) still counts
-                stamp_ok_sources(cfg, prev.get("sources", {}), prev["finished"], keep_newer=True)
-                write_last_run(cfg, prev["finished"], prev.get("ok"))
             log(f"not due: {why}" + ("; the mirror is red until a run passes" if red else ""))
             return 1 if red else 0
         log(f"due: {why}")
