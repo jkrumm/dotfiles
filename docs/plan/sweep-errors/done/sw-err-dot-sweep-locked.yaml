@@ -1,10 +1,12 @@
 title: "The disk sweep of the MacBook is green again, so its next real failure shows"
 kind: bug
 prio: 10
-after: [sw-dot-disk-caps]
+after: [ sw-dot-disk-caps ]
 paths:
   - "scripts/disk-sweep.sh"
   - "scripts/disk-sweep.test.sh"
+issue: 11235
+outcome: done
 facts:
   why: |-
     The job has ended red 56 nights in a row since 31 October, always on the same three old installer folders: each holds a package that belongs to root and is locked (uchg). A new failing step would look the same, and only a banner on the MacBook says so.
