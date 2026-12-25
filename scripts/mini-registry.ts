@@ -995,7 +995,7 @@ export async function snapshot(services: Service[], { withDoors = false, runner 
     probe("ps", ["/bin/ps", "-axo", "pid=,pri="], silent),
     probe("launchctl list", ["/bin/launchctl", "list"], silent),
     probe("launchctl print-disabled", ["/bin/launchctl", "print-disabled", `gui/${uid}`], exitedBadly),
-    readPlists((argv) => probe("plutil", argv)),
+    readPlists((argv) => probe("plutil", argv, silent)),
     needDoors
       ? probe("caddy-registry", ["/usr/bin/python3", "-I", join(DOTFILES, "scripts", "lib", "caddy-registry.py"), "--caddyfile", join(DOTFILES, "config", "Caddyfile"), "--caddy-bin", process.env.CADDY_BIN ?? "/opt/homebrew/bin/caddy", "--quiet"], exitedBadly)
       : Promise.resolve({ out: "", rc: 0 }),

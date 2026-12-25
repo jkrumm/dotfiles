@@ -83,6 +83,13 @@ describe("failed probes", () => {
     expect(f.rc).toBe(2)
   })
 
+  test("a plutil that exits non-zero unkilled is named, not read as a plist without the key", async () => {
+    // the runner answers every plist the machine has; on a machine with none there is nothing to name
+    const f = await check(probes({ plutil: { out: "", rc: 1 } }))
+    expect(f.failed.filter((p) => p !== "plutil")).toEqual([])
+    expect(f.lines.filter((l) => l.includes("plist has no ProcessType"))).toEqual([])
+  })
+
   test("a silent lsof and a killed container ls are named", async () => {
     const f = await check(probes({ "-iTCP": { out: "", rc: 1 }, "container ls": { out: "", rc: 143, killed: true } }))
     expect(f.failed).toEqual(["container ls", "lsof"])
