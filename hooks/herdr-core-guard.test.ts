@@ -142,6 +142,8 @@ describe("deny: wrappers around the same words", () => {
     denied('ssh mini "hc update"');
     denied("ssh mini hc server restart");
     denied("ssh -t mini hc update");
+    denied("ssh mini -t hc update");
+    denied("ssh -tp 22 mini hc update");
     denied("ssh mini 'sudo reboot'");
     denied("ssh mini 'make herdr-core-setup'");
     denied("ssh mini 'launchctl kickstart -k gui/501/com.jkrumm.herdr-core'");

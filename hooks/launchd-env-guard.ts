@@ -12,12 +12,13 @@
  * minutes later, and Uptime Kuma paged "Software Factory - Push is down".
  *
  * Denied (command position only; `sudo`, `env`, `;`/`&&` chains, `ssh <host> '<cmd>'`,
- * `bash -c` and `eval` are looked through): `launchctl setenv`.
+ * `hc run`, `bash -c` and `eval` are looked through): `launchctl setenv`.
  * Allowed: `launchctl unsetenv|getenv|print`, and every word above inside quotes.
  * A test that needs a dead proxy hands it to its own child (`HTTPS_PROXY=… cmd`).
  */
 
 import { collect } from "./broad-kill-guard.ts";
+import { handedCommands } from "./herdr-core-guard.ts";
 
 interface HookInput {
   tool_name: string;
@@ -31,15 +32,11 @@ const REASON =
 
 export function findViolation(command: string, depth = 0): string | null {
   if (depth > 4) return null;
-  for (const { name, args } of collect(command)) {
-    if (name === "launchctl" && args.includes("setenv")) return REASON;
-    // `ssh host 'cmd'` and `ssh host cmd…`: the remote command is the quoted argument or what follows the host.
-    if (name === "ssh") {
-      const remotes = [...args.filter((a) => /\s/.test(a)), args.filter((a) => !a.startsWith("-")).slice(1).join(" ")];
-      for (const remote of remotes) {
-        const nested = remote ? findViolation(remote, depth + 1) : null;
-        if (nested) return nested;
-      }
+  for (const invocation of collect(command)) {
+    if (invocation.name === "launchctl" && invocation.args.includes("setenv")) return REASON;
+    for (const handed of handedCommands(invocation)) {
+      const nested = findViolation(handed, depth + 1);
+      if (nested) return nested;
     }
   }
   return null;

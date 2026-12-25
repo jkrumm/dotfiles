@@ -81,7 +81,7 @@ describe("commands left alone", () => {
     "ls",
   ])("%s", (cmd) => left(cmd));
 
-  test("agw check takes its own slot", () => left("agw check"));
+  test.each(["agw check", "agw check --cwd /tmp && bun test", "env -S 'agw check' && bun test"])("agw check takes its own slot: %s", (cmd) => left(cmd));
   test("an explicit factory slot run is not wrapped twice", () => left("factory slot run -- bun test"));
   test("already inside a slot (FACTORY_SLOT_ACTIVE)", () => left("bun test", { env: { FACTORY_SLOT_ACTIVE: "1" } }));
   test("no factory on PATH fails open", () => left("bun test", { hasFactory: false }));
@@ -95,6 +95,59 @@ describe("commands left alone", () => {
     writeFileSync(`${dir}/Makefile`, "test:\n\tbun test\n");
     expect(run("make test", { cwd: dir })).not.toBeNull();
   });
+});
+
+describe("manager flags with a value before the script name", () => {
+  test.each([
+    ["pnpm --filter web test", "tmp pnpm test"],
+    ["pnpm -F web run test:unit", "tmp pnpm run test:unit"],
+    ["pnpm -r --workspace-concurrency 1 test", "tmp pnpm test"],
+    ["pnpm --filter web exec vitest", "tmp vitest"],
+    ["pnpm -w test", "tmp pnpm test"],
+    ["npm -w web test", "tmp npm test"],
+    ["npm t", "tmp npm test"],
+    ["bun --filter '*' run test", "tmp bun run test"],
+    ["bun -r ./setup.ts test", "tmp bun test"],
+    ["bun run --filter web test", "tmp bun run test"],
+    ["bun --cwd apps/api test", "api bun test"],
+    ["bun --cwd=apps/api test", "api bun test"],
+    ["bun test --cwd apps/api", "api bun test"],
+    ["bun --cwd apps/api x vitest", "api vitest"],
+    ["npm --prefix web test", "web npm test"],
+    ["npm test --prefix web", "web npm test"],
+    ["pnpm -C web run check", "web pnpm run check"],
+    ["yarn --cwd web test", "web yarn test"],
+    ["bun run --cwd apps/api typecheck", "api static"],
+    ["bun --cwd $DIR test", "tmp bun test"],
+  ])("%s is booked as %s", (cmd, name) => expect(run(cmd)!.command).toContain(`--name '${name}' `));
+
+  test("the script's own arguments move nothing", () => {
+    expect(run("npm test -- --prefix web")!.command).toContain("--name 'tmp npm test'");
+    expect(run("pnpm test --dir web")!.command).toContain("--name 'tmp pnpm test'");
+  });
+
+  test.each(["pnpm --filter test build", "bun --cwd test run build", "npm --prefix test install", "npm check", "bun check", "pnpm --filter web"])("%s runs no test", (cmd) => left(cmd));
+
+  test("the --cwd or --prefix directory says whether the project takes its own slot", () => {
+    const root = mkdtempSync(`${tmpdir()}/slot-`);
+    mkdirSync(`${root}/api`);
+    writeFileSync(`${root}/api/package.json`, JSON.stringify({ scripts: { test: "factory slot run -- bun test" } }));
+    left("npm --prefix api test", { cwd: root });
+    left("bun --cwd api run test", { cwd: root });
+    expect(run("npm --prefix ../ test", { cwd: `${root}/api` })).not.toBeNull();
+  });
+
+  test("named files still go quick", () => expect(run("bun --cwd apps/api test a.test.ts")!.quick).toBe(true));
+});
+
+describe("another agw verb, env -S, doas and shell options hide no run", () => {
+  test("only agw check switches the slot off", () => {
+    expect(run("agw web fetch https://example.com && bun test")!.command).toStartWith("agw web fetch https://example.com && factory slot run");
+  });
+
+  test.each(["env -S 'bun test'", "env --split-string='bun test'", "doas -u ci bun test", "bash -euo pipefail -c 'bun test'"])("%s is wrapped", (cmd) => wrapped(cmd));
+
+  test("a run marked FACTORY_SLOT_ACTIVE inside env -S is left alone", () => left("env -S 'FACTORY_SLOT_ACTIVE=1 bun test'"));
 });
 
 describe("the rewrite", () => {
@@ -229,7 +282,6 @@ describe("whole-project static checks", () => {
     "bun run typecheck:package",
     "bun run --filter '*' typecheck",
     "bun --filter basalt-ui typecheck",
-    "bun run --cwd apps/api typecheck",
     "npm -w web run type-check",
     "npm run typecheck -w web",
     "pnpm -w typecheck",

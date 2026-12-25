@@ -34,6 +34,8 @@
  * so `$(docker compose up)` is still caught.
  */
 
+import { readFileSync, statSync } from "node:fs";
+
 interface HookInput {
   tool_name: string;
   tool_input?: { command?: string; [key: string]: unknown };
@@ -43,6 +45,7 @@ interface HookInput {
 /** Prefixes that wrap another command without changing what is being run. */
 const WRAPPERS = new Set([
   "sudo",
+  "doas",
   "env",
   "command",
   "nice",
@@ -63,7 +66,8 @@ const WRAPPERS = new Set([
  */
 const WRAPPER_VALUE_FLAGS: Record<string, Set<string>> = {
   sudo: new Set(["-u", "-g", "-h", "-p", "-C", "-D", "-R", "-T", "-U", "--user", "--group"]),
-  env: new Set(["-u", "-C", "-S", "--unset", "--chdir", "--split-string"]),
+  doas: new Set(["-u", "-C"]),
+  env: new Set(["-u", "-C", "--unset", "--chdir"]),
   nice: new Set(["-n", "--adjustment"]),
   stdbuf: new Set(["-i", "-o", "-e"]),
   timeout: new Set(["-k", "-s", "--kill-after", "--signal"]),
@@ -80,15 +84,39 @@ const DURATION_WRAPPERS = new Set(["timeout", "gtimeout"]);
  * values) and return the tokens of the command they wrap.
  */
 export function unwrapWrappers(tokens: string[]): string[] {
+  return splitWrappers(tokens).command;
+}
+
+/**
+ * The prefix (assignments, wrappers, their flags and values) and the command it wraps. Read the prefix here, never
+ * by the length of the command: `env -S 'A=1 cmd x'` stands for more words than were typed.
+ */
+export function splitWrappers(input: string[]): { prefix: string[]; command: string[] } {
   const state: WrapperState = { wrapper: null, needsDuration: false };
+  let tokens = input;
   let i = 0;
   while (i < tokens.length) {
+    const split = state.wrapper === "env" ? envSplitString(tokens, i) : null;
+    if (split) {
+      tokens = [...tokens.slice(0, i), ...split.words, ...tokens.slice(i + split.width)];
+      continue;
+    }
     // A keyword before the command proper (`then docker …`) is no command: skip it like a wrapper.
     const skip = state.wrapper === null && KEYWORDS.has(tokens[i]) ? 1 : wrapperSkip(tokens[i], state);
     if (skip === 0) break;
     i += skip;
   }
-  return tokens.slice(i);
+  return { prefix: tokens.slice(0, i), command: tokens.slice(i) };
+}
+
+/** `env -S 'cmd args'`: the words the string stands for, and how many tokens the flag took. Null for any other token. */
+function envSplitString(tokens: string[], i: number): { words: string[]; width: number } | null {
+  const flag = tokens[i];
+  // env splits on whitespace and quotes only, never on `;` or `|`.
+  const wordsOf = (text: string) => splitIntoCommands(text)[0] ?? [];
+  if (flag === "-S" || flag === "--split-string") return { words: wordsOf(tokens[i + 1] ?? ""), width: 2 };
+  if (flag.startsWith("--split-string=")) return { words: wordsOf(flag.slice("--split-string=".length)), width: 1 };
+  return null;
 }
 
 interface WrapperState {
@@ -129,7 +157,10 @@ function enterWrapper(t: string, state: WrapperState): number {
 }
 
 export const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh"]);
-const SHELL_C_FLAG = /^-[a-zA-Z]*c[a-zA-Z]*$/;
+/** A cluster of a shell's short options (`-lc`, `+e`). */
+const SHELL_OPTIONS = /^[-+][a-zA-Z]+$/;
+/** Shell long options that take the next word. */
+const SHELL_LONG_VALUE_FLAGS = new Set(["--rcfile", "--init-file"]);
 
 /** Shell keywords a command can follow on the same line (`then bash -c …`). */
 export const KEYWORDS = new Set(["if", "then", "elif", "else", "while", "until", "do", "!", "coproc"]);
@@ -142,11 +173,19 @@ function nestedScript(command: string[]): string | undefined {
   return SHELLS.has(name) ? shellCommandString(rest) : undefined;
 }
 
+/** With `-c` among its options, a shell runs its first operand; each `o` or `O` of a cluster takes a word before that. */
 function shellCommandString(rest: string[]): string | undefined {
-  const flagIndexes: number[] = [];
-  for (let i = 1; i < rest.length && rest[i].startsWith("-"); i++) flagIndexes.push(i);
-  const at = flagIndexes.find((i) => SHELL_C_FLAG.test(rest[i]) && rest[i + 1] !== undefined);
-  return at === undefined ? undefined : rest[at + 1];
+  let runsString = false;
+  let i = 1;
+  while (i < rest.length && /^[-+]/.test(rest[i])) {
+    const option = rest[i++];
+    if (option === "-" || option === "--") break;
+    if (SHELL_LONG_VALUE_FLAGS.has(option)) i++;
+    if (!SHELL_OPTIONS.test(option)) continue;
+    if (option.includes("c")) runsString = true;
+    i += option.match(/o/gi)?.length ?? 0;
+  }
+  return runsString ? rest[i] : undefined;
 }
 
 /**
@@ -200,6 +239,7 @@ const READ_ONLY_VERBS = new Set([
   ...READ_ONLY,
   "ls",
   "list",
+  "show",
   "history",
   "df",
   "du",
@@ -1104,11 +1144,21 @@ export function expandPath(target: string, base: string): string {
 }
 
 export function isDirectory(path: string): boolean {
-  // A `$(...)` in a word leaves a NUL placeholder (splitWithContext), which is no path. spawnSync throws on it and
-  // the hook dies, and OpenCode blocks a call whose hook crashes.
-  if (path.includes("\0")) return false;
-  const result = Bun.spawnSync(["test", "-d", path], { stdout: "pipe", stderr: "pipe" });
-  return result.exitCode === 0;
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    // Missing, unreadable, or no path at all: a `$(...)` in a word leaves a NUL placeholder (splitWithContext).
+    return false;
+  }
+}
+
+/** The text of `dir`'s Makefile, or null when there is none to read. */
+function readMakefile(dir: string): string | null {
+  try {
+    return readFileSync(`${dir}/Makefile`, "utf8");
+  } catch {
+    return null;
+  }
 }
 
 function findGitRoot(cwd: string): string | null {
@@ -1136,12 +1186,7 @@ function findGitRoot(cwd: string): string | null {
  * over-blocking is the safe direction when in doubt.
  */
 function makefileDrivesDocker(dir: string): boolean {
-  const result = Bun.spawnSync(["cat", `${dir}/Makefile`], {
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  if (result.exitCode !== 0) return false;
-  return result.stdout.toString().includes("docker");
+  return readMakefile(dir)?.includes("docker") ?? false;
 }
 
 function getMakeTargets(dir: string): string[] {
@@ -1233,15 +1278,11 @@ export interface WorktreeProbe {
 export const realWorktreeProbe: WorktreeProbe = {
   isWorktree(dir) {
     if (!isDirectory(dir)) return false; // a mistyped `make -C` is make's error to report, not a crash of the hook
-    const git = (arg: string) => Bun.spawnSync(["git", "rev-parse", "--path-format=absolute", arg], { cwd: dir, stdout: "pipe", stderr: "pipe" });
-    const here = git("--git-dir");
-    const common = git("--git-common-dir");
-    return here.exitCode === 0 && common.exitCode === 0 && here.stdout.toString().trim() !== common.stdout.toString().trim();
+    const git = Bun.spawnSync(["git", "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"], { cwd: dir, stdout: "pipe", stderr: "pipe" });
+    const [here, common] = git.stdout.toString().trim().split("\n");
+    return git.exitCode === 0 && here !== common;
   },
-  readMakefile(dir) {
-    const r = isDirectory(dir) ? Bun.spawnSync(["cat", `${dir}/Makefile`], { stdout: "pipe", stderr: "pipe" }) : null;
-    return r?.exitCode === 0 ? r.stdout.toString() : null;
-  },
+  readMakefile,
 };
 
 /** make's short flags that take an argument: the rest of the word, or the next word when nothing is attached. */

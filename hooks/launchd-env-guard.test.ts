@@ -24,6 +24,15 @@ describe("deny", () => {
     denied("ssh mini 'launchctl setenv FOO bar'");
     denied("/bin/launchctl setenv FOO bar");
   });
+
+  test("through hc run, and ssh with value flags", () => {
+    denied("hc run --on mini 'launchctl setenv FOO bar'");
+    denied("hc run --on mini -- launchctl setenv FOO bar");
+    denied("ssh -p 22 mini launchctl setenv FOO bar");
+    denied("ssh -o BatchMode=yes -i key mini launchctl setenv FOO bar");
+    denied("ssh -tp 22 mini launchctl setenv FOO bar");
+    denied("ssh mini -t 'launchctl setenv FOO bar'");
+  });
 });
 
 describe("allow", () => {
@@ -42,6 +51,8 @@ describe("allow", () => {
     allowed("git commit -m 'deny launchctl setenv'");
     allowed("rg 'launchctl setenv' hooks");
     allowed("echo launchctl setenv");
+    allowed("ssh -p 22 mini 'echo launchctl setenv'");
+    allowed("hc run -- echo launchctl setenv");
   });
 });
 

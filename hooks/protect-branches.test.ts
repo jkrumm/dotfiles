@@ -16,7 +16,7 @@ setDefaultTimeout(30_000);
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { inspectGit, inspectPush, loadRepoConfig, repoDirectories, stepsWithCwds } from "./protect-branches";
+import { inspectGit, inspectPush, loadRepoConfig, PR_REQUIRED_FALLBACK, repoDirectories, stepsWithCwds } from "./protect-branches";
 
 const HOOK = join(import.meta.dir, process.env.GUARD_ENTRY || "protect-branches.ts");
 const REAL_CONFIG = join(import.meta.dir, "..", "config", "pr-required-repos.json");
@@ -159,6 +159,20 @@ describe("repoDirectories — the target repo, not the session's", () => {
     // in — so both are reported, most specific first.
     const dirs = repoDirectories(`cd ${HOME} && git -C SourceRoot push origin master`, session);
     expect(dirs).toEqual([`${HOME}/SourceRoot`, HOME]);
+  });
+
+  test.each(["$HOME", "${HOME}", '"$HOME"', '"${HOME}"'])("%s in a -C or cd target is expanded", (home) => {
+    const target = `${HOME}/SourceRoot`;
+    expect(repoDirectories(`git -C ${home}/SourceRoot push origin master`, session)).toEqual([target]);
+    expect(repoDirectories(`cd ${home}/SourceRoot && git push origin master`, session)).toEqual([target]);
+    expect(repoDirectories(`cd ${home} && git push origin master`, session)).toEqual([HOME]);
+  });
+
+  test("another variable, or one that only starts like HOME, is not", () => {
+    for (const path of ["$X/SourceRoot", "$HOMEX", "${HOME:-/}/SourceRoot"]) {
+      expect(repoDirectories(`git -C ${path} push origin master`, session)).toEqual([session]);
+      expect(repoDirectories(`cd ${path} && git push origin master`, session)).toEqual([session]);
+    }
   });
 
   test("a target that does not exist falls back to the session cwd, not to nothing", () => {
@@ -429,6 +443,17 @@ describe("decision path — the hook as a subprocess", () => {
     expect(denied(`(cd ${directRepo} && git status); git push origin master`, directRepo)).toBe(false);
   });
 
+  test("$HOME in the target names the repo that is judged", () => {
+    expect(denied("git -C $HOME/SourceRoot/pr-app push origin master", directRepo)).toBe(true);
+    expect(denied('cd "${HOME}/SourceRoot/pr-app" && git push', directRepo)).toBe(true);
+    expect(denied("cd $HOME/SourceRoot/direct-app && git push origin master", prRepo)).toBe(false);
+  });
+
+  test("a feature-branch push from an unknown directory passes", () => {
+    expect(denied("git -C $X push origin feat/x")).toBe(false);
+    expect(denied("cd $X && git push origin feat/x")).toBe(false);
+  });
+
   test("a direct-to-master repo may push master", () => {
     expect(denied("git push origin master", directRepo)).toBe(false);
   });
@@ -502,12 +527,11 @@ describe("the committed config/pr-required-repos.json", () => {
     expect(data.directToMain.every((r: unknown) => typeof r === "string")).toBe(true);
   });
 
-  test("software-factory is PR-required, and the built-in fallback agrees", async () => {
+  test("software-factory is PR-required, and the built-in fallback is the same list", async () => {
     const data = JSON.parse(await Bun.file(REAL_CONFIG).text());
     expect(data.repos).toContain("software-factory");
     expect(data.directToMain).not.toContain("software-factory");
-    const src = await Bun.file(join(import.meta.dir, "protect-branches.ts")).text();
-    expect(src).toMatch(/PR_REQUIRED_FALLBACK = \[[^\]]*"software-factory"/);
+    expect(PR_REQUIRED_FALLBACK.toSorted()).toEqual(data.repos.toSorted());
   });
 
   test("loadRepoConfig reads it verbatim, with no fallback warning", async () => {

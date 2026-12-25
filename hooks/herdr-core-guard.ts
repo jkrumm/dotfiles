@@ -140,19 +140,23 @@ function writesCoreBinary({ name, args }: Invocation): boolean {
 
 // ── Looking through ssh and hc run ───────────────────────────────────────────
 
-const SSH_VALUE_FLAGS = new Set([
-  "-b", "-c", "-D", "-E", "-e", "-F", "-I", "-i", "-J", "-L", "-l", "-m", "-O", "-o", "-p", "-Q", "-R", "-S", "-W", "-w",
-]);
+/** An ssh option cluster whose last letter takes the next word: `-p 22`, `-tp 22`; not `-p22`. */
+const SSH_VALUE_FLAG = /^-[1246afgknqstvxyACGKMNTVXY]*[bceilmopBDEFIJLOPQRSWw]$/;
 
-/** The remote command of `ssh [opts] host cmd…`, as text. */
-function sshRemote(args: string[]): string {
+/** `args` after the ssh options they start with. */
+function afterSshOptions(args: string[]): string[] {
   let i = 0;
   while (i < args.length && args[i].startsWith("-")) {
     const flag = args[i++];
     if (flag === "--") break;
-    if (SSH_VALUE_FLAGS.has(flag)) i++;
+    if (SSH_VALUE_FLAG.test(flag)) i++;
   }
-  return args.slice(i + 1).join(" "); // i is the host
+  return args.slice(i);
+}
+
+/** The remote command of `ssh [opts] host [opts] cmd…`, as text: ssh reads options after the host too. */
+function sshRemote(args: string[]): string {
+  return afterSshOptions(afterSshOptions(args).slice(1)).join(" ");
 }
 
 const shellQuote = (word: string): string => (/^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`);
@@ -169,6 +173,13 @@ function hcRunCommands(args: string[]): string[] {
   return suffixes.flatMap((words) => [words.join(" "), words.map(shellQuote).join(" ")]);
 }
 
+/** The commands an `ssh` or `hc run` call hands to another shell, as text; none for any other call. */
+export function handedCommands({ name, args }: Invocation): string[] {
+  if (name === "ssh") return [sshRemote(args)].filter(Boolean);
+  if ((name === "hc" || name === "herdr-core") && verbOf(args).verb === "run") return hcRunCommands(args);
+  return [];
+}
+
 // ── Policy ───────────────────────────────────────────────────────────────────
 
 function invocationViolation(inv: Invocation, finders: Invocation[], depth: number, overrides: boolean): string | null {
@@ -177,20 +188,11 @@ function invocationViolation(inv: Invocation, finders: Invocation[], depth: numb
   if (name === "hc" || name === "herdr-core") {
     const violation = coreCliViolation(inv);
     if (violation) return violation;
-    if (verbOf(args).verb === "run") {
-      for (const cmd of hcRunCommands(args)) {
-        const nested = findViolation(cmd, depth + 1, overrides);
-        if (nested) return nested;
-      }
-    }
   }
 
-  if (name === "ssh") {
-    const remote = sshRemote(args);
-    if (remote) {
-      const nested = findViolation(remote, depth + 1, overrides);
-      if (nested) return nested;
-    }
+  for (const cmd of handedCommands(inv)) {
+    const nested = findViolation(cmd, depth + 1, overrides);
+    if (nested) return nested;
   }
 
   if (name === "make") {

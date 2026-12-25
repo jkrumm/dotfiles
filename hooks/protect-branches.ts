@@ -6,14 +6,8 @@
  * Default: every repo is direct-to-master — the hook does nothing.
  * Exception: a small denylist of repos where Claude Code must go through a PR.
  *
- * PR-required repos:
- *   - basalt-ui            (NPM published — broken main blocks next release)
- *   - free-planning-poker  (live web app)
- *   - rollhook             (production deployment tool)
- *   - rollhook-action      (consumed via GitHub Marketplace)
- *   - software-factory     (every change ships by PR; the factory leads merge them)
- *   - weatherorb           (V2 ships by PR with the full gate in CI)
- *   - any repo under ~/IuRoot/  (work, PR workflow against `main`)
+ * PR-required repos: `repos` in config/pr-required-repos.json, and any repo under
+ * ~/IuRoot/ (work, PR workflow against `main`).
  *
  * Escape hatch — `directToMain` in pr-required-repos.json:
  *   Repos listed there are NEVER PR-required even if they'd otherwise match
@@ -75,9 +69,19 @@ const PROTECTED = ["main", "master"];
 // Repos where Claude Code must go through a PR (everything else is direct-to-master).
 // Single source of truth: ~/.claude/pr-required-repos.json (symlinked from
 // dotfiles/config/pr-required-repos.json), shared with scripts/github-config.sh.
-// Fallback array is used only if that file is missing/unreadable — failing safe
-// (keep protecting the known apps) rather than failing open.
-const PR_REQUIRED_FALLBACK = ["basalt-ui", "free-planning-poker", "rollhook", "rollhook-action", "software-factory", "weatherorb"];
+// The fallback list is used only if that file is missing/unreadable — failing safe
+// (keep protecting the known apps) rather than failing open. A test holds it equal to the file, which
+// is never imported here: a broken one would stop every shell.
+export const PR_REQUIRED_FALLBACK = [
+  "agent-workflows",
+  "basalt-server",
+  "basalt-ui",
+  "free-planning-poker",
+  "rollhook",
+  "rollhook-action",
+  "software-factory",
+  "weatherorb",
+];
 
 export interface RepoConfig {
   prRequired: string[];
@@ -306,6 +310,12 @@ function isDynamic(value: string): boolean {
   return /[$`\0]/.test(value);
 }
 
+/** `$HOME` or `${HOME}` at the start of a path: the one variable whose value the hook knows. */
+function expandHome(path: string): string {
+  const home = process.env.HOME;
+  return home ? path.replace(/^\$(?:HOME|\{HOME\})(?=\/|$)/, () => home) : path;
+}
+
 // ── Which directory the command acts on ──────────────────────────────────────
 
 /** One command of the line and every directory the shell may be standing in when it runs. */
@@ -395,7 +405,7 @@ function readCd(tokens: string[]): string | "unknown" | null {
 
 /** Where a `cd <path>` taken from `cwd` leaves the shell; a path that is no directory leaves it there. */
 function moveFrom(cwd: string, path: string): string {
-  const dir = expandPath(path, cwd);
+  const dir = expandPath(expandHome(path), cwd);
   return isDirectory(dir) ? dir : cwd;
 }
 
@@ -424,7 +434,7 @@ export function repoDirectories(command: string, sessionCwd: string): string[] {
 function explicitDirs(tokens: string[], cwd: string): string[] {
   const cDirs = inspectGit(tokens)?.cDirs ?? [];
   return [
-    ...cDirs.map((dir) => expandPath(dir, cwd)),
+    ...cDirs.map((dir) => expandPath(expandHome(dir), cwd)),
     ...gitDirsOf(tokens).map((dir) => repoOfGitDir(expandPath(dir, cwd))),
   ];
 }

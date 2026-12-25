@@ -55,10 +55,10 @@ Per-repo: `dotfiles` → `/iu-endpoint`; `hermes-agent` → `/hermes-validate`,
 ## Workspaces
 
 **`~/SourceRoot/`** — 1Password `tkrumm`, GitHub, no ticket prefixes,
-direct-to-master by default. PR-required repos are one list in
+direct-to-master by default. The PR-required repos are the list in
 `config/pr-required-repos.json` (read by `protect-branches.ts` and
-`github-config.sh` — edit the file): `basalt-ui`, `free-planning-poker`,
-`rollhook`, `rollhook-action`, `software-factory`, `weatherorb`. `make github-config` applies two tiers: those repos
+`github-config.sh`; edit the file, and the hook's built-in copy that a test holds
+equal to it). `make github-config` applies two tiers: those repos
 and any with a collaborator get the full ruleset; other public repos get lite (no
 PR rule). Private repos can't be protected for free. It also keeps secret
 scanning and push protection on for public repos, and a read-only default workflow

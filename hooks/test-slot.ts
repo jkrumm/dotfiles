@@ -29,10 +29,10 @@
  * Left alone, so a check never takes a second slot while it holds one (two such runs would
  * each hold one and wait on the other until the 45-minute limit):
  *   - the session is already inside a slot (`FACTORY_SLOT_ACTIVE`);
- *   - the command already calls `factory slot run` or `agw` (`agw check` takes its own slot);
+ *   - the command already calls `factory slot run` or `agw check`, which takes its own slot (no other `agw` verb does);
  *   - the project's Makefile or package.json already says `slot run` or `agw check`
  *     (software-factory's `make test` and the like). The project is the directory the run
- *     executes in, make's `-C` included; that directory also names the slot. This covers the
+ *     executes in, make's `-C` and a package manager's `--cwd` or `--prefix` included; that directory also names the slot. This covers the
  *     repo's make targets and test runs, not a static command typed beside them: that one is
  *     always wrapped.
  *   - the command itself sets `FACTORY_SLOT_ACTIVE` in front of the run.
@@ -51,7 +51,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { cpus } from "node:os";
 import { resolve } from "node:path";
-import { makeInvocation, splitIntoCommands, unwrapWrappers } from "./docker-makefile.ts";
+import { makeInvocation, splitIntoCommands, splitWrappers, unwrapWrappers } from "./docker-makefile.ts";
 
 interface HookInput {
   tool_name: string;
@@ -74,8 +74,14 @@ const MAKE_TARGET = /^([a-z0-9]+[-_])?(check|test|tests|e2e)([-:_].+)?$/;
 const STATIC_TARGET = /^(([a-z0-9]+[-_])?type-?check([-_].+)?|static)$/;
 /** A package script that typechecks or checks the whole project (`check` alone is a test script). */
 const STATIC_SCRIPT = /^(type-?check([-:_].+)?|check[-:_].+|tsc|pre|pre:static|lint-everything)$/;
-/** Package manager flags before the script name that take the next word (`-w` only for npm: pnpm's is boolean). */
-const MANAGER_VALUE_FLAGS = new Set(["--cwd", "--dir", "-C", "--prefix", "--filter", "-F", "--workspace"]);
+const COMMON_VALUE_FLAGS = ["--cwd", "--dir", "-C", "--prefix", "--filter", "-F", "--workspace", "--env-file", "--loglevel", "--registry", "--userconfig"];
+/** Package manager flags before the script name that take the next word, per manager: pnpm's `-w` and `-r` are boolean. */
+const MANAGER_VALUE_FLAGS = new Map([
+  ["bun", new Set([...COMMON_VALUE_FLAGS, "-r", "--preload", "--require", "--import", "-c", "--config", "--shell", "--elide-lines", "--tsconfig-override", "-d", "--define", "-l", "--loader", "--conditions", "--port"])],
+  ["npm", new Set([...COMMON_VALUE_FLAGS, "-w", "--script-shell", "--cache"])],
+  ["pnpm", new Set([...COMMON_VALUE_FLAGS, "--filter-prod", "--workspace-concurrency", "--reporter", "--test-pattern", "--changed-files-ignore-pattern", "--store-dir", "--state-dir"])],
+  ["yarn", new Set(COMMON_VALUE_FLAGS)],
+]);
 /** Compiler calls that check nothing, or never end and would hold the slot. */
 const TSC_NO_CHECK = new Set(["--watch", "-w", "--version", "-v", "--help", "-h", "--init", "--showConfig", "--all"]);
 const SOURCE_FILE = /\.([cm]?[jt]sx?|vue|svelte|astro)$/;
@@ -91,9 +97,6 @@ export interface TestRun {
   raw?: true;
 }
 
-/** The words after `word`, its first occurrence in `args`. */
-const after = (args: string[], word: string): string[] => args.slice(args.indexOf(word) + 1);
-
 /** `args` from the first word that is no flag: the command a package runner runs, with that command's own flags. */
 const fromProgram = (args: string[]): string[] => {
   const at = args.findIndex((a) => !a.startsWith("-"));
@@ -101,9 +104,9 @@ const fromProgram = (args: string[]): string[] => {
 };
 
 /** A package script run: only a `test…` script may take the quick lane (`check` and `e2e` are whole gates). */
-function scriptRun(runner: string, script: string, args: string[]): TestRun {
+function scriptRun(runner: string, { script, rest }: ManagerCall): TestRun {
   const unit = /^(t|tests?([-:_].+)?)$/.test(script) && !script.includes("e2e");
-  return { runner, args: unit ? after(args, script) : null };
+  return { runner, args: unit ? rest : null };
 }
 
 /** Does a static check name the source files it looks at? Then it is a small run and stays outside the slot. */
@@ -117,17 +120,54 @@ function namesSourceFile(words: string[]): boolean {
   return false;
 }
 
-/** The script a package manager call runs and the words after it; npm needs `run`, the others take the bare name. */
-function packageScript(manager: string, args: string[]): { script: string; rest: string[] } | null {
+interface ManagerCall {
+  manager: string;
+  /** The script or subcommand: the first word that is no flag, no flag's value and no `run`. */
+  script: string;
+  /** `run` stood before it. */
+  ran: boolean;
+  /** The words before the script. */
+  flags: string[];
+  /** The words after it. */
+  rest: string[];
+}
+
+/** A package manager call read up to the script it names, or null for another program or a call that names none. */
+function managerCall(tokens: string[]): ManagerCall | null {
+  const manager = basename(tokens[0] ?? "");
+  const valueFlags = MANAGER_VALUE_FLAGS.get(manager);
+  if (!valueFlags) return null;
+  const args = tokens.slice(1);
   let ran = false;
   for (let i = 0; i < args.length; i++) {
     const word = args[i];
-    if (MANAGER_VALUE_FLAGS.has(word) || (manager === "npm" && word === "-w")) i++;
+    if (valueFlags.has(word)) i++;
     else if (word.startsWith("-")) continue;
     else if (!ran && (word === "run" || word === "run-script")) ran = true;
-    else return ran || manager !== "npm" ? { script: word, rest: args.slice(i + 1) } : null;
+    else return { manager, script: word, ran, flags: args.slice(0, i), rest: args.slice(i + 1) };
   }
   return null;
+}
+
+/** The test run or static check a package manager call is, else null. npm needs `run` before a script; the others take the bare name. */
+function managerRun(call: ManagerCall): TestRun | null {
+  const { manager, script, ran, rest } = call;
+  const bare = !ran && manager !== "npm";
+  if ((ran || bare) && STATIC_SCRIPT.test(script)) {
+    // A watcher never ends and would hold the slot; after an npm script `-w` names a workspace.
+    const watches = script.includes("watch") || rest.includes("--watch") || (manager !== "npm" && rest.includes("-w"));
+    return watches ? null : staticRun(rest);
+  }
+  if (ran && TEST_SCRIPT.test(script)) return scriptRun(`${manager} run ${script}`, call);
+  if (manager === "bun") {
+    if (ran) return testRun([script, ...rest]);
+    if (script === "test") return { runner: "bun test", args: rest };
+    return script === "x" ? testRun(fromProgram(rest)) : null;
+  }
+  if (ran) return null;
+  if (script === "test" || script === "t") return scriptRun(`${manager} test`, call);
+  if (script === "exec" || script === "dlx") return testRun(fromProgram(rest));
+  return bare && TEST_SCRIPT.test(script) ? scriptRun(`${manager} ${script}`, call) : null;
 }
 
 /** A whole-project static check, or null when this one names its files. */
@@ -137,9 +177,8 @@ function staticRun(words: string[]): TestRun | null {
 
 /** The test run or static check this simple command is, else null. */
 function testRun(simple: string[]): TestRun | null {
-  const tokens = unwrapWrappers(simple);
+  const { prefix, command: tokens } = splitWrappers(simple);
   if (tokens.length === 0) return null;
-  const prefix = simple.slice(0, simple.length - tokens.length);
   // Already under a slot by its own word, or `command -v tsc`, which only looks the program up.
   if (prefix.some((t) => /^FACTORY_SLOT_ACTIVE=./.test(t))) return null;
   if (prefix.includes("command") && prefix.some((t) => t === "-v" || t === "-V")) return null;
@@ -151,35 +190,12 @@ function testRun(simple: string[]): TestRun | null {
   if (JS_TEST_BINARIES.has(name)) return { runner: name, args: name === "vitest" && args[0] === "run" ? args.slice(1) : args };
   if (RUNNERS.has(name)) return testRun(fromProgram(args));
   if (name === "tsc" || name === "tsgo") return args.some((a) => TSC_NO_CHECK.has(a)) ? null : staticRun(args);
-  if (["bun", "npm", "pnpm", "yarn"].includes(name)) {
-    const call = packageScript(name, args);
-    // A watcher never ends and would hold the slot; after an npm script `-w` names a workspace.
-    const watches = call && (call.script.includes("watch") || call.rest.includes("--watch") || (name !== "npm" && call.rest.includes("-w")));
-    if (call && STATIC_SCRIPT.test(call.script)) return watches ? null : staticRun(call.rest);
-  }
+  const call = managerCall(tokens);
+  if (call) return managerRun(call);
 
   switch (name) {
     case "playwright":
       return positional[0] === "test" ? gate("playwright") : null;
-    case "bun":
-      if (positional[0] === "test") return { runner: "bun test", args: after(args, "test") };
-      if (positional[0] === "run" && TEST_SCRIPT.test(positional[1] ?? "")) {
-        return scriptRun(`bun run ${positional[1]}`, positional[1], args);
-      }
-      if (positional[0] === "x" || positional[0] === "run") return testRun(fromProgram(after(args, positional[0])));
-      return null;
-    case "npm":
-    case "pnpm":
-    case "yarn":
-      if (positional[0] === "test" || positional[0] === "t") return scriptRun(`${name} test`, positional[0], args);
-      if (positional[0] === "run" && TEST_SCRIPT.test(positional[1] ?? "")) {
-        return scriptRun(`${name} run ${positional[1]}`, positional[1], args);
-      }
-      if (name !== "npm" && TEST_SCRIPT.test(positional[0] ?? "")) {
-        return scriptRun(`${name} ${positional[0]}`, positional[0], args);
-      }
-      if (["exec", "dlx"].includes(positional[0] ?? "")) return testRun(fromProgram(after(args, positional[0])));
-      return null;
     case "make":
     case "gmake": {
       // Every positional, not the first: `make -C dir check` and `make -j 4 test` carry flag values.
@@ -275,8 +291,7 @@ export function isQuick(body: string): boolean {
 function takesOwnSlot(simple: string[]): boolean {
   const tokens = unwrapWrappers(simple);
   const name = basename(tokens[0] ?? "");
-  if (name === "agw") return true;
-  return name === "factory" && tokens[1] === "slot";
+  return (name === "agw" && tokens[1] === "check") || (name === "factory" && tokens[1] === "slot");
 }
 
 /** Does the project's Makefile or package.json already take a slot itself (`slot run`, or `agw check`, which does)? */
@@ -357,11 +372,14 @@ function resolveDir(word: string, base: string, env: Record<string, string | und
 }
 
 /**
- * The directory one test run executes in: make's `-C` / `--directory` moves it from `dir`, each one relative
- * to the last (GNU make's order). Other runners run where the segment's directory says.
+ * The directory one test run executes in: a package manager's `--cwd` or `--prefix` moves it from `dir`, and so
+ * does make's `-C` / `--directory`, each one relative to the last (GNU make's order). Other runners run where the segment's directory says.
  */
 function runDir(simple: string[], dir: string, env: Record<string, string | undefined>): string {
-  const [program = "", ...args] = unwrapWrappers(simple);
+  const tokens = unwrapWrappers(simple);
+  const call = managerCall(tokens);
+  if (call) return packageDirOf(call, dir, env) ?? dir;
+  const [program = "", ...args] = tokens;
   if (!["make", "gmake"].includes(basename(program))) return dir;
   const directories = makeInvocation(args).directories;
   // A value the shell expands at run time names no path here (\0 is the tokenizer's stand-in for `$(…)`).
@@ -399,15 +417,23 @@ function onlyBunStaticCommands(body: string): boolean {
 /** The flag a word names: `--cwd` for `--cwd=apps/api`, the word itself otherwise. */
 const flagName = (word: string): string => word.split("=")[0];
 
+/** The words that can move the run: those before the script, and after it, up to `--`, for npm and `bun test`, which read their own flags there too. */
+function directoryWords({ manager, script, ran, flags, rest }: ManagerCall): string[] {
+  if (manager !== "npm" && !(manager === "bun" && script === "test" && !ran)) return flags;
+  const dashes = rest.indexOf("--");
+  return [...flags, ...(dashes === -1 ? rest : rest.slice(0, dashes))];
+}
+
 /**
  * The directory the package manager run executes in: the one `--cwd dir` or `--cwd=dir` names, else the segment's.
  * Null when the value cannot be read here (a shell variable, or a flag with no value).
  */
-function packageDirOf(args: string[], dir: string, env: Record<string, string | undefined>): string | null {
+function packageDirOf(call: ManagerCall, dir: string, env: Record<string, string | undefined>): string | null {
+  const args = directoryWords(call);
   const at = args.findIndex((a) => PACKAGE_DIR_FLAGS.has(flagName(a)));
   if (at === -1) return dir;
   const value = args[at].includes("=") ? args[at].slice(args[at].indexOf("=") + 1) : args[at + 1];
-  if (!value || /[$`]/.test(value)) return null;
+  if (!value || /[$`\0]/.test(value)) return null;
   return resolveDir(value, dir, env);
 }
 
@@ -428,14 +454,11 @@ function packageScriptBody(dir: string, script: string): string | null {
  * the package does not have keeps the queue.
  */
 function isBunStaticScript(simple: string[], dir: string, env: Record<string, string | undefined>): boolean {
-  const tokens = unwrapWrappers(simple);
-  const manager = basename(tokens[0] ?? "");
-  if (!["bun", "npm", "pnpm", "yarn"].includes(manager)) return false;
-  const args = tokens.slice(1);
-  const call = packageScript(manager, args);
+  const call = managerCall(unwrapWrappers(simple));
   if (!call || !STATIC_SCRIPT.test(call.script)) return false;
-  if (args.some((a) => WORKSPACE_FLAGS.has(flagName(a)) || (manager === "npm" && a === "-w"))) return false;
-  const packageDir = packageDirOf(args, dir, env);
+  const words = [...call.flags, ...call.rest];
+  if (words.some((a) => WORKSPACE_FLAGS.has(flagName(a)) || (call.manager === "npm" && a === "-w"))) return false;
+  const packageDir = packageDirOf(call, dir, env);
   if (packageDir === null) return false;
   const body = packageScriptBody(packageDir, call.script);
   return body !== null && onlyBunStaticCommands(body);

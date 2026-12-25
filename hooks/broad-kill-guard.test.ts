@@ -78,6 +78,10 @@ describe("deny", () => {
     denied("sudo -n pkill -f gate.sh");
     denied("env FOO=1 pkill gate.sh");
     denied("timeout 5 killall node");
+    denied("gtimeout -k 5 60 pkill -f gate.sh");
+    denied("gtimeout 5m killall node");
+    denied("watch -n 5 pkill -f gate.sh");
+    denied("watch killall node");
     denied("nohup killall node");
     denied("/usr/bin/pkill -f gate.sh");
     denied("echo ok && pkill -f gate.sh");
@@ -505,6 +509,8 @@ describe("unbounded CPU burners", () => {
     denied("yes >/dev/null");
     denied("yes > /dev/null &");
     denied("sh -c 'yes >/dev/null'");
+    denied("env -S 'yes' >/dev/null");
+    denied("doas yes >/dev/null");
     denied("true && yes >/dev/null");
     denied("sh -c 'i=0; while :; do :; done'");
     denied("eval 'while :; do :; done'");
@@ -532,6 +538,7 @@ describe("unbounded CPU burners", () => {
     allowed("timeout 60 sh -c 'while :; do :; done'");
     allowed("timeout -s KILL 60 sh -c 'while true; do :; done'");
     allowed("gtimeout 5 yes >/dev/null");
+    allowed("env -S 'timeout 5 yes' >/dev/null");
     allowed("timeout 60 yes >/dev/null & sleep 1");
     allowed("timeout 60 sh -c 'i=0; while :; do :; done'");
     allowed("timeout 60 eval 'while :; do :; done'");

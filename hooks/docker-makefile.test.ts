@@ -11,7 +11,7 @@
 
 import { afterAll, beforeAll, describe, expect, test, setDefaultTimeout } from "bun:test";
 setDefaultTimeout(30_000);
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -30,6 +30,7 @@ import {
   splitIntoCommands,
   redirectTargets,
   splitWithContext,
+  splitWrappers,
   unwrapWrappers,
 } from "./docker-makefile";
 
@@ -363,6 +364,7 @@ describe("the management form is classified on the verb, not the object", () => 
     "docker system df",
     "docker buildx ls",
     "docker context ls",
+    "docker context show",
     // Help output, not an action.
     "docker image",
     "docker image --help",
@@ -631,6 +633,15 @@ describe("shouldBlock — wrappers with arguments, and shell strings", () => {
     ['sh -c "docker compose up -d"'],
     ['zsh -c "cd /srv && docker compose up -d"'],
     ["bash -lc 'docker compose up -d'"],
+    ["bash -euo pipefail -c 'docker compose up -d'"],
+    ["bash -ceuo pipefail 'docker compose up -d'"],
+    ["bash -c -e 'docker compose up -d'"],
+    ["bash +e -O extglob -c 'docker compose up -d'"],
+    ["bash --rcfile x -c 'docker compose up -d'"],
+    ["env -S 'docker compose up -d'"],
+    ["env --split-string='A=1 docker compose' up -d"],
+    ["doas docker compose up -d"],
+    ["doas -u deploy docker compose up -d"],
     ["sudo bash -c 'docker compose up -d'"],
     ["timeout 60 bash -c 'docker run x'"],
     ["bash -c \"bash -c 'docker compose up -d'\""],
@@ -651,12 +662,22 @@ describe("shouldBlock — wrappers with arguments, and shell strings", () => {
     ["xargs echo docker"],
     ["bash -c 'echo docker compose up'"],
     ["bash script.sh"],
+    ["bash script.sh -c 'docker compose up'"],
+    ["bash -e script.sh -c 'docker compose up'"],
+    ["bash -c"],
+    ["env -S 'docker ps'"],
+    ["env -S"],
   ])("allows: %s", (command) => {
     expect(shouldBlock(command)).toBe(false);
   });
 
   test("a backslash-newline between docker and its subcommand is a continuation", () => {
     expect(shouldBlock("docker \\\ncompose up -d")).toBe(true);
+  });
+
+  test("splitWrappers names the prefix, also when env -S stands for more words than were typed", () => {
+    expect(splitWrappers(["env", "-S", "A=1 timeout 5 docker ps", "-a"])).toEqual({ prefix: ["env", "A=1", "timeout", "5"], command: ["docker", "ps", "-a"] });
+    expect(splitWrappers(["docker", "ps"])).toEqual({ prefix: [], command: ["docker", "ps"] });
   });
 
   test("unwrapWrappers gives value flags their arity", () => {
@@ -754,6 +775,33 @@ describe("long-running containers from a worktree", () => {
     expect(longRunningInWorktree("make -C /no/such/dir up && ls", "/no/such/cwd", true)).toBeNull();
     expect(realWorktreeProbe.readMakefile("/no/such/dir")).toBeNull();
     expect(realWorktreeProbe.isWorktree("/no/such/dir")).toBe(false);
+  });
+
+  test("the real probe tells a worktree from its main checkout, and reads a Makefile", () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "dm-wt-")));
+    const main = join(root, "main");
+    const git = (...args: string[]) => {
+      const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
+      const r = Bun.spawnSync(["git", "-C", main, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { env, stderr: "pipe" });
+      if (r.exitCode !== 0) throw new Error(r.stderr.toString());
+    };
+    try {
+      mkdirSync(join(main, "sub"), { recursive: true });
+      git("init", "-q");
+      git("commit", "-q", "--allow-empty", "-m", "init");
+      git("worktree", "add", "-q", "-b", "wt", join(root, "wt"));
+      writeFileSync(join(main, "Makefile"), "up:\n");
+      expect(realWorktreeProbe.isWorktree(main)).toBe(false);
+      expect(realWorktreeProbe.isWorktree(join(main, "sub"))).toBe(false);
+      expect(realWorktreeProbe.isWorktree(join(root, "wt"))).toBe(true);
+      expect(realWorktreeProbe.isWorktree(root)).toBe(false);
+      expect(realWorktreeProbe.readMakefile(main)).toBe("up:\n");
+      expect(realWorktreeProbe.readMakefile(root)).toBeNull();
+      expect(isDirectory(main)).toBe(true);
+      expect(isDirectory(join(main, "Makefile"))).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   test("a raw up or detached run is denied from a worktree, a run-and-exit one is not", () => {

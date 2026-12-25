@@ -54,7 +54,7 @@
  * is one agent.
  */
 
-import { KEYWORDS, SHELLS, type ShellCommand, splitIntoCommands, splitWithContext, unwrapWrappers } from "./docker-makefile.ts";
+import { KEYWORDS, SHELLS, type ShellCommand, splitIntoCommands, splitWithContext, splitWrappers, unwrapWrappers } from "./docker-makefile.ts";
 
 interface HookInput {
   session_id?: string;
@@ -97,6 +97,8 @@ const WRAPPERS: Record<string, WrapperSpec> = {
   env: wrapper(["-u", "-C", "--unset", "--chdir"]),
   nice: wrapper(["-n", "--adjustment"]),
   timeout: wrapper(["-s", "-k", "--signal", "--kill-after"], 1),
+  gtimeout: wrapper(["-s", "-k", "--signal", "--kill-after"], 1),
+  watch: wrapper(["-n", "--interval"]),
   stdbuf: wrapper(["-i", "-o", "-e", "--input", "--output", "--error"]),
   command: wrapper(),
   builtin: wrapper(),
@@ -538,7 +540,7 @@ const burnerMessage = (text: string): string =>
   `\`timeout 60 sh -c 'while :; do :; done'\`.`;
 
 const isTimed = (tokens: string[]): boolean =>
-  tokens.slice(0, tokens.length - unwrapWrappers(tokens).length).some((t) => /^g?timeout$/.test(basename(t)));
+  splitWrappers(tokens).prefix.some((t) => /^g?timeout$/.test(basename(t)));
 
 /** Where the `done` of an empty loop is: `while :` or `while true`, then nothing but no-ops. Null elsewhere. */
 function emptyLoopEnd(commands: ShellCommand[], i: number): number | null {
