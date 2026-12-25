@@ -88,14 +88,16 @@ server:
 
 roles:
   agent_workflows:
-    # The host's own sessions peak at ~23 (journal pool 10, research ledger 4, read 2, review ledger 2, runaway 2,
-    # middleware 2, lease 1; 10 idle at rest). agent-workflows' tests run on a private cluster (agent-workflows
-    # e1f341d4), so the host is the role's only user: 32 leaves 9 over its peak. History: a test run on this role peaked at 38
-    # sessions (issue 3370); at 16 the host answered 500 "too many connections for role" during a check (issue 1709);
-    # at 48 the host plus a run hit it again (issue 3375). Role limits are ceilings, not reservations: 32 + the other
-    # roles' ~32 live fits under max_connections less its 3 reserved. An idle backend costs about 7 MB, so the cap
-    # guards a pool that leaks, not a saving (issue 1684).
-    connection_limit: 32
+    # Ceilings, not reservations. The host's own pools peak at 42: the journal pool 10, the research ledger 4, the review
+    # ledger 2, the read pool 2, smaller pools of 1 to 2 each, plus one lease connection per driven run (up to 17,
+    # agent-workflows lease.ts; never the journal pool). agent-workflows-audio runs the same boot on this role, up to 35,
+    # so both can peak together above 48. The role limits sum above max_connections on purpose: the live sum of all roles
+    # must stay under 97 (max_connections less its 3 reserved). History: a test run on this role peaked at 38 sessions
+    # (issue 3370); at 16 the host answered 500 "too many connections for role" during a check (issue 1709); at 48 the host
+    # plus a run hit it again (issue 3375); 39 "too many connections" log rows in request bursts from 2026-12-17 to 12-24
+    # (one 500, no run lost) took it to 48 on 2026-12-25. An idle backend costs about 7 MB, so the cap guards a pool that
+    # leaks, not a saving (issue 1684).
+    connection_limit: 48
     password: op://mini/vps-dev/AGENT_WORKFLOWS_DB_PASSWORD
   argo:
     connection_limit: 20
