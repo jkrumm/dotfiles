@@ -1,6 +1,8 @@
 title: "Delete finished migrations and retired lanes from the host scripts"
 kind: chore
 seat: { tier: opus, effort: medium, why: "Seat: opus because the row deletes code in over 15 files, among them jobs that kill processes and mirror data." }
+issue: 10673
+outcome: done
 facts:
   why: |-
     These scripts still carry one-time cleanups that ran on both Macs and lanes that are gone. hc-reap starts claude agents once per account every 30 minutes for a kind of session that no longer exists: 2,583 logged runs, none stopped. Read at commit 9b86a41, lines opened again on 25 December; a second reader confirmed it. Re-check each line before acting.
