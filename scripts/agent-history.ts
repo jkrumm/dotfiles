@@ -39,7 +39,7 @@ const PRIVATE_KEY =
   /-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----(?:[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|[A-Za-z0-9+/=\s\\]*)/g
 
 const KEY_PREFIX =
-  /(?<![A-Za-z0-9])(?:sk-[A-Za-z0-9_-]{16,}|(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{12,}|whsec_[A-Za-z0-9]{16,}|gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_.-]{16,}|xox[abeoprs]-[A-Za-z0-9-]{10,}|tvly-[A-Za-z0-9_-]{16,}|(?:AKIA|ASIA)[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{30,}|ya29\.[A-Za-z0-9_-]{20,}|npm_[A-Za-z0-9]{30,}|hf_[A-Za-z0-9]{30,}|ops_eyJ[A-Za-z0-9_=-]{16,}|AGE-SECRET-KEY-1[A-Z0-9]{20,}|eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{4,}(?:\.[A-Za-z0-9_-]*)?)/g
+  /(?:(?<![A-Za-z0-9])|(?<=\x1b\[[0-9;]*m)|(?<=\\[nrtbf]))(?:sk-[A-Za-z0-9_-]{16,}|(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{12,}|whsec_[A-Za-z0-9]{16,}|gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_.-]{16,}|xox[abeoprs]-[A-Za-z0-9-]{10,}|tvly-[A-Za-z0-9_-]{16,}|(?:AKIA|ASIA)[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{30,}|ya29\.[A-Za-z0-9_-]{20,}|npm_[A-Za-z0-9]{30,}|hf_[A-Za-z0-9]{30,}|ops_eyJ[A-Za-z0-9_=-]{16,}|AGE-SECRET-KEY-1[A-Z0-9]{20,}|eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{4,}(?:\.[A-Za-z0-9_-]*)?)/g
 
 const URL_PASSWORD = /(:\/\/[^\s:/@"'\\]*:)(?!\[SECRET\])[^\s@"'\\/]+@/g
 
@@ -48,9 +48,11 @@ const PLAIN_WORDS = /^[A-Za-z]?[a-z]+(?:[-./][a-z]+)*\.?$/
 
 // A key, then an assignment or comparison (a type annotation may stand before the `=`) or a --flag and a space, then
 // the value: quoted (with any depth of JSON escaping) or bare, up to the next space or quote.
+// Only a real type name counts as an annotation: `password: Tr0ub4dor=horse` is one value.
+const TYPE = String.raw`(?:string|str|number|boolean|bytes|unknown|any|null|undefined)`
 const keyValue = (key: string, flags: string) =>
   new RegExp(
-    String.raw`(${key}(?:\\*["'])?\]?(?:[ \t]*(?:\??:[ \t]*[A-Za-z_][\w.<>\[\]]*(?:[ \t]*\|[ \t]*[\w.<>\[\]]+)*[ \t]*=(?![=>])|===|==|!==|!=|=>|:=|=|:)[ \t]*|(?<=--[A-Za-z-]{0,40})[ \t]+))(?:(\\*)(["'\x60])((?:(?!\2\3)(?:\\.|[^\n\\]))+)(\2\3)|([^\s"'\x60]+))`,
+    String.raw`(${key}(?:\\*["'])?\]?(?:[ \t]*(?:\??:[ \t]*${TYPE}(?:[ \t]*\|[ \t]*${TYPE})*[ \t]*=(?![=>])|===|==|!==|!=|=>|:=|=|:)[ \t]*|(?<=--[A-Za-z-]{0,40})[ \t]+))(?:(\\*)(["'\x60])((?:(?!\2\3)(?:\\.|[^\\])){1,500})(\2\3)|([^\s"'\x60]+)|(\\*)(["'\x60])(?!\7\8)([^\n]+))`,
     flags,
   )
 // Any case: a key ending in password, passwd, secret, token or an api/access/secret/private/auth key. Upper case only:
@@ -66,8 +68,10 @@ const NOT_A_VALUE =
 const TRAILING = /[),;.\]}]+$/
 const notAValue = (v: string) => NOT_A_VALUE.test(v) || NOT_A_VALUE.test(v.replace(TRAILING, "")) || /^[([{]*$/.test(v.replace(TRAILING, ""))
 
-const maskValue = (m: string, head: string, esc: string, quote: string | undefined, quoted: string, close: string, bare: string) => {
+const maskValue = (m: string, head: string, esc: string, quote: string | undefined, quoted: string, close: string, bare: string | undefined, openEsc: string, openQuote: string) => {
   if (quote !== undefined) return NOT_A_VALUE.test(quoted) ? m : `${head}${esc}${quote}${SECRET}${close}`
+  // An opening quote with no closing one (truncated output): mask to the end of the line.
+  if (bare === undefined) return `${head}${openEsc}${openQuote}${SECRET}`
   if (notAValue(bare)) return m
   return `${head}${SECRET}`
 }

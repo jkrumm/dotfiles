@@ -38,6 +38,11 @@ const secrets = {
   call: x("Z"),
   dotted: x("AA"),
   after: x("AB"),
+  equals: x("AC"),
+  ansi: `ghp_${x("AD")}`,
+  escapedNewline: `sk-ant-api03-${x("AE")}`,
+  truncated: x("AF"),
+  multiline: x("AG"),
   amp: x("U"),
   walrus: x("V"),
   typed: x("W"),
@@ -59,6 +64,11 @@ const texts = [
   `DB_PASSWORD=${secrets.paren}`,
   `DB_PASSWORD=correcthorse(${secrets.letters}`,
   `DB_PASSWORD=hunter()${secrets.call}`,
+  `password: ${secrets.equals}=horse`,
+  `\x1b[32m${secrets.ansi}`,
+  `line one\\n${secrets.escapedNewline}`,
+  `API_TOKEN="${secrets.truncated}`,
+  `API_TOKEN="first line\n${secrets.multiline}"`,
   `API_SECRET=Xy.Zw(${secrets.dotted}`,
   `API_TOKEN=sk-ant-api03-${"q".repeat(20)}.${secrets.after}`,
   `API_SECRET=abcd1234&${secrets.amp}`,
@@ -212,7 +222,7 @@ describe("agent-history", () => {
   })
 
   test("redaction leaves token counts and code alone", () => {
-    for (const s of ["input_tokens: 4096", "a basic configuration", "TOKEN=$TOKEN", "apiKey: env.OPENAI_API_KEY", "cache_key: bun-linux-x64", "threadKey=abc123", "const token = await readToken()", "TOKEN=$TOKEN;", "{ token: string; secrets: [] }", "apiKey: deps.config.OPENAI_API_KEY,", "max_token: 100", "read src/skill-frontmatter.test.ts"])
+    for (const s of ["input_tokens: 4096", "a basic configuration", "TOKEN=$TOKEN", "apiKey: env.OPENAI_API_KEY", "cache_key: bun-linux-x64", "threadKey=abc123", "const token = await readToken()", "TOKEN=$TOKEN;", 'password: ""', "{ token: string; secrets: [] }", "apiKey: deps.config.OPENAI_API_KEY,", "max_token: 100", "read src/skill-frontmatter.test.ts"])
       expect(redactString(s)).toBe(s)
   })
 })
