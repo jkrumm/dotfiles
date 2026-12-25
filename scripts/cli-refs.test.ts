@@ -334,6 +334,42 @@ describe("rule rows", () => {
   })
 })
 
+describe("help calls", () => {
+  // Fakes that note every help call, so a test reads which ones the run started.
+  async function helpCalls(files: Record<string, string>, fakes: Record<string, string> = {}) {
+    const PATH = bin()
+    const dir = PATH.split(":")[0]!
+    const calls = join(dir, "calls")
+    writeFileSync(calls, "")
+    for (const name of Object.keys(FAKES)) {
+      if (name === "jobrun") continue
+      const body = `case "$*" in *--help) echo "${name} $*" >> "${calls}" ;; esac\n[ "$1" = ${UNKNOWN_VERB} ] && { ${GAPS[name] ?? REFUSE}; }\n${fakes[name] ?? FAKES[name]}`
+      writeFileSync(join(dir, name), `#!/bin/sh\n${body}\n`)
+    }
+    const r = await scan(files, PATH)
+    return { r, calls: readFileSync(calls, "utf8").split("\n").filter(Boolean) }
+  }
+
+  test("a verb's help is asked only for a flag the top help lines do not hold", async () => {
+    const none = await helpCalls({ "docs/a.md": "`factory issue show 12` `factory issue show --format json`\n" })
+    expect(none.r.code).toBe(0)
+    expect(none.calls).not.toContain("factory issue show --help")
+    const missing = await helpCalls({ "docs/a.md": "`factory issue show 12 --nope`\n" })
+    expect(missing.r.err).toContain("no such flag: factory issue show --nope")
+    expect(missing.calls).toContain("factory issue show --help")
+  })
+
+  test("a list command that was a help call is not run again, and its failure is still a finding", async () => {
+    const files = { "rules/clis.md": ruleFile(), "docs/a.md": "`hc run`\n" }
+    const ok = await helpCalls(files)
+    expect(ok.r.code).toBe(0)
+    expect(ok.calls.filter((c) => c === "hc --help")).toHaveLength(1)
+    const broken = await helpCalls(files, { hc: `${FAKES.hc}\nexit 3` })
+    expect(broken.r.err).toContain("hc --help: the list command exits 3")
+    expect(broken.calls.filter((c) => c === "hc --help")).toHaveLength(1)
+  })
+})
+
 describe("unknown verb", () => {
   const rules = { "rules/clis.md": ruleFile() }
 

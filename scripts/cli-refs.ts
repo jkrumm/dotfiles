@@ -193,7 +193,8 @@ export function extract(file: string, text: string): Quote[] {
 type Env = Record<string, string | undefined>
 
 class Asker {
-  private cache = new Map<string, Promise<string | null>>()
+  // keyed by the help call as one command line, so a rule row's list command that is exactly that call finds its exit code
+  private cache = new Map<string, Promise<{ code: number; text: string | null }>>()
   private running = 0
   private waiting: (() => void)[] = []
   constructor(readonly env: Env) {}
@@ -258,27 +259,33 @@ class Asker {
     return own === top ? null : own
   }
 
+  // The exit code of a command line that was already run as a help call, undefined when it was not.
+  async helpCode(command: string): Promise<number | undefined> {
+    return (await this.cache.get(command))?.code
+  }
+
   help(cli: string, path: string[]): Promise<string | null> {
-    const key = [cli, ...path].join(" ")
+    const args = [...path, ...(path.length <= 1 ? this.helpFlags(cli) : []), "--help"]
+    const key = [cli, ...args].join(" ")
     let hit = this.cache.get(key)
     if (!hit) {
       hit = this.slot(async () => {
         const bin = this.which(cli)
-        if (!bin) return null
-        const proc = Bun.spawn([bin, ...path, ...(path.length <= 1 ? this.helpFlags(cli) : []), "--help"], { stdin: "ignore", stdout: "pipe", stderr: "pipe", env: this.env as Record<string, string> })
+        if (!bin) return { code: 127, text: null }
+        const proc = Bun.spawn([bin, ...args], { stdin: "ignore", stdout: "pipe", stderr: "pipe", env: this.env as Record<string, string> })
         const timer = setTimeout(() => proc.kill(), TIMEOUT_MS)
         try {
           const [out, err] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()])
-          await proc.exited
+          const code = await proc.exited
           const text = `${out}\n${err}`.trim()
-          return text || null
+          return { code, text: text || null }
         } finally {
           clearTimeout(timer)
         }
       })
       this.cache.set(key, hit)
     }
-    return hit
+    return hit.then((r) => r.text)
   }
 }
 
@@ -405,23 +412,29 @@ export async function check(q: Quote, asker: Asker): Promise<Finding[]> {
   }
   if (out.length) return out
 
-  // flags: the verb's own help, the verb's lines of the top help, the global lines; the whole top help when no verb resolved
+  // flags: the verb's lines of the top help and the global lines (the whole top help when no verb resolved), then the verb's
+  // own help, asked only for a flag those lines do not hold
+  const flags = new Set<string>()
+  for (const t of toks) for (const m of t.matchAll(/(?<![\w-])(--[a-z][A-Za-z0-9-]*)/g)) flags.add(m[1]!)
+  flags.delete("--help")
+  flags.delete("--version")
+  if (!flags.size) return out
   const paths = alternatives.length ? alternatives : cur.length ? [cur] : []
   let corpus = paths.length ? "" : top
   for (const path of paths) {
     const own = table.lines.get(path.join(" "))
     corpus += `\n${own ? own.join("\n") : top}` // a verb the help lists in no line of its own (agw schema): the whole help
-    if (asks(path)) {
-      const verbHelp = await asker.verbHelp(q.cli, path)
-      if (verbHelp) corpus += `\n${verbHelp}`
-    }
   }
   if (paths.length) corpus += `\n${top.split("\n").filter((l) => /^\s*-/.test(l)).join("\n")}\n${(spec.globalFlags ?? []).join(" ")}`
-  const flags = new Set<string>()
-  for (const t of toks) for (const m of t.matchAll(/(?<![\w-])(--[a-z][A-Za-z0-9-]*)/g)) flags.add(m[1]!)
-  for (const f of flags) {
-    if (f === "--help" || f === "--version" || mentions(corpus, f)) continue
-    if (f.startsWith("--no-") && mentions(corpus, `--${f.slice(5)}`)) continue
+  const absent = (f: string) => !mentions(corpus, f) && !(f.startsWith("--no-") && mentions(corpus, `--${f.slice(5)}`))
+  let missing = [...flags].filter(absent)
+  for (const path of paths) {
+    if (!missing.length || !asks(path)) continue
+    const verbHelp = await asker.verbHelp(q.cli, path)
+    if (verbHelp) corpus += `\n${verbHelp}`
+    missing = missing.filter(absent)
+  }
+  for (const f of missing) {
     out.push(finding("unknown-flag", `${q.cli}${cur.length ? ` ${cur.join(" ")}` : ""} ${f}`))
   }
   return out
@@ -469,8 +482,8 @@ export async function checkRuleRows(root: string, asker: Asker): Promise<{ findi
         skipped.push(`${cli}: not installed, its list command was not run`)
         continue
       }
-      const r = await asker.exec(list)
-      if (r.code !== 0) findings.push(bad(row, cli, `${list}: the list command exits ${r.code}`))
+      const code = (await asker.helpCode(list)) ?? (await asker.exec(list)).code
+      if (code !== 0) findings.push(bad(row, cli, `${list}: the list command exits ${code}`))
     }
   }
   for (const cli of Object.keys(CLIS)) {
