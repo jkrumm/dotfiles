@@ -1,6 +1,8 @@
 title: "make check stops rerunning a suite all day because one night was red"
 kind: chore
 prio: 30
+issue: 10680
+outcome: done
 facts:
   why: |-
     The nightly record run (niced, on a loaded host) was red on jobs-test and claude-launcher-test on 22, 23 and 24 December. A red suite loses its record, and a suite with no record gets the digest "-", which no green check can stamp, so it ran in all 43 checks that followed the 24 December record (53 and 40 CPU s each). Read at commit 9b86a41; a second reader confirmed it. Re-check each line before acting.
