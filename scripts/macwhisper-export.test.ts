@@ -156,6 +156,7 @@ function world(specs: Spec[] = OLD, drop?: [string, string]) {
   echo "$@" >> '${root}/flow.log'
   [ -e '${root}/pending' ] && exit 10
   [ -e '${root}/fail' ] && { echo boom >&2; exit 1; }
+  [ -e '${root}/fail-for' ] && grep -qFf '${root}/fail-for' <<<"$*" && { echo boom >&2; exit 1; }
   cat '${root}/flow.json' ;;
 "audio voices")
   if [ "$3" = list ]; then cat '${root}/library.json'; else echo "$@" >> '${root}/name.log'; cp "$4" '${root}/named.json'; cp '${root}/library-next.json' '${root}/library.json'; fi ;;
@@ -604,6 +605,61 @@ describe("macwhisper-export", () => {
     expect(w.run().rc).toBe(0)
     expect(w.note()).toContain("speakers: named\nsession: none\n---")
     expect(w.commits()).toBe(2)
+  })
+
+  /** Simulated time: moves every folder's saved times back. */
+  const elapse = (w: ReturnType<typeof world>, ms: number) => {
+    const meetings = join(w.state, "meetings")
+    for (const id of readdirSync(meetings)) {
+      const file = join(meetings, id, "meta.json")
+      if (!existsSync(file)) continue
+      const meta = JSON.parse(readFileSync(file, "utf8")) as Record<string, string>
+      for (const key of ["exportedAt", "lastAttempt"]) if (meta[key]) meta[key] = new Date(Date.parse(meta[key]) - ms).toISOString()
+      writeFileSync(file, JSON.stringify(meta))
+    }
+  }
+  /** Three runs, then three days in steps of six hours; the runs that added a line to the log, per run. */
+  const threeDays = (w: ReturnType<typeof world>, log: string, match: string, env: Record<string, string> = {}) => {
+    const count = () => readFileSync(join(w.root, log), "utf8").split("\n").filter((l) => l.includes(match)).length
+    const added: number[] = []
+    for (let i = 0; i < 15; i++) {
+      if (i >= 3) elapse(w, DAY / 4)
+      const before = i ? count() : 0
+      w.run(env)
+      added.push(count() - before)
+    }
+    return added
+  }
+
+  test("sessionless meetings whose flow always fails start three flows, then one a day, and do not starve the next", () => {
+    const sessionless = (n: string): Spec => ({ n, date: ago(60 * MINUTE), noSession: true })
+    const w = world([sessionless("7"), sessionless("8"), sessionless("9"), { n: "5", date: ago(60 * MINUTE) }])
+    w.put("fail-for", `${MEETING_7}\n88888888-8888-8888-8888-888888888888\n99999999-9999-9999-9999-999999999999\n`)
+    const added = threeDays(w, "flow.log", MEETING_7)
+    expect(added).toEqual([1, 1, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1])
+    // The three held meetings leave their slots: the one listed after them is exported.
+    expect(w.note()).toContain(`source: macwhisper:${MEETING_5}`)
+    const keys = readFileSync(join(w.root, "flow.log"), "utf8").split("\n").filter((l) => l.includes(MEETING_7))
+    expect(keys.at(-1)).toContain("-try-6")
+  })
+
+  test("a sessionless meeting whose audio file is missing is fetched once a day", () => {
+    const w = world([{ n: "7", date: ago(60 * MINUTE), noSession: true }, { n: "5", date: ago(60 * MINUTE) }])
+    const files = w.stub("files-gone", `echo "$2" >> '${w.root}/files.log'\n[[ $2 == *-7.m4a ]] && { echo 'reason: notfound'; exit 1; }\necho audio > "$3/$(basename "$2")"`)
+    const added = threeDays(w, "files.log", "-7.m4a", { MACWHISPER_FILES: files })
+    expect(added).toEqual([1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1])
+    expect(w.note()).toContain(`source: macwhisper:${MEETING_5}`)
+  })
+
+  test("a meeting exported 15 days after its first failure keeps its folder: the 14 days count from the export", () => {
+    const w = world([{ n: "7", date: ago(60 * MINUTE), noSession: true }])
+    w.put("fail", "")
+    w.run()
+    elapse(w, 15 * DAY)
+    rmSync(join(w.root, "fail"))
+    expect(w.run().rc).toBe(0)
+    expect(w.commits()).toBe(2)
+    expect(existsSync(join(w.folder(MEETING_7), "meeting.json"))).toBe(true)
   })
 
   test("a session with only its mic track is still exported, its note pending, as before", () => {
