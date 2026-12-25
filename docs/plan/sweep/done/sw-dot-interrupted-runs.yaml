@@ -1,6 +1,8 @@
 title: "An interrupted sync or planned restart is picked up again, not left half done"
 kind: bug
 prio: 20
+issue: 10678
+outcome: done
 facts:
   why: |-
     dotfiles-sync moves the checkout first and runs its make targets after. When a target fails, the next run sees no new commit, prints "up to date" and exits 0; the factory closes its Errand on that. planned-restart started from the MacBook leaves the factory queue drained when it is killed in the grace time: the trap for HUP, INT and TERM is only set on the mini path. Read at commit 9b86a41, lines opened again on 25 December; a second reader confirmed it. Re-check each line before acting.
