@@ -1,6 +1,8 @@
 title: "A resumed session keeps the identity it was started with"
 kind: bug
 prio: 10
+issue: 10844
+outcome: done
 facts:
   why: |-
     After a restart hc-resume types "env CLAUDE_CONFIG_DIR=... claude --resume". env starts the binary and passes by the zsh function that gives an interactive session the orchestrator's FACTORY_TOKEN, so its factory calls then count as the owner's own. Found by reading, not reproduced. Read at commit 9b86a41 and opened again on 25 December. Re-check each line before acting.
