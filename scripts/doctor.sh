@@ -704,7 +704,7 @@ section_agent_notes() {
            warn "mini → MacBook" "term-ls answered with something that is not a list"
          fi ;;
       126 | 127) warn "mini → MacBook" "the MacBook gate has no term-ls yet — ssh iumac dotfiles-sync" ;;
-      *) warn "mini → MacBook" "ssh iumac term-ls failed (rc=$rc): the MacBook is off, asleep or off the tailnet" ;;
+      *) warn "mini → MacBook" "ssh iumac term-ls failed (rc=$rc): the MacBook is off, asleep or off the tailnet, or has no core up" ;;
     esac
   else
     if hc machine ls --json 2>/dev/null | jq -e '.machines | tostring | test("\"mini\"")' >/dev/null 2>&1; then
