@@ -9,8 +9,8 @@ facts:
   what: |-
     scripts/secrets-run 1226 to 1235, the lookup at 948 to 950 and the help at 163 to 165; scripts/secrets-run.test.sh.
   change: |-
-    1. After --replace a failed cache write exits non-zero and says: 1Password has the new value, this machine still serves the old one, run make secrets-reseal-request.
-    2. For a new ref the message stays, there it is true.
+    1. When the cache write fails and the cache already holds the ref (ask cache_lookup, not the --replace flag), exit 1 and say: 1Password has the new value, this machine serves the old one until the owner runs make secrets-seed on the MacBook. Never name secrets-reseal-request or secrets-seed-new: they read only refs the cache lacks and would do nothing.
+    2. For a ref the cache lacks the message and exit 0 stay, there it is true.
     3. On the op backend a replace prints one line: the mini serves the old value until make secrets-seed.
   acceptance: |-
     - Tests with a cache that cannot be written: --replace fails and names the act; a first put still succeeds with the note.

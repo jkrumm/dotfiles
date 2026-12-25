@@ -8,11 +8,12 @@ facts:
     Makefile 138, 505 to 512, 604 to 614, 1168 to 1200, 1783 to 1790; scripts/claude-account-sync.sh; README.md, section Bootstrap.
   change: |-
     1. On the cache backend with no release, warn, skip the account link and its poller, and go on; the next make setup installs them.
-    2. The three MacBook-only setups run their teardown on the cache backend.
+    2. On the cache backend the three MacBook-only setups remove what they installed: runner-mode and basalt-lab through their -teardown targets; appearance-sync has none, so _setup-appearance-sync unloads and removes its plist there.
     3. README: the order for a new mini in five lines, backend first, with the opt-in setups it needs by name.
   acceptance: |-
-    - In a scratch HOME with stubbed launchctl and no release, setup reaches its last step and names what was skipped.
-    - make setup on both Macs changes nothing else. make check passes.
+    - New scripts/fresh-mini.test.sh in CHECK_SERIAL, red before: a temp git repo holding a copy of the checkout (deploy-guard refuses -setup goals in a worktree), scratch HOME with backend cache and no release, launchctl, hc and colima stubbed on PATH. claude-accounts-setup, claude-accounts-poll-setup, _setup-appearance-sync, runner-mode-setup and basalt-lab-setup each exit 0, the skip is named, seeded plists of the last three are gone.
+    - Never run make setup, in the test or by hand: a scratch HOME does not isolate brew, npm, sudo, the Keychain or Postgres.
+    - make check passes.
   decided: |-
     Skip and say so, because a stop hides thirty later steps: the sweep's.
   not: |-

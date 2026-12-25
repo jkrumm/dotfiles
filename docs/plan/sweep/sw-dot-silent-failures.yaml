@@ -9,9 +9,9 @@ facts:
   what: |-
     scripts/lib/jobs-grade.ts 470, 578, 731 to 739; scripts/doctor-signals.ts 120 to 127; scripts/mini-registry.ts 568 to 576 and 759 to 780; their tests. The factory's answer: apps/server/src/domains/intake/rules.ts 54 to 60 in software-factory.
   change: |-
-    1. Read the outcome of factory signal file. On "dropped" file once on dotfiles, naming the owner repo; when that fails too, spool it. The same for doctor-signals.
-    2. findings() prints a FAIL for a core launchd service that is installed and not loaded, unless it is marked retired or disabled.
-    3. "overloaded" holds only while the last success lies within the job's window, two windows for a daily job; after that the job is failing.
+    1. Read the JSON answer of factory signal file (stdout, ignored today). Only "dropped" with detail work_repo or no_project is lost: file once on dotfiles, naming the owner repo, and spool it when that fails. Any other "dropped" (settled, repeat, replayed) is a duplicate the factory answered: count it as filed. For work_repo the dotfiles signal carries job or check name, grade and rc only, no output lines. The same for doctor-signals.
+    2. findings() prints a FAIL for a core launchd service that is installed and not loaded, unless it is disabled or has a job's retired marker (readRetired in jobs-grade.ts, not the registry's retired: list of repo directories); none when the launchctl probe failed. In scripts/doctor.sh (575 to 582) --verify counts the line as a warning for another repo's service: make verify holds this repo's deploys.
+    3. A job is "failing" (return it: these timeouts never raise consecutive_fail, so falling through reads "ok") once its last success is older than the window (two windows for a daily job) and, for an interval job, its last three recorded runs all ended rc 124. One boot-grace timeout after a long downtime stays "overloaded".
   acceptance: |-
     - Tests: a dropped answer is filed on dotfiles once and not twice; an unloaded core service fails and a retired one does not; the third timeout with an old last success is failing, one with a fresh success is overloaded.
     - make mini-ps and the job table on the mini show no new red for a healthy service. make check passes.
