@@ -4702,7 +4702,7 @@ help:
 	@echo "  make deploy             Converge this machine (wraps setup)"
 	@echo "  make verify             Probe the live system (= doctor)"
 	@echo "  make logs               Bounded tail of the dotfiles-owned agent logs"
-	@echo "  make github-config      Apply branch protection + merge settings + shared secrets to all repos"
+	@echo "  make github-config      Apply branch protection, merge + security settings to all repos"
 	@echo "  make github-config-tighten  Same, writing only what tightens protection (a factory session's mode)"
 	@echo "  make github-config-dry  Preview without applying"
 	@echo ""

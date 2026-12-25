@@ -4,7 +4,7 @@
 # `gh` is a stub that records every call (and the request body) and answers from
 # scratch fixtures; the stub runs the script's own --jq filters through real jq,
 # so those filters are exercised too. The script runs from a SANDBOX COPY with a
-# fixture config/ (pr-required list, empty secrets) plus the REAL ruleset JSON,
+# fixture config/ (pr-required list) plus the REAL ruleset JSON,
 # so the payload-shape assertions guard config/github-ruleset-{full,lite}.json.
 # Nothing touches GitHub, 1Password or the network.
 #
@@ -12,7 +12,8 @@
 # the dry-run preview mutates nothing, private repos get no ruleset, FULL vs LITE
 # payload shape ($comment stripped, PR rule only on FULL, bypass kept), create
 # (POST) vs update-in-place (PUT) of the one ruleset name, the merge-settings
-# PATCH, and the Done summary counting a failed ruleset.
+# PATCH, secret scanning and the workflow token (written on a difference only,
+# never for a skipped repo or a dry run), and the Done summary counting failures.
 #
 # Tighten-only mode (always on under FACTORY_SESSION; Issue 1886): a repo joining the
 # PR-required list or a missing ruleset is applied, an equal ruleset is not written,
@@ -52,7 +53,6 @@ ln -s "$(command -v jq)" "$BIN/jq"
 cp "$SRC" "$SB/scripts/github-config.sh"
 cp "$CONF/github-ruleset-full.json" "$CONF/github-ruleset-lite.json" "$SB/config/"
 printf '{"repos":["basalt-ui","rollhook","squashy"],"mergeMethod":{"squashy":"squash","odd":"merge"},"directToMain":["solo"]}\n' > "$SB/config/pr-required-repos.json"
-printf '{"secrets":[]}\n' > "$SB/config/github-secrets.json"
 
 cat > "$BIN/gh" <<'EOF'
 #!/bin/sh
@@ -80,9 +80,23 @@ case "$method:$path" in
   GET:*/rulesets/*)
     f="$ST/detail/$repo"; [ -f "$f" ] || exit 1
     cat "$f" ;;
+  GET:*/actions/permissions/workflow)
+    [ -f "$ST/read_fail_token_$repo" ] && exit 1
+    f="$ST/token/$repo"; [ -f "$f" ] || f="$ST/token.default"
+    jq -r "$filter" < "$f" ;;
+  GET:repos/*/*)
+    [ -f "$ST/read_fail_scan_$repo" ] && exit 1
+    f="$ST/repo/$repo"; [ -f "$f" ] || f="$ST/repo.default"
+    jq -r "$filter" < "$f" ;;
   *)
-    kind=patch; case "$path" in */rulesets*) kind=ruleset ;; esac
-    if [ "$kind" = ruleset ]; then cat > "$ST/body.$method.$repo"; fi
+    kind=patch
+    case "$path:$*" in
+      */rulesets*) kind=ruleset ;;
+      */actions/permissions/workflow:*) kind=token ;;
+      *"--input -"*) kind=scan ;;
+    esac
+    [ "$kind" = patch ] || cat > "$ST/body.$method.$repo"
+    [ "$kind" = scan ] && path="$path#security"
     echo "$method $path" >> "$ST/writes.log"
     [ -f "$ST/fail_${kind}_$repo" ] && exit 1
     exit 0 ;;
@@ -93,14 +107,17 @@ export PATH="$BIN:/usr/bin:/bin:/usr/sbin:/sbin"
 export HOME="$TMP/home"; mkdir -p "$HOME"
 
 reset() {
-  rm -rf "$ST"; mkdir -p "$ST/collab" "$ST/rulesets" "$ST/detail"
+  rm -rf "$ST"; mkdir -p "$ST/collab" "$ST/rulesets" "$ST/detail" "$ST/token" "$ST/repo"
+  # Defaults: scanning on and the token read-only, so only the tests that set a difference see a write.
+  echo '{"security_and_analysis":{"secret_scanning":{"status":"enabled"},"secret_scanning_push_protection":{"status":"enabled"}}}' > "$ST/repo.default"
+  echo '{"default_workflow_permissions":"read","can_approve_pull_request_reviews":false}' > "$ST/token.default"
   echo '[]' > "$ST/empty.json"; : > "$ST/gh.log"; : > "$ST/writes.log"
   cat > "$ST/repos.json" <<'JSON'
-[{"name":"basalt-ui","isPrivate":false},
- {"name":"solo","isPrivate":false},
- {"name":"shared","isPrivate":false},
- {"name":"squashy","isPrivate":false},
- {"name":"hidden","isPrivate":true}]
+[{"name":"basalt-ui","isPrivate":false,"isFork":false},
+ {"name":"solo","isPrivate":false,"isFork":false},
+ {"name":"shared","isPrivate":false,"isFork":false},
+ {"name":"squashy","isPrivate":false,"isFork":false},
+ {"name":"hidden","isPrivate":true,"isFork":false}]
 JSON
   echo '[{"login":"jkrumm"},{"login":"friend"}]' > "$ST/collab/shared"
   echo '[{"login":"jkrumm"}]' > "$ST/collab/solo"
@@ -205,6 +222,40 @@ assert_contains "failure is counted, the rest continue" "$OUT" "Done: 4 configur
 reset; touch "$ST/fail_patch_solo"; run
 assert_contains "failed merge-settings update is reported" "$OUT" "✗ merge settings update failed"
 
+echo "security settings"
+# loose <repo>: GitHub holds scanning off and a write token for the repo.
+loose() {
+  echo '{"security_and_analysis":{"secret_scanning":{"status":"disabled"},"secret_scanning_push_protection":{"status":"disabled"}}}' > "$ST/repo/$1"
+  echo '{"default_workflow_permissions":"write","can_approve_pull_request_reviews":true}' > "$ST/token/$1"
+}
+security_writes() { grep -E '#security$|/actions/permissions/workflow$' "$ST/writes.log" || true; }
+reset; run
+assert_eq "equal settings are not written" "$(security_writes)" ""
+reset; loose solo; run
+assert_eq "a different setting is written" "$(security_writes | sort | tr '\n' ' ')" "PATCH repos/jkrumm/solo#security PUT repos/jkrumm/solo/actions/permissions/workflow "
+assert_eq "scanning and push protection enabled" "$(jq -c '[.security_and_analysis[].status]' "$ST/body.PATCH.solo")" '["enabled","enabled"]'
+assert_eq "token read, without approval" "$(jq -c . "$ST/body.PUT.solo")" '{"default_workflow_permissions":"read","can_approve_pull_request_reviews":false}'
+reset; loose solo; echo '{"default_workflow_permissions":"read","can_approve_pull_request_reviews":true}' > "$ST/token/solo"; rm "$ST/repo/solo"; run
+assert_eq "approval alone is a difference" "$(security_writes)" "PUT repos/jkrumm/solo/actions/permissions/workflow"
+reset; loose hidden; jq '. += [{"name":"forked","isPrivate":false,"isFork":true}]' "$ST/repos.json" > "$ST/repos.new" && mv "$ST/repos.new" "$ST/repos.json"; loose forked; run
+assert_eq "private: token only; fork: scanning only" "$(security_writes | sort | tr '\n' ' ')" "PATCH repos/jkrumm/forked#security PUT repos/jkrumm/hidden/actions/permissions/workflow "
+reset; loose solo; DRY_RUN=1 run
+assert_contains "dry run names the scanning write" "$OUT" "would enable secret scanning"
+assert_contains "dry run names the token write" "$OUT" "would set the workflow token"
+assert_eq "dry run writes no setting" "$(cat "$ST/writes.log")" ""
+reset; loose squashy; echo '[{"id":9,"name":"protect-default-branch"}]' > "$ST/rulesets/squashy"; FACTORY_SESSION=1 run
+assert_eq "a skipped repo gets no setting written" "$(grep -c squashy "$ST/writes.log" || true)" 0
+reset; loose solo; FACTORY_SESSION=1 run
+assert_eq "tighten-only applies them" "$(security_writes | grep -c solo)" 2
+reset; loose solo; touch "$ST/fail_scan_solo" "$ST/fail_token_solo"; run
+assert_contains "a failed scanning write is printed" "$OUT" "✗ secret scanning + push protection: write failed"
+assert_contains "a failed token write is printed" "$OUT" "✗ workflow token: write failed"
+assert_contains "both counted" "$OUT" "Done: 5 configured, 2 failed"
+reset; touch "$ST/read_fail_scan_solo" "$ST/read_fail_token_solo"; run
+assert_contains "a failed read is printed" "$OUT" "✗ workflow token: read failed"
+assert_contains "failed reads counted" "$OUT" "Done: 5 configured, 2 failed"
+assert_eq "and nothing written on a failed read" "$(security_writes)" ""
+
 echo "tighten-only: the verdict per repo"
 # live <repo> <ruleset file> [jq edit]: GitHub holds that ruleset (id 9) for the repo.
 live() {
@@ -262,7 +313,6 @@ echo "tighten-only: a factory session"
 reset; FACTORY_SESSION=1 run
 assert_eq "fresh repos: every ruleset is a creation -> exit 0" "$RC" 0
 assert_contains "announces the mode" "$OUT" "TIGHTEN-ONLY"
-assert_contains "skips the shared secrets" "$OUT" "shared secret sync skipped"
 assert_contains "creates the FULL ruleset" "$(cat "$ST/writes.log")" "POST repos/jkrumm/basalt-ui/rulesets"
 assert_contains "summary counts skipped" "$OUT" "Done: 5 configured, 0 failed, 0 skipped"
 

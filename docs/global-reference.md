@@ -60,7 +60,9 @@ direct-to-master by default. PR-required repos are one list in
 `github-config.sh` — edit the file): `basalt-ui`, `free-planning-poker`,
 `rollhook`, `rollhook-action`, `software-factory`, `weatherorb`. `make github-config` applies two tiers: those repos
 and any with a collaborator get the full ruleset; other public repos get lite (no
-PR rule). Private repos can't be protected for free. In a factory session it runs
+PR rule). Private repos can't be protected for free. It also keeps secret
+scanning and push protection on for public repos, and a read-only default workflow
+token without PR approval on every repo that is not a fork. In a factory session it runs
 tighten-only (`make github-config-tighten`): it writes what adds or strengthens
 protection and skips, with exit 3, any repo it would loosen — that one is the owner's
 by hand, so a lead raises an Errand for it.
