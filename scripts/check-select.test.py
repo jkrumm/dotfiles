@@ -98,13 +98,34 @@ class CheckSelect(unittest.TestCase):
         self.write("Makefile", MAKEFILE + "# changed\n")
         self.assertEqual(self.picked(), ["a-test", "glob-test", "exists-test"])
 
-    def test_a_red_suite_loses_its_record(self):
+    def test_a_red_suite_keeps_its_record_and_runs_until_green(self):
+        # Red in the record run only, at content that was green: the load-induced red of a nightly run.
+        self.write("Makefile", MAKEFILE.replace("@/bin/bash scripts/a.sh", "@test ! -e $(HOME)/broken && /bin/bash scripts/a.sh"))
+        self.commit()
+        self.record()
+        broken = os.path.join(self.tmp, "broken")
+        path = os.path.join(self.store, "a-test.json")
+        with open(path) as handle:
+            before = handle.read()
+        open(broken, "w").close()
+        out = self.record("a-test")
+        self.assertEqual(out.returncode, 1)
+        with open(path) as handle:
+            self.assertEqual(handle.read(), before)
+        os.unlink(broken)
+        self.assertEqual(self.picked(), ["a-test"])
+        self.sh("/bin/bash", "scripts/check-run.sh", "make", "a-test", "", CHECK_STORE=self.store)
+        self.assertEqual(self.picked(), [])
+
+    def test_a_red_suite_with_no_record_runs(self):
+        os.unlink(os.path.join(self.store, "a-test.json"))
         self.write("scripts/a.sh", "exit 1\n")
         self.commit()
         out = self.record()
         self.assertEqual(out.returncode, 1)
         self.assertFalse(os.path.exists(os.path.join(self.store, "a-test.json")))
         self.assertNotIn("selection fault (", out.stdout)
+        self.assertIn("a-test", self.picked())
 
     def test_a_red_run_takes_the_green_stamp_away(self):
         # The suite depends on something no record holds: red at content that was green.

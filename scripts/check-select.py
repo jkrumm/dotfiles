@@ -17,6 +17,7 @@ import fcntl
 import hashlib
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -254,9 +255,9 @@ def record(args):
         would = old is not None and fresh(green_path(store, suite, tree.digest(old)), time.time())
         if skips or would:
             faults[suite] = f"skipped {skips} times in 24 h" + (", its record would skip it here" if would else "")
-        # A red run stops early and reads less than a green one: no record, so the next check runs it.
-        if os.path.exists(path):
-            os.unlink(path)
+        # A red run stops early and reads less than a green one, so its record is never stored. The old one stays
+        # and every green stamp goes: the next check of any content runs the suite and can stamp it again.
+        shutil.rmtree(os.path.join(store, "green", suite), ignore_errors=True)
     prune(store, time.time())
     if not args.suites:
         write_json(os.path.join(store, "last-full.json"), {

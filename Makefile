@@ -1245,16 +1245,25 @@ context-load-check: ## Fail when an every-turn text of this repo is over budget 
 cli-refs: ## Quoted CLI commands and flags of the agent texts that the live CLI does not have, the rules/clis.md rows, the skills' injected commands (ARGS="--root <dir> --json")
 	@bun $(DOTFILES_DIR)/scripts/cli-refs.ts $(ARGS)
 
-cli-refs-check: ## Fail on a stale quoted command or flag, a bad rules/clis.md row or a failing injected command; asks the installed CLIs' --help (a missing CLI is skipped); part of `make check`, the suite is in jobs-test
+cli-refs-check: ## Fail on a stale quoted command or flag, a bad rules/clis.md row or a failing injected command; asks the installed CLIs' --help (a missing CLI is skipped); part of `make check`, the suite is cli-refs-test
 	@bun $(DOTFILES_DIR)/scripts/cli-refs.ts
 
 # The scripts/ suites in four workers. The files named here have a target of their own in CHECK_SERIAL, so they are left out.
-JOBS_TEST_OWN := doctor-signals disk-budget ui-sdk-watch door-check storage-yaml
+JOBS_TEST_OWN := doctor-signals disk-budget ui-sdk-watch door-check storage-yaml presence-sync macwhisper-export cli-refs shared-chrome
 JOBS_TEST_FILES := $(filter-out $(addprefix $(DOTFILES_DIR)/scripts/,$(addsuffix .test.ts,$(JOBS_TEST_OWN))),$(wildcard $(DOTFILES_DIR)/scripts/*.test.ts $(DOTFILES_DIR)/scripts/lib/*.test.ts))
 
 .PHONY: jobs-test
 jobs-test: ## bun test for jobrun + jobs-grade (deadline, lock, atomic write, every grade)
 	@bun test --parallel=4 --timeout=30000 $(JOBS_TEST_FILES)
+
+.PHONY: macwhisper-export-test cli-refs-test shared-chrome-test
+macwhisper-export-test: ## bun test for scripts/macwhisper-export.ts
+	@bun test $(DOTFILES_DIR)/scripts/macwhisper-export.test.ts
+cli-refs-test: ## bun test for scripts/cli-refs.ts (fixture repos and fake CLIs)
+	@bun test $(DOTFILES_DIR)/scripts/cli-refs.test.ts
+shared-chrome-test: ## bun test for scripts/shared-chrome.ts
+	@bun test $(DOTFILES_DIR)/scripts/shared-chrome.test.ts
+CHECK_SERIAL += macwhisper-export-test cli-refs-test shared-chrome-test
 
 .PHONY: architecture-check-test
 architecture-check-test:
@@ -3192,7 +3201,7 @@ hooks-test:
 	@# 30 s, not bun's 5: these spawn git and the hooks, 13 s per test on a loaded runner.
 	@bun test --timeout=30000 $(DOTFILES_DIR)/hooks/
 	@# The guards' process tests again, spawning the dispatcher instead of each guard's own entry.
-	@GUARD_ENTRY=bash-guard.ts bun test --timeout=30000 $(addprefix $(DOTFILES_DIR)/hooks/,$(addsuffix .test.ts,protect-branches docker-makefile broad-kill-guard review-bypass-guard herdr-core-guard launchd-env-guard test-slot))
+	@GUARD_ENTRY=bash-guard.ts bun test --timeout=30000 $(addprefix $(DOTFILES_DIR)/hooks/,$(addsuffix .test.ts,protect-branches broad-kill-guard review-bypass-guard herdr-core-guard launchd-env-guard test-slot))
 
 CHECK_SERIAL += opencode-plugins-test
 .PHONY: opencode-plugins-test opencode-guard-probe
@@ -3947,7 +3956,7 @@ hl-manifest-test: ## Hermetic suite for hl manifest and find (stub rclone and se
 CHECK_SERIAL += hl-manifest-test
 
 # MacWhisper's recorded meetings on the MacBook into the vault's Records/Meetings (scripts/macwhisper-export.ts). Dev host
-# only: it holds the vault port and the door to the MacBook. Its suite runs with jobs-test (bun test scripts/).
+# only: it holds the vault port and the door to the MacBook. Its suite is macwhisper-export-test.
 .PHONY: macwhisper-export-setup macwhisper-export-teardown macwhisper-export-run
 macwhisper-export-setup:
 	@BACKEND=$$(tr -d '[:space:]' < "$(HOME)/.config/secrets/backend" 2>/dev/null || echo ""); \
