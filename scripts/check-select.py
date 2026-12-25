@@ -256,7 +256,7 @@ def record(args):
         if skips or would:
             faults[suite] = f"skipped {skips} times in 24 h" + (", its record would skip it here" if would else "")
         # A red run stops early and reads less than a green one, so its own record is never stored. The old one stays,
-        # widened by what the red run read, so an input the suite began to read is in the digest from now on. The date
+        # widened by what the red run read, so an input it read is in the digest from now on. The date
         # stays, so a record that stays red still ages out. Every green stamp goes: the next check of any content runs
         # the suite and can stamp it again.
         if old is not None:

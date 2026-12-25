@@ -21,8 +21,8 @@ The store is `check-record/` in the repo's common git dir, shared by all worktre
 every suite one at a time under `nice` in a private clone of the main checkout's HEAD
 (`~/.local/state/dotfiles-check/clone`), so no other process moves an access time. It renews the records, stamps the
 green suites and files one signal when a suite is red. A red suite keeps its previous record, widened by the files and directories its red run read (a red
-run stops early and reads less, so its own record is never stored). An input the suite begins to read is in the record
-from its first nightly run on, red or green. A red suite loses every green stamp, so the next check of any content runs
+run stops early and reads less, so its own record is never stored). An input the suite begins to read enters the record at the first nightly
+run that reaches it, red or green. A red run stops early and may not reach it, so such an input waits for a green night. A red suite loses every green stamp, so the next check of any content runs
 it and stamps it when green. With no previous record it runs in every check until a green nightly run. A record that stays
 red for 14 days ages out the same way.
 It is a **selection fault** when `make check` skipped that suite in the last 24 hours or its old record would skip it
