@@ -9,10 +9,11 @@ facts:
     Makefile: _render-plists 2791 to 2807; the gates at 741, 1118, 1133, 1219, 1350, 1369, 4483; brew-dump 2740 and its help line. Brewfile line 9, docs/homebrew.md 21 to 23, the Brewfile row of AGENTS.md.
   change: |-
     1. _render-plists stops on a failed sed, plutil -lint or mv. "Up to date" also needs launchctl print to find the label, and a label missing after the load is a failure. The loop at 1976 to 1989 has this form.
-    2. Join each gate and its body into one shell line.
+    2. Join each gate and its body into one shell line, every command that can fail ending in `|| exit 1`, or the closing echo hides it. The same for each _render-plists call inside a continued line: photos-analysis-off, obsidian-autostart and lock-at-boot-setup (Makefile 3588, 4214, 4649) drop its exit code today.
     3. Delete brew-dump; the docs say: edit the Brewfile by hand, make brew-diff shows what is missing.
   acceptance: |-
-    - Shown in the ship note on a scratch copy: a wrong PLIST_DIR leaves the installed plist alone and exits non-zero.
+    - Shown in the ship note in a scratch clone (a linked worktree refuses the goal before any recipe), LAUNCHAGENTS on a temp dir and launchctl stubbed: a wrong PLIST_DIR leaves the plist there alone and exits non-zero, also through a caller from point 2.
+    - Each gate of point 2, made true in that clone with a temp HOME, exits 0 and runs nothing after its skip line.
     - Every caller of _render-plists was read for a label that stays unloaded on purpose (disabled, host-gated); the list is in the ship note.
     - make setup on the mini ends green twice in a row; make check passes.
   decided: |-
