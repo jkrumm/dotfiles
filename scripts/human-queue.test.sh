@@ -1226,6 +1226,8 @@ STUB
     age "$old" 2>/dev/null; bash "$AH" reap >/dev/null 2>&1
     assert_eq "same key twice: the older file is replaced by the newer request" "superseded" "$(jq -r .resolvedAs "$LQ/$old.res")"
     assert_eq "same key twice: one send under the key" "1" "$(calls 'errand request' | grep -c -- '--key same')"
+    : >"$LX/done"; bash "$AH" reap >/dev/null 2>&1
+    assert_contains "same key twice: the replaced asker hears how the newer one ends" "session note lead-77-1 " "$(calls 'session note')"
   ) 2>&1 | sed 's/^/  /' >"$TMP/lead.out"
   cat "$TMP/lead.out"
   pass=$((pass + $(grep -c '\[32mok' "$TMP/lead.out")))

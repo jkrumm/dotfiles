@@ -581,8 +581,12 @@ cmd_ask() {
     printf '%s\n' "$errand"
     # An older queued file under the same key is this request's predecessor: a later replay must not replace it.
     if [[ -n "$key" ]]; then
-      local older
+      local older older_json
       while IFS= read -r older; do
+        # Its asker now hears how the newer request ends.
+        older_json="$(cat "$QUEUE_DIR/$older.req")"
+        watch_errand "$errand" "$(json_field "$older_json" terminal 2>/dev/null || true)" "$shown" \
+          "$(json_field "$older_json" session 2>/dev/null || true)"
         : > "$QUEUE_DIR/$older.notified"
         resolve_one "$older" superseded "replaced by $errand" 1 || true
       done < <(pending_with_key "$key" "$id")
