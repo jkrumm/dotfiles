@@ -490,7 +490,7 @@ agent-note accept [--off]                # this terminal takes notes (default) /
 
 Exit 0 delivered, 75 queued (below), 64 refused (reason on stderr), 69 the other machine is unreachable or this one has no core up (`ls` also when a terminal list cannot be read: never an empty list instead).
 
-**What happens to a note.** An idle or done terminal, and a working Claude Code (it queues the text as its next input), get it at once. A blocked terminal (never typed into: the text would answer its dialog), one that reports no state and a working program other than Claude Code get it spooled: one detached drainer per target sends it once the terminal can take it. A spooled note older than 30 min, or whose terminal has since withdrawn the label, is dropped and the sending terminal gets one line saying so; a note sent from outside a terminal, and the notice itself, are dropped silently. The notice counts against the rate limit, and one that fails is only logged.
+**What happens to a note.** An idle or done terminal, and a working Claude Code (it queues the text as its next input), get it at once. A blocked terminal (never typed into: the text would answer its dialog), one that reports no state and a working program other than Claude Code get it spooled: one detached drainer per target sends it once the terminal can take it. A spooled note older than 30 min is dropped, and so is one whose terminal withdrew the label, seen when the drainer is about to send it; the sending terminal gets one line saying so; a note sent from outside a terminal, and the notice itself, are dropped silently. The notice counts against the rate limit, and one that fails is only logged.
 
 | Direction | Path |
 |-|-|
@@ -710,7 +710,7 @@ tries). The Herdr sidebar's human-queue rows carry ✓ (done) and × (drop), whi
   push would run the command again. `output_tail` is the first 20 and last 20 lines
   (each cut at 400 chars, `... (N lines omitted) ...` between). No `hc` on the MacBook
   is a `failed` result that says so.
-- **The result returns to the asker.** The command's output is printed after the request id. A lead that did not wait gets a `factory session note`; any other session asking from an hc terminal (`HC_TERMINAL_ID`, recorded as `terminal`) gets one line there through `agent-note` (only a terminal that takes notes, spooled while it works). For an Errand the factory holds, a `<errand>.watch` file in the queue dir stands in. Both are sent by the next `ask`/`list`/`push`/`resolve`/`reap` on the mini.
+- **The result returns to the asker.** The command's output is printed after the request id. A lead that did not wait gets a `factory session note`; any other session asking from an hc terminal (`HC_TERMINAL_ID`, recorded as `terminal`) gets one line there through `agent-note` (only a terminal that takes notes, spooled while it is blocked or cannot take it). For an Errand the factory holds, a `<errand>.watch` file in the queue dir stands in. Both are sent by the next `ask`/`list`/`push`/`resolve`/`reap` on the mini.
 - **No LaunchAgent drains it, deliberately** — a manual drain sits behind the
   per-use biometric 1Password agent, so a poller means an unattended Touch ID
   prompt on a schedule forever, and `--push` needs an actual click, which is the

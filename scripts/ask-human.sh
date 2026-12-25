@@ -1083,7 +1083,7 @@ watch_errand() { # <errand> <terminal> <text>
 }
 
 # One line into the asking terminal, delivered as any note is (agent-note: only a terminal that takes notes, spooled
-# while it works, never a bare shell). rc 0 sent or spooled, 2 no core to ask (no try counted), 1 refused.
+# while it is blocked or cannot take it, never a bare shell). rc 0 sent or spooled, 2 no core to ask (no try counted), 1 refused.
 send_terminal() { # <terminal> <message>
   local self=mini line rc=0 to=()
   if command -v timeout >/dev/null 2>&1; then to=(timeout 15)
