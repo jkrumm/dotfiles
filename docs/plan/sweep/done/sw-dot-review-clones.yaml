@@ -1,12 +1,14 @@
 title: "The reviewer reads the list of copies a change adds"
 kind: docs
 prio: 5
-after: [sw-ship-dot-review-wait]
+after: [ sw-ship-dot-review-wait ]
 paths:
   - "agents/reviewer.md"
 needs:
   - "agent-workflows:sw-agw-review-clones"
   - "agent-workflows:sw-hist-review-text"
+issue: 11429
+outcome: done
 facts:
   why: |-
     agw review prepare will write clones.txt into the job directory: the clone groups a changed line touches. The reviewer only reads the files its text names.
