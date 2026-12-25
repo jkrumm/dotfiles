@@ -1268,6 +1268,11 @@ shared-chrome-test: ## bun test for scripts/shared-chrome.ts
 	@bun test $(DOTFILES_DIR)/scripts/shared-chrome.test.ts
 CHECK_SERIAL += macwhisper-export-test cli-refs-test shared-chrome-test
 
+.PHONY: cloudflare-test
+cloudflare-test: ## bun test for skills/cloudflare/tunnel-ingress.py against a local fake API
+	@bun test $(DOTFILES_DIR)/skills/cloudflare/
+CHECK_SERIAL += cloudflare-test
+
 .PHONY: architecture-check-test
 architecture-check-test:
 	@shellcheck -S warning $(DOTFILES_DIR)/scripts/architecture-check.sh $(DOTFILES_DIR)/scripts/architecture-check.test.sh

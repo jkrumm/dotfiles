@@ -9,9 +9,11 @@ Source of truth: `~/SourceRoot/dotfiles/skills/cloudflare/`. Symlinked into `~/.
 
 Handles DNS + tunnel operations for **both** the VPS and the HomeLab from a single skill. Pick a target — `vps` or `homelab` — based on the user's request or the current repo (`cwd` under `~/SourceRoot/vps/` → vps; under `~/SourceRoot/homelab/` → homelab).
 
+**HomeLab refs:** `homelab/.env.tpl` holds the tunnel ID but not the API token, account ID or zone ID, so every call here names those `op://common/cloudflare` refs on the `op run` line itself (`op run` resolves references already in the environment).
+
 **Paths:** `--env-file=$HOME/<target>/.env.tpl`, never `~/…` — `~` is not expanded after `=`, and `op run` fails with `open ~/vps/.env.tpl: no such file`.
 
-**Execution model:** Every API call runs *on the target server* via `ssh <target> 'op run --env-file=$HOME/<target>/.env.tpl -- bash -c '"'"'…'"'"''`. The API token (`CLOUDFLARE_MANAGE_TOKEN`) stays in 1Password — never passed as a CLI argument, never visible to Claude Code, never logged.
+**Execution model:** Every API call runs *on the target server* via `ssh <target> '… op run --env-file=$HOME/<target>/.env.tpl -- bash -c '"'"'…'"'"''`. The API token (`CLOUDFLARE_MANAGE_TOKEN`) stays in 1Password — never passed as a CLI argument, never visible to Claude Code, never logged.
 
 ---
 
@@ -21,13 +23,14 @@ Frontends deploy to Cloudflare Workers through Alchemy; the split between fronte
 Before you write or change a frontend's stack, Read `deploy-alchemy.md` beside this file: the standard, the pilot's
 findings and the domain cutover.
 
-CI token: one account-level deploy token. Its value is the GitHub secret `CLOUDFLARE_API_TOKEN` (with
+CI token: one account-level deploy token (**cf-deploy**), this account and all zones. Its value is the GitHub secret `CLOUDFLARE_API_TOKEN` (with
 `CLOUDFLARE_ACCOUNT_ID`); read the 1Password item through `/secrets`, never write the value into a file or a log.
 
 | Permission | For |
 |-|-|
 | Workers Scripts: edit | the Worker |
 | Secrets Store: edit | Alchemy's state |
+| Workers KV Storage, Workers R2 Storage, D1, Cloudflare Pages: edit | wrangler deploys |
 | Workers Routes: edit | routes |
 | Zone: read | zone lookup |
 | Account Settings: read | account lookup |
@@ -42,7 +45,7 @@ Shared values live in **`common`** (used by both servers). Per-server bits live 
 |-|-|-|
 | `CLOUDFLARE_MANAGE_TOKEN` | `op://common/cloudflare/MANAGE_API_TOKEN` | Dashboard name **cf-manage**. All zones: DNS:Edit, Cache Rules:Edit, Workers Routes:Edit, Bot Management:Edit, Zone Settings:Edit · all accounts: Cloudflare Tunnel:Edit, Account Rulesets:Edit, Account Filter Lists:Edit (the last two are required by the Cache Rules API), Workers Scripts:Edit (workers.dev subdomain, version URLs), Account Analytics:Read. **Every snippet in this skill uses it.** Permission edits take a few minutes to propagate — a `10000 Authentication error` right after an edit is usually just that. |
 | `CLOUDFLARE_API_TOKEN` | `op://common/cloudflare/DNS_API_TOKEN` | Dashboard name **dns-acme**. Zone.DNS only — Traefik (as `CF_DNS_API_TOKEN`) / Caddy ACME DNS-01. Not for this skill: it cannot read tunnels or rulesets. |
-| — | `op://common/cloudflare/DEPLOY_API_TOKEN` | Dashboard name **cf-deploy**. The one CI deploy token for every repo's Cloudflare deploys (wrangler): this account, all zones: Workers Scripts, Workers KV Storage, Workers R2 Storage, D1, Cloudflare Pages: Edit; Account Settings:Read; Zone: Workers Routes:Edit, Zone:Read. No DNS (cf-manage owns DNS). CI only — GitHub secret `CLOUDFLARE_API_TOKEN`, seeded like the purge token below, beside `CLOUDFLARE_ACCOUNT_ID` from `ACCOUNT_ID`. |
+| — | `op://common/cloudflare/DEPLOY_API_TOKEN` | Dashboard name **cf-deploy**. The one CI deploy token for every repo's Cloudflare deploys; permissions: *Frontend deploy* above. No DNS (cf-manage owns DNS). CI only — GitHub secret `CLOUDFLARE_API_TOKEN`, seeded like the purge token below, beside `CLOUDFLARE_ACCOUNT_ID` from `ACCOUNT_ID`. |
 | — | `op://common/cloudflare/CACHE_PURGE_TOKEN` | Dashboard name **CACHE_PURGE_TOKEN**. Zone.Zone:Read + Zone.Cache Purge, all zones. CI only — GitHub secret `CLOUDFLARE_PURGE_TOKEN`. |
 | `CLOUDFLARE_ACCOUNT_ID` | `op://common/cloudflare/ACCOUNT_ID` | Account ID — same across all zones/tunnels. |
 | `CLOUDFLARE_ZONE_ID` | `op://common/cloudflare/ZONE_ID_JKRUMM_COM` | Zone ID for `jkrumm.com`. Other zones (`basalt-ui.com`, `rollhook.com`, `shutterflow.app`) are looked up on demand. |
@@ -72,7 +75,7 @@ Shared values live in **`common`** (used by both servers). Per-server bits live 
 Use single-quote wrapping so `${VAR}` references are expanded by the **remote** shell (after 1Password injects them), not by the local shell:
 
 ```bash
-ssh <target> 'op run --env-file=$HOME/<target>/.env.tpl -- bash -c '"'"'
+ssh <target> 'CLOUDFLARE_MANAGE_TOKEN=op://common/cloudflare/MANAGE_API_TOKEN CLOUDFLARE_ACCOUNT_ID=op://common/cloudflare/ACCOUNT_ID CLOUDFLARE_ZONE_ID=op://common/cloudflare/ZONE_ID_JKRUMM_COM op run --env-file=$HOME/<target>/.env.tpl -- bash -c '"'"'
   curl -s "https://api.cloudflare.com/client/v4/zones" \
     -H "Authorization: Bearer ${CLOUDFLARE_MANAGE_TOKEN}" \
     | python3 -m json.tool
@@ -90,13 +93,13 @@ Substitute `<target>` with `vps` or `homelab` in each command.
 ### List all zones
 
 ```bash
-ssh <target> 'op run --env-file=$HOME/<target>/.env.tpl -- bash -c '"'"'curl -s "https://api.cloudflare.com/client/v4/zones" -H "Authorization: Bearer ${CLOUDFLARE_MANAGE_TOKEN}" | python3 -c "import json,sys; r=json.load(sys.stdin); [print(z[\"name\"],z[\"id\"]) for z in r[\"result\"]] if r[\"success\"] else print(\"ERR:\",r[\"errors\"])"'"'"''
+ssh <target> 'CLOUDFLARE_MANAGE_TOKEN=op://common/cloudflare/MANAGE_API_TOKEN CLOUDFLARE_ACCOUNT_ID=op://common/cloudflare/ACCOUNT_ID CLOUDFLARE_ZONE_ID=op://common/cloudflare/ZONE_ID_JKRUMM_COM op run --env-file=$HOME/<target>/.env.tpl -- bash -c '"'"'curl -s "https://api.cloudflare.com/client/v4/zones" -H "Authorization: Bearer ${CLOUDFLARE_MANAGE_TOKEN}" | python3 -c "import json,sys; r=json.load(sys.stdin); [print(z[\"name\"],z[\"id\"]) for z in r[\"result\"]] if r[\"success\"] else print(\"ERR:\",r[\"errors\"])"'"'"''
 ```
 
 ### List DNS records for a zone
 
 ```bash
-ssh <target> 'op run --env-file=$HOME/<target>/.env.tpl -- bash -c '"'"'curl -s "https://api.cloudflare.com/client/v4/zones/${CLOUDFLARE_ZONE_ID}/dns_records?per_page=100" -H "Authorization: Bearer ${CLOUDFLARE_MANAGE_TOKEN}" | python3 -c "import json,sys; r=json.load(sys.stdin); [print(rec[\"type\"],rec[\"name\"],\"->\",rec[\"content\"]) for rec in r[\"result\"]] if r[\"success\"] else print(\"ERR:\",r[\"errors\"])"'"'"''
+ssh <target> 'CLOUDFLARE_MANAGE_TOKEN=op://common/cloudflare/MANAGE_API_TOKEN CLOUDFLARE_ACCOUNT_ID=op://common/cloudflare/ACCOUNT_ID CLOUDFLARE_ZONE_ID=op://common/cloudflare/ZONE_ID_JKRUMM_COM op run --env-file=$HOME/<target>/.env.tpl -- bash -c '"'"'curl -s "https://api.cloudflare.com/client/v4/zones/${CLOUDFLARE_ZONE_ID}/dns_records?per_page=100" -H "Authorization: Bearer ${CLOUDFLARE_MANAGE_TOKEN}" | python3 -c "import json,sys; r=json.load(sys.stdin); [print(rec[\"type\"],rec[\"name\"],\"->\",rec[\"content\"]) for rec in r[\"result\"]] if r[\"success\"] else print(\"ERR:\",r[\"errors\"])"'"'"''
 ```
 
 ### Add a DNS CNAME record (subdomain → tunnel, proxied)
@@ -104,7 +107,7 @@ ssh <target> 'op run --env-file=$HOME/<target>/.env.tpl -- bash -c '"'"'curl -s 
 For HTTP services routed through the target's Cloudflare Tunnel.
 
 ```bash
-ssh <target> 'op run --env-file=$HOME/<target>/.env.tpl -- bash -c '"'"'curl -s -X POST "https://api.cloudflare.com/client/v4/zones/${CLOUDFLARE_ZONE_ID}/dns_records" -H "Authorization: Bearer ${CLOUDFLARE_MANAGE_TOKEN}" -H "Content-Type: application/json" --data "{\"type\":\"CNAME\",\"name\":\"SUBDOMAIN\",\"content\":\"${CLOUDFLARE_TUNNEL_ID}.cfargotunnel.com\",\"proxied\":true}" | python3 -c "import json,sys; r=json.load(sys.stdin); print(\"OK:\",r[\"result\"][\"name\"]) if r[\"success\"] else print(\"ERR:\",r[\"errors\"])"'"'"''
+ssh <target> 'CLOUDFLARE_MANAGE_TOKEN=op://common/cloudflare/MANAGE_API_TOKEN CLOUDFLARE_ACCOUNT_ID=op://common/cloudflare/ACCOUNT_ID CLOUDFLARE_ZONE_ID=op://common/cloudflare/ZONE_ID_JKRUMM_COM op run --env-file=$HOME/<target>/.env.tpl -- bash -c '"'"'curl -s -X POST "https://api.cloudflare.com/client/v4/zones/${CLOUDFLARE_ZONE_ID}/dns_records" -H "Authorization: Bearer ${CLOUDFLARE_MANAGE_TOKEN}" -H "Content-Type: application/json" --data "{\"type\":\"CNAME\",\"name\":\"SUBDOMAIN\",\"content\":\"${CLOUDFLARE_TUNNEL_ID}.cfargotunnel.com\",\"proxied\":true}" | python3 -c "import json,sys; r=json.load(sys.stdin); print(\"OK:\",r[\"result\"][\"name\"]) if r[\"success\"] else print(\"ERR:\",r[\"errors\"])"'"'"''
 ```
 
 Replace `SUBDOMAIN` with the bare subdomain label (e.g. `myapp`).
@@ -116,7 +119,7 @@ For services that bypass Cloudflare:
 - **Tailscale-only** services (point at the Tailscale IP — public internet can't reach CGNAT)
 
 ```bash
-ssh <target> 'op run --env-file=$HOME/<target>/.env.tpl -- bash -c '"'"'curl -s -X POST "https://api.cloudflare.com/client/v4/zones/${CLOUDFLARE_ZONE_ID}/dns_records" -H "Authorization: Bearer ${CLOUDFLARE_MANAGE_TOKEN}" -H "Content-Type: application/json" --data "{\"type\":\"A\",\"name\":\"SUBDOMAIN\",\"content\":\"PUBLIC_OR_TAILSCALE_IP\",\"proxied\":false}" | python3 -c "import json,sys; r=json.load(sys.stdin); print(\"OK:\",r[\"result\"][\"name\"],\"->\",r[\"result\"][\"content\"]) if r[\"success\"] else print(\"ERR:\",r[\"errors\"])"'"'"''
+ssh <target> 'CLOUDFLARE_MANAGE_TOKEN=op://common/cloudflare/MANAGE_API_TOKEN CLOUDFLARE_ACCOUNT_ID=op://common/cloudflare/ACCOUNT_ID CLOUDFLARE_ZONE_ID=op://common/cloudflare/ZONE_ID_JKRUMM_COM op run --env-file=$HOME/<target>/.env.tpl -- bash -c '"'"'curl -s -X POST "https://api.cloudflare.com/client/v4/zones/${CLOUDFLARE_ZONE_ID}/dns_records" -H "Authorization: Bearer ${CLOUDFLARE_MANAGE_TOKEN}" -H "Content-Type: application/json" --data "{\"type\":\"A\",\"name\":\"SUBDOMAIN\",\"content\":\"PUBLIC_OR_TAILSCALE_IP\",\"proxied\":false}" | python3 -c "import json,sys; r=json.load(sys.stdin); print(\"OK:\",r[\"result\"][\"name\"],\"->\",r[\"result\"][\"content\"]) if r[\"success\"] else print(\"ERR:\",r[\"errors\"])"'"'"''
 ```
 
 Replace `SUBDOMAIN` and `PUBLIC_OR_TAILSCALE_IP`.
@@ -126,51 +129,41 @@ Replace `SUBDOMAIN` and `PUBLIC_OR_TAILSCALE_IP`.
 List first, find the record's ID, then:
 
 ```bash
-ssh <target> 'op run --env-file=$HOME/<target>/.env.tpl -- bash -c '"'"'curl -s -X DELETE "https://api.cloudflare.com/client/v4/zones/${CLOUDFLARE_ZONE_ID}/dns_records/RECORD_ID" -H "Authorization: Bearer ${CLOUDFLARE_MANAGE_TOKEN}" | python3 -c "import json,sys; r=json.load(sys.stdin); print(\"OK\" if r[\"success\"] else r[\"errors\"])"'"'"''
+ssh <target> 'CLOUDFLARE_MANAGE_TOKEN=op://common/cloudflare/MANAGE_API_TOKEN CLOUDFLARE_ACCOUNT_ID=op://common/cloudflare/ACCOUNT_ID CLOUDFLARE_ZONE_ID=op://common/cloudflare/ZONE_ID_JKRUMM_COM op run --env-file=$HOME/<target>/.env.tpl -- bash -c '"'"'curl -s -X DELETE "https://api.cloudflare.com/client/v4/zones/${CLOUDFLARE_ZONE_ID}/dns_records/RECORD_ID" -H "Authorization: Bearer ${CLOUDFLARE_MANAGE_TOKEN}" | python3 -c "import json,sys; r=json.load(sys.stdin); print(\"OK\" if r[\"success\"] else r[\"errors\"])"'"'"''
 ```
 
 ### Look up Zone ID for a secondary domain
 
 ```bash
-ssh <target> 'op run --env-file=$HOME/<target>/.env.tpl -- bash -c '"'"'curl -s "https://api.cloudflare.com/client/v4/zones?name=other-domain.com" -H "Authorization: Bearer ${CLOUDFLARE_MANAGE_TOKEN}" | python3 -c "import json,sys; r=json.load(sys.stdin)[\"result\"]; print(r[0][\"id\"],r[0][\"name\"]) if r else print(\"not found\")"'"'"''
+ssh <target> 'CLOUDFLARE_MANAGE_TOKEN=op://common/cloudflare/MANAGE_API_TOKEN CLOUDFLARE_ACCOUNT_ID=op://common/cloudflare/ACCOUNT_ID CLOUDFLARE_ZONE_ID=op://common/cloudflare/ZONE_ID_JKRUMM_COM op run --env-file=$HOME/<target>/.env.tpl -- bash -c '"'"'curl -s "https://api.cloudflare.com/client/v4/zones?name=other-domain.com" -H "Authorization: Bearer ${CLOUDFLARE_MANAGE_TOKEN}" | python3 -c "import json,sys; r=json.load(sys.stdin)[\"result\"]; print(r[0][\"id\"],r[0][\"name\"]) if r else print(\"not found\")"'"'"''
 ```
 
 ### Inspect current tunnel ingress config
 
 ```bash
-ssh <target> 'op run --env-file=$HOME/<target>/.env.tpl -- bash -c '"'"'curl -s "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/cfd_tunnel/${CLOUDFLARE_TUNNEL_ID}/configurations" -H "Authorization: Bearer ${CLOUDFLARE_MANAGE_TOKEN}" | python3 -c "import json,sys; r=json.load(sys.stdin); [print(i.get(\"hostname\",\"catch-all\"),\"->\",i[\"service\"]) for i in r[\"result\"][\"config\"][\"ingress\"]] if r[\"success\"] else print(\"ERR:\",r[\"errors\"])"'"'"''
+ssh <target> 'CLOUDFLARE_MANAGE_TOKEN=op://common/cloudflare/MANAGE_API_TOKEN CLOUDFLARE_ACCOUNT_ID=op://common/cloudflare/ACCOUNT_ID CLOUDFLARE_ZONE_ID=op://common/cloudflare/ZONE_ID_JKRUMM_COM op run --env-file=$HOME/<target>/.env.tpl -- bash -c '"'"'curl -s "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/cfd_tunnel/${CLOUDFLARE_TUNNEL_ID}/configurations" -H "Authorization: Bearer ${CLOUDFLARE_MANAGE_TOKEN}" | python3 -c "import json,sys; r=json.load(sys.stdin); [print(i.get(\"hostname\",\"catch-all\"),\"->\",i[\"service\"]) for i in r[\"result\"][\"config\"][\"ingress\"]] if r[\"success\"] else print(\"ERR:\",r[\"errors\"])"'"'"''
 ```
 
-### Insert one VPS ingress entry (preserves the rest)
+### Insert one ingress entry (either server)
+
+PUT replaces the **entire** ingress list, so never write a PUT by hand. `tunnel-ingress.py` (beside this file) GETs the
+list, inserts one host before the catch-all and PUTs it back. It PUTs nothing when the GET fails, the list has no
+catch-all or the host is already listed. An `https` service gets `originRequest.noTLSVerify` (Traefik has an internal
+certificate).
 
 ```bash
-ssh vps 'op run --env-file=$HOME/vps/.env.tpl -- bash -c '"'"'
-E="https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/cfd_tunnel/${CLOUDFLARE_TUNNEL_ID}/configurations"
-CUR=$(curl -s "$E" -H "Authorization: Bearer ${CLOUDFLARE_MANAGE_TOKEN}")
-BODY=$(NEW_HOST=HOSTNAME python3 -c "
-import json,os,sys
-cfg=json.loads(sys.argv[1])[\"result\"][\"config\"]; ing=cfg[\"ingress\"]; h=os.environ[\"NEW_HOST\"]
-if not any(i.get(\"hostname\")==h for i in ing):
-    ing.insert(len(ing)-1,{\"hostname\":h,\"service\":\"https://traefik:443\",\"originRequest\":{\"noTLSVerify\":True}})
-print(json.dumps({\"config\":cfg}))" "$CUR")
-curl -s -X PUT "$E" -H "Authorization: Bearer ${CLOUDFLARE_MANAGE_TOKEN}" -H "Content-Type: application/json" --data "$BODY" | python3 -c "import json,sys; r=json.load(sys.stdin); print(\"OK version\",r[\"result\"][\"version\"]) if r[\"success\"] else print(\"ERR\",r[\"errors\"])"
-'"'"''
+SERVER=vps HOST=HOSTNAME SERVICE=https://traefik:443   # HomeLab: SERVER=homelab SERVICE=http://caddy:80
+ssh "$SERVER" "CLOUDFLARE_MANAGE_TOKEN=op://common/cloudflare/MANAGE_API_TOKEN CLOUDFLARE_ACCOUNT_ID=op://common/cloudflare/ACCOUNT_ID op run --env-file=\$HOME/$SERVER/.env.tpl -- python3 - insert '$HOST' '$SERVICE'" < ~/SourceRoot/dotfiles/skills/cloudflare/tunnel-ingress.py
 ```
 
-### Update tunnel ingress config
+### First-time setup of an empty tunnel
 
-PUT replaces the **entire** ingress list. The list must end with `{"service":"http_status:404"}`. GET first, edit, then PUT.
-
-**VPS** (wildcard model — usually only the wildcard rule changes for new TLS targets):
-
-```bash
-ssh vps 'op run --env-file=$HOME/vps/.env.tpl -- bash -c '"'"'curl -s -X PUT "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/cfd_tunnel/${CLOUDFLARE_TUNNEL_ID}/configurations" -H "Authorization: Bearer ${CLOUDFLARE_MANAGE_TOKEN}" -H "Content-Type: application/json" --data "{\"config\":{\"ingress\":[{\"hostname\":\"*.${DOMAIN}\",\"service\":\"https://traefik:443\",\"originRequest\":{\"noTLSVerify\":true}},{\"service\":\"http_status:404\"}]}}" | python3 -c "import json,sys; r=json.load(sys.stdin); print(\"OK - version\",r[\"result\"][\"version\"]) if r[\"success\"] else print(\"ERR:\",r[\"errors\"])"'"'"''
-```
-
-**HomeLab** (per-subdomain model — append the new hostname before the catch-all). Example adding `newapp.jkrumm.com`:
+Only for a new tunnel (fresh provisioning): `init` GETs first and writes `HOST` plus the `http_status:404` catch-all only
+when the answer is successful and holds no hostname entry. VPS: the wildcard `*.<DOMAIN>`.
 
 ```bash
-ssh homelab 'op run --env-file=$HOME/homelab/.env.tpl -- bash -c '"'"'curl -s -X PUT "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/cfd_tunnel/${CLOUDFLARE_TUNNEL_ID}/configurations" -H "Authorization: Bearer ${CLOUDFLARE_MANAGE_TOKEN}" -H "Content-Type: application/json" --data "{\"config\":{\"ingress\":[{\"hostname\":\"glance.jkrumm.com\",\"service\":\"http://caddy:80\"},{\"hostname\":\"immich.jkrumm.com\",\"service\":\"http://caddy:80\"},{\"hostname\":\"uptime.jkrumm.com\",\"service\":\"http://caddy:80\"},{\"hostname\":\"newapp.jkrumm.com\",\"service\":\"http://caddy:80\"},{\"service\":\"http_status:404\"}]}}" | python3 -c "import json,sys; r=json.load(sys.stdin); print(\"OK - version\",r[\"result\"][\"version\"]) if r[\"success\"] else print(\"ERR:\",r[\"errors\"])"'"'"''
+SERVER=vps HOST='*.example.com' SERVICE=https://traefik:443
+ssh "$SERVER" "CLOUDFLARE_MANAGE_TOKEN=op://common/cloudflare/MANAGE_API_TOKEN CLOUDFLARE_ACCOUNT_ID=op://common/cloudflare/ACCOUNT_ID op run --env-file=\$HOME/$SERVER/.env.tpl -- python3 - init '$HOST' '$SERVICE'" < ~/SourceRoot/dotfiles/skills/cloudflare/tunnel-ingress.py
 ```
 
 ---
@@ -181,14 +174,14 @@ ssh homelab 'op run --env-file=$HOME/homelab/.env.tpl -- bash -c '"'"'curl -s -X
 2. Add DNS CNAME record (subdomain → VPS tunnel)
 3. Verify: `curl -I https://<sub>.<DOMAIN>/health`
 
-No tunnel ingress change for a `*.jkrumm.com` subdomain. An **apex** (`jkrumm.com`, `example.com`) or a host in another zone needs an ingress entry too — without it cloudflared answers `404` with `cf-cache-status: DYNAMIC` and an empty body. Insert it programmatically so the other entries survive (see *Insert one VPS ingress entry* below).
+No tunnel ingress change for a `*.jkrumm.com` subdomain. An **apex** (`jkrumm.com`, `example.com`) or a host in another zone needs an ingress entry too — without it cloudflared answers `404` with `cf-cache-status: DYNAMIC` and an empty body. Insert it with *Insert one ingress entry* above, so the other entries survive.
 
 ## Workflow: Add a new public app on **HomeLab**
 
 1. Update `Caddyfile` with the new site block (HTTPS + HTTP variant)
 2. Update `docker-compose.yml` — add the service, attach to `cloudflared` network
 3. Add DNS CNAME record (subdomain → HomeLab tunnel)
-4. Update tunnel ingress config — full PUT with the new hostname before `http_status:404`
+4. Add the tunnel ingress entry: *Insert one ingress entry* above, `SERVER=homelab SERVICE=http://caddy:80`
 5. Push + redeploy:
    ```bash
    git push && ssh homelab "cd ~/homelab && git pull && op run --env-file=.env.tpl -- docker compose up -d --force-recreate caddy <newapp>"
