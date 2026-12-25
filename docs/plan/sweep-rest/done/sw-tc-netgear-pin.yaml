@@ -2,7 +2,7 @@ title: "A SIM PIN is never lost, spent twice or reported wrongly"
 kind: bug
 prio: 20
 repo: tinycast-extensions
-after: ["sw-tc-netgear-truth"]
+after: [ "sw-tc-netgear-truth" ]
 paths:
   - "extension/src/netgear/flows.ts"
   - "extension/src/netgear/flows.test.ts"
@@ -10,6 +10,9 @@ paths:
   - "extension/src/netgear/pin-store.ts"
   - "extension/src/netgear/watchdog.ts"
   - "extension/src/netgear/watchdog.test.ts"
+issue: 11059
+outcome: done
+closed: 2026-12-25T08:49:59.141Z
 facts:
   why: |-
     Three wrong PIN entries lock the SIM of the van's only internet line. Today a stale saved PIN survives a PIN change, a failing read deletes the good one, and a wrong PIN is reported only after 60 s with the form still open.

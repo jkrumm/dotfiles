@@ -5,6 +5,9 @@ repo: email-gateway
 paths:
   - "src/utils/reply-to.ts"
   - "src/utils/reply-to.test.ts"
+issue: 10871
+outcome: done
+closed: 2026-12-25T06:43:59.644Z
 facts:
   why: |-
     The name from a public form goes into Reply-To as raw UTF-8. Amazon SES asks for an encoded name there. If it refuses, the mail to the receiver fails after the guest was told that it was sent. Whether SES refuses was not measured.

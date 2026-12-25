@@ -2,7 +2,7 @@ title: "A deploy of the site is red when the form or the admin page does not ans
 kind: chore
 prio: 20
 repo: sy-serendipity
-after: ["sw-sy-request"]
+after: [ "sw-sy-request" ]
 paths:
   - ".github/workflows/deploy.yml"
   - "astro.config.ts"
@@ -14,6 +14,9 @@ paths:
   - "README.md"
   - "AGENTS.md"
   - ".env.example"
+issue: 11127
+outcome: done
+closed: 2026-12-25T09:06:52.091Z
 facts:
   why: |-
     The run ends at the upload. A missing function or secret ships green and only a guest finds out; no monitor watches the site.

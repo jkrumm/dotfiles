@@ -2,10 +2,13 @@ title: "A charter request reaches the broker as the guest meant it"
 kind: bug
 prio: 20
 repo: sy-serendipity
-after: ["sw-eg-trip-dates"]
+after: [ "sw-eg-trip-dates" ]
 paths:
   - "src/islands/RequestForm.tsx"
   - "src/pages/api/request.ts"
+issue: 10872
+outcome: done
+closed: 2026-12-25T08:27:45.750Z
 facts:
   why: |-
     A guest who picks only an arrival day is reported with a departure on the same day, and one who ticks "contact me by phone" and types nothing sends "+44" as the number. A slow gateway answers the guest with an unhandled 500 and leaves no log line.

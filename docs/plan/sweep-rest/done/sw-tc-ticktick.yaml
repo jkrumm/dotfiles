@@ -2,7 +2,7 @@ title: "TickTick commands show every open task and file a new one where it was m
 kind: bug
 prio: 20
 repo: tinycast-extensions
-after: ["sw-tc-agents-md"]
+after: [ "sw-tc-agents-md" ]
 paths:
   - "extension/src/ticktick"
   - "extension/src/my-tasks.tsx"
@@ -11,6 +11,9 @@ paths:
   - "extension/src/lib/argo.ts"
   - "extension/src/e2e/my-tasks.e2e.test.tsx"
   - "extension/src/e2e/ticktick-menu-bar.e2e.test.tsx"
+issue: 10942
+outcome: done
+closed: 2026-12-25T06:57:46.497Z
 facts:
   why: |-
     Open Inbox tasks appear nowhere, closed lists are offered as targets (4 of 8 lists were closed on 2026-12-25), "Fork repo" lands in the list Work as "repo", and saving a title makes a timed task all-day.

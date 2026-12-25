@@ -2,7 +2,7 @@ title: "The router view stops claiming a watchdog that does not run"
 kind: bug
 prio: 20
 repo: tinycast-extensions
-after: ["sw-tc-agents-md"]
+after: [ "sw-tc-agents-md" ]
 paths:
   - "extension/src/netgear.tsx"
   - "extension/src/netgear/status-view.ts"
@@ -16,6 +16,9 @@ paths:
   - "extension/src/netgear/watchdog-schedule.test.ts"
   - "extension/src/netgear/devices.test.ts"
   - "extension/src/e2e/netgear.e2e.test.tsx"
+issue: 10939
+outcome: done
+closed: 2026-12-25T06:58:16.831Z
 facts:
   why: |-
     The watchdog has been unloaded since 29 October (state.json, launchctl list on the MacBook), yet the view says On and Restart promises that it reconnects by itself. Other lines describe the in-view ticker that 007318e removed.

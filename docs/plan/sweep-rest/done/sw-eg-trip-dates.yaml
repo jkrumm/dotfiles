@@ -2,12 +2,15 @@ title: "A charter request with one date keeps it in the subject"
 kind: bug
 prio: 20
 repo: email-gateway
-after: ["dotfiles-private:sw-sec-mail-confirm"]
+after: [ "dotfiles-private:sw-sec-mail-confirm" ]
 paths:
   - "src/emails/sy-serendipity/request-subject.ts"
   - "src/emails/sy-serendipity/request-subject.test.ts"
   - "src/emails/sy-serendipity/request-receiver-mail.tsx"
   - "src/emails/sy-serendipity/request-receiver-mail.test.tsx"
+issue: 10973
+outcome: done
+closed: 2026-12-25T07:48:48.123Z
 facts:
   why: |-
     The subject drops both dates when one is missing. Today the site sends an arrival-only choice as a one-day trip, so the subject still names the day. Once the site sends the departure empty (sw-sy-request), the broker's subject line loses the arrival.
