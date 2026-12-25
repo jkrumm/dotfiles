@@ -1,11 +1,12 @@
 title: "Host tools leave a live worktree alone and report what Tailscale and Homebrew said"
 kind: bug
-prio: 20
+prio: 30
 facts:
   why: |-
-    make worktree-prune, which the doctor suggests, removes every clean worktree with no commits ahead: also one a lead has just started in or is still deploying from. The audit runs du over every worktree, though --count needs only a few. The ACL push prints "valid." when Tailscale answers 200 with failed tests. The Tailscale upgrade restarts a hardcoded launchd label Homebrew renames, and a failed brew outdated prints "none pending". Read at commit 9b86a41, lines opened again on 25 December; a second reader confirmed it. Re-check each line before acting.
+    make worktree-prune, which the doctor suggests, removes every clean worktree with no commits ahead: also one a lead has just started in or is still deploying from. The audit runs du over every worktree, though --count needs only a few. The ACL push prints "valid." when Tailscale answers 200 with failed tests. The Tailscale upgrade restarts a hardcoded launchd label Homebrew renames, and a failed brew outdated prints "none pending". The same audit runs inside make verify, which is the factory's Watch of every dotfiles ship, only to print a line that can never fail it: 105 s of a verify of 144 s (own process sample, 25 December), 124 verifies and 24,466 s in 7 days. The Watch judges ships one after another, so on 24 December 42 first checks of other repos waited 7,977 s behind it.
+    Read at commit 9b86a41, lines opened again on 25 December; a second reader confirmed it. Re-check each line before acting.
   what: |-
-    scripts/worktree-audit.sh 104 to 151 and a new scripts/worktree-audit.test.sh; scripts/tailscale-acl-sync.sh 159 to 183; scripts/tailscale-upgrade.sh 106 and 118; scripts/update-inventory.sh 83 to 95.
+    scripts/worktree-audit.sh 104 to 151 and a new scripts/worktree-audit.test.sh; scripts/tailscale-acl-sync.sh 159 to 183; scripts/tailscale-upgrade.sh 106 and 118; scripts/update-inventory.sh 83 to 95; scripts/doctor.sh 23 to 31 and 729 with scripts/doctor.test.sh.
   change: |-
     1. A worktree touched within two days, or whose age cannot be read, is KEEP; never --force. Measure the size only of a SAFE one.
        Touched: the newer mtime of index and HEAD in its git dir; run git status there with --no-optional-locks, or the audit renews it.
@@ -14,8 +15,10 @@ facts:
        Exception: warnings alone come with the message "warning(s) found" and data whose entries hold `warnings` and no `errors`; print that answer and push.
     3. Resolve the label on the mini with scripts/lib/brew-service.sh label tailscale system (the default domain gui finds nothing); stop before touching the daemon when that fails.
     4. A failed brew call is printed as failed.
+    5. doctor.sh --verify leaves the worktree section out and its header says so. make doctor keeps the line and its warning from 30 on.
   acceptance: |-
     - The new test, in a temp root: a fresh clean worktree stays, an old merged one goes, a dirty, a locked and an old clean factory-1-1 one stay.
+    - doctor.test.sh: --verify never starts worktree-audit.sh (today it does), a plain run does. The ship note gives the time of make verify before and after, expected 40 to 60 s on a quiet host; on a busy one the difference is about the time of the worktree section. The test calls doctor.sh --local --verify itself: the doctor() helper cannot pass the flag.
     - The four other paths shown with stubs in the ship note; no live ACL push and no daemon restart.
     - The worktree test runs in make check: name it in the ship note if the Makefile line has to wait for another row.
   decided: |-

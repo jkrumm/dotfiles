@@ -1,6 +1,6 @@
 title: "Tests that cannot fail go or get teeth, and three risky paths get a test"
 kind: chore
-after: [sw-dot-dead-make]
+after: [sw-dot-host-tools, sw-dot-dead-make]
 facts:
   why: |-
     make verify runs doctor.sh --verify, which decides whether a deploy of this repo holds, and no test runs that flag. The deny paths of two hooks are never run. context-load asserts 2 s of wall time and can go red on a loaded host. Other cases pin sentences of rules. Two side suites of the secrets seed mostly repeat the main one. Read at commit 9b86a41, lines opened again on 25 December; a second reader confirmed it. Re-check each line before acting.
