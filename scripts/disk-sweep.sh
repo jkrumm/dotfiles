@@ -41,7 +41,9 @@ IMAGE_MAX_AGE="${DISK_SWEEP_IMAGE_MAX_AGE:-48h}"
 CONTAINER_MAX_AGE_DAYS="${DISK_SWEEP_CONTAINER_MAX_AGE_DAYS:-7}"
 NPM_MAX_GB="${DISK_SWEEP_NPM_MAX_GB:-3}"
 GO_MAX_MB="${DISK_SWEEP_GO_MAX_MB:-512}"
-SCCACHE_MAX_GB="${DISK_SWEEP_SCCACHE_MAX_GB:-5}"
+# The sccache cap in GiB, above the server's own (SCCACHE_CACHE_SIZE 5G, com.jkrumm.sccache.plist.template): a full cache
+# measures just over 5 GiB (5,319,792 KiB, 2026-12-25), and a cap under that threw the whole cache away, so every Rust build started cold.
+SCCACHE_MAX_GB="${DISK_SWEEP_SCCACHE_MAX_GB:-6}"
 NODE_CACHE_MAX_KB="${DISK_SWEEP_NODE_CACHE_MAX_KB:-6291456}" # 6 GiB
 LSOF="${DISK_SWEEP_LSOF:-/usr/sbin/lsof}"
 PGREP="${DISK_SWEEP_PGREP:-pgrep}"
@@ -73,6 +75,14 @@ with_timeout() {
 
 # The last "Total..." line docker prints, reduced to its figure: "Total reclaimed space: 1.2GB" -> 1.2GB.
 docker_total() { awk '/^Total/ {sub(/^[^:]*:[[:space:]]*/, ""); last=$0} END {print last}' <<<"$1"; }
+
+# A list written while the disk was full can end in an entry cut short, with no NUL after it. rm must never get that
+# fragment (a cut path can name another entry), so it is dropped here, before the list is counted or handed to rm.
+drop_unterminated() {
+  [ -s "$1" ] || return 0
+  [ "$(tail -c 1 "$1" | od -An -c | tr -d ' ')" = '\0' ] && return 0
+  perl -e 'my $f = shift; open(my $h, "+<", $f) or die "$f: $!"; local $/; my $s = <$h>; my $i = rindex($s, "\0"); $s = $i < 0 ? "" : substr($s, 0, $i + 1); seek($h, 0, 0); truncate($h, 0); print $h $s; close($h) or die "$f: $!"' "$1"
+}
 
 # Over a NUL-separated path list ($1): how many entries it holds, and how many no longer exist.
 count_listed() { tr -cd '\0' < "$1" | wc -c | tr -d ' '; }
@@ -249,6 +259,7 @@ tmp_sweep_root() {
     if [ -d "$entry" ] && [ ! -L "$entry" ] && [ -n "$(find "$entry" \( -mmin -4320 -o -type s \) -print -quit 2>&1)" ]; then continue; fi
     printf '%s\0' "$entry"
   done < "$cand_list" > "$list"
+  drop_unterminated "$list" || { echo "colima-trim: FAILED: could not trim the list — nothing removed"; return 1; }
   total=$(count_listed "$list")
   # A read-only tree (a Go module cache writes its directories 0555) cannot be emptied as it is: make the entries writable first.
   xargs -0 chmod -R u+w -- < "$list" 2>/dev/null || true
@@ -306,6 +317,7 @@ step_bun-tmp() {
     case $'\n'"$open"$'\n' in *$'\n'"$name"$'\n'*) continue ;; esac
     printf '%s\0' "$entry"
   done < <(find "$root" -mindepth 1 -maxdepth 1 -type d -name '.*-*.*' -mmin +60 -print0 2>/dev/null) > "$list"
+  drop_unterminated "$list" || { echo "bun-tmp: FAILED: could not trim the list — nothing removed"; return 1; }
   total=$(count_listed "$list")
   xargs -0 rm -rf -- < "$list" || true # judged by the re-test below, not by rm's exit
   removed=$(count_gone "$list")
@@ -345,6 +357,7 @@ step_ktrace() {
     if [ -d "$entry" ] && [ ! -L "$entry" ] && recent_in "$entry" 60; then continue; fi
     printf '%s\0' "$entry"
   done < "$cand" > "$list"
+  drop_unterminated "$list" || { echo "ktrace: FAILED: could not trim the list — nothing removed"; return 1; }
   total=$(count_listed "$list")
   xargs -0 rm -rf -- < "$list" || true # judged by the re-test below, not by rm's exit
   removed=$(count_gone "$list")
@@ -357,48 +370,39 @@ step_ktrace() {
   echo "ktrace: $removed trace(s) over an hour old removed from $root, $(delta "$before" "$after")"
 }
 
-# Node's compile cache (NODE_COMPILE_CACHE, under $TMPDIR) is rewritten all day, so the tmpdir step's directory
-# rule never reaches it (2026-11-21: 7.8 GB, touched every minute). Its files go by their own age: a file not written
-# for 3 days is regenerable, and a node process that misses an entry just compiles it again. Age does not bound it: the
-# key holds the source path, so every worktree and temp install adds entries (2026-12-23: 32 GiB in 1.6M files, all
-# under 3 days; TypeScript alone is 19 MB a copy under bun). Past NODE_CACHE_MAX_KB the oldest written go too.
+# Node's compile cache (NODE_COMPILE_CACHE, under $TMPDIR) is rewritten all day, so the tmpdir step's directory rule never
+# reaches it (2026-11-21: 7.8 GB, touched every minute). Its key holds the source path, so every worktree and temp install adds
+# entries, and age does not bound it (2026-12-23: 32 GiB in 1.6M files, all under 3 days). An entry is regenerable: a node process
+# that misses one compiles it again. So the cap bounds it alone: past NODE_CACHE_MAX_KB the oldest written go. The age pass that
+# stood here removed nothing in ten logged runs (2026-12-25) while the cap removed thousands, so it is gone.
 # Daily and every 4 h (com.jkrumm.disk-sweep-fstrim).
 step_node-cache() {
   local root=${DISK_SWEEP_TMPDIR:-$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null || true)}
   root=${root%/}
-  local dir="$root/node-compile-cache" before after list find_err total removed left
+  local dir="$root/node-compile-cache" before after list find_err over_list over failed=""
   [ -n "$root" ] && [ -d "$dir" ] || { skip node-cache "no node compile cache at $dir"; return 0; }
   before=$(free_kb "$HOME")
   list=$(mktemp) || { echo "node-cache: FAILED: mktemp"; return 1; }
   find_err=$(mktemp) || { rm -f "$list"; echo "node-cache: FAILED: mktemp"; return 1; }
-  # A find that cannot read part of the directory would give a partial list: judged before anything is removed.
-  find "$dir" -type f -mmin +4320 -print0 > "$list" 2> "$find_err" || true
+  over_list=$(mktemp) || { rm -f "$list" "$find_err"; echo "node-cache: FAILED: mktemp"; return 1; }
+  # A find that cannot read part of the directory would give a partial sizing: judged before anything is removed.
+  find "$dir" -type f -print0 > "$list" 2> "$find_err" || true
   if grep -qv ': No such file or directory$' "$find_err"; then
-    rm -f "$list" "$find_err"; echo "node-cache: FAILED: find over $dir — nothing removed"; return 1
+    rm -f "$list" "$find_err" "$over_list"; echo "node-cache: FAILED: find over $dir — nothing removed"; return 1
   fi
   rm -f "$find_err"
-  total=$(count_listed "$list")
-  xargs -0 rm -f -- < "$list" || true # judged by the re-test below, not by rm's exit
-  left=$(count_stale_left "$list")
-  rm -f "$list"
-  after=$(free_kb "$HOME")
-  removed=$((total - left))
-  if [ "$removed" -lt "$total" ]; then
-    echo "node-cache: FAILED: $removed of $total files not written for 3 days removed from $dir ($((total - removed)) could not be), $(delta "$before" "$after")"
-    return 1
-  fi
-  local over failed=""
-  list=$(mktemp) || { echo "node-cache: FAILED: mktemp"; return 1; }
-  # Newest first, blocks of 512 bytes summed; everything past the cap is listed. An entry that vanishes mid-way is fine.
-  { find "$dir" -type f -print0 2>/dev/null | xargs -0 stat -f '%m %b %N' 2>/dev/null || true; } | sort -rn |
+  # Newest first, blocks of 512 bytes summed; everything past the cap is listed. A file gone since the listing has no stat, so no size.
+  xargs -0 stat -f '%m %b %N' < "$list" 2>/dev/null | sort -rn |
     awk -v cap=$((NODE_CACHE_MAX_KB * 2)) '{ sum += $2 } sum > cap { sub(/^[0-9]+ [0-9]+ /, ""); print }' |
-    tr '\n' '\0' > "$list" || failed=1
-  over=$(count_listed "$list")
-  xargs -0 rm -f -- < "$list" || failed=1
+    tr '\n' '\0' > "$over_list" || failed=1
   rm -f "$list"
+  drop_unterminated "$over_list" || { rm -f "$over_list"; echo "node-cache: FAILED: could not trim the list — nothing removed"; return 1; }
+  over=$(count_listed "$over_list")
+  xargs -0 rm -f -- < "$over_list" || failed=1
+  rm -f "$over_list"
   after=$(free_kb "$HOME")
   [ -z "$failed" ] || { echo "node-cache: FAILED: could not cap $dir ($over file(s) listed), $(delta "$before" "$after")"; return 1; }
-  echo "node-cache: $removed file(s) not written for 3 days and $over over the cap removed from $dir, $(delta "$before" "$after")"
+  echo "node-cache: $over file(s) over the cap removed from $dir, $(delta "$before" "$after")"
 }
 
 # Bun's transpiler cache (~/Library/Caches/bun, .pile files): 262k entries, 16.5 GiB on 2026-12-21, with no step until now.
@@ -416,6 +420,7 @@ step_bun-transpiler-cache() {
     rm -f "$list" "$find_err"; echo "bun-transpiler-cache: FAILED: find over $dir — nothing removed"; return 1
   fi
   rm -f "$find_err"
+  drop_unterminated "$list" || { echo "bun-transpiler-cache: FAILED: could not trim the list — nothing removed"; return 1; }
   total=$(count_listed "$list")
   xargs -0 rm -f -- < "$list" || true # judged by the re-test below, not by rm's exit
   left=$(count_stale_left "$list" "$cut")
@@ -447,6 +452,7 @@ step_claude-spills() {
     rm -f "$list" "$find_err"; echo "claude-spills: FAILED: find over $root — nothing removed"; return 1
   fi
   rm -f "$find_err"
+  drop_unterminated "$list" || { echo "claude-spills: FAILED: could not trim the list — nothing removed"; return 1; }
   total=$(count_listed "$list")
   xargs -0 rm -f -- < "$list" || true # judged by the re-test below, not by rm's exit
   removed=$(count_gone "$list")
@@ -655,6 +661,7 @@ step_worktrees() {
       printf '%s\0' "$dir" >> "$list"
     done < <(find "$wt" -type d \( -name node_modules -o -name target -o -name .venv \) -prune -print0 2>/dev/null)
   done
+  drop_unterminated "$list" || { echo "worktrees: FAILED: could not trim the list — nothing removed"; return 1; }
   total=$(count_listed "$list")
   xargs -0 rm -rf -- < "$list" || true # judged by the re-test below, not by rm's exit
   removed=$(count_gone "$list")
@@ -700,6 +707,7 @@ step_idle-worktrees() {
     done < <(find "$wt" -type d \( -name node_modules -o -name .venv \) -prune -print0 2>/dev/null)
     idle=$((idle + found))
   done
+  drop_unterminated "$list" || { echo "idle-worktrees: FAILED: could not trim the list — nothing removed"; return 1; }
   total=$(count_listed "$list")
   xargs -0 rm -rf -- < "$list" || true # judged by the re-test below, not by rm's exit
   removed=$(count_gone "$list")
@@ -734,6 +742,7 @@ step_incremental() {
     skip incremental "no ~/SourceRoot/<repo>/target beside a Cargo.toml"
     return 0
   fi
+  drop_unterminated "$list" || { echo "incremental: FAILED: could not trim the list — nothing removed"; return 1; }
   total=$(count_listed "$list")
   xargs -0 rm -rf -- < "$list" || true # judged by the re-test below, not by rm's exit
   removed=$(count_gone "$list")
@@ -886,6 +895,7 @@ step_scratch() {
       printf '%s\0' "$dir" >> "$list"
     done < <(find "$HOME/.cache/cloud-wave" -mindepth 1 -maxdepth 1 -type d -print0 2>/dev/null)
   fi
+  drop_unterminated "$list" || { echo "scratch: FAILED: could not trim the list — nothing removed"; return 1; }
   total=$(count_listed "$list")
   # A cargo target or a Go module cache can hold read-only entries.
   xargs -0 chmod -R u+w -- < "$list" 2>/dev/null || true

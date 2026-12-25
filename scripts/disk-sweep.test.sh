@@ -100,23 +100,29 @@ printf '#!/bin/sh\nexit 1\n' > "$FAKE/lsof-bun-dead"; chmod +x "$FAKE/lsof-bun-d
 DISK_SWEEP_TMPDIR="$BT" DISK_SWEEP_LSOF="$FAKE/lsof-bun-dead" bash "$HERE/disk-sweep.sh" bun-tmp >/dev/null 2>&1; rc_bt2=$?
 check "bun-tmp: no open set: step fails, nothing removed" sh -c '[ "$1" -ne 0 ] && [ -d "$2/.1111222233334444-1.kept" ]' _ "$rc_bt2" "$BT"
 
-# node-cache: a compile-cache file not written for 3 days goes (nested too), a fresh one and the directories stay.
+# node-cache: no age pass: a file not written for days stays while the directory is under its cap; directories stay.
 NC="$TMP/nodecache-root"; mkdir -p "$NC/node-compile-cache/sub"
 echo x > "$NC/node-compile-cache/old-entry"; echo x > "$NC/node-compile-cache/sub/old2"; echo x > "$NC/node-compile-cache/fresh-entry"
 old 5 "$NC/node-compile-cache/old-entry" "$NC/node-compile-cache/sub/old2"
 out_nc=$(DISK_SWEEP_TMPDIR="$NC" bash "$HERE/disk-sweep.sh" node-cache 2>&1); rc_nc=$?
 check "node-cache: exit 0" test "$rc_nc" -eq 0
-check "node-cache: old files gone, nested too" sh -c '[ ! -e "$1/old-entry" ] && [ ! -e "$1/sub/old2" ]' _ "$NC/node-compile-cache"
+check "node-cache: under the cap, old files kept, nested too" sh -c '[ -f "$1/old-entry" ] && [ -f "$1/sub/old2" ]' _ "$NC/node-compile-cache"
 check "node-cache: fresh file and directories kept" sh -c '[ -f "$1/fresh-entry" ] && [ -d "$1/sub" ]' _ "$NC/node-compile-cache"
-check "node-cache: summary counts two files" sh -c 'printf "%s" "$1" | grep -q "^node-cache: 2 file(s) not written for 3 days and 0 over the cap removed"' _ "$out_nc"
+check "node-cache: summary counts none over the cap" sh -c 'printf "%s" "$1" | grep -q "^node-cache: 0 file(s) over the cap removed"' _ "$out_nc"
 NCC="$TMP/nodecache-cap"; mkdir -p "$NCC/node-compile-cache/sub"
 head -c 65536 /dev/urandom > "$NCC/node-compile-cache/sub/older"; head -c 65536 /dev/urandom > "$NCC/node-compile-cache/newer"
 old 1 "$NCC/node-compile-cache/sub/older"
 out_ncc=$(DISK_SWEEP_TMPDIR="$NCC" DISK_SWEEP_NODE_CACHE_MAX_KB=100 bash "$HERE/disk-sweep.sh" node-cache 2>&1); rc_ncc=$?
 check "node-cache cap: the oldest written goes, the newest stays" sh -c '[ "$1" -eq 0 ] && [ ! -e "$2/sub/older" ] && [ -f "$2/newer" ]' _ "$rc_ncc" "$NCC/node-compile-cache"
-check "node-cache cap: summary counts it" sh -c 'printf "%s" "$1" | grep -q "1 over the cap removed"' _ "$out_ncc"
+check "node-cache cap: summary counts it" sh -c 'printf "%s" "$1" | grep -q "1 file(s) over the cap removed"' _ "$out_ncc"
 out_nc2=$(DISK_SWEEP_TMPDIR="$TMP/no-such-tmp" bash "$HERE/disk-sweep.sh" node-cache 2>&1); rc_nc2=$?
 check "node-cache: no cache dir: skipped, exit 0" sh -c '[ "$1" -eq 0 ] && printf "%s" "$2" | grep -q "node-cache: skipped"' _ "$rc_nc2" "$out_nc2"
+# drop_unterminated: a list cut short mid-entry (a full disk) loses only the cut fragment; rm never sees a cut path.
+DL="$TMP/cut-list"; printf '%s\0%s\0%s' "$T/alpha" "$T/beta" "$T/gam" > "$DL"
+printf '%s\0%s\0' "$T/alpha" "$T/beta" > "$DL.want"
+sed -n '/^drop_unterminated() {/,/^}/p' "$HERE/disk-sweep.sh" > "$TMP/drop-helper.sh"
+bash -c '. "$1"; drop_unterminated "$2"' _ "$TMP/drop-helper.sh" "$DL"; rc_dl=$?
+check "drop_unterminated: exit 0 and only the cut entry goes" sh -c '[ "$1" -eq 0 ] && cmp -s "$2" "$2.want"' _ "$rc_dl" "$DL"
 
 # ktrace: a top-level instruments trace over an hour old goes (1 GiB, sparse); one held open, a fresh one, a bundle with a fresh
 # write inside and a non-trace file stay.
@@ -188,34 +194,12 @@ check "tmpdir: the shared root's find is limited to this user" sh -c 'grep -F "$
 check "tmpdir: the TMPDIR find keeps its reach (no -user)" sh -c 'grep -F "$1 -mindepth" "$2" | grep -vq -- "-user"' _ "$TR" "$FAKE_FIND_ARGV"
 check "tmpdir: sockets are never candidates" grep -q -- '! -type s' "$FAKE_FIND_ARGV"
 
-# node-cache: an entry that node rewrote after the listing is regenerated, not a failure; one that stays stale is.
-NC3="$TMP/nodecache-rewrite"; RB="$TMP/rewrite-bin"; mkdir -p "$NC3/node-compile-cache" "$RB"
-echo x > "$NC3/node-compile-cache/rewritten"; echo x > "$NC3/node-compile-cache/stuck"; echo x > "$NC3/node-compile-cache/gone"
-old 5 "$NC3/node-compile-cache/rewritten" "$NC3/node-compile-cache/stuck" "$NC3/node-compile-cache/gone"
-# Stands in for rm: "stuck" is never removed; "rewritten" is removed and comes back as a fresh write.
-cat > "$RB/rm" <<'RM'
-#!/bin/sh
-for a in "$@"; do
-  case $a in
-    -f|--) ;;
-    *stuck*) ;;
-    *) /bin/rm -f -- "$a"; case $a in *rewritten*) echo x > "$a" ;; esac ;;
-  esac
-done
-exit 0
-RM
-chmod +x "$RB/rm"
-out_rw=$(PATH="$RB:$PATH" DISK_SWEEP_TMPDIR="$NC3" bash "$HERE/disk-sweep.sh" node-cache 2>&1); rc_rw=$?
-check "node-cache: a stale entry that stays fails the step" sh -c '[ "$1" -ne 0 ] && printf "%s" "$2" | grep -q "node-cache: FAILED"' _ "$rc_rw" "$out_rw"
-check "node-cache: only the stale survivor is counted, not the rewritten entry" sh -c 'printf "%s" "$1" | grep -q "(1 could not be)"' _ "$out_rw"
-check "node-cache: the rewritten entry is left in place" test -f "$NC3/node-compile-cache/rewritten"
-
-# node-cache: a subdirectory it cannot list fails the step, and nothing is removed.
+# node-cache: a subdirectory it cannot list fails the step, and nothing is removed though the files are over the cap (cap 1 KiB).
 NC2="$TMP/nodecache-locked"; mkdir -p "$NC2/node-compile-cache/locked" "$NC2/node-compile-cache/other"
 echo x > "$NC2/node-compile-cache/locked/f"; echo x > "$NC2/node-compile-cache/other/stale"
 old 5 "$NC2/node-compile-cache/locked/f" "$NC2/node-compile-cache/other/stale"
 if [ "$(id -u)" -ne 0 ]; then chmod 000 "$NC2/node-compile-cache/locked"
-out_nc3=$(DISK_SWEEP_TMPDIR="$NC2" bash "$HERE/disk-sweep.sh" node-cache 2>&1); rc_nc3=$?
+out_nc3=$(DISK_SWEEP_NODE_CACHE_MAX_KB=1 DISK_SWEEP_TMPDIR="$NC2" bash "$HERE/disk-sweep.sh" node-cache 2>&1); rc_nc3=$?
 chmod 755 "$NC2/node-compile-cache/locked"
 check "node-cache: unlistable subdirectory fails the step" sh -c '[ "$1" -ne 0 ] && printf "%s" "$2" | grep -q "node-cache: FAILED: find over"' _ "$rc_nc3" "$out_nc3"
 check "node-cache: nothing removed when the listing is partial" test -f "$NC2/node-compile-cache/other/stale"
@@ -441,6 +425,15 @@ check "scratch: 14-day wave clone gone" test ! -e "$W2/clean-old"
 check "scratch: fresh clone, loose file and ~/.cache/uv kept" sh -c '[ -f "$1/clean-new/src/f" ] && [ -f "$1/loose.log" ] && [ -f "$2/.cache/uv/wheel/f" ]' _ "$W2" "$HOME"
 check "scratch: over-cap sccache removed" test ! -e "$SC"
 check "scratch: sccache server stopped before removal" grep -qx -- '--stop-server' "$TMP/sccache.log"
+# sccache at 5,319,792 KiB (measured 2026-12-25, just over the server's 5G) is under the default 6 GiB cap: kept.
+SC5="$TMP/sccache-5gib"; mkdir -p "$SC5/blob" "$FAKE/du-bin"; echo x > "$SC5/blob/f"
+cat > "$FAKE/du-bin/du" <<'DU'
+#!/bin/sh
+case "$1" in -sk) printf '5319792\t%s\n' "$2" ;; *) exec /usr/bin/du "$@" ;; esac
+DU
+chmod +x "$FAKE/du-bin/du"
+out17=$(env -u DISK_SWEEP_SCCACHE_MAX_GB PATH="$FAKE/du-bin:$FAKE:$PATH" DISK_SWEEP_FACTORY="$FAKE/factory" DISK_SWEEP_SCCACHE_DIR="$SC5" bash "$HERE/disk-sweep.sh" scratch 2>&1); rc17=$?
+check "scratch: a 5 GiB sccache under the default cap is kept, exit 0" sh -c '[ "$1" -eq 0 ] && [ -f "$2/blob/f" ] && printf "%s" "$3" | grep -q "sccache 5195 MB under cap"' _ "$rc17" "$SC5" "$out17"
 check "scratch: under-cap sccache kept" test -f "$SC2/blob/f"
 check "scratch: under-cap run exit 0" test "$rc16" -eq 0
 # (i) scratch without the factory CLI: the closed-Issue part is skipped, but the sccache cap and the wave-clone reap still run.
