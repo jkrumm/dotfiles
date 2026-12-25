@@ -25,13 +25,18 @@ note() { # <step> [<temporary copy>|-]: one line per step, so a killed run still
   2>/dev/null printf '%s\t%s\t%s\n' "$(( $(now_ms) - t0 ))" "$1" "${2:--}" >>"$run"
 }
 
+alive() { # this script still runs under that pid (a reused pid runs something else)
+  kill -0 "$1" 2>/dev/null && ps -o command= -p "$1" 2>/dev/null | grep -q claude-pretrust
+}
+
 fold_dead_runs() { # files of dead pids: appended to the log, their temporary copies removed
   local f pid tmp
   for f in "$state"/run.*; do
     [[ -f $f ]] || continue
     pid=${f##*/run.}
-    [[ $pid =~ ^[0-9]+$ && $pid != "$$" ]] || continue
-    kill -0 "$pid" 2>/dev/null && continue
+    [[ $pid =~ ^[0-9]+$ ]] || continue
+    # our own file is stale when it exists before our first note: a reused pid
+    if [[ $pid != "$$" ]] && alive "$pid"; then continue; fi
     { printf '== run %s died unfinished (folded %s)\n' "$pid" "$(date '+%Y-%m-%d %H:%M:%S')"; cat "$f"; } 2>/dev/null >>"$log"
     while IFS=$'\t' read -r _ _ tmp; do
       case ${tmp##*/} in .claude.json.??????) rm -f "$tmp" ;; esac

@@ -65,5 +65,18 @@ assert_eq "no progress file is left after a fast clean run" 0 "$left"
 left=0; for f in "$HOME"/.claude.json.??????; do [[ -e $f ]] && left=$((left + 1)); done
 assert_eq "no temporary copy is left in the home folder" 0 "$left"
 
+echo "a dead run whose pid now belongs to another process is still folded"
+sleep 300 &
+other=$!
+ghost="$HOME/.claude.json.ghost1"
+: >"$ghost"
+mkdir -p "$STATE"
+printf '0\twrite %s\t%s\n' "$HOME/.claude.json" "$ghost" >"$STATE/run.$other"
+bash "$SCRIPT" "$WORK" >/dev/null 2>&1
+kill -9 "$other" 2>/dev/null; wait "$other" 2>/dev/null
+assert_eq "its temporary copy is removed" no "$([[ -e $ghost ]] && echo yes || echo no)"
+assert_eq "its progress file is folded away" no "$([[ -e $STATE/run.$other ]] && echo yes || echo no)"
+assert_eq "the log names the reused-pid run" 1 "$(grep -c "^== run $other died" "$LOG" 2>/dev/null)"
+
 printf '%d passed, %d failed\n' "$pass" "$fail"
 exit $(( fail > 0 ))
