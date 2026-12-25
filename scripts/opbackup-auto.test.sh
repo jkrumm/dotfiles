@@ -75,6 +75,7 @@ cat > "$TMP/backup.sh" <<'EOF'
 #!/bin/sh
 echo run >> "$ST/backup.log"
 [ -f "$ST/backup_fail" ] && exit 1
+[ -f "$ST/prune_fail" ] && exit 3
 exit 0
 EOF
 cat > "$TMP/seed.sh" <<'EOF'
@@ -199,6 +200,14 @@ reset; touch "$ST/backup_fail"; run
 set_age "$ATTEMPT" $((10 * 60)); run
 assert_contains "after a failed attempt the next hourly fire backs off" "$OUT" "attempted 10m ago"
 assert_eq "…without running again" "$(wc -l < "$ST/backup.log" | tr -d ' ')" 1
+
+echo "a failed prune is a warning after a recorded success"
+reset; touch "$ST/prune_fail"; run
+assert_eq "exit 0" "$RC" 0
+assert_eq "success stamp refreshed" "$([ "$(mtime_of "$SUCCESS")" != "$((NOW - 10 * DAY))" ] && echo yes)" yes
+assert_contains "warning is logged" "$OUT" "backup succeeded, pruning old backups failed"
+assert_contains "prune failure has its own notification" "$(cat "$ST/notify.log")" "1Password backup pruning failed"
+assert_not_contains "not reported as a failed backup" "$(cat "$ST/notify.log")" "1Password backup failed"
 
 echo "seed guard folds into the exit code"
 reset; echo 3 > "$ST/seed_rc"; run

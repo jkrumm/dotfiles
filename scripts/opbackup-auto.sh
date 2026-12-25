@@ -169,10 +169,17 @@ mkdir -p "$STAMP_DIR"
 log "running — last success $(( $(age_seconds "$SUCCESS_STAMP") / 86400 ))d ago"
 notify "1Password backup" "Starting — approve the Touch ID prompt."
 
-if "$BACKUP_SCRIPT"; then
+BACKUP_RC=0
+"$BACKUP_SCRIPT" || BACKUP_RC=$?
+# 3 = backed up and recorded, only the retention prune failed.
+if [ "$BACKUP_RC" -eq 0 ] || [ "$BACKUP_RC" -eq 3 ]; then
 	: > "$SUCCESS_STAMP"
 	log "done"
 	notify "1Password backup" "Complete — encrypted copy sent to $REMOTE_HOST."
+	if [ "$BACKUP_RC" -eq 3 ]; then
+		log "WARNING — backup succeeded, pruning old backups failed; see above"
+		notify "1Password backup pruning failed" "The backup is safe. See ~/Library/Logs/opbackup.log"
+	fi
 	if [ "$SEED_FAILED" -ne 0 ]; then
 		log "vault backup succeeded, but secrets-cache seed failed"
 		exit "$SEED_FAILED"

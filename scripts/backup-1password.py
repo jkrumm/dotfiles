@@ -19,7 +19,10 @@ Archived items:   excluded automatically (op item list omits them by default)
 How it works:
   1. First op call triggers Touch ID (session lasts ~10min)
   2. Lists all active items per vault — archived items are absent from this list
-  3. Fetches full item details in parallel (WORKERS=8) — ~90s for ~370 items
+  3. Fetches full item details in parallel (WORKERS=8) — ~90s for ~370 items.
+     Documents and attachments are read too (`op read` by id) and sit base64 in
+     their files[] entry as content_base64; one failed read or size mismatch
+     aborts the export
   4. Serialises to JSON in memory — unencrypted data never written to disk
   5. Encrypts with age public key (private key in 1Password + paper backup)
   6. Rsyncs encrypted .json.age to homelab — temp file deleted in finally block
@@ -45,7 +48,8 @@ Security properties (validated 2026-04-02):
     one-line error is strictly better than a stack that quotes source lines,
     and it costs nothing.
   - Retention prune deletes by an EXPLICIT list built from a strict filename
-    regex, never a remote glob
+    regex, never a remote glob. It runs after the recorded success; a failure is
+    a warning and exit 3 (PRUNE_FAILED_RC), which opbackup-auto.sh notifies
 
 Recovery (MUST run locally — age is not installed on homelab):
   # 1. Fetch file from homelab:
@@ -64,6 +68,12 @@ Recovery (MUST run locally — age is not installed on homelab):
   # 3. Browse:
   cat backup.json | python3 -m json.tool | less
 
+  # 4. One file (document or attachment). Its item and file ids are in backup.json:
+  jq -r '.[][] | select(.id=="<item-id>") | .files[] | select(.id=="<file-id>") | .content_base64' \\
+    backup.json | base64 -d > <file-name>
+  #    A document item without files[] holds it in .document_base64 on the item.
+  #    Delete backup.json and the decoded file when done: both are plain text.
+
 Pre-requisites:
   - 1Password desktop app installed + CLI enabled
   - age: brew install age
@@ -81,7 +91,7 @@ Known duplicates / gotchas:
   - age is not installed on homelab — do not attempt server-side decryption
 """
 
-import json, subprocess, sys, os, re, tempfile
+import base64, json, subprocess, sys, os, re, tempfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date
 from pathlib import Path
@@ -120,6 +130,9 @@ MAX_ITEM_DROP = 0.20
 STATE_DIR = Path(os.environ.get("OPBACKUP_STATE_DIR", str(Path.home() / ".local/state/opbackup")))
 COUNT_FILE = STATE_DIR / "last_item_count"
 
+# Exit status for "backed up and recorded, but the prune failed".
+PRUNE_FAILED_RC = 3
+
 # Max parallel op item get calls — 1Password desktop app handles concurrency well
 WORKERS = 8
 
@@ -152,12 +165,41 @@ def remote_size(filename: str) -> int | None:
 def op_json(cmd: list[str]) -> ...:
     return json.loads(subprocess.check_output(["op"] + cmd + OP_ACCOUNT))
 
+def read_file(item_id: str, vault_id: str, file: dict) -> bytes:
+    """Bytes of one attached file, addressed by id only: `op read` refuses a name
+    with brackets or umlauts."""
+    section = (file.get("section") or {}).get("id")
+    path = "/".join(p for p in (vault_id, item_id, section, file["id"]) if p)
+    data = subprocess.check_output(["op", "read", "--no-newline", f"op://{path}"] + OP_ACCOUNT)
+    if len(data) != file["size"]:
+        raise RuntimeError(
+            f"file {file['id']} of item {item_id}: read {len(data)} B, expected {file['size']} B"
+        )
+    return data
+
 def fetch_item(item_id: str, vault_id: str) -> dict:
-    return op_json(["item", "get", item_id, "--vault", vault_id, "--format", "json"])
+    item = op_json(["item", "get", item_id, "--vault", vault_id, "--format", "json"])
+    for file in item.get("files", []):
+        file["content_base64"] = base64.b64encode(read_file(item_id, vault_id, file)).decode()
+    # A document with no files[] entry has no size to check against, but must not be exported empty.
+    if item.get("category") == "DOCUMENT" and not item.get("files"):
+        data = subprocess.check_output(["op", "document", "get", item_id, "--vault", vault_id] + OP_ACCOUNT)
+        item["document_base64"] = base64.b64encode(data).decode()
+    return item
+
+def files_read(item: dict) -> int:
+    return len(item.get("files", [])) + ("document_base64" in item)
+
+def prune_doomed(names: list[str], keep_recent: int = KEEP_RECENT) -> list[str]:
+    """The backups to delete from a remote listing: everything matching BACKUP_RE
+    except the newest `keep_recent` and the newest of each calendar month."""
+    backups = sorted(n for n in names if BACKUP_RE.match(n))
+    by_month = {n[10:17]: n for n in backups}   # ascending: the month's newest wins
+    keep = set(backups[-keep_recent:]) | set(by_month.values())
+    return [n for n in backups if n not in keep]
 
 def prune_remote() -> None:
-    """Delete superseded backups on the remote: keep the newest KEEP_RECENT,
-    plus the newest of each calendar month.
+    """Delete what prune_doomed() chooses on the remote.
 
     Deletion is by explicit filename list — never `rm *.age` or a find. Names
     are matched against BACKUP_RE first, so nothing outside the exact
@@ -168,17 +210,7 @@ def prune_remote() -> None:
         ["ssh", *SSH_OPTS, REMOTE_HOST, f"ls -1 {REMOTE_DIR}"], timeout=SSH_TIMEOUT
     ).decode().split()
 
-    names = sorted(n for n in listing if BACKUP_RE.match(n))
-    if len(names) <= KEEP_RECENT:
-        return
-
-    keep = set(names[-KEEP_RECENT:])
-    by_month: dict[str, str] = {}
-    for n in names:                      # ascending, so the last write per key
-        by_month[n[10:17]] = n           # is that month's newest
-    keep |= set(by_month.values())
-
-    doomed = [n for n in names if n not in keep]
+    doomed = prune_doomed(listing)
     if not doomed:
         return
 
@@ -264,13 +296,18 @@ def main():
         write_last_count(total)
 
         size_kb = os.path.getsize(tmp_path) // 1024
-        print(f"  Done: {total} items from {len(backup)} vaults ({size_kb} KB) → homelab")
+        files = sum(files_read(item) for items in backup.values() for item in items)
+        print(f"  Done: {total} items, {files} files from {len(backup)} vaults ({size_kb} KB) → homelab")
     finally:
         os.unlink(tmp_path)
 
     # After the heartbeat, never before: a prune that ran first could delete the
     # previous backup on a run whose own upload then failed.
-    prune_remote()
+    try:
+        prune_remote()
+    except Exception as exc:
+        print(f"warning: backup succeeded, prune failed: {type(exc).__name__}: {exc}", file=sys.stderr)
+        sys.exit(PRUNE_FAILED_RC)
 
 if __name__ == "__main__":
     # One-line errors, never a traceback — this now runs under a LaunchAgent

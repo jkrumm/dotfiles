@@ -24,6 +24,12 @@ it is a prompt at a sane moment, on a machine with a human in front of it.
   60 minutes forever. Screen lock is `ioreg -n Root -d1 -k
   CGSSessionScreenIsLocked` — the key is **absent** while unlocked — read into a
   variable, never piped to `grep -q` (`pipefail` turns SIGPIPE into a false fail).
+- **Files are in the export.** Documents and attachments are read with `op read`
+  by vault, item, section and file id (names with brackets or umlauts are
+  refused) and stored base64 inside the encrypted JSON; a failed read or a size
+  mismatch uploads nothing. Decoding one file: the script's recovery notes.
+- **A failed prune is not a failed backup.** It runs after the recorded success,
+  exits 3, and the guard stamps the success and notifies it separately.
 - **Retention:** `prune_remote()` keeps the newest 8 plus the newest per calendar
   month, deleting an explicit regex-validated filename list, never a remote glob —
   an old dump stays decryptable after the passwords in it are rotated.
