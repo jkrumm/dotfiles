@@ -4,6 +4,8 @@ prio: 35
 paths:
   - Makefile
   - docs/mail-secrets.md
+issue: 11146
+outcome: done
 facts:
   why: |-
     argo's row sw-ship-argo-otel-agent (fd5846a45) moved the API and finances to the host agent, which queues on disk. mail-core still sends to the public door, so each ClickStack restart (about 55 s) drops its batches: its exporters give up after 10 s. Its env file is rendered from MAIL_CORE_ENV in this repo.
