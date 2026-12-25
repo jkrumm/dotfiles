@@ -12,7 +12,7 @@ paths:
   - "AGENTS.md"
 facts:
   why: |-
-    basalt-ui, free-planning-poker, email-gateway, basalt-ui-draw and others deploy through this action. A build plus push over 15 minutes fails at the push, because the registry token was made before the build. On a timeout the run says only "Timed out after 600s" while the server job may still succeed.
+    basalt-ui and email-gateway deploy through v1 of this action; free-planning-poker and basalt-ui-draw pin a commit and get this with their next pin. A build plus push over 15 minutes fails at the push, because the registry token was made before the build. On a timeout the run says only "Timed out after 600s" while the server job may still succeed.
   what: |-
     Read at 01882f4. A second reader tried to refute each point (sweep, 2026-12-25). Re-check each line before acting and leave out what no longer holds.
     - src/index.ts:440-496: tokens are taken before docker build; rollhook internal/token/token.go:48 gives the registry token 15 minutes, internal/middleware/auth.go:48 answers 403 for an expired deploy token.
@@ -21,11 +21,11 @@ facts:
     - src/index.ts:544-553: a failing summary write fails a good deploy; :98 and :183 catch theirs.
     - AGENTS.md:3, :64-65: calls the action composite and says that the README lacks two inputs it lists.
   change: |-
-    After a build ask for a new OIDC token and /auth/token again, mask both, and use them for login, deploy and polls; keep the first call as the early check. Move the poll loop into src/poll.ts. Its timeout names the job id, last status and last error and says that the job may still finish and nothing was purged. End at once only on RollHook's own answer for an expired deploy token. Record a Cloudflare network error as a failed host. Catch the summary write. Correct AGENTS.md. Rebuild dist/.
+    After a build ask for a new OIDC token and /auth/token again, mask both, and use them for login, deploy and polls; keep the first call as the early check. Move the poll loop into src/poll.ts. Its timeout names the job id, last status and last error and says that the job may still finish and nothing was purged. Each poll request gets a limit of 10 s. Read the body of a failed poll: end at once only on a 403 that says "invalid or expired deploy token", retry everything else. Record a Cloudflare network error as a failed host. Catch the summary write. Correct AGENTS.md. Rebuild dist/.
   acceptance: |-
     - node:test cases for the poll loop (done, failed, 404 then done, expired token, timeout text) and for a throwing Cloudflare fetch: the second host is still purged.
     - npm run build leaves dist/ equal to the committed one; make check passes.
-    - After the release one deploy of a repo that uses @v1 is green and its log shows the second token request.
+    - After the release file one Issue in basalt-ui-draw to raise its pin (.github/workflows/deploy-server.yml:38); its next deploy is green and its log shows the second token request. Start no deploy for it. The ship names every repo whose pin is still older.
   decided: |-
     Inputs, outputs and their defaults stay, they are a public API; a 404 poll is retried, because the proxy answers so during a restart: the sweep's.
   not: |-

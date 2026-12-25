@@ -12,9 +12,9 @@ facts:
     Read at 01882f4. A second reader tried to refute each point (sweep, 2026-12-25). Re-check each line before acting and leave out what no longer holds.
     .github/workflows/release.yml:36-56 (release), :58-78 (DELETE, then POST of the ref; a rerun finds no version tag at its commit and skips), .github/workflows/ci.yml:3-21.
   change: |-
-    Run npm run typecheck and npm test in the release job before semantic-release, on a Node version that strips types. Move the tag with PATCH and force, POST only when it does not exist. Take the version from the highest vX.Y.Z of the major, so that a rerun repairs the tag.
+    Run npm run typecheck and npm test in the release job before semantic-release, on a Node version that strips types. Move the tag with PATCH and force, POST only when it does not exist. Take the highest vX.Y.Z tag of the repo (git tag, sort -V), not the tag at HEAD: its major names the tag to move. A rerun then repairs it, a push without a release changes nothing.
   acceptance: |-
-    - Shown once on a branch or in the log: a failing test stops the job before the release step.
+    - In release.yml the typecheck and test steps stand before the release step, without continue-on-error or an if. Do not change the trigger for a trial.
     - After the merge v1 and the newest v1.x.y point at the same commit (git ls-remote).
     - grep -c DELETE .github/workflows/release.yml is 0.
   decided: |-

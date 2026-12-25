@@ -6,18 +6,19 @@ paths:
   - "brain/brain-sync.sh"
   - "brain/brain-sync.test.sh"
   - "docs/brain-access.md"
+  - "Makefile"
 facts:
   why: |-
     When edits cannot be put back after a pull, they stay in the stash. Only the run that pulled looks, and only at unmerged paths; the next tick reports up. On 2026-12-25 the vault held two such entries, one from 26 November.
   what: |-
     Read at 9c1cd90. A second reader tried to refute each point (sweep, 2026-12-25). Re-check each line before acting and leave out what no longer holds.
-    brain/brain-sync.sh:298, :308 (pull --rebase --autostash), :318-331 (unmerged paths of this run), :348-353, :410 (beat up). No test of this script exists; brain/brain-backup.test.sh is the model. Entries: git -C ~/SourceRoot/brain stash list.
+    brain/brain-sync.sh:298, :308 (pull --rebase --autostash), :318-331 (unmerged paths of this run), :348-353, :412 (beat up). No test of this script exists; brain/brain-backup.test.sh is the model. Entries: git -C ~/SourceRoot/brain stash list.
   change: |-
-    On each tick, after the pull, look for stash entries whose subject is autostash. If there is one, push as today, then beat down and name its date and files until a person drops it. On the mirror make no commit in the run in which a new entry appears. Never pop, never drop.
+    On each tick, after the pull, look for stash entries whose subject is autostash. If there is one, push as today, then beat down and name its date and files until a person drops it. Exit 0 in that case: an exit 1 on each tick would file a "job needs a fix" Issue. On the mirror compare the list before and after the pull and make no commit in the run in which a new entry appears. Never pop, never drop.
   acceptance: |-
     - brain/brain-sync.test.sh with two clones and a bare origin in the temp directory: a clean pull beats up; an entry made by another process gives a down beat with the file name, and the push still happens; the mirror does not commit in that run.
-    - make check passes.
-    - Before the merge the ship lists the entries present on both machines, because they page at once.
+    - make check runs the new test (target brain-sync-test beside brain-backup-test) and passes.
+    - Before the merge the ship lists the entries on the mini, and on the MacBook when ssh iumac answers, because they page at once.
   decided: |-
     A person drops an entry, the script never does: the sweep's.
   not: |-

@@ -7,6 +7,8 @@ paths:
   - "src/admin/range.ts"
   - "src/admin/requests.ts"
   - "src/pages/admin/index.astro"
+  - "src/admin/range.test.ts"
+  - "Makefile"
 facts:
   why: |-
     The 12-month tab sets at most 6 months of requests against 12 months of visitors, because the gateway deletes requests after 180 days, and each comparison sets a running period against a full one.
@@ -15,12 +17,14 @@ facts:
     - src/admin/range.ts:151, :174: previousStartAt covers full days or months; Umami's own comparison uses the elapsed time (src/admin/umami.ts:84).
     - src/admin/requests.ts:37-54: with more than 200 stored requests the oldest are cut, so the previous count reads low.
     - src/pages/admin/index.astro:78-82, :186-199. email-gateway src/jobs/prune-send-bodies.ts:22, :64 holds the 180 days.
+    - src/admin/requests.ts:54-56 sorts by verdict and never reads delivered (:11). The gateway still delivers a spam or marketing verdict below 0.7 confidence, marked [Possible spam] (email-gateway src/spam/classify.ts:8, :99-107, src/spam/gate.ts:218-259), and a verdict that comes after 5 s changes the row of a mail already sent (gate.ts:170-185). Such a request is with the broker, but stands under "Filtered as spam" and in no figure.
   change: |-
-    previousStartAt = startAt - (now - startAt + 1). Where the start of a period lies before now minus 180 days, or the list is cut, give the two request tiles no comparison and no rate: the existing dash.
+    previousStartAt = startAt - (now - startAt + 1). Where the start of a period lies before now minus 180 days, or the list is cut, give the two request tiles no comparison (delta null, the tile then prints its own text) and no rate (the existing dash). The count stays. Count and list a request as genuine when it was delivered or its verdict is legit; only an undelivered request with another verdict is filtered. The same rule for previousCount.
   acceptance: |-
-    - A small test of resolveRange (bun test, no new dependency) for 7d, 30d, 90d and 12m at a fixed time: both periods have equal length.
-    - With the demo data of src/admin/demo.ts the 12m tab shows the dash for rate and comparison, 30d as before.
+    - src/admin/range.test.ts (node:test, run by node --test, imports ./range.ts, no new dependency; make check runs it) tests resolveRange for 7d, 30d, 90d and 12m at a fixed time: both periods have equal length.
+    - With ?demo=1 (ADMIN_PASSWORD and ADMIN_SESSION_SECRET set locally, own PORT) the 12m tab shows the dash as the rate and the existing "No earlier data to compare" in both request tiles, 30d as before.
     - make check passes.
+    - A test of the sorting: delivered spam counts, undelivered spam is filtered, undelivered legit counts.
   decided: |-
     The existing dash, no new text: the sweep's.
   not: |-

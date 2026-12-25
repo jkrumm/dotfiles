@@ -12,24 +12,30 @@ paths:
   - "extension/src/netgear/watchdog.ts"
   - "extension/src/netgear/devices.tsx"
   - "extension/scripts/fake-router.ts"
+  - "extension/src/netgear/watchdog.test.ts"
+  - "extension/src/netgear/watchdog-schedule.test.ts"
+  - "extension/src/netgear/devices.test.ts"
+  - "extension/src/e2e/netgear.e2e.test.tsx"
 facts:
   why: |-
     The watchdog has been unloaded since 29 October (state.json, launchctl list on the MacBook), yet the view says On and Restart promises that it reconnects by itself. Other lines describe the in-view ticker that 007318e removed.
   what: |-
     Read at 995ff93. A second reader tried to refute each point (sweep, 2026-12-25). Re-check each line before acting and leave out what no longer holds.
     - netgear/status-view.ts:195-210, :304-312, :401-455; netgear.tsx:422; netgear/watchdog-view.tsx:27; status-view.test.ts:378-390; e2e/netgear.e2e.test.tsx:98-99.
-    - netgear/watchdog-storage.ts: enabled means only "no pause file". Every tick that is not paused appends an event or renews its time, so events[0].at is the age. status-view.ts:140-144 prints times without a date.
+    - netgear/watchdog-storage.ts: enabled means only "no pause file". Every tick that is not paused appends an event or renews its time, so events[0].at is the age. status-view.ts:140-144 prints times without a date. status-view.ts:261-277 promises the same: "the watchdog reconnects after the next failed check", "Last watchdog run" and "Off — watchdog re-enables".
     - netgear.tsx:243-274: the Restart confirm and toast.
     - netgear/watchdog-schedule.ts:8-21: needs-pin, sim-problem and no-password write a line a minute.
     - netgear/watchdog.ts:101, :152, :1505-1509: event kind deferred has no producer. netgear.tsx:68-70, :250-256, watchdog.ts:654, scripts/fake-router.ts:22: comments and a console line about the lock and the old command.
     - netgear/devices.tsx:12-15: host names unescaped in a table; escapeCell in watchdog-view.tsx:19 exists.
+    - netgear.tsx:81-98, :139: a refused login throws out of readStatus, so a wrong admin password is shown as "Router not reachable" (netgear/status-view.ts:325-328) and is posted again on every 10 s poll (:71, :157-161; netgear/client.ts:176-190).
   change: |-
-    Delete watchdogInView, the "running here" suffix, CLOSE_TIP and their assertions. When the newest event is older than 5 minutes, or there is none, say "not running since <date time>"; use the same flag, and the pause, for the Restart texts. Point both empty-log hints at make watchdog-setup. Log a lasting state once per change. Delete deferred. Escape host names in the table.
+    Delete watchdogInView, the "running here" suffix, CLOSE_TIP and their assertions. When the newest event is older than 5 minutes, or there is none, say "no run since <date time>", or "no run yet"; use the same flag, and the pause, for the Restart texts, watchdogNextStep and roamingRow. Point both empty-log hints at make watchdog-setup. Log a lasting state once per change. Delete deferred. Escape host names in the table. When the router refuses the login, keep the Guest status, show the error text of the login as the banner and post no password again while this view is open. A router that does not answer keeps the present banner.
   acceptance: |-
-    - Unit cases for fresh, paused and two-month-old events: On, Paused, not running with the date. The Restart text promises a reconnect only in the first.
+    - Unit cases for fresh, paused and two-month-old events: On, Paused, "no run since" with the date. The Restart text, the no-internet line and the Roaming row promise an act of the watchdog only in the first. The e2e test mocks watchdog-storage, which today reads the host's own state directory.
     - 60 equal needs-pin ticks leave one line in the log.
     - A host name with | and a line break stays in its cell.
     - make check passes.
+    - Fake router and a wrong password: the view shows the Guest status and the refusal, and a second poll posts no password.
   decided: |-
     Shown state only, no tick moves back into the view; parking the job is deliberate, so the wording is neutral: the sweep's.
   not: |-

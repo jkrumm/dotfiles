@@ -1,0 +1,26 @@
+title: "A charter request with one date keeps it in the subject"
+kind: bug
+prio: 20
+repo: email-gateway
+after: ["dotfiles-private:sw-sec-mail-confirm"]
+paths:
+  - "src/emails/sy-serendipity/request-subject.ts"
+  - "src/emails/sy-serendipity/request-subject.test.ts"
+  - "src/emails/sy-serendipity/request-receiver-mail.tsx"
+  - "src/emails/sy-serendipity/request-receiver-mail.test.tsx"
+facts:
+  why: |-
+    The subject drops both dates when one is missing. Today the site sends an arrival-only choice as a one-day trip, so the subject still names the day. Once the site sends the departure empty (sw-sy-request), the broker's subject line loses the arrival.
+  what: |-
+    Read at 0208124, by one reader. Re-check each line before acting and leave out what no longer holds.
+    - src/emails/sy-serendipity/request-subject.ts:55-58: null unless both dates parse; request-subject.test.ts:81-84 pins it.
+    - src/emails/sy-serendipity/request-receiver-mail.tsx:43-78: a second date range for the preview text, which prints "12-12 Jun 2027" for one day (confirmed by a second reader, no row so far).
+  change: |-
+    Let formatDateRange answer "from 12 Jun 2027" for an arrival alone and "until 19 Jun 2027" for a departure alone. Export it, use it in buildPreview and delete buildPreviewDateRange and formatShortDate. A value that does not parse is still left out.
+  acceptance: |-
+    - Cases: arrival only, departure only, one unreadable date, one day; the preview equals the subject's range in each.
+    - make check passes; no mail is sent.
+  decided: |-
+    The words from and until, as the admin page of the site says them (its src/admin/format.ts:243-244): the sweep's.
+  not: |-
+    The body of the mail, the confirmation, the 202 and the body schema (docs/invariants.md:19-25).

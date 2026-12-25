@@ -12,6 +12,15 @@ paths:
   - "extension/src/van-power.tsx"
   - "extension/src/walkingpad.tsx"
   - "extension/src/battery.tsx"
+  - "extension/src/home/climate.ts"
+  - "extension/src/home/climate.test.ts"
+  - "extension/src/home/climate-view.test.ts"
+  - "extension/src/van/format.test.ts"
+  - "extension/src/e2e/home-climate.e2e.test.tsx"
+  - "extension/src/e2e/home.e2e.test.tsx"
+  - "extension/src/e2e/van-power.e2e.test.tsx"
+  - "extension/src/e2e/walkingpad.e2e.test.tsx"
+  - "extension/src/e2e/battery.e2e.test.tsx"
 facts:
   why: |-
     Six views paint a cached or failed reading as the present state: a days-old battery charge in the hub, a walking belt that stopped yesterday, "Updated just now" over last week's climate.
@@ -24,9 +33,9 @@ facts:
     - home.tsx:332-335, :101-114: a failed light write stays shown when the refresh fails too; :439-443: a scene does not refresh the lamps.
     - battery.tsx:107, :139-143: "Loading…" for ever when the first read fails.
   change: |-
-    Use lib/freshness.ts where the other views do. Climate: age against the clock, and no "now" value older than an hour. Hub: mark an old van sample. WalkingPad: ignore a cached reading older than 5 minutes, and skip a poll while one is pending. Van: one muted line with the error and the age of the data. Home: put the row back when a write fails, refresh after a scene. Battery: show the error and make batt-setup.
+    Use lib/freshness.ts where the other views do. Climate: the age text against the clock, and no "now" value from a point more than an hour older than the fetch (climateStats in home/climate.ts). The charts keep the fetch time as their end. Hub: a van sample older than an hour reads "82% · 3 h ago" instead of charge and amps, 18 characters at most. WalkingPad: ignore a cached reading older than 5 minutes, and let the 3 s timer skip while a read is pending; Refresh and the read after a command always run and win. Van: one muted line with the error and the age of the data. Home: put the row back when a write fails, refresh after a scene. Battery: show the error and make batt-setup.
   acceptance: |-
-    - One case per view, red before: old data is marked, a rejecting source shows its error. WalkingPad with a 4 s answer shows it.
+    - One case per view, red before: old data is marked, a rejecting source shows its error. The hub case is a unit case of tileStatus in van/format.test.ts. WalkingPad with a 4 s answer shows it.
     - A fresh reading renders as before (existing tests unchanged).
     - make check passes.
   decided: |-

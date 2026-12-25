@@ -2,6 +2,7 @@ title: "A charter request reaches the broker as the guest meant it"
 kind: bug
 prio: 20
 repo: sy-serendipity
+after: ["sw-eg-trip-dates"]
 paths:
   - "src/islands/RequestForm.tsx"
   - "src/pages/api/request.ts"
@@ -13,12 +14,14 @@ facts:
     - src/islands/RequestForm.tsx:304-311: range mode without min, the first click sets from and to alike; :382-385 sends it; getDuration (:98) already treats it as no range.
     - src/islands/RequestForm.tsx:62-66: usePhoneInput calls onChange with the dial code on mount; :388 sends it.
     - src/pages/api/request.ts:36-45: a JSON body of null throws; :62-70: a rejected fetch (10 s timeout) is not caught; :72: an address the gateway refuses with 422 (a..b@x.com) comes back as "Sending failed"; :57: the missing-key check comes after the address check, so no probe can see it.
+    - src/pages/api/request.ts:62-70 sends no Idempotency-Key, although the gateway takes one on this route (email-gateway src/routes/sy-serendipity.ts:47, src/services/route-send.ts:58-66, :113). The guest who is told "try again" after a timeout sends the broker a second mail; email-gateway src/spam/gate.ts:18-20 names that case.
   change: |-
-    Send departureDate only when the duration is above 0. Send an empty phone when the value equals the dial code of any entry of phoneCountries, at the hidden input only. In the route: 400 for a body that is not an object; catch the fetch, log it, answer the existing 502; map an upstream 422 to the existing address error; move the key check above the address check, below the honeypot.
+    Send departureDate only when the duration is above 0. Send an empty phone when the value is "+" and the dial code of any entry of phoneCountries, at the hidden input only. In the route: 400 for a body that is not an object; catch the fetch and the read of its body, log it, answer the existing 502; map an upstream 422 to the existing address error; move the key check above the address check, below the honeypot. Send an Idempotency-Key: the hex SHA-256 of the payload as it is sent, followed by the UTC day. An unchanged retry of the same day is then one request; a changed one is new.
   acceptance: |-
-    - With a local stub as EMAIL_GATEWAY_URL: null gives 400, a..b@x.com gives 422, a stub that hangs gives 502 and one log line, {} without a key gives 503.
+    - With a local stub, PORT, EMAIL_GATEWAY_URL and a made-up EMAIL_GATEWAY_SECRET_KEY set on the command line (never port 7734, bun run dev kills what listens there): null gives 400, a..b@x.com gives 422, a stub that hangs gives 502 and one log line, {} without a key gives 503.
     - In a browser against the stub: arrival only sends an empty departureDate, the ticked phone box without a number sends an empty phone, a typed number arrives whole.
     - make check and bun run build pass. No mail is sent to a real address.
+    - The stub sees the same Idempotency-Key for two equal posts and another one after a changed message.
   decided: |-
     No text, field or step a visitor sees changes: the site belongs partly to another person's business.
   not: |-

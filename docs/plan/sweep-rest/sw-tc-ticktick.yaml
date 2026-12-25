@@ -9,6 +9,8 @@ paths:
   - "extension/src/ticktick-menu-bar.tsx"
   - "extension/src/quick-add.tsx"
   - "extension/src/lib/argo.ts"
+  - "extension/src/e2e/my-tasks.e2e.test.tsx"
+  - "extension/src/e2e/ticktick-menu-bar.e2e.test.tsx"
 facts:
   why: |-
     Open Inbox tasks appear nowhere, closed lists are offered as targets (4 of 8 lists were closed on 2026-12-25), "Book flights" lands in the list Work as "flights", and saving a title makes a timed task all-day.
@@ -20,13 +22,16 @@ facts:
     - ticktick/parse.ts:51-77: accepts a similarity above 0.4 (book/work 0.5, fork/work 0.75). :79 and :116-181: "1.2.3" is read as 1 February.
     - ticktick-menu-bar.tsx:63-89 and :139-148, my-tasks.tsx:564 and :665-681: a failed first load says All clear or Keine Aufgaben.
     - my-tasks.tsx:515-548: an older load overwrites an edit (shouldRevalidateAfter: false).
+    - ticktick/create-task.tsx:87-99, :150-160: the create half has no caller (my-tasks.tsx:253 passes a task); :122: the edit form spins while a list read fails that it does not use.
+    - quick-add.tsx:32, :57-63: without a preference the first list is the target; argo's own default is the inbox (routes/ticktick.ts:149). my-tasks.tsx:211, :230 send no projectId; argo never probed that (:187).
   change: |-
-    Load /ticktick/projects/inbox/data too, under an Inbox project keyed by the projectId of its tasks. One getProjects that drops closed and NOTE lists, used by the form as well; delete useAuthHeaders. On edit send dueDate only when the picked day changed. For the guess at the start of the text take an exact name or a prefix of 4 or more letters; #name stays fuzzy. Reject D.M followed by a dot and a digit. On an error without data show that TickTick was not reachable. Let a write be followed by a fresh read.
+    Load /ticktick/projects/inbox/data too, under an Inbox project keyed by the projectId of its tasks (no Inbox entry while it holds no open task). One getProjects that drops closed and NOTE lists. The form only ever edits, so delete its create half, its list read and dropdown, and useAuthHeaders with them. Without a preference, or with one that names a closed or unknown list, Quick Add sends no projectId and shows Inbox. Send task.projectId with the quick due and priority changes. On edit send dueDate only when the picked day changed. For the guess at the start of the text take only the whole list name, any case, without its leading emoji (argo's dashboard lists.ts:24-34 has the pattern); #name stays fuzzy. Reject a D.M that is part of a longer dotted number, on either side. On an error without data show that TickTick was not reachable. Let a write be followed by a fresh read.
   acceptance: |-
-    - New unit cases, red before: an inbox task is loaded; a closed list is not offered; "Book flights" and "Fork repo" keep their words with a list Work; "update to 1.2.3" has no date and its full title; a title-only edit sends no dueDate.
+    - New unit cases, red before: an inbox task is loaded; a closed list is not offered; "Book flights" and "Fork repo" keep their words with a list `💼Work`, and "work call Tom" goes there as "call Tom"; "update to 1.2.3" has no date and its full title; a title-only edit sends no dueDate.
     - An e2e case with a rejecting first load shows the error text and not All clear.
     - make check passes.
+    - No preference, or one naming a closed list, sends no projectId; a quick due or priority change carries the projectId of the task.
   decided: |-
-    A bare D.M in a sentence stays a date (deliberate in 893bb32): the sweep's.
+    A bare D.M in a sentence stays a date (deliberate in 893bb32): the sweep's. Open tasks of a closed list no longer show, as in argo's dashboard: the sweep's.
   not: |-
     argo. The menu bar's missing interval and the Wochenende filter: the owner's.

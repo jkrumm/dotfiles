@@ -7,8 +7,16 @@ paths:
   - "Makefile"
   - "extension/tsconfig.scripts.json"
   - "extension/package.json"
-  - "extension/src/e2e"
   - "extension/src/lib/chart/bench.test.ts"
+  - "extension/src/e2e/claude-usage.e2e.test.tsx"
+  - "extension/src/e2e/hub.e2e.test.tsx"
+  - "extension/src/e2e/live.e2e.test.tsx"
+  - "extension/src/e2e/raycast-fake.tsx"
+  - "extension/scripts/netgear-watchdog.ts"
+  - "extension/scripts/van-sampler.ts"
+  - "extension/scripts/van-eval.ts"
+  - "extension/scripts/hyper-sheet.ts"
+  - "extension/scripts/chart-previews.ts"
 facts:
   why: |-
     One recorded make check took 53 CPU s (step 77997). It builds two unchanged Swift helpers, times 14 charts 1,050 times each, and its usage test runs the host's claude-account health over ssh, while scripts/netgear-watchdog.ts is never typechecked.
@@ -20,13 +28,13 @@ facts:
     - extension/tsconfig.json:13-21, Makefile:65-71: scripts/ is outside tsc, eslint and prettier.
     - e2e/live.e2e.test.tsx:145-161 expects 8 tiles, the hub has 14. e2e/hub.e2e.test.tsx:60-74 never checks the Offline it names. e2e/raycast-fake.tsx:258, :345, :422-431: hooks without a caller.
   change: |-
-    Build a helper only when its main.swift is newer: into a temporary file, selftest, then move into place. Mock health and budget. Take the bench out of the default run, its command stays for hand use. Add tsconfig.scripts.json for the two launchd entries and lint scripts/. Delete the live hub test and the unused hooks; let the hub test wait for Offline.
+    Build a helper only when its main.swift is newer: into a temporary file, selftest, then move into place. Mock health and budget, the budget in the hub test too. Skip the bench unless CHART_BENCH=1 is set, as live.e2e does with E2E_LIVE; write the new command into its comment. Add tsconfig.scripts.json for the two launchd entries and lint scripts/. Delete the live hub test and the unused hooks; let the hub test wait for Offline.
   acceptance: |-
-    - time make check twice in a row, before and after, CPU seconds in the ship; the second run starts no swiftc.
+    - time make check twice in a row, before and after, CPU seconds in the ship; the second run starts no swiftc. A fresh worktree still builds both once, since the binaries are not in git: say so beside the figure.
     - A type error put into scripts/netgear-watchdog.ts turns make typecheck red (shown once, then undone).
-    - With claude-account missing from PATH the usage test passes.
+    - A spy on child_process execFile in the usage test counts 0 calls (1 or more before).
     - A helper whose selftest fails is not left in place.
   decided: |-
     The selftest guards the Bluetooth write allowlist, so a binary never exists untested: the sweep's.
   not: |-
-    Test runner, CI, vitest config beyond the bench.
+    Test runner, CI, vitest config. extension/scripts/fake-router.ts (sw-tc-netgear-truth): if lint names it, leave it out of the lint paths and say so.

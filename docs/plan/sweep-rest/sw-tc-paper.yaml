@@ -9,6 +9,8 @@ paths:
   - "extension/src/scanner.tsx"
   - "extension/src/scan"
   - "extension/src/paper"
+  - "extension/src/e2e/printer.e2e.test.tsx"
+  - "extension/src/e2e/scanner.e2e.test.tsx"
 facts:
   why: |-
     Pressing Print right after opening the view can print the files selected in Finder last time, and while the scanner is searched the check restarts every 5 s, so its answer never shows.
@@ -18,12 +20,12 @@ facts:
     - scanner.tsx:330-331, :357-359: each poll starts a new scan check and the hook drops the older one. scan/view.ts:409: the check also runs while a scan is pending, where nothing reads it.
     - scan/view.ts:299, :308: "Picked up by the pipeline" also when the inbox was not read.
     - scan/view-run.ts:77-94, :32: ViewAction.args, runAction and the primary/main split are unused; :86: the map from action to paper verb, --force included, has no test.
-    - print/parse.ts:30-33, :62-74: decoded fields nothing reads. paper/run.test.ts restates a constant.
+    - print/parse.ts:30-33, :62-74: a job's reasons, user and sheets are decoded and read by nothing (submittedAt is read, print/view.ts:72). paper/run.test.ts restates a constant.
   change: |-
-    usePromise for the selection. Skip a check while one runs, and return no check mode while a scan is pending. Say that the inbox was not read when it was not. Delete the unused fields, options and the constant test; add one table test for action to verb.
+    Read the selection once when the view opens, without a cache, and let Print wait for that read. Skip a check while one runs, and return no check mode while a scan is pending. Say that the inbox was not read when it was not. Delete the three job fields, the unused options and the constant test, keep the printer's own reasons; an id without a verb answers a failure; add one table test for action to verb.
   acceptance: |-
-    - A test with a stale persisted selection: Print before the load resolves asks for a selection and starts nothing.
-    - A test with a check slower than the poll shows its answer.
+    - A test that mocks useCachedPromise in its own file to give an older selection at once: Print pressed before the read ends prints only the files of the new read, and asks for a selection when that is empty.
+    - With a check slower than the poll, loadCheck is not called again until the first call answers.
     - The table test names every action id, --force only for the one that has it.
     - make check passes.
   decided: |-

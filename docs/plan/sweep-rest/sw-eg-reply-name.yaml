@@ -12,12 +12,12 @@ facts:
     Read at 0208124. A second reader tried to refute each point (sweep, 2026-12-25). Re-check each line before acting and leave out what no longer holds.
     src/utils/reply-to.ts:4-7 (drops line breaks, <>, quotes, comma and semicolon only), src/providers/ses/send.ts:38, callers src/routes/sy-serendipity.ts, fpp.ts, jkrumm-contact.ts. src/routes/jkrumm-contact.test.ts:151 covers header breaks only.
   change: |-
-    Measure first: two sends to the SES mailbox simulator (success@simulator.amazonses.com) with the reply names "José" and "A (B)". Then encode a name outside plain ASCII as an RFC 2047 word and put one with special characters into quotes, in replyToFor. When SES takes both raw, close the row dropped with the two message ids.
+    In replyToFor: a name of ASCII letters, digits, spaces and . ' - _ & only stays as it is. Any other name becomes RFC 2047 words (=?UTF-8?B?...?=): each at most 75 characters, split between characters and never inside one, joined by a space. No quotes. Drop line breaks and the characters of today first.
   acceptance: |-
-    - The answers of the two sends stand in the ship.
-    - Unit cases: plain name unchanged, José encoded and decoded back, "A (B)" quoted, a name of 200 letters split into legal words, line breaks still dropped.
-    - After the deploy the simulator send with José is accepted. No mail goes to a real person.
+    - No mail is sent for this row, through no route and no script: the local SES key is a dummy on purpose.
+    - Unit cases in reply-to.test.ts: "Jane Doe" and "J. O'Neil-Smith" unchanged, José and "A (B)" encoded and decoded back, a name of 200 letters é split into legal words, a line break still dropped. José is red before. jkrumm-contact.test.ts:151-157 passes unchanged.
+    - make check passes.
   decided: |-
-    Measured before it is built: the sweep's.
+    Encoded without a measurement, because the form is legal in both cases: the sweep's.
   not: |-
     Templates, limits, the retry rule of the queue.

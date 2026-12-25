@@ -1,0 +1,26 @@
+title: "The van's low-battery alert is about this van and is not lost"
+kind: bug
+prio: 10
+repo: tinycast-extensions
+after: ["sw-tc-old-readings", "sw-tc-check-gate"]
+paths:
+  - "extension/helpers/van-ble/main.swift"
+  - "extension/src/van/sampler-runner.ts"
+  - "extension/src/van/sampler-runner.test.ts"
+facts:
+  why: |-
+    The alert at a low charge is the one thing the sampler does when nobody looks. The helper takes the first fitting Bluetooth device, so on a camp site the charge can be a neighbour's, and an alert that macOS did not take counts as sent until the battery has recovered.
+  what: |-
+    Read at 995ff93. A second reader tried to refute each point (sweep, 2026-12-25). Re-check each line before acting and leave out what no longer holds. Neither case was seen in the field.
+    - helpers/van-ble/main.swift:1270-1277: the first Victron advert ends the search, also when its key does not match. :1279-1287: the first device named NWJ* or with service FFE0 is taken, with no second try. :497-509: the history session connects to the first Victron charger it sees.
+    - van/sampler-runner.ts:79-83: the latch is saved, then postNotification runs and its false (lib/notify.ts:22-37) is dropped. :84-85 saves the state again.
+  change: |-
+    With a key, keep a mismatched Victron readout as the fallback until a match or the end of the scan. Prefer a device named NWJ; connect one that shows only FFE0 when the scan ends without an NWJ name. When postNotification answers false, put the earlier lastAlert back before topUpTrends saves the state, and log one van event.
+  acceptance: |-
+    - The choice of device is a pure function with cases in --selftest: mismatch then match, only a mismatch (still reported), FFE0 then NWJ, only FFE0.
+    - Unit cases, red before: after a false the next low reading posts again; after a true it does not.
+    - make check passes. The ship says that a rebuilt helper loses its Bluetooth grant (docs/van-sampler-tcc.md), so the grant is given again when the sampler is next armed.
+  decided: |-
+    Another NWJ battery nearby still wins by order; pinning a name is left out: the sweep's.
+  not: |-
+    The write allowlist, the 10 s scan, the JSON the helper prints, the thresholds. No Bluetooth read in a test. The sampler stays parked.
