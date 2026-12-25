@@ -4,6 +4,8 @@ prio: 35
 paths:
   - scripts/devhost-heartbeat.test.sh
   - scripts/devhost-health-check.sh
+issue: 10979
+outcome: done
 facts:
   why: |-
     Since f15ed030a a registry verdict with exit 2 is cached only when its text holds "finding(s) over ". The stub of the case "a named failed probe: never stored" lacks that text, so the case passes even with the exclusion of "probes failed:" deleted. The real line of such a run does hold it: only the exclusion keeps a failed probe out of the one-hour cache, and no test covers it. The live code is right today. A second reader evaluated both. Beside it, found by the lead of a1629854f and left alone: with every component silent, details is empty and line 1709 dies under set -u on bash 3.2 ("details[@]: unbound variable") before the composite push. Re-check each line before acting.
