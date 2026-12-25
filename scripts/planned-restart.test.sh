@@ -47,7 +47,9 @@ case "$last" in
   *"RecommendedUpdates"*)
     [ -f "$ST/nopending" ] || printf '    "Display Name" = "macOS Tahoe 26.7.3";\n' ;;
   *"queue get"*) [ -f "$ST/queue_forbidden" ] && exit 3; printf '{"global":"%s"}\n' "$(cat "$ST/queue_global" 2>/dev/null || echo run)" ;;
-  *"queue set drain"*) [ -f "$ST/drain_fail" ] && exit 1 ;;
+  *"queue set drain"*) [ -f "$ST/drain_sleep" ] && sleep 60
+    [ -f "$ST/drain_rc" ] && exit "$(cat "$ST/drain_rc")"
+    [ -f "$ST/drain_fail" ] && exit 1 ;;
   *"queue set run"*) [ -f "$ST/run_fail" ] && exit 1 ;;
   *"read sessions"*) [ -f "$ST/sessions_fail" ] && exit 1
     [ -f "$ST/sessions_empty" ] && exit 0
@@ -197,12 +199,13 @@ assert_eq "an empty list is valid: exit 0" "$RC" 0
 assert_contains "says none told" "$OUT" "0 lead(s) told"
 
 echo "signals in the grace time"
-# signalled <signal>: run in an own process group, signal the whole group once the leads are told.
+# signalled <signal> [<ssh.log line to wait for>]: run in an own process group, signal the whole group once that line is there.
 signalled() {
+  local at="${2:-session note lead-2-1}"
   PLANNED_RESTART_GRACE=60 /usr/bin/perl -e 'setpgrp(0, 0); $SIG{$_} = "DEFAULT" for qw(HUP INT TERM); exec @ARGV' \
     /bin/bash "$SRC" >"$ST/out" 2>&1 </dev/null &
   local pid=$! i=0
-  while ! grep -q "session note lead-2-1" "$ST/ssh.log" && [ "$i" -lt 200 ]; do sleep 0.1; i=$((i + 1)); done
+  while ! grep -q "$at" "$ST/ssh.log" && [ "$i" -lt 200 ]; do sleep 0.1; i=$((i + 1)); done
   sleep 0.5
   kill "-$1" -- "-$pid"
   RC=0; wait "$pid" || RC=$?
@@ -213,6 +216,18 @@ for sig in HUP INT TERM; do
   assert_eq "$sig: exit 143" "$RC" 143
   assert_contains "$sig: the queue goes back" "$(log)" "queue set run"
   assert_not_contains "$sig: no restart" "$(log)" "updater"
+done
+
+echo "a cut drain"
+reset; touch "$ST/drain_sleep"; signalled TERM "queue set drain"
+assert_eq "signal during the drain: exit 143" "$RC" 143
+assert_contains "signal during the drain: the queue goes back" "$(log)" "queue set run"
+for code in 7 255; do
+  reset; echo "$code" > "$ST/drain_rc"; run
+  assert_eq "drain rc $code: exit 1" "$RC" 1
+  assert_contains "drain rc $code: says the drain may be applied" "$OUT" "drain may have been applied"
+  assert_contains "drain rc $code: the queue goes back" "$(log)" "queue set run"
+  assert_not_contains "drain rc $code: no note" "$(log)" "session note"
 done
 
 echo "REASON=maintenance"

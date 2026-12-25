@@ -230,6 +230,23 @@ assert_eq "a commit git no longer has: rc" "0" "$RC"
 assert_eq "a commit git no longer has: every target runs" "other-target" "$(ran)"
 assert_eq "a commit git no longer has: applied is HEAD" "$(head_of)" "$(applied)"
 
+echo "== a revert after a partly failed run runs the target again"
+printf 'docs/\tbroken-target\nconfig/herdr-app/\tother-target\n' >"$SEED/config/macbook-sync.tsv"
+git -C "$SEED" add -A && git -C "$SEED" commit -q -m "table5" && git -C "$SEED" push -q origin master
+sync_run # its own run also touches docs/ (nothing) and leaves the checkout level
+origin_commit config/herdr-app/reverted
+origin_commit docs/beside
+rm -f "$RAN"
+sync_run
+assert_eq "partly failed: rc" "1" "$RC"
+assert_eq "partly failed: the passing target ran" "broken-target
+other-target" "$(ran)"
+git -C "$SEED" revert --no-edit HEAD~1 >/dev/null && git -C "$SEED" push -q origin master
+rm -f "$RAN"
+sync_run
+assert_eq "revert: the passing target runs again" "broken-target
+other-target" "$(ran)"
+
 echo "== log"
 assert_contains "log records the pulls" "pull " "$(cat "$MACBOOK_SYNC_LOG")"
 

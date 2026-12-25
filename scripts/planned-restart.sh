@@ -201,8 +201,18 @@ fi
 
 # --- 1 drain -----------------------------------------------------------------
 say "1 drain the queue"
-mini "$STEP_DRAIN" >/dev/null 2>&1 || die "the factory refused '$STEP_DRAIN': an unannounced restart is the incident this exists to prevent"
+# Set before the call: a signal or a lost connection can end it after the factory took the drain.
 DRAINED=1
+rc=0
+mini "$STEP_DRAIN" >/dev/null 2>&1 || rc=$?
+case "$rc" in
+  0) ;;
+  7 | 255) die "the connection was lost during '$STEP_DRAIN' (rc=$rc): the drain may have been applied" ;; # 255: ssh, 7: no answer to the factory CLI
+  *)
+    DRAINED=0
+    die "the factory refused '$STEP_DRAIN': an unannounced restart is the incident this exists to prevent"
+    ;;
+esac
 
 # --- 2 tell the leads --------------------------------------------------------
 say "2 tell the leads"

@@ -12,7 +12,10 @@ assert_eq() { if [ "$2" = "$3" ]; then echo "  ok  $1"; pass=$((pass + 1)); else
 
 repo="$TMP/root/repo"
 git init -q -b master "$repo"
-git -C "$repo" commit -q --allow-empty -m init
+# A tracked file: without one git has no index entry to refresh, so a plain status never rewrites the index.
+echo x > "$repo/tracked"
+git -C "$repo" add tracked
+git -C "$repo" commit -q -m init
 git -C "$repo" update-ref refs/remotes/origin/master HEAD
 
 # add <dir> <branch>: a linked worktree outside the root
@@ -21,7 +24,7 @@ add() { git -C "$repo" worktree add -q -b "$2" "$TMP/wt/$1" master; }
 age() { local g; g=$(git -C "$TMP/wt/$1" rev-parse --absolute-git-dir); touch -t 202001010000 "$g/index" "$g/HEAD"; }
 
 add fresh fresh
-add old old; age old
+add old old; touch -t 202001010000 "$TMP/wt/old/tracked"; age old
 add dirty dirty; echo x > "$TMP/wt/dirty/untracked"; age dirty
 add locked locked; git -C "$repo" worktree lock "$TMP/wt/locked"; age locked
 add factory-1-1 lead; age factory-1-1
@@ -42,7 +45,6 @@ assert_eq "an unreadable age stays" "KEEP touched < 2 days" "$(row noindex)"
 assert_eq "only the safe one is measured" 1 "$(printf '%s\n' "$out" | grep '/wt/' | grep -vcE ' - +[^ ]+ +[0-9?-]+ +KEEP')"
 
 # the audit must not renew the age it reads: a second run agrees
-touch "$TMP/wt/old/.git"
 WORKTREE_ROOTS="$TMP/root" bash "$HERE/worktree-audit.sh" --prune >/dev/null
 assert_eq "--prune removes the old merged one" no "$([ -d "$TMP/wt/old" ] && echo yes || echo no)"
 left=""

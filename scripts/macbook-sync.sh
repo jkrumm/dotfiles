@@ -5,7 +5,7 @@
 #   1. refuses unless the checkout is on master with a clean tree (the owner edits here; nothing is stashed);
 #   2. fetches the public repo over https (no SSH identity: `ssh iumac` carries none) and fast-forwards only;
 #   3. re-execs the pulled copy of this script (`--run <applied> <head>`), which reads config/macbook-sync.tsv and runs
-#      each `make` target whose path prefix that range changed, in table order.
+#      each `make` target whose path prefix a commit of that range changed, in table order.
 # No arguments. Exit 0 when the checkout is level and every target that ran passed; 1 on a refusal or a failed
 # target (a failed target does not stop the later ones).
 #
@@ -59,7 +59,13 @@ if [ "${1:-}" = "--run" ]; then
   [ -f "$STATE" ] || save_applied "$old" || die "cannot write $STATE"
 
   if git -C "$DOT" cat-file -e "$old^{commit}" 2>/dev/null; then
-    changed="$(git -C "$DOT" diff --name-only "$old" "$new")"
+    changed="$(git -C "$DOT" diff --name-only "$old" "$new")" || die "cannot read the range"
+    # A run may have applied a commit the range later reverts, which the net diff does not show: add each commit's paths.
+    if git -C "$DOT" merge-base --is-ancestor "$old" "$new"; then
+      each="$(git -C "$DOT" log -m --format= --name-only "$old..$new")" || die "cannot read the range"
+      changed="$changed
+$each"
+    fi
   else
     changed="$(git -C "$DOT" ls-files)"
   fi
