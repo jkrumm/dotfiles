@@ -1,6 +1,8 @@
 title: "The CLI reference check asks for help only when a flag needs it"
 kind: chore
 prio: 10
+issue: 10842
+outcome: done
 facts:
   why: |-
     cli-refs-check runs in almost every make check and costs 27 to 45 CPU s. For each quoted verb it starts the CLI's help before it knows whether the quote has a flag to look up. A replay by the second reader counted 192 verb paths, of which 94 carry a flag. The rule rows start the same --help a second time (at most 15). Read at commit 9b86a41 and opened again on 25 December. Re-check each line before acting.
