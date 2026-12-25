@@ -17,7 +17,7 @@ Args: `[scope (default uncommitted; head, <ref>, <a>..<b>) | --pr N | --branch B
    ({status: p.status, reason: p.reason, rule: p.rule, jobId: p.jobId, jobDir: p.jobDir, model: rep?.resolvedModel})
    ```
 2. **By `status`:**
-   - `ready`: the reviewer runs. In OpenCode start it with the `subagent` tool, `agent: reviewer` and prepare's `prompt` verbatim; ignore `seat`. No reviewer agent to call: report `needs-human`. A review you write yourself does not count.
+   - `ready`: the reviewer runs. The Agent call returns when the reviewer has started, not when it is done: end the turn or wait with `Poll` for its completion notification, and only then do step 3. In OpenCode start it with the `subagent` tool, `agent: reviewer` and prepare's `prompt` verbatim; ignore `seat`. No reviewer agent to call: report `needs-human`. A review you write yourself does not count.
    - `skipped`: nothing to review; report the `rule`.
    - `held`: report the `reason` and stop. Never lower the tier.
    - `needs-human`: the fourth round is refused. Rethink the approach, then review the range on the thread `<thread>-redesign`.
@@ -27,6 +27,7 @@ Args: `[scope (default uncommitted; head, <ref>, <a>..<b>) | --pr N | --branch B
    await $`set --; [ -n "$FACTORY_SESSION" ] && set -- --session "$FACTORY_SESSION"; agw review submit ${p.jobId} --attempt 1 --reviewer ${rep.resolvedModel} "$@" --commit --format json < ${p.jobDir}/reply.json`
    ```
    `--reviewer` is the model that ran; without it `factory land` refuses. In OpenCode it is the `model` line of `~/.config/opencode/agent/reviewer.md`, and you write the reply to the file, byte for byte.
+   `reply.json` is `null` or holds no JSON object while the reviewer still runs: wait for it and submit again as `--attempt 1`; start no second reviewer.
    Refused: run the agent once more with the error appended, `--attempt 2`. Refused again: `needs-human`.
 4. **Report** `outcome`, the findings by tag with `file:line`, criteria not met, and `stepBack` if set. No raw JSON.
 
