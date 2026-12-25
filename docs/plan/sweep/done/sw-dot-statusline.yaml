@@ -1,6 +1,8 @@
 title: "The status line reads a small ledger and asks for the account once an hour"
 kind: chore
 prio: 10
+issue: 10686
+outcome: done
 facts:
   why: |-
     token_ledger.json keeps every session for 30 days and every render parses all of it: 399 KB and 545 sessions after one day. Killed renders left 115 temp files, 21.5 MB. Once a minute per account the feed also starts claude-account twice for an id and a badge that are already cached. The session's token figure is about three times too high: Claude Code writes one line for each content block and repeats the call's usage on each, and every line is added (413 to 419). Measured on five transcripts: 13.06M against 4.37M, 32.57M against 9.85M. Read at commit 9b86a41, lines opened again on 25 December; a second reader confirmed it. Re-check each line before acting.
