@@ -259,7 +259,7 @@ tmp_sweep_root() {
     if [ -d "$entry" ] && [ ! -L "$entry" ] && [ -n "$(find "$entry" \( -mmin -4320 -o -type s \) -print -quit 2>&1)" ]; then continue; fi
     printf '%s\0' "$entry"
   done < "$cand_list" > "$list"
-  drop_unterminated "$list" || { echo "colima-trim: FAILED: could not trim the list — nothing removed"; return 1; }
+  drop_unterminated "$list" || { TMP_REASONS+="${TMP_REASONS:+; }could not trim the list — nothing removed"; rm -f "$cand_list" "$list"; return 0; }
   total=$(count_listed "$list")
   # A read-only tree (a Go module cache writes its directories 0555) cannot be emptied as it is: make the entries writable first.
   xargs -0 chmod -R u+w -- < "$list" 2>/dev/null || true
@@ -392,7 +392,7 @@ step_node-cache() {
   fi
   rm -f "$find_err"
   # Newest first, blocks of 512 bytes summed; everything past the cap is listed. A file gone since the listing has no stat, so no size.
-  xargs -0 stat -f '%m %b %N' < "$list" 2>/dev/null | sort -rn |
+  { xargs -0 stat -f '%m %b %N' < "$list" 2>/dev/null || true; } | sort -rn |
     awk -v cap=$((NODE_CACHE_MAX_KB * 2)) '{ sum += $2 } sum > cap { sub(/^[0-9]+ [0-9]+ /, ""); print }' |
     tr '\n' '\0' > "$over_list" || failed=1
   rm -f "$list"
