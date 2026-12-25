@@ -1,0 +1,20 @@
+title: "The disk sweep of the MacBook is green again, so its next real failure shows"
+kind: bug
+prio: 10
+after: [sw-dot-disk-caps]
+paths:
+  - "scripts/disk-sweep.sh"
+  - "scripts/disk-sweep.test.sh"
+facts:
+  why: |-
+    The job has ended red 56 nights in a row since 31 October, always on the same three old installer folders: each holds a package that belongs to root and is locked (uchg). A new failing step would look the same, and only a banner on the MacBook says so.
+  what: |-
+    Record, second reader's verdict and what must be respected: ~/.local/state/plan/sweep/out/errors/groups/jobs-red.json (local to the mini). Re-check every line before acting and leave out what no longer holds. Entry 0. scripts/disk-sweep.sh (tmp_sweep_root, step_tmpdir), scripts/disk-sweep.test.sh.
+  change: |-
+    Before the count, leave out an entry that holds a locked file (uchg or schg) or a filled directory of another user, and print it as skipped with its size.
+  acceptance: |-
+    Tests: a locked file is skipped by name and the step is green; a root-owned but unlocked file in our own folder is still removed; a removal that fails for another reason stays red. ~/.local/state/jobs of the MacBook: consecutive_fail 56 today, 0 after the next night.
+  decided: |-
+    The scope and each default here are the sweep's (production record of 10 to 24 December 2026), never the owner's. One revert undoes the row.
+  not: |-
+    Unlocking or deleting the three folders with sudo: name them to the owner in the ship (one of 242 MB, two of 4.5 MB).

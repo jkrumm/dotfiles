@@ -1,7 +1,7 @@
 title: "The hourly cache trim on the VPS that never trimmed is gone"
 kind: chore
 prio: 0
-after: [sw-dot-dead-make, sw-dot-docs-cut]
+after: [agent-workflows:sw-hist-archive, sw-dot-dead-make, sw-dot-docs-cut]
 paths:
   - "scripts/vps-steps-trim.sh"
   - "scripts/vps-steps-trim.test.sh"
