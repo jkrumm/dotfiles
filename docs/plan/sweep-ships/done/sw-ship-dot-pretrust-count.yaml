@@ -3,6 +3,8 @@ kind: bug
 prio: 35
 paths:
   - scripts/claude-pretrust.test.sh
+issue: 11297
+outcome: done
 facts:
   why: |-
     The test of c959803bf (row sw-err-dot-pretrust) expects one "write" line in the whole log. Its second run writes too, and when that takes 2 s or longer the script adds its own steps to the same log: two lines, and make check is red with nothing wrong. The record has calls of 4 to 9.9 s on a loaded host.
