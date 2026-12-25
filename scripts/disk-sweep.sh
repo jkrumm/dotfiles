@@ -209,7 +209,8 @@ step_colima-trim() {
 # The open set comes from ONE lsof call for the whole machine: `lsof +D` per entry over 300k
 # entries would never finish. That set is what keeps live work safe, so without a trustworthy one
 # nothing is removed. Entries carrying the sunlnk flag are macOS daemon state (SIP-protected, rm
-# fails on them): never touched.
+# fails on them): never touched. An entry holding a locked file or another user's filled directory is left and named
+# on a "tmpdir: skipped:" line of its own.
 
 # The machine's open files as lsof field output, one call. Non-zero when the set cannot be trusted: any non-zero
 # lsof exit means it may be incomplete (exit 1 = some files could not be listed), and an incomplete set would let
@@ -229,9 +230,10 @@ open_names() {
 # One tmp root against the lsof output in $2. Counts into TMP_TOTAL and TMP_REMOVED; a failure is appended to
 # TMP_REASONS. Always returns 0, so one root's failure never stops the other.
 tmp_sweep_root() {
-  local root raw=$2 open cand_list list find_err entry name total removed owner_args=""
+  local root raw=$2 open cand_list list find_err entry name total removed owner_args="" uid held skipped=""
+  uid=$(id -u)
   # "owned" (the shared /private/tmp) limits the sweep to this user's entries: it also holds root's. $TMPDIR keeps its reach.
-  if [ "${3:-}" = owned ]; then owner_args="-user $(id -u)"; fi
+  if [ "${3:-}" = owned ]; then owner_args="-user $uid"; fi
   root=$(cd "$1" 2>/dev/null && pwd -P) || { TMP_REASONS+="${TMP_REASONS:+; }cannot resolve $1"; return 0; }
   # lsof reports resolved paths (/private/var/...), so match against the resolved root.
   open=$(open_names "$root" "$raw") \
@@ -257,8 +259,17 @@ tmp_sweep_root() {
     # A socket beneath it (a daemon's, live whatever its age) is recent too, and so is a tree find cannot read in
     # full: its error text is the output, so the test is non-empty and the entry is kept.
     if [ -d "$entry" ] && [ ! -L "$entry" ] && [ -n "$(find "$entry" \( -mmin -4320 -o -type s \) -print -quit 2>&1)" ]; then continue; fi
+    # What this user can never remove is left out before the count and named: a locked file (uchg, schg) or a filled
+    # directory of another user. A root-owned installer package kept the step red for 56 nights (2026-12-25), which
+    # hides the next real failure. Never judged by a file's owner alone: in this user's directory it can be removed.
+    held=$(find "$entry" \( -flags +uchg,schg -o -type d ! -user "$uid" ! -empty \) -print -quit)
+    if [ -n "$held" ]; then
+      skipped+="tmpdir: skipped: $entry ($(du -sh "$entry" | awk '{print $1}')): locked file or another user's filled directory"$'\n'
+      continue
+    fi
     printf '%s\0' "$entry"
   done < "$cand_list" > "$list"
+  printf '%s' "$skipped"
   drop_unterminated "$list" || { TMP_REASONS+="${TMP_REASONS:+; }could not trim the list — nothing removed"; rm -f "$cand_list" "$list"; return 0; }
   total=$(count_listed "$list")
   # A read-only tree (a Go module cache writes its directories 0555) cannot be emptied as it is: make the entries writable first.

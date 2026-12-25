@@ -3,7 +3,7 @@
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TMP=$(mktemp -d)
-trap 'chflags -R nouchg "$TMP" 2>/dev/null; rm -rf "$TMP"' EXIT
+trap 'chflags -R nouchg,nouappnd "$TMP" 2>/dev/null; rm -rf "$TMP"' EXIT
 export HOME="$TMP/home"
 mkdir -p "$HOME"
 export DISK_SWEEP_TMPDIR="$TMP/tmproot"
@@ -75,12 +75,31 @@ check "lsof exit 1 (partial open set): nothing removed, step fails" sh -c '[ "$1
 T3="$TMP/tmproot3"; mkdir -p "$T3/locked" "$T3/gone"
 echo x > "$T3/locked/f"
 old 5 "$T3/locked/f" "$T3/locked" "$T3/gone"
-chflags uchg "$T3/locked/f"
+chflags uappnd "$T3/locked/f" # append-only: rm fails on it, and it is not the locked flag the sweep leaves out
 printf '#!/bin/sh\necho p1; echo "n/not/under/root"; exit 0\n' > "$FAKE/lsof-none"; chmod +x "$FAKE/lsof-none"
 out6=$(DISK_SWEEP_TMPDIR="$T3" DISK_SWEEP_LSOF="$FAKE/lsof-none" bash "$HERE/disk-sweep.sh" tmpdir 2>&1); rc6=$?
 check "unremovable entry: step fails and says so" sh -c '[ "$1" -ne 0 ] && printf "%s" "$2" | grep -q "1 could not be"' _ "$rc6" "$out6"
 check "unremovable entry: the removable one still went" test ! -e "$T3/gone"
-chflags nouchg "$T3/locked/f"
+chflags nouappnd "$T3/locked/f"
+
+# (b2) a locked (uchg) entry is left out of the count and named, and the step stays green.
+T5="$TMP/tmproot5"; mkdir -p "$T5/installer" "$T5/gone"
+echo x > "$T5/installer/a.pkg"; echo x > "$T5/installer/other"; echo x > "$T5/locked-file"
+old 5 "$T5/installer/a.pkg" "$T5/installer/other" "$T5/installer" "$T5/locked-file" "$T5/gone"
+chflags uchg "$T5/installer/a.pkg" "$T5/locked-file"
+out_l=$(DISK_SWEEP_TMPDIR="$T5" DISK_SWEEP_SHARED_TMP="" DISK_SWEEP_LSOF="$FAKE/lsof-none" bash "$HERE/disk-sweep.sh" tmpdir 2>&1); rc_l=$?
+check "locked entry: step is green, one entry counted" sh -c '[ "$1" -eq 0 ] && printf "%s" "$2" | grep -q "^tmpdir: 1 entries"' _ "$rc_l" "$out_l"
+check "locked entry: a directory and a file are skipped by name with a size" sh -c 'printf "%s\n" "$1" | grep -q "^tmpdir: skipped: .*/installer (.*[BKMG]):" && printf "%s\n" "$1" | grep -q "^tmpdir: skipped: .*/locked-file (.*[BKMG]):"' _ "$out_l"
+check "locked entry: left whole, the other entry went" test -f "$T5/installer/a.pkg" -a -f "$T5/installer/other" -a -f "$T5/locked-file" -a ! -e "$T5/gone"
+chflags nouchg "$T5/installer/a.pkg" "$T5/locked-file"
+
+# (b3) a filled directory of another user is skipped, an empty one is not. A test cannot own a file as someone else, so a
+# fake id makes every fixture another user's.
+mkdir -p "$TMP/otheruser"; printf '#!/bin/sh\necho 54321\n' > "$TMP/otheruser/id"; chmod +x "$TMP/otheruser/id"
+T6="$TMP/tmproot6"; mkdir -p "$T6/filled" "$T6/empty"; echo x > "$T6/filled/f"
+old 5 "$T6/filled/f" "$T6/filled" "$T6/empty"
+out_u=$(PATH="$TMP/otheruser:$PATH" DISK_SWEEP_TMPDIR="$T6" DISK_SWEEP_SHARED_TMP="" DISK_SWEEP_LSOF="$FAKE/lsof-none" bash "$HERE/disk-sweep.sh" tmpdir 2>&1); rc_u=$?
+check "another user's filled directory: skipped by name, green; the empty one goes" sh -c '[ "$1" -eq 0 ] && [ -f "$2/filled/f" ] && [ ! -e "$2/empty" ] && printf "%s" "$3" | grep -q "^tmpdir: skipped: .*/filled "' _ "$rc_u" "$T6" "$out_u"
 
 # bun-tmp: only a directory named like bun's extraction, over an hour old and held by nothing, goes.
 BT="$TMP/buntmp-root"; mkdir -p "$BT"
