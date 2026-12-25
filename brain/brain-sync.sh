@@ -431,13 +431,16 @@ fi
 
 log "$ROLE: $summary"
 reset_streak
-# Down but exit 0: the sync ran, and an exit 1 on every tick would file a "job
-# needs a fix" Issue for something only a person can settle.
+# With an address: down but exit 0, since the sync ran and only a person can settle
+# this. Without one (the MacBook) nobody hears the beat, so the run exits 1 and the
+# jobs grade shows it.
 if [ -n "$parked" ]; then
   msg="edits parked in the stash of $VAULT, apply or drop them by hand (git stash list) — $parked"
   warn "$msg"
   beat down "$msg"
+  beat_sent="yes"
+  [ -n "$push_url" ] || exit 1
 else
   beat up "$ROLE: $summary"
+  beat_sent="yes"
 fi
-beat_sent="yes"

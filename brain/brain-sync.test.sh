@@ -57,16 +57,19 @@ remote_change() {
   git -C "$OTHER" push -q
 }
 
-# One tick. Sets OUT, RC and BEATS.
+# One tick with a heartbeat address unless ADDRESS is empty. Sets OUT, RC and BEATS.
+ADDRESS=http://kuma.invalid/api/push/x
 tick() {
   RC=0
   : >"$TMP/beats"
   OUT="$(env HOME="$TMP/home" BRAIN_VAULT="$VAULT" BRAIN_SYNC_LOCK_DIR="$TMP/lock" \
-    BRAIN_SYNC_STREAK_FILE="$TMP/streak" BRAIN_SYNC_PUSH_URL=http://kuma.invalid/api/push/x \
+    BRAIN_SYNC_STREAK_FILE="$TMP/streak" BRAIN_SYNC_PUSH_URL="$ADDRESS" \
     bash "$SCRIPT" "--role=$1" 2>&1)" || RC=$?
   BEATS="$(cat "$TMP/beats")"
-  [ "$RC" -eq 0 ] || fail "exit $RC, want 0"
-  [ "$(wc -l <"$TMP/beats")" -eq 1 ] || fail "want exactly one beat"
+  [ "$RC" -eq "${2:-0}" ] || fail "exit $RC, want ${2:-0}"
+  local want=0
+  [ -z "$ADDRESS" ] || want=1
+  [ "$(wc -l <"$TMP/beats")" -eq "$want" ] || fail "want $want beats"
 }
 
 # 1. A clean pull beats up.
@@ -107,5 +110,16 @@ tick mirror
 is_committed || fail "the run after still did not commit"
 expect_contains "$BEATS" "status=down"
 [ "$(git -C "$VAULT" stash list | wc -l)" -eq 2 ] || fail "the script popped or dropped the entry"
+
+# 5. No heartbeat address (the MacBook): a parked entry fails the run after the push, so
+# the jobs grade shows it. Without an entry the run stays good.
+ADDRESS=""
+dirty unheard
+tick mirror 1
+expect_contains "$OUT" "parked in the stash"
+is_committed || fail "no address: the mirror did not commit"
+[ "$(origin_head)" = "$(git -C "$VAULT" rev-parse HEAD)" ] || fail "no address: the run did not push"
+git -C "$VAULT" stash clear
+tick mirror
 
 echo "brain-sync tests: ok"

@@ -17,7 +17,9 @@ the tick exits 0, so `jobs-grade` does not file a "job needs a fix" Issue for a 
 outage. A conflict, an auth failure or a rejected push still exits 1.
 
 **Parked edits stay red.** While the vault's stash holds an `autostash` entry, each
-tick syncs as usual, then beats DOWN with its date and files and exits 0. The mirror
+tick syncs as usual and reports the entry's date and files: the mini, which has a
+heartbeat address, beats DOWN and exits 0; the MacBook, which has none, logs it and
+exits 1, so `jobs-grade` shows it on wake. The mirror
 makes no commit in the tick in which a new entry appears. Only a person applies or
 drops an entry (`git stash list`); the script never does.
 
