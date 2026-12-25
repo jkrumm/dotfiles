@@ -39,6 +39,7 @@ Everything routed through agw exists only on the mini.
 |-|-|
 | agw CLI (sync, exit-10 resume `agw run wait <runId>`; every command: `agw schema --index`) | `/research` · `/otel` · `/review` (reviewer agent in-session) · `/prose` (sheet, `writer` agent, gate) · `/podcast` · `/img` · `/brain` lookups |
 | CLI + MCP · subagent | `/browse` (`browser` agent, haiku: playwright-cli on the shared Chrome, chrome-devtools CLI for traces, Lighthouse and CSS; see *Shared browser*) · `/analyze` (fallow in a native subagent) |
+| Fleet-wide sweep on spare quota | `/sweep` (many sessions, plan rows, attack, second reading of shipped changes; kit and lessons of earlier runs; only on an explicit ask; about one account week) |
 | Codebase improvement cycle | `/maturation-cycle` (a whole codebase: baseline, audits by area, target, plan rows, review; only on an explicit ask; millions of tokens) |
 | Workflow fan-out | `/lenses` (expert lenses on one undertaking, only on an explicit ask. Seam form for a system that exists: 8 to 20 lenses, one session per lens in a Herdr tab, two challengers, one plan. Wide form for a new concept: 40 to 90 Workflow agents, source audit, gap rounds, synthesis handover; tens of millions of tokens) |
 | inline — git | `/commit` (`--split`/`--amend`) |

@@ -1,0 +1,19 @@
+export const meta = { name: 'ships', description: 'Read shipped sweep changes with fresh eyes; a second agent tries to disprove each fault', phases: [{ title: 'Read', detail: 'one agent per shipped change' }, { title: 'Disprove', detail: 'one agent per change with faults' }] }
+const P = typeof args === 'string' ? JSON.parse(args) : args
+const O = '@DIR@/out/ships'
+const str = { type: 'string' }
+const F = { type: 'object', properties: { id: str, severity: { type: 'string', enum: ['high', 'medium', 'low'] }, urgent: { type: 'boolean' }, class: str, title: str, where: { type: 'array', items: str }, what: str, trigger: str, proof: str, fix: str }, required: ['id', 'severity', 'urgent', 'class', 'title', 'where', 'what', 'trigger', 'proof', 'fix'] }
+const READ = { type: 'object', properties: { key: str, whole: { type: 'string', enum: ['whole', 'partly', 'no'] }, missing: { type: 'array', items: str }, acceptance: { type: 'string', enum: ['shown', 'partly shown', 'claimed', 'not done'] }, acceptance_note: str, tests_lost: str, extra: str, live: str, gain_promised: str, gain_measured: str, faults: { type: 'array', items: F }, notes: str }, required: ['key', 'whole', 'missing', 'acceptance', 'acceptance_note', 'tests_lost', 'extra', 'live', 'gain_promised', 'gain_measured', 'faults', 'notes'] }
+const JUDGE = { type: 'object', properties: { key: str, judged: { type: 'array', items: { type: 'object', properties: { id: str, verdict: { type: 'string', enum: ['confirmed', 'plausible', 'refuted'] }, severity: { type: 'string', enum: ['high', 'medium', 'low'] }, urgent: { type: 'boolean' }, reason: str, fix: str, covered_by: { type: 'string', description: 'an open row or later commit that already fixes it, or empty' } }, required: ['id', 'verdict', 'severity', 'urgent', 'reason', 'fix', 'covered_by'] } } }, required: ['key', 'judged'] }
+const about = (u) => 'First read ' + O + '/agent-brief.md in full: it binds you. The change: row ' + u.key + ', repo ' + u.repo + ', commits ' + u.commits.join(' ') + ', packet ' + O + '/packets/' + u.key + '/, tree ' + u.tree + '. '
+const queue = [...P.units], out = []
+const one = async (u) => {
+  const r = await agent(about(u) + 'You are the reader. Answer the seven questions, write your full answer to ' + O + '/read/' + u.key + '.json (the only file you write) and return the same.', { label: 'read ' + u.key, phase: 'Read', schema: READ, model: 'opus', effort: 'medium' })
+  if (!r) return { key: u.key, repo: u.repo, failed: true }
+  if (!r.faults.length) return { repo: u.repo, ...r }
+  const j = await agent(about(u) + 'You are the second reader. Try to DISPROVE each fault below: open the lines and their callers, look for a guard upstream, the trigger that cannot occur, a decision that wanted it, behaviour that was the same before this change, a later commit or an open row that covers it (docs/plan in the tree). Agreement is not evidence: say what you opened. Confirmed only when you could walk the trigger to the bad result yourself; correct severity, urgency and the fix (the smallest one). Write your answer to ' + O + '/read/' + u.key + '.judge.json (the only file you write) and return the same. Faults:\n' + JSON.stringify(r.faults), { label: 'disprove ' + u.key, phase: 'Disprove', schema: JUDGE, model: 'opus', effort: 'medium' })
+  return { repo: u.repo, ...r, judged: j ? j.judged : null }
+}
+// four lanes: at most four agents at a time
+await parallel([0, 1, 2, 3].map(() => async () => { while (queue.length) { const u = queue.shift(); const r = await one(u); out.push(r); log(u.key + ': ' + (r.failed ? 'FAILED' : r.faults.length + ' faults, ' + (r.judged || []).filter((x) => x.verdict === 'confirmed').length + ' confirmed')) } }))
+return out.map((r) => r.failed ? r.key + ' FAILED' : r.key + ' ' + r.faults.length + ' faults, confirmed ' + (r.judged || []).filter((x) => x.verdict === 'confirmed').map((x) => x.id + ' ' + x.severity + (x.urgent ? ' URGENT' : '')).join(', '))
