@@ -1,12 +1,14 @@
 title: "The vault sync reports edits it left in the stash"
 kind: bug
 prio: 20
-after: ["sw-dot-brain-markers"]
+after: [ "sw-dot-brain-markers" ]
 paths:
   - "brain/brain-sync.sh"
   - "brain/brain-sync.test.sh"
   - "docs/brain-access.md"
   - "Makefile"
+issue: 10998
+outcome: done
 facts:
   why: |-
     When edits cannot be put back after a pull, they stay in the stash. Only the run that pulled looks, and only at unmerged paths; the next tick reports up. On 2026-12-25 the vault held two such entries, one from 26 November.
