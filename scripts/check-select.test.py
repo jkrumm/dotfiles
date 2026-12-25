@@ -198,11 +198,18 @@ class CheckSelect(unittest.TestCase):
                                  ["a-test", "glob-test", "exists-test"])
 
     def test_a_recipe_the_slicer_cannot_follow_selects_its_suite(self):
-        for line in ("$(MAKE) $(DEEP)", "$(MAKE) -C sub all", "true '$(MAKE)'", "make $(DEEP)", "grep -q . Makefile",
+        for line in ("$(MAKE) $(DEEP)", "$(MAKE) -C sub all", "$(MAKE) nested; $(MAKE) $(DEEP)", "true '$(MAKE)'", "make $(DEEP)", "grep -q . Makefile",
                      "true $(MAKEFILE_LIST)"):
             with self.subTest(line):
                 before = SLICED.replace("# in the recipe", "# in the recipe\n\t@: || " + line)
                 self.assertEqual(self.reached(before, "@echo deploying", "@echo shipping"), ["a-test"])
+
+    def test_every_make_call_of_a_recipe_line_is_followed(self):
+        base = SLICED + "one:\n\t@test -n one\ntwo:\n\t@test -n two\n"
+        for line in ("$(MAKE) one; $(MAKE) two", "$(MAKE) one && $(MAKE) two", "$(MAKE) one && \\\n\t${MAKE} two"):
+            with self.subTest(line):
+                before = base.replace("# in the recipe", "# in the recipe\n\t@" + line)
+                self.assertEqual(self.reached(before, "@test -n two", "@test -n Two"), ["a-test"])
 
     def test_a_red_suite_keeps_its_record_and_runs_until_green(self):
         # Red in the record run only, at content that was green: the load-induced red of a nightly run.

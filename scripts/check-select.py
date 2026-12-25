@@ -64,7 +64,7 @@ class Slicer:
     # A name make itself reads, or one that is in every environment and so reaches every recipe.
     AMBIENT = re.compile(r"(?:SHELL|\.SHELLFLAGS|MAKE\w*|MFLAGS|GNUMAKEFLAGS|VPATH|PATH|HOME|USER|LOGNAME|TMPDIR|LANG|LC_\w+|TERM|CI)$")
     REFERENCE = re.compile(r"\$(?:[({]([^\s(){}$:,=]*)(\$?)|(\w))")
-    MAKE_CALL = re.compile(r"\$[({]MAKE[)}](.*)")
+    MAKE_CALL = re.compile(r"\$[({]MAKE[)}]")
     PLAIN_MAKE = re.compile(r"(?<![\w.-])g?make\b([^;|&]*)")
     WORD = re.compile(r"""(?:[^\s"';|&()]|"[^"]*"|'[^']*')+|[;|&()]""")
 
@@ -191,7 +191,7 @@ class Slicer:
             if index == 0:
                 line = re.sub(r"(?<!\\)#.*", "", line)
             for match in self.MAKE_CALL.finditer(line):
-                rest = match[1]
+                rest = line[match.end():]
                 if rest[:1] not in ("", " ", "\t"):
                     raise Unreadable("make handed to another program")
                 named = False
