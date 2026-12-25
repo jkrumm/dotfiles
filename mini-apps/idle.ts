@@ -7,14 +7,12 @@
 import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, statSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
-import { doorUp, IDLE_MINUTES, loadAll, parseDoorPorts, type Loaded, type Row } from "../scripts/mini-registry"
+import { CADDYFILE, doorMapArgv, doorUp, IDLE_MINUTES, loadAll, parseDoorPorts, type Loaded, type Row } from "../scripts/mini-registry"
 
 const HOME = homedir()
 const DOOR_LOG = process.env.MINI_APPS_DOOR_LOG ?? "/opt/homebrew/var/log/caddy-doors.log"
 const STATE_FILE = process.env.MINI_APPS_IDLE_STATE ?? join(HOME, ".local", "state", "mini-apps", "idle.json")
 const REGISTRY = join(import.meta.dir, "..", "scripts", "mini-registry.ts")
-const CADDYFILE = join(import.meta.dir, "..", "config", "Caddyfile")
-const CADDY_PARSER = join(import.meta.dir, "..", "scripts", "lib", "caddy-registry.py")
 // the newest request per door is kept in the state file between runs: a busy neighbour that pushes a door's last line out of
 // this tail (or a log roll) must not read as "never requested"
 const TAIL_BYTES = 4 * 1024 * 1024
@@ -102,8 +100,7 @@ export async function cachedDoorPorts(caddyfile: string, cacheFile: string, adap
 }
 
 async function adaptCaddyfile(): Promise<string | null> {
-  const caddy = process.env.CADDY_BIN ?? "/opt/homebrew/bin/caddy"
-  const p = Bun.spawn(["/usr/bin/python3", "-I", CADDY_PARSER, "--caddyfile", CADDYFILE, "--caddy-bin", caddy, "--quiet"], { stdout: "pipe", stderr: "inherit" })
+  const p = Bun.spawn(doorMapArgv(), { stdout: "pipe", stderr: "inherit" })
   const out = await new Response(p.stdout).text()
   return (await p.exited) === 0 ? out : null
 }

@@ -23,6 +23,7 @@ import { basename, dirname, join, resolve } from "node:path"
 
 const HOME = homedir()
 const DOTFILES = join(import.meta.dir, "..")
+export const CADDYFILE = join(DOTFILES, "config", "Caddyfile")
 const HOST_FILE = join(DOTFILES, "config", "mini", "services.yaml")
 const REPO_FILE = "mini-services.yaml"
 const CHECK_DEADLINE_MS = 30000
@@ -429,6 +430,11 @@ export function parseDoorPorts(out: string): Map<string, number> {
     if (door && Number(port) > 0) ports.set(door, Number(port))
   }
   return ports
+}
+
+// The one way the door map is read from the Caddyfile: the snapshot here and the idle stop's cached probe.
+export function doorMapArgv(): string[] {
+  return ["/usr/bin/python3", "-I", join(DOTFILES, "scripts", "lib", "caddy-registry.py"), "--caddyfile", CADDYFILE, "--caddy-bin", process.env.CADDY_BIN ?? "/opt/homebrew/bin/caddy", "--quiet"]
 }
 
 // `lsof -Fpn`: `p<pid>` opens a process, each `n<addr>:<port>` line after it is one of its listening sockets.
@@ -1022,7 +1028,7 @@ export async function snapshot(services: Service[], { withDoors = false, runner 
     probe("launchctl print-disabled", ["/bin/launchctl", "print-disabled", `gui/${uid}`], exitedBadly),
     readPlists((argv) => probe("plutil", argv, plutilLost), plistDirs),
     needDoors
-      ? probe("caddy-registry", ["/usr/bin/python3", "-I", join(DOTFILES, "scripts", "lib", "caddy-registry.py"), "--caddyfile", join(DOTFILES, "config", "Caddyfile"), "--caddy-bin", process.env.CADDY_BIN ?? "/opt/homebrew/bin/caddy", "--quiet"], exitedBadly)
+      ? probe("caddy-registry", doorMapArgv(), exitedBadly)
       : Promise.resolve({ out: "", rc: 0 }),
     needLsof ? probe("lsof", ["/usr/sbin/lsof", "-nP", "-iTCP", "-sTCP:LISTEN", "-Fpn"], nothingUsable) : Promise.resolve({ out: "", rc: 0 }),
     // not installed, or its system service not started, is an answer: no container runs
