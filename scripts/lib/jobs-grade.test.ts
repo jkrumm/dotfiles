@@ -667,13 +667,36 @@ describe("a timeout on a busy host that never succeeds any more", () => {
     expect(row(busy("d", { ...daily, last_ok: ago(3 * 86400) }, 2)).grade).toBe("failing")
     expect(row(busy("d", { ...daily, last_ok: ago(86400 + 3600) }, 2)).grade).toBe("overloaded")
   })
-  test("two such jobs file one signal, also after it shrinks to one", async () => {
+  const GROUP_TITLE = "Background jobs keep timing out on an overloaded host"
+  // one grade every five minutes; returns what the factory was sent
+  const replay = async (grades: ReturnType<typeof row>[][]) => {
     const state = join(mkdtempSync(join(tmpdir(), "jg-")), "report.json")
     const filed: { title: string; text: string }[] = []
-    const rows = [row(busy("a")), row(busy("b"))]
-    for (let i = 0; i < 4; i++) await reportJobs(i < 3 ? rows : [rows[0]], state, { now: NOW + i * 300_000, file: async (s) => { filed.push(s); return true }, ntfy: async () => {} })
-    expect(filed.map((f) => f.title)).toEqual(["Background jobs keep timing out on an overloaded host"])
+    for (const [i, rows] of grades.entries()) await reportJobs(rows, state, { now: NOW + i * 300_000, file: async (s) => { filed.push(s); return true }, ntfy: async () => {} })
+    return filed
+  }
+  const times = <X>(n: number, x: X) => Array.from({ length: n }, () => x)
+  const both = [row(busy("a")), row(busy("b"))]
+  const alone = [both[0]]
+
+  test("two such jobs file one signal, also after it shrinks to one", async () => {
+    const filed = await replay([...times(3, both), ...times(3, alone)])
+    expect(filed.map((f) => f.title)).toEqual([GROUP_TITLE])
     expect(filed[0].text).not.toContain("secret line")
+  })
+  test("a shrink right after the filing grade stays one signal", async () => {
+    const filed = await replay([...times(2, both), ...times(3, alone)])
+    expect(filed.map((f) => f.title)).toEqual([GROUP_TITLE])
+  })
+  test("a member that then fails with rc 1 files its own signal at the second bad grade", async () => {
+    const broken = [gradeOne(job({ label: "a", rc: 1, consecutive_fail: 3 }), { now: NOW, loaded })]
+    expect((await replay([...times(3, both), broken])).map((f) => f.title)).toEqual([GROUP_TITLE])
+    expect((await replay([...times(3, both), ...times(2, broken)])).map((f) => f.title)).toEqual([GROUP_TITLE, "Background job a needs a fix"])
+  })
+  test("a member that recovers and starves alone again the same day files nothing", async () => {
+    const ok = [gradeOne(job({ label: "a" }), { now: NOW, loaded })]
+    const filed = await replay([...times(3, both), ...times(8, ok), ...times(3, alone)])
+    expect(filed.map((f) => f.title)).toEqual([GROUP_TITLE])
   })
 })
 

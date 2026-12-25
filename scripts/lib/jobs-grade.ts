@@ -585,6 +585,8 @@ export interface JobReport {
   bad: number
   filedAt: number | null
   ntfyAt: number | null
+  /** Jobs only: when the starved group covering this job was filed. Quiets the job only while it is starved. */
+  starvedAt?: number
   /** Groups only: when a member was last graded. A gap of EPISODE_GAP_MS ends the episode, so the next one files again. */
   seenAt?: number
   /** Groups only: when the episode's earliest undelivered run started. A push group files only once its latest run is PUSH_CONFIRM_MS past it, unless a member's cadence is longer (its one run confirms). */
@@ -673,6 +675,7 @@ export function reportPlan(prev: ReportState, rows: Graded[], now: number): { ne
   const starved = rows.filter((r) => r.starved && !r.held)
   if (starved.length > 1) groups.set(STARVED_GROUP_KEY, starved)
   const grouped = new Set([...groups.values()].flat().map((r) => r.label))
+  const recent = (t: number | null | undefined) => t != null && now - t < REPORT_EVERY_MS
   const dueGroups: DueGroup[] = []
   for (const [key, members] of groups) {
     const old = prev[key] ?? { bad: 0, filedAt: null, ntfyAt: null }
@@ -704,28 +707,32 @@ export function reportPlan(prev: ReportState, rows: Graded[], now: number): { ne
     const confirmed = !push || (current.length > 0 && (slowJob || latestRun - firstRun >= PUSH_CONFIRM_MS))
     if (cur.bad >= REPORT_AFTER_GRADES && confirmed && cur.filedAt === null && cur.ntfyAt === null) dueGroups.push({ key, rows: members })
   }
+  const storedGroup = prev[STARVED_GROUP_KEY]
+  const storedFiledAt = storedGroup?.seenAt !== undefined && now - storedGroup.seenAt <= EPISODE_GAP_MS ? storedGroup.filedAt : null
+  const groupFiledAt = next[STARVED_GROUP_KEY]?.filedAt ?? storedFiledAt
   for (const r of rows) {
+    const stored = prev[r.label] ?? { bad: 0, filedAt: null, ntfyAt: null }
+    // a starved job takes the group's filing time, so a storm that shrinks to one stays one message
+    const old = r.starved && !r.held && groupFiledAt !== null ? { ...stored, starvedAt: groupFiledAt } : stored
     if (grouped.has(r.label)) {
-      // counted in its group, never as the job's own failure; a starved job keeps the group's stamp, so a storm that shrinks to one stays one message
-      const filedAt = r.starved ? next[STARVED_GROUP_KEY]?.filedAt : null
-      if (filedAt) next[r.label] = { bad: 0, filedAt, ntfyAt: null }
+      // counted in its group, never as the job's own failure
+      if (old.starvedAt !== undefined) next[r.label] = { ...old, bad: 0 }
       continue
     }
-    const old = prev[r.label] ?? { bad: 0, filedAt: null, ntfyAt: null }
     if (r.held) {
       next[r.label] = old // a line outage's or a restart's doing: the counters wait, nothing becomes due
       continue
     }
     if (!isBad(r)) {
       // history only: a job that recovered keeps its last-report stamps for a day so a quick relapse is still one signal a day
-      next[r.label] = { bad: 0, filedAt: old.filedAt, ntfyAt: old.ntfyAt }
+      next[r.label] = { ...old, bad: 0 }
       continue
     }
     const cur = { ...old, bad: old.bad + 1 }
     next[r.label] = cur
-    const recent = (t: number | null) => t !== null && now - t < REPORT_EVERY_MS
-    if (cur.bad >= REPORT_AFTER_GRADES && !recent(cur.filedAt)) due.push(r)
+    if (cur.bad >= REPORT_AFTER_GRADES && !recent(cur.filedAt) && !(r.starved && recent(cur.starvedAt))) due.push(r)
   }
+  const kept = (rep: JobReport) => [rep.filedAt, rep.ntfyAt, rep.starvedAt].some((t) => (t ?? 0) > now - STATE_KEEP_MS)
   for (const [label, rep] of Object.entries(prev)) {
     if (next[label]) continue
     if (rep.seenAt !== undefined) {
@@ -733,10 +740,10 @@ export function reportPlan(prev: ReportState, rows: Graded[], now: number): { ne
       continue // past the gap the episode is over, nothing left to remember
     }
     // a job that vanished from grading keeps its stamps until they are old
-    if ((rep.filedAt ?? 0) > now - STATE_KEEP_MS || (rep.ntfyAt ?? 0) > now - STATE_KEEP_MS) next[label] = { ...rep, bad: 0 }
+    if (kept(rep)) next[label] = { ...rep, bad: 0 }
   }
   for (const [label, rep] of Object.entries(next)) {
-    if (rep.bad === 0 && (rep.filedAt ?? 0) <= now - STATE_KEEP_MS && (rep.ntfyAt ?? 0) <= now - STATE_KEEP_MS) delete next[label]
+    if (rep.bad === 0 && !kept(rep)) delete next[label]
   }
   return { next, due, dueGroups }
 }
@@ -750,7 +757,7 @@ function readReportState(path: string): ReportState {
       if (typeof v !== "object" || v === null) return []
       const o = v as Record<string, unknown>
       const seenAt = num(o.seenAt)
-      const marks = Object.fromEntries((["firstAt", "lastAt", "pastAt"] as const).flatMap((k) => (num(o[k]) === null ? [] : [[k, num(o[k])]])))
+      const marks = Object.fromEntries((["starvedAt", "firstAt", "lastAt", "pastAt"] as const).flatMap((k) => (num(o[k]) === null ? [] : [[k, num(o[k])]])))
       return [[label, { bad: num(o.bad) ?? 0, filedAt: num(o.filedAt), ntfyAt: num(o.ntfyAt), ...(seenAt === null ? {} : { seenAt }), ...marks }]]
     }))
   } catch {
