@@ -25,4 +25,4 @@ facts:
   decided: |-
     No text, field or step a visitor sees changes: the site belongs partly to another person's business.
   not: |-
-    Limits on the route and the login (the owner's list), the gateway, its templates.
+    Access rules (the owner's list), the gateway, its templates.
