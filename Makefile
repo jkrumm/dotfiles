@@ -2901,7 +2901,7 @@ tailscale-serve-check:
 
 # Tailnet-wide ACL as code — declared in dotfiles-private/tailscale-acl.jsonc,
 # applied here. Moved out of homelab-private 2026-07-27: the ACL governs Mac↔Mac
-# ssh/dev-ports, rb, phone and e-reader, none of which is homelab's, and
+# ssh, rb, phone and e-reader, none of which is homelab's, and
 # living there put it on the one machine that CANNOT apply it (the API key is
 # op://Private, refused by the mini's cache by design).
 #
