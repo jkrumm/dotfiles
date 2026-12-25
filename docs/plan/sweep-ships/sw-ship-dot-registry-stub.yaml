@@ -1,0 +1,22 @@
+title: "The heartbeat test proves that a failed registry probe is never cached"
+kind: bug
+prio: 35
+paths:
+  - scripts/devhost-heartbeat.test.sh
+  - scripts/devhost-health-check.sh
+facts:
+  why: |-
+    Since f15ed030a a registry verdict with exit 2 is cached only when its text holds "finding(s) over ". The stub of the case "a named failed probe: never stored" lacks that text, so the case passes even with the exclusion of "probes failed:" deleted. The real line of such a run does hold it: only the exclusion keeps a failed probe out of the one-hour cache, and no test covers it. The live code is right today. A second reader evaluated both. Beside it, found by the lead of a1629854f and left alone: with every component silent, details is empty and line 1709 dies under set -u on bash 3.2 ("details[@]: unbound variable") before the composite push. Re-check each line before acting.
+  what: |-
+    scripts/devhost-heartbeat.test.sh:842 (both stub strings); scripts/devhost-health-check.sh:1311 (the condition, for reading) and 1598 to 1709 (details, summary).
+  change: |-
+    1. Replace both stub strings of that case by the real line, exit 2: "registry: 0 finding(s) over 40 services, probes failed: launchctl list (what depends on them is not graded) (make mini-ps)".
+    2. An empty details gives an empty summary and the composite push still goes out. Leave this step out when master already does so.
+  acceptance: |-
+    - With the two exclusions at devhost-health-check.sh:1311 deleted for a moment the case is red; with them it is green. Quote both.
+    - A case where every component is silent: the composite push goes out. Red before step 2 under /bin/bash.
+    - make check passes.
+  decided: |-
+    The sweep's: both steps in one row, because they share the suite.
+  not: |-
+    The store condition, the cache time and the case "not graded" stay.
