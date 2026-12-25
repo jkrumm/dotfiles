@@ -40,8 +40,9 @@ authorization.
 ## Dev-server doors
 
 **`config/Caddyfile` is the single app registry.** Every
-`<name>.test { reverse_proxy localhost:PORT }` block automatically gets a clean
-tailnet door — a new app needs nothing else. A block with more than one `reverse_proxy` handler, or upstreams on different ports (a path split, such as `fpp-next.test`), is skipped by `scripts/lib/caddy-registry.py`: no tailnet door.
+`<name>.test { reverse_proxy localhost:PORT }` block gets a clean
+tailnet door at the next `make caddy-tailnet` on the mini (a plain `caddy reload` leaves it missing); the app also needs its
+row in the service registry (`config/mini/AGENTS.md`). A block with more than one `reverse_proxy` handler, or upstreams on different ports (a path split, such as `fpp-next.test`), is skipped by `scripts/lib/caddy-registry.py`: no tailnet door.
 
 | Door | URL | Scope |
 |-|-|-|

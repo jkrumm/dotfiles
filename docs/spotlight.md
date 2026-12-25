@@ -39,24 +39,9 @@ what else churns: `~/orb/data` (1 046 changed files in 30 min), `~/cache/weather
 `~/Library`. A per-directory fence is a `*.noindex` rename of other repos' data or a root-only Search Privacy entry;
 neither survives a new directory by itself, which is why the volume-wide switch is the right answer here.
 
-## The measurement
-
-CPU as a share of one core, from the accumulated CPU time of each daemon over the same 300 s window (`make spotlight-load
-SECS=300`). The numbers swing by a factor of ten between windows, so only windows at a similar load are compared.
-
-| 300 s window | load avg | mds_stores | mds | corespotlightd | fseventsd |
-|-|-|-|-|-|-|
-| 21:58, indexing on | 11 | 2.2 % | 2.7 % | 4.4 % | 11.0 % |
-| 22:04, indexing on (control) | 10 | 3.5 % | 5.2 % | 4.8 % | 14.7 % |
-| 22:16, indexing **off** | 10 | 0 | 3.2 % | 4.3 % | 8.9 % |
-
-At the load the owner measured at (48, a 60 s window at 21:50: corespotlightd 45 %, fseventsd 17-31 %, mds about 10 %, ten
-`mdworker_shared`) the daemons were far above these; shorter 60 s windows at load 15-21 read corespotlightd 0-19 %, fseventsd
-5-21 %, mds + mds_stores 8-14 %.
-
-What the switch bought: `mds_stores` and the `mdworker_shared` helpers are gone, `mds` is down to a residue. That is about
-**3-6 % of a core** at load 10, not a core, plus the import bursts of the helpers when files change under load. What it did
-not touch: `corespotlightd` (4 % here, 45 % at the owner's peak) and `fseventsd`.
+Measured 2026-11-14: switching indexing off saves about 3-6 % of a core at load 10 (`mds_stores` and `mdworker_shared` are
+gone); `corespotlightd` and `fseventsd` are untouched. Read again with `make spotlight-load SECS=300`, and compare only windows
+at a similar load: the numbers swing by a factor of ten.
 
 ## `corespotlightd`
 
@@ -67,18 +52,7 @@ SIP (error 150). The disable was reverted. Nothing to do.
 
 ## `fseventsd`: who it serves under load
 
-It is not Spotlight's. `log show --predicate 'process == "fseventsd"'` records each client registration (`fsevent_add_client … for
-pid N`, no path): 50 registrations in 30 min, the top seven pids all `claude` sessions with 5-6 streams each (36 sessions were
-running), the rest short-lived processes already gone. Claude Code watches its directory tree, so every session is a client of
-every event under its checkout.
-
-The event volume is the other factor: in a 3-minute window 3 272 files under `~/SourceRoot` changed (without `node_modules`):
-2 019 in one weatherorb worktree, 980 in one argo worktree, about 100 in all the rest. These are source files rewritten across
-a whole tree (a branch switch, a formatter or a generator run), which is agents' ordinary work. Each event is delivered to every
-client watching a parent directory.
-
-Is anything worth doing? No. (2026-12-03, Issue 4595: measured again at load 60, and still no: `docs/remote-dev.md` §File churn has the figures for a `no_log` file, a separate volume and the install backends.) The three levers are all poor: (1) stopping clients means stopping the agents' file watching;
-(2) a `.fseventsd/no_log` file at the volume root stops the on-disk event history, is root-only, and would not reduce the live
-delivery that drives the CPU; its gain could not be measured here; (3) the hourly `com.jkrumm.fseventsd-watch` restart already
-exists for the leak case. At load 10 it costs 9-15 % of a core; the 40 % peaks come with the load, not before it. To look again
-when it peaks: `make spotlight-load SECS=60` and the `log show` line above name the same daemons and the registrations.
+Not Spotlight's: every Claude session watches its directory tree, and each changed file is delivered to every watcher. Nothing
+is worth doing: stopping the clients means stopping the agents' file watching, and `no_log` or a separate volume gains nothing
+(`docs/remote-dev.md` §File churn). The hourly `com.jkrumm.fseventsd-watch` restarts it when it leaks. When it peaks:
+`make spotlight-load SECS=60`, and `/usr/bin/log show --predicate 'process == "fseventsd"'` lists the client pids.

@@ -1,6 +1,6 @@
 # Symlink map
 
-What links where, and what is rendered or copied instead. Edit at either end of a symlink; git sees the change in the repo. `make status` checks link health.
+What links where, and what is rendered or copied instead. Edit at either end of a symlink; git sees the change in the repo. `make status` checks the main links, not every row (`rd`, `hl`, `jobrun` and most other `~/.local/bin` tools are not covered); `make setup` relinks them, except the herdr rows (`make herdr-core-setup`, `make herdr-app-setup`) and `paper` on the mini (Argo's deploy).
 
 | File here | Live path | Notes |
 |-|-|-|
@@ -20,15 +20,15 @@ What links where, and what is rendered or copied instead. Edit at either end of 
 | `config/herdr-app/` | `~/.config/herdr-app/` (per item, by `make herdr-app-setup`) | Layout `jk`, mods, themes `one-zinc-*`, `groups.json` (sidebar folders, one line per repo); link per item, never the dir (it holds the app's shipped mods) |
 | `config/herdr-core/config.toml` | `~/.config/herdr-core/config.toml` | Core settings (`restore_screen`); linked by `make herdr-core-setup`, read at the next core start |
 | `config/ghostty/config` | `~/.config/ghostty/config` | The one terminal config. Themes under `config/ghostty/themes/` are **copied**, not symlinked (Ghostty theme names are exact filenames) |
-| `config/Caddyfile` | `$(brew --prefix)/etc/Caddyfile` | Local HTTPS proxy + the single app registry — edit here, then `caddy reload` |
+| `config/Caddyfile` | `$(brew --prefix)/etc/Caddyfile` | Local HTTPS proxy + the single app registry — edit here, then `make caddy-tailnet` on the mini (a plain reload leaves the tailnet door missing) or `caddy reload --config "$(brew --prefix)/etc/Caddyfile"` on the MacBook |
 | `config/pr-required-repos.json` | `~/.claude/pr-required-repos.json` | Source of truth for PR-required repos — read by `protect-branches.ts` **and** `scripts/github-config.sh` |
 | `rules/` | `~/.claude/rules/` (dir symlink) | All global rules. No `paths:` frontmatter → always on; with `paths:` → lazy. `make context-load` lists which rules are always on. |
 | `agents/` | `~/.claude/agents/` (dir symlink) | Global subagents — `implementer.md`, `verifier.md`, `browser.md` (playwright-cli plus the `chrome-devtools` CLI; no MCP), `Explore.md` and `general-purpose.md` (replace the built-ins; the Explore one inherits the caller's model otherwise), `writer.md` (sonnet, read-only, called by the prose skill), and the read-only `reviewer.md` + `review-verifier.md` that `/review` calls (`Agent(type)` restrictions are ignored in subagents, so "spawn only review-verifier" is prose). Frontmatter carries `model`/`effort`/`color`/`permissionMode`. |
 | `config/output-styles/` | `~/.claude/output-styles/` (dir symlink) | `Direct.md`, activated by `outputStyle` in settings.json |
 | `skills/{name}/` | `~/.claude/skills/{name}/` | **Global skills** — load in every session, symlinked individually |
-| `hooks/{session-env,bash-guard,protect-branches,docker-makefile,broad-kill-guard,review-bypass-guard,herdr-core-guard,launchd-env-guard,test-slot,permission-allow,machine-role,model-discipline,iu-model-guard,nested-agents}.ts` | `~/.claude/hooks/` | Live symlinks — an edit applies on the next tool call |
+| `hooks/*.ts` except tests, one link each (`_setup-hooks` in the Makefile: a new hook needs its line) | `~/.claude/hooks/` | Live symlinks — an edit applies on the next tool call; what each does: `docs/hooks.md` (`web-fetch-route`: `docs/opencode.md`) |
 | `config/settings.template.json` | merged into `~/.claude/settings.json` | Never edit the live file (`config/AGENTS.md` §settings.json merge) |
-| `scripts/statusline.sh` | `~/.claude/` | Statusline, reads `claude-account` directly — `docs/statusline.md` |
+| `scripts/statusline.sh` | `~/.claude/` | Statusline; a render reads caches that `claude-account` refreshes in the background — `docs/statusline.md` |
 | `scripts/shared-chrome.ts` | `~/.local/bin/shared-chrome` | `ensure`/`devtools`/`status`/`stop` for the one headless Chrome behind `/browse` (and the one chrome-devtools daemon on it); its supervisor is `com.jkrumm.shared-chrome` (`make shared-chrome-setup`, in `make setup`) |
 | `scripts/secrets-run` | `~/.local/bin/secrets-run` | Drop-in `op` shim (`AGENTS.md` §Secrets, `scripts/AGENTS.md` §Secrets) |
 | `scripts/remote-dev.sh` | `~/.local/bin/rd` | Place work on the mini — `rd work\|agents\|read\|say` (`AGENTS.md` §Machines & remote dev) |
@@ -49,7 +49,7 @@ What links where, and what is rendered or copied instead. Edit at either end of 
 | `config/claude-accounts.json` | `~/.config/claude-accounts/registry.json` | The owner's account registry, at the path the package reads (both machines); `make claude-accounts-setup` builds the extra account dirs; `make claude-accounts-verify` (in `make doctor`) and `make claude-accounts-e2e` prove routing + attribution; the hourly keepalive agent keeps logins alive — `docs/claude-accounts.md` §Operate |
 | `scripts/claude-relogin.sh` (+ `claude-login-browser.sh`) | `~/.local/bin/claude-relogin` | One-click re-login on the machine that owns the credential: `claude-relogin <id> [--machine mini\|macbook] [--ask] [--visible] [--dry-run]`; the owner only approves in the account's browser (never automated) — `docs/claude-accounts.md` §Re-login |
 | `scripts/jobrun.ts` · `scripts/lib/jobs-grade.ts` | `~/.local/bin/jobrun` · `~/.local/bin/jobs-grade` | bun/TS job recorder and the only job-grading logic (`docs/background-jobs.md` §Pattern; alerts in `docs/ops-signals.md`); `make jobs-test`; the 300 s `com.jkrumm.jobrun-canary` is the chain probe; the dotfiles jobs run under `jobrun` in their plists |
-| `scripts/wakeup.sh` | `~/.wakeup` | sleepwatcher hook — `caddy reload`, Colima socket heal, and (MacBook) `jobs-grade --notify` 2 min after wake, staleness judged against awake time |
+| `scripts/wakeup.sh` | `~/.wakeup` | sleepwatcher hook — `caddy reload`, Colima socket heal, `jobs-grade --notify` 2 min after wake (staleness judged against awake time) and `claude-account health --wake` after 30 s |
 
 **Not symlinked:** `~/.ssh/config` (copied from `config/ssh_config` — colima
 appends its own `Include`; all four hosts are MagicDNS short names, so it installs

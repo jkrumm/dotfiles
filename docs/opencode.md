@@ -31,9 +31,7 @@ DeepSeek flash spent several times the tokens for less intelligence);
 `iu-responses` holds the GPT rows it declares (`agw routes` lists the ids) — context windows, prices and `reasoningEffort` variants
 come from **modelpick** (`GET /api/efficiency` on `:7727`, shown on Argo `/models`;
 `metric_snapshot` for the frontier ids), so re-check there before editing a row.
-`agents.title.model` (a cheap `iu-responses` id, set in `config/opencode/opencode.json`; v1's `small_model` still loads) is for title/summary generation. On `iu`,
-`reasoningEffort` reaches the model (`--variant max|none`, default `high`) and prompt
-caching works (95–98% hits in real episodes). Headless `opencode run` auto-**rejects**
+`agents.title.model` (a cheap `iu-responses` id, set in `config/opencode/opencode.json`; v1's `small_model` still loads) is for title/summary generation. Headless `opencode run` auto-**rejects**
 any `ask` permission and that ends the session — workers must set every prompting
 permission to `allow`/`deny` (`deny` returns an error and the run continues).
 `--pure` hangs; don't use it. Concurrent starts can hit `database is locked` on the
@@ -58,7 +56,7 @@ The guard list is not written down in the plugin: it is the PreToolUse groups of
 
 Agents: `agent/{implementer,verifier,browser,reviewer}.md` are rendered from `agents/` (frontmatter differs; a Claude `model` alias maps through `OPEN_SEAT` in `scripts/opencode-agents.py`, haiku → Terra low, sonnet → Sol low, opus → Sol medium, so a subagent does not inherit the lead's model;
 body is verbatim, so `browser` carries the playwright-cli and `chrome-devtools` CLI instructions for the shared Chrome; `review-verifier`, `Explore`, `general-purpose` and `writer` are Claude Code only and skipped via `SKIP` in the script; `reviewer` is rendered read-only (no `agent` tool; bash, edit, write and patch denied by name; a note that `review-verifier` is absent) on the sonnet rung, Sol low, so an OpenCode lead's review runs in a second context on a stronger model than its own, through the `task` tool as the review skill says). Instructions are the four always-on rules plus the repo's own `.claude/rules/*.md` — every lazy rule
-(`code-style`, `typescript`, `dockerfile`, `elysia`, `visx-charts`, `makefile-conventions`) is **not** listed
+(every file in `rules/` with a `paths:` line) is **not** listed
 because OpenCode ignores `paths:` and would load them on every turn of every repo;
 a repo that wants one ships it in its own `.claude/rules/`.
 
@@ -69,10 +67,6 @@ a repo that wants one ships it in its own `.claude/rules/`.
 `claude-hooks.js` runs a project's `command` hooks around OpenCode's `edit`, `write` and `patch` (the patch tool, `{patchText}` input; one run per touched file, tool name `Edit` or `Write`; a deleted file is skipped after the call). Each runs with `CLAUDE_PROJECT_DIR` set, the project as cwd and the event JSON on stdin (`hook_event_name`, `tool_name`, `tool_input.file_path` made absolute, `cwd`, `session_id`), the shape Claude Code sends. A PostToolUse hook that exits 2 has its stderr appended to the tool result as a text part, so the model reads it in the same turn. A PreToolUse hook that exits 2 denies the call: `execute.before` can block, a throw is the tool's error. The JSON forms (`permissionDecision: "deny"`, `decision: "block"`) work too; any other exit is a silent non-blocking error, as in Claude Code. The matcher is Claude Code's, anchored (`Edit|Write|MultiEdit`); `timeout` defaults to 60 s. A project with no `.claude/settings.json` or no hooks costs one `stat` per tool call; the file is re-read only when its mtime moves. A broken `settings.json` means no hooks, never a blocked edit.
 
 **The plugin API, as it is on 2.0.32 (verified live, not from the docs).** A plugin file default-exports `{ id, setup(ctx) }`; the v1 shape (a named export returning `"tool.execute.before"` hooks) fails with `Plugin must export a default definition` and nothing else says so (the service log, `~/.local/share/opencode/log`, has it). Tool hooks are `ctx.tool.hook("execute.before" | "execute.after", cb)`; the event carries `tool`, `sessionID`, `id`, `input` and, after, `status` and a mutable `result.content` (text parts). The shared service holds one plugin instance per project: `ctx.location.directory` is that project. Tool names and inputs differ from v1: `write` takes `{path, content}`, `edit` `{path, oldString, newString}`, the shell tool is `shell` (not `bash`), and `path` is relative to the project. `claude-guards.js` uses the v2 shape (`claude-guards.test.ts` loads it through a stand-in context). Session hooks are `ctx.session.hook("context", cb)` (also `compaction`, `generate`): the event carries `model` (`.id`), `system` (an array of `{type: "text", text}`) and `messages` (`{role, content: [{type: "text", text}]}`), changes apply to that request only. An `execute.before` hook may replace `event.input` (`claude-guards.js` does, for `test-slot`). The service resolves a plugin path once: a plugin file that did not exist when it first looked stays "Cannot find module" (service log) until `opencode service restart`, so restart it after a deploy that adds or renames a plugin (safe when `opencode api GET /api/session/active` is empty).
-
-**OpenCode under `rd` (retired 2026-10-24):** `rd` no longer starts OpenCode — Herdr work is Max-only. The old terminal setup evaluated `_oc_env` (claude.zsh) first so `IU_*`
-is in its shell without touching argv. Default model is the `model` key in `config/opencode/opencode.json`.
-
 
 **The shared service needs the credentials too (2026-10-14).** OpenCode v2 attaches `oc` and
 `opencode run` to one per-user background service (`opencode serve --service`) that is started
@@ -131,31 +125,15 @@ that pick, so it **overrides** `tui.json` on later launches. Panels invert
 lifted panel is invisible and a white one glares — why this repo never uses
 `#ffffff`.
 
-**It follows the system appearance — via the same push Claude Code uses.** The
-dual mode only selects when opencode hears the terminal's mode; an unattached
-herdr-core terminal answers fixed dark colours and pushes nothing on a switch, so it sat dark forever. opentui ignores the
-`CSI ?997;Nn` report on its own — it only re-queries, and then needs **both** the
-OSC 11 (background) and OSC 10 (foreground) answers to infer a mode, so sending
-OSC 11 alone (the old form) still left it dark. `scripts/claude-appearance.sh`
-sends all three to every `claude` **and** `opencode` terminal (raw input over `terminal.attach`), and `oc` replays it into
-its own terminal at 0.4 s — early enough to beat opencode's first paint, unlike the
-old 3 s send. The push applies both locally (this machine's own core terminals run
-opencode too) and on the mini. A `/theme` Dark/Light/Auto pick still persists into
-`theme_mode_lock` and wins, so leave it on **Auto** to follow the host.
+**It follows the system appearance** through the push of `scripts/claude-appearance.sh` (`docs/macbook.md` §Light/dark). A
+`/theme` Dark/Light/Auto pick persists into `theme_mode_lock` and wins, so leave it on **Auto** to follow the host.
 
 **A missing `opencode.json` is a silent failure, not an error** — 2026-09-30: the
 symlink was gone, `opencode.jsonc` held only `$schema`, and opencode started
-happily with no model, no provider, no rules. `make status` lists all three
+happily with no model, no provider, no rules. `make status` lists the
 opencode links for exactly this; run it when `oc` looks unconfigured.
 
 **v2 schema (2026-10-14).** `opencode.json` uses the v2 keys (`providers` with `package`/`settings`, model `cost.cache.read`, variants as an array, `agents.title`). The `providers` block is hand-maintained against `agw routes` and holds only the rows the config uses. `iu-anthropic` (Haiku 5.5, native `/anthropic` leg) appends `/v1` to the `IU_ANTHROPIC_BASE` that `_oc_env` exports.
-
-## Prompt cache history (gpt-6.2-sol)
-
-2026-12-03: OpenCode 2.0.32 sent the system prompt as the Responses `instructions` field, which the upstream never cached for `gpt-6.2-sol` (about 17K tokens billed uncached every turn). A workaround plugin moved it into a leading developer message until the upstream fix.
-2.3.2 (18 November, upstream changelog): OpenCode sends the system prompt as a leading developer message on every Responses route, cached from the second step on.
-2026-12-18: measured on the installed build, v2.6.3, with no workaround plugin: the second turn of one session read 18,389 tokens from cache (threshold 10,000).
-2026-12-18: `plugins/sol-cache.js` deleted; the 2026-12-03 measurement table is in this file's git history.
 
 ## A factory lead
 

@@ -7,9 +7,10 @@ maps to `<name>` and returns the upstream status with a body capped at 4 KiB;
 GET/HEAD only, nothing from the request reaches the upstream. Reachable by
 `tag:homelab` only (ACL grant + `tailscale serve` row, both in dotfiles-private).
 - **Add a service:** edit `registry.json` (`name`, loopback `url`, Kuma `title`),
-  then `make kuma-door-restart kuma-door-gen`; commit the generated
-  `homelab/uptime-kuma/monitors.mini-door.generated.yaml` and run homelab's
-  `sync.py --extra-config`. Monitors are generated, never hand-edited.
+  then `make kuma-door-restart kuma-door-gen`; commit and push the generated
+  `homelab/uptime-kuma/monitors.mini-door.generated.yaml`, then run `make uk-dry-run` and
+  `make uk-sync` in the homelab repo (they run `sync.py` on the server with every extra config).
+  Monitors are generated, never hand-edited.
 - `make kuma-door-setup` / `-restart` / `-teardown` / `-gen` / `-check` / `-test`;
   `-check` proves the door, the serve row and that the generated file is current.
 - Push stays for jobs and the composite; the door carries service health only. Its liveness is a heartbeat `services` component.

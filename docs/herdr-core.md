@@ -217,7 +217,7 @@ kill -9 <sleep>                       → lost, restarted (argv /bin/zsh -l)
   hc-resume.log: resume t2 0d6f3a52-… (/tmp/hcs/cfgdir)
   hc read: ❯ env CLAUDE_CONFIG_DIR='/tmp/hcs/cfgdir' claude --dangerously-skip-permissions --resume 0d6f3a52-…
   hc get: foreground argv [claude, --dangerously-skip-permissions, --resume, 0d6f3a52-…]
-kill -9 that claude                   → restarted again, no second send (one attempt per terminal + session id)
+kill -9 that claude                   → restarted again: a second send (a new loss)
 hc server stop; hc server start       → "stream ended, reconnecting"; the parked second terminal (kept, labelled) had a
                                          shell again: resume t3 1e7a4b63-… typed on the reconnect snapshot
 ```

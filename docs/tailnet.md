@@ -1,9 +1,11 @@
 # Tailnet ACL and serve — as code
 
 Both are **declared state in `dotfiles-private`** (an ACL is a security boundary,
-a serve file an exposure map) with the tooling here, and both apply **from the
-MacBook**: the API key is `op://Private/Tailscale`, which the mini's cache refuses
-by design.
+a serve file an exposure map) with the tooling here. The ACL applies **from the
+MacBook**: its API key is `op://Private/Tailscale`, which the mini's cache refuses
+by design. Serve applies **on the machine it describes**: run
+`make tailscale-serve` on the mini (it asks for sudo there); on a machine without a
+`tailscale-serve.<machine>.conf` it does nothing and exits 0.
 
 | Command | Does |
 |-|-|
@@ -13,8 +15,10 @@ by design.
 | `make tailscale-serve` / `-check` | Converge / report drift against `tailscale-serve.<machine>.conf` |
 
 - **Every listening port needs a grant and the failure is silent** — no refusal,
-  no log line on either end, just a timeout. The clean door rides `tcp:443`;
-  `tcp:7700-7799` covers dev servers that bind `0.0.0.0`.
+  no log line on either end, just a timeout. The clean door rides `tcp:443`; there
+  is no dev-port range, so a dev server that binds `0.0.0.0` on the mini is not
+  reachable by tailnet IP and port. Give it a `.test` block in `config/Caddyfile`
+  and run `make caddy-tailnet`.
 - **Applying serve does `tailscale serve reset` first** — a device rename leaves
   bindings under the old name that no per-port `off` can address. Row column 4 is
   an optional human label the applier normalises away, so it cannot cause drift.

@@ -9,7 +9,7 @@
 | `make host-churn [MINUTES=60]` | What file churn costs the host over the last MINUTES: system CPU share, `fseventsd` cores, the busiest processes. `make host-churn-setup` (the dev host's `make setup` and the MacBook's `runner-mode-setup`) records one row every 600 s. `docs/remote-dev.md` §File churn. |
 | `make vps-steps-trim [ARGS=--dry-run]` | Empty the VPS's step bun cache now if its disk is over 75 % and no bun runs; `vps-steps-trim-setup` (in the dev host's `make setup`) runs it hourly. |
 | `make steps-host-check` | MacBook, read-only: Spotlight off on the volume of `~/.factory-steps`, the steps VM's disk, the folder's size; `runner-mode-setup` ends with it. |
-| `make check` | The Linux-safe suites (`LINUX_SUITES`) run as the factory's step `linux` (`scripts/check-linux.sh`: a step host when one takes it, else the mini; the ones whose inputs changed, all with `ALL=1`), beside the targets in `CHECK_SERIAL` and `CHECK_SLOW` in the Makefile whose recorded inputs changed since their last green run, all of them with `ALL=1` or in CI (`docs/check-selection.md`) (`scripts/check-run.sh` runs them; the serial suites run four at a time, `CHECK_JOBS=<n>` sets the width, each suite's output printed whole when it finishes; a suite that fails beside another and cannot be made hermetic goes into `CHECK_ALONE` and runs alone after the pool drains and `CHECK_SLOW` has finished): hermetic suites only (secrets lint, hook tests, script and bun tests, the architecture-check generator test). No side effects, no live probes; the live architecture-map assertion runs in `make doctor` and, softened, in `make verify`. |
+| `make check` | The Linux-safe suites (`LINUX_SUITES`) run as the factory's step `linux` (`scripts/check-linux.sh`: a step host when one takes it, else the mini; the ones whose inputs changed, all with `ALL=1`), beside the targets in `CHECK_SERIAL` and `CHECK_SLOW` in the Makefile whose recorded inputs changed since their last green run, all of them with `ALL=1` or in CI (`docs/check-selection.md`) (`scripts/check-run.sh` runs them; the serial suites run four at a time, `CHECK_JOBS=<n>` sets the width, each suite's output printed whole when it finishes; a suite that fails beside another and cannot be made hermetic goes into `CHECK_ALONE` and runs alone after the pool drains and `CHECK_SLOW` has finished): hermetic suites (secrets lint, hook tests, script and bun tests, the architecture-check generator test). No side effects. Three suites always run (`CHECK_ALWAYS`); `cli-refs-check` (the installed CLIs) and `mini-registry-lint` (other repos' registries) read outside this repo, so they can go red without a change here. The live architecture-map assertion runs in `make doctor` and, softened, in `make verify`. |
 | `make check-record` | Every suite one at a time in a private clone of HEAD, recording what each reads, the input of `make check`'s selection (`docs/check-selection.md`; `SUITES="a-test b-test"` for some). Nightly as `com.jkrumm.check-record` (`-setup`, `-teardown`). |
 | `make check-slow` | The `CHECK_SLOW` suites (the Makefile lists them) in parallel, each suite's output replayed whole, red ones last. `make check` runs the same lane in the background beside the `CHECK_SERIAL` suites (`scripts/check-run.sh`), so its wall time is the longer lane, not the sum. A new suite is wired with `CHECK_SERIAL += <target>`. |
 | `make -k check` | `check` ends at the first red suite and stops what is still running; `-k` runs every selected suite and lists all failures (`ALL=1` for every suite). The next run starts the serial suites that were red (kept in the checkout's git dir as `check-last-red`), then those named like a changed file, then the rest quickest first (the seconds of each suite's last green finish, kept in the repo's common git dir as `check-suite-seconds`, shared by every worktree), so a re-run after a fix meets the same failure first and a first red is found early; this ordering never changes which suites run. |
@@ -21,7 +21,7 @@
 | `make verify` | `make doctor --verify`, the repo-contract name the factory's Watch runs: fails only on what a change to this repo can break; host conditions and other leads' drift (an unmapped or unregistered agent of another owner, a stale map row, an unclassified TCC program, a DOWN Kuma monitor) are WARN. `make doctor` fails all of it. |
 | `make forklift-setup` / `forklift-off` | MacBook: ForkLift as the file viewer (Reveal in Finder, folder opens) and `forklift-zed` on PATH; `-off` hands both back to Finder. In `make setup`, a no-op on the mini. `docs/macbook.md` §ForkLift. |
 | `make storage-status` | Shares, mounts, free space, keepalive grade, external volume, mirror and restic age; `ARGS=--json` is the contract in `docs/storage.md` §Status. Read-only, bounded; `make doctor` WARNs from it. |
-| `make logs` | Bounded tail of `~/Library/Logs/{devhost-health,…}.log`, then exits. |
+| `make logs` | The last 40 lines of `~/Library/Logs/devhost-health.log`, then exits. |
 | `make mini-prune` | Mini: lists, with `ARGS=--apply` removes, the plist of every disabled job and every stopped container no registry row names (`docs/mini-registry.md`). |
 | `make deploy` | `make setup` under the repo-contract name; prints what it does. Refuses inside a linked worktree (`scripts/deploy-guard.sh`): the plists it renders embed the checkout path, so run it as `make -C` the main checkout. |
 | `make worktree-audit` / `worktree-prune` | List / reclaim clean, fully-merged git worktrees (untouched for two days, never a factory lead's) across `~/SourceRoot` + `~/IuRoot` — they pile up in four different parent dirs (repo-local, `.claude/worktrees/`, `~/IuRoot/worktrees/`, `~/IuRoot/.wt/`), so it asks git rather than assuming a location. |
@@ -38,8 +38,7 @@ exit fails only if the plist sets `KeepAlive` **and** the job is not running
 (`db-tunnel` exits `255` on every lid-close while healthy). Also flags `/tmp`
 logs, missing programs and plaintext credentials.
 
-
-### Heartbeat targets (mini only)
+### Service targets (mini, unless the row says otherwise)
 
 | Command | Purpose |
 |-|-|
@@ -54,7 +53,6 @@ logs, missing programs and plaintext credentials.
 | `make sudoers-install` / `sudoers-check` | The mini's root commands that need no password (`scripts/sudoers.d/factory-host`); install is the owner's, check is read-only and in the doctor. `docs/global-reference.md` §Root commands without a password |
 | `make disk-images-restart` | The mini: end a hung `hdiutil` or `diskutil` call, without a password. `docs/global-reference.md` §Root commands without a password |
 | `make agent-setup` / `agent-reload` / `agent-status` / `agent-uninstall` | Both machines (`make setup` calls `agent-setup`): build and install the pinned host-agent collector (`agent/`), load `com.jkrumm.host-agent` and `com.jkrumm.mactop`, which it scrapes (`agent-reload`: the same without the 1Password read); status is the doctor's host-agent section. `docs/host-agent.md` |
-| `make doctor` | The on-demand read-only view, including drift without pushing |
 
 ### MacBook app settings
 

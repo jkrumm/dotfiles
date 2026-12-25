@@ -230,8 +230,9 @@ timeout, a dropped hop) may have recorded the note: NOT delivered, never re-sent
 ## Dev-server doors
 
 **`config/Caddyfile` is the single app registry.** Every
-`<name>.test { reverse_proxy localhost:PORT }` block automatically gets a clean
-tailnet door — a new app needs nothing else. `~/.config/caddy-tailnet.ports` is
+`<name>.test { reverse_proxy localhost:PORT }` block gets a clean
+tailnet door at the next `make caddy-tailnet` on the mini (a plain `caddy reload` leaves it missing); the app also needs its
+row in the service registry (`config/mini/AGENTS.md`). `~/.config/caddy-tailnet.ports` is
 **opt-out only** (`exclude <name>`), not a second list; it used to be one and the
 two drifted silently (17 apps vs 4). `~/.config/caddy-tailnet.conf` carries
 `DEV_DOMAIN` and the Cloudflare token path.
@@ -869,11 +870,12 @@ sudo "$FW" --add "$BIN" && sudo "$FW" --unblockapp "$BIN"
 
 ## Tailnet ACL and serve — as code
 
-Both live as **declared state** in `dotfiles-private` (an ACL is a security
-boundary, a serve file an exposure map) with the tooling here. Both apply **from
-the MacBook**: the API key is `op://Private/Tailscale`, which the mini's cache
-refuses unconditionally by design — the edit happens where the repo is, the push
-where the human is.
+Both live as **declared state in `dotfiles-private`** (an ACL is a security boundary,
+a serve file an exposure map) with the tooling here. The ACL applies **from the
+MacBook**: its API key is `op://Private/Tailscale`, which the mini's cache refuses
+by design. Serve applies **on the machine it describes**: run
+`make tailscale-serve` on the mini (it asks for sudo there); on a machine without a
+`tailscale-serve.<machine>.conf` it does nothing and exits 0.
 
 | Command | Does |
 |-|-|
@@ -1063,8 +1065,8 @@ pointed at a read-only token, and only the dry-run saw it.
 
 Agents run on the mini and outlive the MacBook. Stack: Tailscale (reachability) →
 herdr-core on the mini (persistence; the Herdr app is the UI) → Caddy (service exposure). **No layer
-substitutes for another.**
 
+substitutes for another.**
 
 | Want | Command |
 |-|-|
@@ -1098,8 +1100,8 @@ Facts to hold:
 - **Full Disk Access sits on `Herdr Core.app`** (one human grant per machine, survives updates; terminal programs take
   their holder's identity). A terminal whose holder predates the bundle keeps the old identity until it ends. A frozen
   agent at 0 % CPU = a missing grant or an AppData dialog (`docs/tcc.md`, `make tcc-probe`/`tcc-check`). The launcher
-  `~/.local/libexec/herdr-core-launcher` is now only the umbrella for `op` in the opbackup LaunchAgent.
 
+  `~/.local/libexec/herdr-core-launcher` is now only the umbrella for `op` in the opbackup LaunchAgent.
 
 ### human-queue
 
@@ -1113,8 +1115,8 @@ it is still needed; the factory runs it hourly) and prints its `errand_…` id; 
 once the factory answers (`docs/remote-dev.md`). An unreachable MacBook or unanswered dialog leaves it open (and fires the
 ntfy notify). `--key K` replaces older pending requests with that key, a producer's success path calls
 `ask-human clear K`, and items expire (default 3d, `--expires`; `reap`); a lead that enqueued (`FACTORY_SESSION`) is told
-the result via `factory session note`, and the Herdr sidebar's ✓/× resolve a row. Detail: `docs/remote-dev.md`.
 
+the result via `factory session note`, and the Herdr sidebar's ✓/× resolve a row. Detail: `docs/remote-dev.md`.
 
 ### File shuttle
 

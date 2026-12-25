@@ -68,22 +68,9 @@ whose responsible process is not inside `Herdr Core.app` (a Homebrew Cellar herd
 flags one that is ad-hoc signed (`codesign -dv`) or on a versioned path. A flagged label that is not in
 `config/tcc-programs.json` fails the check. A job that runs `op` (`OP_JOBS` in the script) must run through the launcher.
 
+**A LaunchAgent that reads protected folders without a grant of its own: run the reading step through the core.** `com.jkrumm.disk-budget` does so for `du` below `~`: `jobrun` and bun hold no Full Disk Access, so `du` runs as an `hc exec` child of the herdr core and takes the bundle's grant. The job checks `scripts/lib/core-up.sh` before any `hc` call, so a core that is not up at its run time fails that run. The fallback, if `hc exec` ever stops inheriting the grant, is the launcher pattern above (`ProgramArguments` = launcher, then the script) plus one Full Disk Access click on the mini.
 
-**A LaunchAgent that reads protected folders without a grant of its own: run the reading step through the core.** Its program is `jobrun` and python3, neither of which holds Full Disk Access, so the reading steps run as `hc exec` children of the herdr core and take the bundle's grant (proved 2026-11-14 with `com.jkrumm.icloud-photos-export`, retired 2026-11-22; used by `com.jkrumm.disk-budget` for `du` below `~`). The job checks `scripts/lib/core-up.sh` before any `hc` call, so a core that is not up at its run time fails that run. The fallback, if `hc exec` ever stops inheriting the grant, is the launcher pattern above (`ProgramArguments` = launcher, then the script) plus one Full Disk Access click on the mini.
-
-Mini, 2026-10-31 (68 agents; the unified log of the last 7 days holds no `AUTHREQ_PROMPTING` from any of them, only from the scratch cores of this work):
-
-| Program | Why flagged | Class |
-|-|-|-|
-| `sh.brew.postgresql@18` | Cellar path, ad-hoc | no grant (data under `/opt/homebrew/var`) |
-| `com.iu.prometheus-dashboard-autodeploy` | python3 in a Cellar path | no grant (`~/IuRoot`) |
-| `com.iu.prometheus-vpn-watcher` | uv python, ad-hoc | no grant (`~/IuRoot`, `~/SourceRoot`) |
-| `com.jkrumm.weatherorb.worker-*`, `…watchdog` | uv python, ad-hoc | removable: their data is on the external volume since 2026-11-14 (`docs/external-ssd.md` §TCC) |
-| `com.jkrumm.modelpick-web` | bun in a Cellar path (Developer ID signed) | no grant |
-| `com.jkrumm.weatherorb.serve` | ad-hoc built `openmeteo-api` | removable: `data/` and `products/` are symlinks onto the external volume (`docs/external-ssd.md` §TCC) |
-| `com.jkrumm.linewatch-app` | bun on a release path (`~/.local/share/linewatch/releases/<sha>`) | no grant (data, config and logs outside protected folders; no protected path in `src/` or `collector/`) |
-| `homebrew.mxcl.sleepwatcher` | Cellar path, ad-hoc | no grant |
-| bash/zsh/osascript/python-by-shebang jobs, `jobrun`/script jobs | Apple platform binaries or unsigned scripts: stable identity | not flagged |
+The class and reason of every flagged label: `config/tcc-programs.json`.
 
 Not LaunchAgents but the same failure: `claude` (`~/.local/share/claude/versions/<v>`, a fresh client on every
 auto-update), `op` (Caskroom path). Anything they spawn from a **core terminal** is covered
@@ -125,10 +112,10 @@ AppData check**, so the fix is to make `op` run under a process that holds FDA d
 | Context where `op` runs (MacBook) | Responsible process | Covered by |
 |-|-|-|
 | A Herdr app terminal, `hc run`, `hc exec` (incl. Claude Code and `make secrets-seed` started there) | the holder, i.e. `Herdr Core.app` | the bundle's FDA, survives core updates |
-| `ask-human --cmd` / `make human-queue` commands (arrive over ssh) | sshd | **not covered**: wrap the command as `hc run --timeout 900 '<cmd>'`. The mini's `secrets-seed` guidance (SessionStart hook) already does |
+| `ask-human --cmd` / `make human-queue` commands | the holder, i.e. `Herdr Core.app`: `scripts/human-queue.sh` runs every approved command through `hc run --timeout 900` | the bundle's FDA; no wrapper needed |
 | `com.jkrumm.opbackup` LaunchAgent (backup + the secrets reseed guard) | its program | the plist's program is the launcher, which spawns bash; `make opbackup-setup` builds the launcher first, `make tcc-check` fails otherwise |
 | Ghostty (login shells, Claude Code started there) | Ghostty.app | Full Disk Access on Ghostty.app: a Developer-ID-signed app, so the row survives updates. One-time grant, a broad one: it covers every program in every Ghostty tab |
-| `ssh <peer-host> '… op …'` from the mini | sshd | **not covered**: use `ask-human` with the `hc run` wrapper |
+| `ssh <peer-host> '… op …'` from the mini | sshd | **not covered**: use `ask-human --cmd` |
 | Anything else that launches `op` (a new LaunchAgent, a cron-like job) | its program | run it through the launcher: `ProgramArguments` = launcher, then the real program; add the label to `OP_JOBS` in `scripts/tcc-check.sh` |
 
 **Acceptance check:** `make op-tcc-probe` on the MacBook (it re-execs through `hc run`; refuses unless a launchd-born core

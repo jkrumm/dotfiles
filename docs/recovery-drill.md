@@ -56,17 +56,14 @@ running + waiting + skipped = resumable. `make recovery-check ARGS=--json` adds 
 waiting, so a lone `waiting` can be a false alarm; one with verdict `sent` was typed and is loading, one with no verdict is
 still in the queue.
 
-**Expected curve** (defaults, 3 in flight, 3 s apart, tailnet wait up to 120 s): with tailnet up at T, `waiting` falls by
-one every 3 s, the last send is typed at about T + 75 s for 25 sessions, and `running = resumable` about 2 to 3 minutes
-after tailnet-up. Short at 10 minutes is a finding. The heartbeat WARNs from there on (never FAIL, never DOWN), names the
-waiting count, files one factory signal per boot when any terminal waits, and stops measuring 45 minutes after boot. hc-resume
-re-reads the roster every 15 s for 10 minutes after it connects (`docs/herdr-core.md` §Rescan), so a terminal whose
-foreground was unknown in the first snapshot is resumed by a later read; if `waiting` stays anyway, the log says why.
+**Expected curve:** `running = resumable` about 2 to 3 minutes after tailnet-up; short at 10 minutes is a finding, and
+`hc-resume.log` says why. Curve, WARN and signal: `docs/devhost-health.md` §Recovery after a boot; the re-reads:
+`docs/herdr-core.md` §Rescan.
 
 **3. `hc-resume.log`** (UTC). The lines that carry the curve:
 
 ```
-rg -n 'hc-resume started|pacing:|tailnet|no core|resume ' ~/Library/Logs/hc-resume.log | tail -60
+rg -n 'hc-resume started|pacing:|tailnet|no core|resume |skip |rescan|stream ended' ~/Library/Logs/hc-resume.log | tail -60
 ```
 
 | Line | Reads as |
@@ -76,7 +73,7 @@ rg -n 'hc-resume started|pacing:|tailnet|no core|resume ' ~/Library/Logs/hc-resu
 | `no core: …` | hc-resume refused a stray or a missing core and retries; nothing is typed until a launchd-born core answers |
 | `resume <addr> <session> (<account>)` | one send; consecutive stamps should be about 3 s apart, never more than 3 within a window of 3 s |
 | `resume <addr> failed: …`, `skip <addr>: …` | the per-terminal reason; a skip is logged once per terminal and reason (`foreground unknown`, `foreground is <program>`, `live <app> session (agent status)`), and a terminal whose foreground was unknown is read again by the rescan |
-| `rescan failed: …`, `rescan done after N s: …` | a failed `terminal.list` (first of a streak); the rescan ended because every resumable terminal is running or skipped on purpose |
+| `rescan failed: …`, `resume rescan done after N s: …; still observing programs` | a failed `terminal.list` (first of a streak); every resumable terminal is running or skipped on purpose, and the 60 s reads go on only for the program observer |
 | `stream ended (core restart?), reconnecting` | the core's stream ended, **or hc-resume was restarted by a deploy** (`docs/herdr-core.md` §Core restarts, classified); a real core restart is followed by `no core:` or `resume` lines, never by a new pid |
 
 **4. `devhost-snapshots.jsonl`** (UTC, one line per 5-minute heartbeat plus the recovery line while the host is under 45
@@ -171,7 +168,8 @@ design estimate in `docs/herdr-core.md` §Resume pacing.
 
 Proves hc-resume's logic (queue, pacing, one send per terminal and session, resume after a lost program) on a throwaway
 core with its own `HC_SESSION` and `XDG_*` paths. The production socket, state and holders are not involved, which is why
-it is safe to repeat. The recipe is the Wave 3 one (`docs/herdr-core.md` §Verified facts, item 10), run by the owner
+it is safe to repeat (the `HC_RESUME_STATE` below keeps it so: without it hc-resume rewrites the production
+`~/.local/state/hc-resume/programs.json`). The recipe is the Wave 3 one (`docs/herdr-core.md` §Verified facts, item 10), run by the owner
 because `hc server` and `hc connect` are exactly what the guard denies an agent.
 
 ```
@@ -188,12 +186,12 @@ cd ~/SourceRoot/dotfiles
 ```
 # a stand-in for a Claude terminal: labelled like a session, then idle
 hc run --bg --keep --name standin sh -c \
-  'printf %s "{\"hook_event_name\":\"SessionStart\",\"session_id\":\"0d6f3a52-drill\"}" \
+  'printf %s "{\"hook_event_name\":\"SessionStart\",\"session_id\":\"0d6f3a52-1c1e-4a55-9d0e-aaaaaaaaaaaa\"}" \
    | CLAUDE_CONFIG_DIR=$D/cfgdir bun hooks/hc-session-label.ts; exec sleep 600'
 hc get standin   # labels jk.claude.session and jk.claude.config are present
 
 # hc-resume against the scratch core, tailnet gate off, log to a file
-HC_RESUME_TAILNET_WAIT_MS=0 bun scripts/hc-resume.ts > $D/resume.log 2>&1 &
+HC_RESUME_STATE=$D/programs.json HC_RESUME_TAILNET_WAIT_MS=0 bun scripts/hc-resume.ts > $D/resume.log 2>&1 &
 echo $! > $D/resume.pid
 ```
 
@@ -202,9 +200,9 @@ Then lose the program: `kill -9 <pid of the sleep>` (`hc get standin` names it).
 | Expect | Shows |
 |-|-|
 | `pacing: max 3 in flight, 3000 ms apart, tailnet wait 0 ms` | the knobs in force |
-| one `resume <addr> 0d6f3a52-drill (…)` | the send |
-| `hc read standin` | `env CLAUDE_CONFIG_DIR='…/cfgdir' claude --dangerously-skip-permissions --resume 0d6f3a52-drill` typed at the prompt |
-| a second `kill -9` of that process | **no** second send: one attempt per terminal and session id |
+| one `resume <addr> 0d6f3a52-1c1e-4a55-9d0e-aaaaaaaaaaaa (…)` | the send |
+| `hc read standin` | `env CLAUDE_CONFIG_DIR='…/cfgdir' claude --dangerously-skip-permissions --strict-mcp-config --resume 0d6f3a52-1c1e-4a55-9d0e-aaaaaaaaaaaa` typed at the prompt |
+| a second `kill -9` of that process | a second send: a `restarted` event is a new loss; only a repeated snapshot sends nothing |
 
 For the pacing, label 6 stand-ins the same way with distinct session ids, lose all 6 programs at once, and read the
 stamps: starts 3 s apart, never more than 3 in flight. Set `HC_RESUME_STAGGER_MS` and `HC_RESUME_MAX_INFLIGHT` on the
@@ -247,8 +245,8 @@ REASON=maintenance make planned-restart   # a plain reboot with no macOS update 
 A failure or a HUP, INT or TERM before step 4 undrains the queue (nothing happened); from step 4 on it never does, because a half-restarted host with
 leads running into it is worse than a held queue. From the MacBook it is the owner's. A pending update past 14 days stays a `waiting for a restart window` line in the drift report: no signal, no page, never a nightly install.
 
-
 ### On the mini: a maintenance restart without the MacBook
+
 
 ```
 DRY_RUN=1 REASON=maintenance make planned-restart   # the mini's steps; runs nothing
@@ -295,38 +293,5 @@ jq -c 'select(.boot) | .boot' ~/Library/Logs/devhost-snapshots.jsonl | tail -5
 One record per boot, written when the load settles (or at 45 min with `settled_at` null). A boot first seen more than 15 minutes
 after it started (a deploy mid-uptime) gets none: the 2026-11-23 boot is measured below by hand, not by the record.
 
-### Measured: the 2026-11-23 reboot
+**Measured 2026-11-23:** 354 s from kernel start to userspace, then about 4 min to settled; 2026-11-15: first heartbeat at 322 s. The hold lies between launchd's last boot task (25 s) and the start of the daemons (360 s). `logd` starts only then, so no userspace log line covers it. fsck, an installer and a panic are ruled out; the cause is unproven and no fix is justified. Compare `boot_to_userspace_s` over the next three records first: a constant value points at a timeout, one that grows with disk use or terminal count at I/O. (Read the log with `/usr/bin/log show`: zsh's `log` builtin shadows it.)
 
-Mach time (`machTimestamp`, 24 MHz ticks, from `/usr/bin/log show --style ndjson`; zsh's `log` builtin shadows it) agrees with the
-wall clock, so the gap is real, not a clock step.
-
-| Since kernel start | Wall (CET) | Event |
-|-|-|-|
-| 0 s | 23:56:02 | kernel start (`kern.boottime`) |
-| 11 s | 23:56:13 | `launchd` pid 1 starts, issues its boot tasks |
-| 25 s | 23:56:27 | last boot task issued before the hold: `dirhelper` |
-| **25 s to 360 s** | | **no userspace log line; the kernel logs only CoreAnalytics nags and APFS `tx_flush` (about 12 transactions a second on the Data volume)** |
-| 360 s | 00:01:56 | next boot tasks (`finish-demo-restore`, `prng_seedctl`), `logd` pid 101 and every daemon, `DumpPanic`, `loginwindow` |
-| about 374 s | 00:02:10 | herdr-core socket bound |
-| about 377 s | 00:02:13 | tailnet up (`hc-resume`: 66 ms) |
-| about 600 s | 00:06 | load under 20 (owner's reading; the heartbeat samples were 209 at 00:02:22 and 6.6 at 00:08:21) |
-
-- **Boot to userspace: 354 s by `lstart` (6 min).** 2026-11-15 shows the same: the first heartbeat, which needs the user session, came at
-  `up_s` 322 (load 187); 2026-11-23's at 376 (load 209).
-- **Userspace to settled: about 4 min**, to the load line of 20 (the owner's reading at 00:06; the two heartbeat samples only bracket it
-  between 26 s and 6.4 min, which is the resolution the boot record has too: one run interval).
-- **Not shown to be the cause, and why:**
-  - fsck and mounts: `fsck`, `mount-phase-1`, `data-protection`, `detect-installed-roots`, `auto-pivot-root` and `MobileAssetEarlyBootTask`
-    are logged `Skipping boot-task`; the `fsck_apfs` runs in `/var/log` start at 00:01:57, after the hold.
-  - cryptex, Safari or an installer: `cryptexd`, `bootinstalld` and the boot-time Installer Progress UI first log at 00:01:57 to 00:01:58.
-  - A panic: `DumpPanic` logs `No previous DumpPanic finish cookie` and `launched after boot to check for device panic data`. That is its
-    routine boot-time run (first daemon wave, 00:01:56), not a panic; no `.panic` report exists. The lines sit in the window only
-    because `logd` starts in the same wave.
-  - `dirhelper`: its process (pid 160) starts at 360.7 s, so it is the last task issued before the hold, not proven to be the one that held.
-- **What the log cannot show.** `logd` is itself one of the daemons that start at 360 s, so nothing userspace did between 25 s and 360 s was
-  persisted. The kernel side is idle apart from APFS transaction flushes at a normal rate (12 a second against 17 after boot).
-
-**Cause: unproven.** The hold sits between launchd's last issued boot task and the start of the daemon wave; the log has no step name for it,
-and no fix is justified. What would settle it is repetition: the boot record gives `boot_to_userspace_s` per reboot. A near-constant value
-(here 354 s measured on 2026-11-23; 2026-11-15 is only bounded, first heartbeat at 322 s) points at a fixed wait or timeout; a value that grows with disk use or terminal count points at I/O. Read the
-next three records before spending anything on it.

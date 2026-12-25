@@ -8,7 +8,7 @@ startup — `source ~/.zshrc` after editing.
 | `claude` (bare, interactive zsh) | Max subscription, account from `claude-account pick --lane ${USAGE_LANE:-interactive}` unless `CLAUDE_ACCOUNT_PICKED` is set | what the resume hook types into a terminal; `-p`, subcommands and non-interactive shells never pick |
 | `c` / `ch` | Max subscription | Opus, effort medium / high |
 | `cs` / `cf` | Max subscription (`cf` never picked: on the registry's `fable` account, which every other pick holds back as the last resort — `docs/claude-accounts.md` §Fable mode) | Sonnet medium / Fable medium; the four fill the app's + menu |
-| `oc` | OpenCode — the local inference gateway on the mini (door token of caller `oc`), IU direct on the MacBook; OpenAI route (`iu-responses/…`, the rows the config declares) + Anthropic route (`iu-anthropic/…`) | default per `docs/opencode.md` (`--variant max` / `none`); `-m <provider/model>` (a declared row; another id needs its row in `config/opencode/opencode.json` first) |
+| `oc` | OpenCode — the local inference gateway on the mini (door token of caller `oc`), IU direct on the MacBook; OpenAI route (`iu-responses/…`, the rows the config declares) + Anthropic route (`iu-anthropic/…`) | default model and effort: `config/opencode/opencode.json`; `-m <provider/model>` (a declared row; another id needs its row in `config/opencode/opencode.json` first) |
 
 `c`/`ch`/`cs`/`cf` take `--mcp <name>[,<name>]`, one file each in `config/mcp/`, beside `--strict-mcp-config`; an unknown name exits 2 (`docs/browser.md` §Strict MCP).
 
@@ -23,12 +23,11 @@ Contract and tests: `docs/claude-accounts.md` §Spawn integration, `make claude-
 `FACTORY_SESSION` or `FACTORY_ROLE` gets `FACTORY_TOKEN` = `op://mini/software-factory/FACTORY_ORCHESTRATOR_TOKEN` (via `secrets-run`,
 `_claude_run` in `claude-auth.zsh`), so its notes, cancels and wakes are `orchestrator` events, not owner touches. The ref is
 listed in dotfiles-private `headless.refs`; absent from the cache the session silently keeps the owner token. The principal
-cannot call the factory's nine owner-only routes (verdicts, worth-asking, …): from such a session use the
+cannot call the factory's five person routes (writing annotations on an artifact, the read mark of a collection, the visit
+mark); its Errand approval or owner-gate verdict is recorded as relayed on the owner's word. From such a session use the
 Console, `factory errand done <id> --confirmed-by "<who confirmed and how>"` to close an Errand its operator confirmed (outcome done only, recorded as the orchestrator), or `FACTORY_TOKEN= factory …` (the CLI then resolves the owner token itself; that call is recorded as the owner).
 
-A `[claude-code:unrecognized_model]` line on stderr for gateway ids is expected
-telemetry. `usage-tracker` bills every launcher correctly because the SessionStart
-hook logs `ANTHROPIC_BASE_URL`.
+`usage-tracker` bills every launcher correctly because the SessionStart hook logs `ANTHROPIC_BASE_URL`.
 
 **`config/zsh/claude-auth.zsh` holds the one `claude()` function** (account pick on every machine, see above) **and
 an ARMED token fallback** (`_claude_auth_run`, mini only, self-gated on the `cache` backend) resolving `op://mini/claude/oauth-token`
@@ -41,8 +40,8 @@ heartbeat. **Restore the keychain credential with `/login` in a core terminal on
 mini** (`ssh -t mini hc run claude`) rather than minting a token — that token is a one-year credential with no
 refresh and no reliable revocation.
 
-
 **Keychain-cached by `make setup`:** `CLAUDE_SDK_API_KEY` + `CLAUDE_SDK_BASE_URL`
+
 (from `op://common/anthropic/{API_KEY,BASE_URL}`) — the IU creds behind `oc` on the MacBook (the mini's `oc` uses the gateway door token instead). `ANTHROPIC_API_KEY` is intentionally
 **never exported**: Claude Code falls back to the Max subscription when the key is
 absent, and exporting it bills API credits instead.

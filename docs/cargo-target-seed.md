@@ -30,8 +30,7 @@ a file: a missing or empty one fails before anything is cloned. The rule lives o
 `DEP_*` paths fail with "No such file", a final link looks for aws-lc and SQLite in it. After a clone (and after a warm start of
 `build`) every `.tmp-*` path in those files is rewritten to the directory the target now lives in. Each file keeps its time to the
 nanosecond: a newer `output` makes cargo rerun the script and rebuild the package and everything above it, the cold build again
-(46 crates in shutterflow, measured). Objects and rlibs carry the path only in debuginfo and are left alone. Idempotent; shutterflow's
-`scripts/target-seed/relocate.sh` workaround is a no-op once this is live and can go.
+(46 crates in shutterflow, measured). Objects and rlibs carry the path only in debuginfo and are left alone. Idempotent.
 
 ## In a repo's Makefile
 
@@ -51,6 +50,4 @@ until files change.
 
 ## Not here
 
-Adoption by weatherorb (replace `core/seed.sh`) and shutterflow (its `target-seed` plan row calls the tool), and shutterflow's
-sccache-versus-seed measurement, belong to those repos. A job cap derived from the factory's live lead count is later work, if
-the static cap is ever measured too low or too high.
+A job cap derived from the factory's live lead count is later work, if the static cap is ever measured too low or too high.

@@ -35,7 +35,7 @@ Do these before the first device build; the API key does the rest. Portal: devel
 2. **App IDs:** with `-allowProvisioningUpdates` the first build creates them (named `XC <bundle id>`). Then, **for each App ID that needs the group** (app and every extension that reads it): open it > App Groups > Configure/Edit > tick the group > Continue > Save.
 3. **Push Notifications** only on the App ID that holds `aps-environment` (the main app; widgets and notification-service extensions do not need it).
 4. **App Store Connect app record** (for TestFlight upload): My Apps > + > the bundle id.
-5. **Mac outside the store:** a Developer ID Application certificate (Certificates > + > Developer ID Application; the Account Holder creates it from a CSR whose private key lives on the signing machine). Export certificate + private key as a `.p12`, back it up as a 1Password Document in vault `mini`, import it on the mini. Headless, `security export` waits on a GUI approval that nobody answers (`set-key-partition-list` does not lift it): build the `.p12` with `openssl pkcs12 -export` from the private key and the certificate PEM kept in `~/.local/state/apple-developer/`, and prove it by importing into a throwaway keychain (ntfy-mac `AGENTS.md` "Release process"). Notarization then uses the same Team key. Recipe: *Mac release* below.
+5. **Mac outside the store:** a Developer ID Application certificate (Certificates > + > Developer ID Application; the Account Holder creates it from a CSR whose private key lives on the signing machine). Export certificate + private key as a `.p12`, back it up as a 1Password Document in vault `mini`, import it on the mini. Headless, `security export` waits on a GUI approval that nobody answers (`set-key-partition-list` does not lift it): build the `.p12` with `openssl pkcs12 -export` from the private key and the certificate PEM kept in `~/.local/state/apple-developer/`, and prove it by importing into a throwaway keychain (ntfy-mac `docs/release.md`). Notarization then uses the same Team key. Recipe: *Mac release* below.
 
 An entitlement in the tracked `*.entitlements` that the portal's App ID lacks fails the whole build with "Provisioning profile … doesn't match the entitlements file's value for the com.apple.security.application-groups entitlement" (or `aps-environment`). Fix the portal, rerun; never strip the key from the tracked file. The Personal Team fallback (free, no Push, no App Groups) strips them in derived copies only.
 
@@ -65,7 +65,7 @@ exec factory slot run --name <repo>-apple -- "$@"
 - **No lock file around the slot.** The wrappers used to take `lockf /tmp/iris-apple.lock` first and then ask for the slot, so on a loaded host the lock was held while nothing ran, and another repo's release timed out on it (2026-12-24). A wrapper that still has the `lockf` serialises with one that does not, through the class, so each repo drops it on its own.
 - Exit 75 = no slot within the wait (`FACTORY_SLOT_WAIT_MS`, default 45 min). Retry later; a release raises the wait.
 - Anything that must not overlap an Apple job (a late `simctl shutdown all`) runs through the same class, not through a lock.
-- While the factory server is down, `factory slot run` falls back to host-local slots, which know no class: two Apple jobs can run at once then.
+- While the factory server is down, `factory slot run` falls back to host-local slots and takes one apple-class lock beside them: Apple jobs started then still run one at a time.
 - What iris's `scripts/apple-slot` adds on top: `--sim` shuts every simulator down when the job ends, and `IRIS_APPLE_SLOT` re-entrancy runs a make target called by another one bare.
 
 **A new Mac or iOS app adopts it in three steps:**
@@ -95,7 +95,7 @@ One script per app (Iris: `scripts/mac-release.sh`, `make mac-release IDENTITY=d
 **Facts that cost time:**
 
 - **Sparkle key as a file, never the keychain.** Headless, `sign_update` and `generate_appcast` hang on the keychain's access prompt. Use `--ed-key-file`; the key is exported once (`generate_keys -x <file>`) to `~/.local/state/apple-developer/sparkle-ed25519.key` (0600, outside every repo). The app's `SUPublicEDKey` is the public half of that key. **One key pair per app**: ntfy-mac has its own (`sparkle-ntfy-mac-ed25519.key`), so a leaked or rotated key costs one app. A new app generates its pair and names the file after the repo. The 1Password copy is a Document in vault `mini`, owner-managed.
-- **Feed URL = `releases/latest/download/appcast.xml`** (`SUFeedURL`), the appcast a release asset next to the zip. `latest` never serves a draft, so a draft is safe, but **any** published release on that repo becomes the feed: a repo that also ships non-Mac releases needs a different feed host. Before the first release carrying an appcast the URL answers 404 and "Check for Updates…" shows an update error: expected, not a defect (ntfy-mac `docs/waves/PLAN.md` Wave 7). Create the release as a draft, upload every asset, then publish, so the feed never points at a missing file (ntfy-mac `AGENTS.md` "Release process" step 3).
+- **Feed URL = `releases/latest/download/appcast.xml`** (`SUFeedURL`), the appcast a release asset next to the zip. `latest` never serves a draft, so a draft is safe, but **any** published release on that repo becomes the feed: a repo that also ships non-Mac releases needs a different feed host. Before the first release carrying an appcast the URL answers 404 and "Check for Updates…" shows an update error: expected, not a defect (ntfy-mac `docs/waves/PLAN.md` Wave 7). Create the release as a draft, upload every asset, then publish, so the feed never points at a missing file (ntfy-mac `docs/release.md` step 3).
 - **The appcast script (copy ntfy-mac `scripts/appcast.sh`).** `generate_appcast` scans the whole directory and merges a stale `appcast.xml`: copy only the release zip into a fresh temp directory. The zip is a `ditto` of the stapled app alone. `--download-url-prefix https://github.com/<owner>/<repo>/releases/download/<tag>/`. Before succeeding the script checks the item: `sparkle:edSignature` present, `sparkle:version` equals the build, the enclosure URL names the asset, `sign_update --verify` accepts the zip. In CI the key arrives as a secret and is written to a 0600 temp file for `--ed-key-file`.
 - **Developer ID in a dedicated keychain.** Put the identity in its own keychain on the user search list with `security set-key-partition-list -S apple-tool:,codesign: -s -k <pass> <keychain>`; a reboot leaves it locked, so the script runs `security unlock-keychain -p` from a 0600 password file outside every repo (`~/.local/state/apple-developer/`). `errSecInternalComponent` from `codesign` means that keychain is locked or the partition list lacks `codesign:`. The unlock password is the one secret that touches argv (`-p` takes nothing else); keep the keychain used for nothing else.
 - **ASC key file:** mktemp, 0600, `trap … EXIT` (see the credentials section). `notarytool` takes `--key` as a file path, same as xcodebuild.
@@ -113,7 +113,7 @@ Iris archives an Xcode project. A Mac app built as a SwiftPM package plus an xco
   - Every piece gets `--options runtime --timestamp`; the XPC services also get `--preserve-metadata=entitlements`.
   - A missing helper fails the script (Sparkle's layout changed) instead of being skipped.
 - **Every run ends in `scripts/verify-signature.sh`**; a failed check is a non-zero exit, so a half-signed bundle never reaches notarization or `package.sh`.
-- The app holds no entitlements and is not sandboxed. A Developer ID app needs none to be notarized.
+- The app is not sandboxed. Its one entitlement (time-sensitive notifications) is claimed only with the Developer ID provisioning profile embedded at `Contents/embedded.provisionprofile`; `NOTARIZE=1` without that profile is refused, and the bundled CLI stays entitlement-free. An app that needs no entitlement is notarized without a profile.
 - A resumed notarization (`RESUME_NOTARY_ID`, step 6) skips the signing step entirely: re-signing would change bytes and void the submission.
 
 ## Release on a hosted GitHub runner (ntfy-mac, proven 2026-11-13)
@@ -128,6 +128,7 @@ Iris archives an Xcode project. A Mac app built as a SwiftPM package plus an xco
 | `APPLE_DEVELOPER_ID_P12_BASE64`, `APPLE_DEVELOPER_ID_P12_PASSWORD` | the Developer ID Application certificate with its private key as a `.p12` (built with `openssl pkcs12 -export`, see the portal steps), base64, and its password |
 | `ASC_KEY_P8`, `ASC_KEY_ID`, `ASC_ISSUER_ID` | the App Store Connect Team key for `notarytool` |
 | `SPARKLE_ED_PRIVATE_KEY` | the content of the app's Sparkle key file |
+| `APPLE_DEVELOPER_ID_PROFILE_BASE64` | the Developer ID provisioning profile, base64 (only for an app that claims a restricted entitlement) |
 
 **Steps, in order:**
 
@@ -143,7 +144,7 @@ Iris archives an Xcode project. A Mac app built as a SwiftPM package plus an xco
 4. **Run the release step** with `SIGN_IDENTITY=developer-id NOTARIZE=1` and the credential secrets as environment: `scripts/sign.sh` reads them from the environment first and from `secrets-run` second, so the same script runs on the mini and in CI.
 5. **Remove the keychain** in an `if: always()` step (`security delete-keychain`), so a failed run leaves nothing on a reused runner.
 
-**Recovery:** if the tag exists but the GitHub release or an asset upload failed, a re-run does not publish. Delete the tag and the draft release, then re-run (ntfy-mac `AGENTS.md` "Release process").
+**Recovery:** if the tag exists but the GitHub release or an asset upload failed, a re-run does not publish. Delete the tag and the draft release, then re-run (ntfy-mac `docs/release.md`).
 
 The CI keychain differs from the mini's: a throwaway keychain with the `apple:` partition, against a dedicated keychain with the `codesign:` partition opened from a password file. Both are proven; keep them apart.
 
@@ -158,7 +159,7 @@ Shutterflow is a Tauri 2 desktop app in a private repository, released from the 
 
 Source files below are shutterflow's. `0060` is `docs/decisions/0060-distribution-and-updates.md` (its sections *Proven*, *Published* and *On the owner's MacBook* hold the runs), `tauri.md` is `docs/engineering/tauri.md` §9.
 
-**Pipeline** (`scripts/mac-release.sh`, run whole inside the Apple slot, `scripts/apple-slot.sh`, slot name `shutterflow-apple`: `0060` §2). Credentials and the keychain come from `scripts/apple-credentials.sh`, the ntfy-mac helper (`pem_normalize` included), unchanged in shape. The steps differ from the Xcode shapes above:
+**Pipeline** (`scripts/mac-release.sh`, through `scripts/apple-slot.sh`: the build in the memory slot `shutterflow-release-build`, signing, notarization and the dmg in the Apple slot `shutterflow-apple`, preflight, update archive and publish outside any slot). Credentials and the keychain come from `scripts/apple-credentials.sh`, the ntfy-mac helper (`pem_normalize` included), unchanged in shape. The steps differ from the Xcode shapes above:
 
 1. **Version.** `0.<workspace minor>.$(git rev-list --count HEAD)`, never committed. It reaches the bundle through `tauri build --config '{"version":…}'` and every binary through one env var read with `option_env!` (`mac-release.sh`; `0060` *Proven (row mac-release-signed)*, "One version mechanism"). The script runs the bundled CLI and requires `--version` to equal `CFBundleShortVersionString`.
 2. **Credential preflight.** One read-only `notarytool history` call before the build. A run with a wrong `asc-key-id` stopped at it with `HTTP status code: 401`, nothing built (`0060` *Proven (row mac-release-signed)*).
@@ -248,13 +249,12 @@ Proven (Wave 1 spike): a formula with `opt_prefix` works, and the notification p
 - **The permission followed the bundle id, not the path or the signature.** On ntfy-mac it survived a new cdhash, a Cellar path change, a cask-style overwrite, and the move from an ad-hoc to a Developer ID build with the bundle id unchanged (`docs/waves/PLAN.md` Wave 1 spike c, Wave 7 checklist 2026-11-13). Changing a shipped bundle id asks every user again, so keep it.
 - **Never quit the app while the authorization prompt is pending.** The authorization state went to denied and stayed there; only a fresh bundle id recovered it (Wave 1 spike a).
 - **Time-sensitive notifications need more than the entitlement key.**
-  - Required: a portal capability the API key cannot set, and a Developer ID provisioning profile embedded in the bundle.
-  - ntfy-mac skipped it (owner decision). The app reads its own entitlements at runtime and downgrades `timeSensitive` to `active` when the key is absent, so adding it later is a signing change only.
-  - Unproven on a run: that the portal offers the capability for macOS, and that a signed app claiming the entitlement without a profile is killed at launch. When `sign.sh` embeds a profile, test that the app still launches.
+  - Required: a portal capability the App Store Connect API cannot set (Account Holder), then a Developer ID provisioning profile (`POST /v1/profiles`, `MAC_APP_DIRECT`) embedded in the bundle. A signed app that claims the key without the profile is killed at launch.
+  - ntfy-mac ships it: copy `App/NtfyMac.entitlements` and the profile handling of `scripts/sign.sh`. The profile expires with the Developer ID certificate. An ad-hoc build carries neither, and the app downgrades `timeSensitive` to `active` at runtime.
 
 ## Sparkle has no Team ID pin
 
-Sparkle 2 accepts an update with a valid EdDSA signature or the same code identity: it never compares the Team ID. ntfy-mac pins the team in two places (`AGENTS.md`, the updating row of the Layout table), and a new Mac app copies both:
+Sparkle 2 accepts an update with a valid EdDSA signature or the same code identity: it never compares the Team ID. ntfy-mac pins the team in two places (`docs/layout.md`, the updating row of the Layout table), and a new Mac app copies both:
 
 1. **The release gate:** `scripts/verify-signature.sh` holds every piece of the build to the expected `TeamIdentifier` and a Developer ID Authority before `package.sh` and the appcast run.
 2. **The app:** it records the Team ID of its first Developer-ID-signed run (`Sources/NtfyCore/TeamPin.swift`, a `team-pin` file in the app support directory) and turns the updater off when a later build carries another team. A build that is not Developer ID signed, or a Homebrew copy, never self-updates.
@@ -271,4 +271,4 @@ then an app event that reads `containerURL(forSecurityApplicationGroupIdentifier
 
 ## Where the details live
 
-Per-repo recipes stay in the repo (Iris: `AGENTS.md` "Device" and "Mac releases", skills `device`, `apple-dev`, `scripts/mac-release.sh` as the reference implementation, `docs/research/2026-11-04-apple-paid-team.md` for the design; ntfy-mac: `AGENTS.md` "Release process", `scripts/sign.sh`, `scripts/verify-signature.sh`, `scripts/apple-credentials.sh`, `scripts/appcast.sh`, `.github/workflows/release.yml`, `docs/waves/PLAN.md` Waves 1 and 7; shutterflow: `scripts/mac-release.sh`, `scripts/verify-signature.sh`, `scripts/publish-release.sh`, `docs/decisions/0060-distribution-and-updates.md`, `docs/owner-install.md`). This file is what holds for every app, so a new Mac app follows it without reading Iris. The global skill `apple-signing` points here.
+Per-repo recipes stay in the repo (Iris: `AGENTS.md` "Device" and "Mac releases", skills `device`, `apple-dev`, `scripts/mac-release.sh` as the reference implementation, `docs/research/2026-11-04-apple-paid-team.md` for the design; ntfy-mac: `docs/release.md`, `scripts/sign.sh`, `scripts/verify-signature.sh`, `scripts/apple-credentials.sh`, `scripts/appcast.sh`, `.github/workflows/release.yml`, `docs/waves/PLAN.md` Waves 1 and 7; shutterflow: `scripts/mac-release.sh`, `scripts/verify-signature.sh`, `scripts/publish-release.sh`, `docs/decisions/0060-distribution-and-updates.md`, `docs/owner-install.md`). This file is what holds for every app, so a new Mac app follows it without reading Iris. The global skill `apple-signing` points here.

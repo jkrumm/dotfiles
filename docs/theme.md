@@ -16,22 +16,10 @@ and `make theme` on the mini; applying one layer is how they drift apart.
 | Prompt | `config/starship.toml` | ANSI color *names*, so they resolve through whichever palette is active |
 | opencode | `config/opencode/tui.json` → `config/opencode/themes/one-zinc.json` | `theme = "one-zinc"`; one file, `{dark, light}` per token |
 
-Classic herdr's layer (`config/herdr/config.toml`, `one-dark` / `catppuccin-latte`) is retired with classic herdr; its sidebar contrast
-measurements are in this file's git history.
-
-opencode is the one layer with no terminal-independent switch of its own: its
-`one-zinc` theme picks dark/light from the mode the **terminal** reports, and an
-unattached core terminal answers OSC 10/11 with fixed dark colours and pushes no `?997`
-on a switch (`docs/herdr-core.md` fact 6, re-checked on core 0.1.15), so it sat dark
-forever. `scripts/claude-appearance.sh` therefore sends the `CSI ?997;Nn` report plus the
-OSC 11 **and** OSC 10 answers (opentui's `RendererThemeMode` ignores the report on its own,
-it only re-queries, and infers the mode from both colour answers together) as raw input over
-`terminal.attach` (`scripts/hc-raw-input.ts`, because `hc send` always adds Enter) to every
-live terminal running `claude` or `opencode` when the Mac's appearance changes. The `oc`
-wrapper replays it into its own terminal at 0.4 s so it beats opencode's first paint. The push
-runs locally and on the mini (`docs/macbook.md` §Light/dark). A `/theme` pick still persists
-into `theme_mode_lock` and wins over the push, so leave opencode's theme on **Auto**.
-`make theme` does not touch it (nothing to copy).
+opencode is the one layer with no switch of its own: its `one-zinc` theme picks dark or light from the mode the **terminal**
+reports, and an unattached core terminal always reports dark. `scripts/claude-appearance.sh` pushes the Mac's mode into every
+live `claude` and `opencode` terminal, here and on the mini (how: `docs/macbook.md` §Light/dark). A `/theme` pick persists into
+`theme_mode_lock` and wins over the push, so leave opencode's theme on **Auto**. `make theme` does not touch it (nothing to copy).
 
 **One Zinc = Atom One's hues, muted to ~72% saturation, on basalt-ui's zinc
 surfaces.** Two design systems used for what each is good at: basalt-ui's zinc
@@ -39,7 +27,7 @@ ramp is a true neutral (no blue cast like One Dark's `#282c34`, no plum like
 Catppuccin's `#1e1e2e`), while Atom One's hues carry the syntax and ANSI colours.
 Backgrounds are middle-ground on purpose: `#1f1f23` dark (between basalt's zinc-900
 `#18181b` and zinc-800 `#27272a`), `#f2f2f5` light (basalt's own `surface-bg` token).
-**Never black, never white**; `#09090b` was tried and lasted one commit. It came from
+**Never black, never white**: the reasons and the contrast figures are in the headers of `config/ghostty/themes/one-zinc-{dark,light}`. It came from
 believing one cue (a focused row's background) was the only one and driving the
 terminal darker to maximise its contrast; verify with a capture before trading
 anything else away for a single ratio.

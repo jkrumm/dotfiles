@@ -17,7 +17,7 @@ Issue 1177 (*Mini lean*); this page is its first row, the registry and its verbs
 | Tier | Rule | Members today |
 |-|-|-|
 | `core` | always on | herdr-core, the factory, agent-workflows, Postgres, Caddy, hermes, the home jobs, iris, argo, finances, modelpick, linewatch, rb, the schedules, and the work stack colleagues reach (VPN, its watcher, the token minters, the dashboard and tool deploy gates, the state backup, the artefact job) |
-| `on-demand` | starts on the first request, stops after an idle window | dev servers behind `.test` doors (basalt, rollhook, fpp, ...), `research-chrome`, `shared-chrome` (the `/browse` Chrome) |
+| `on-demand` | starts on the first request, stops after an idle window | dev servers behind `.test` doors (basalt, rollhook, fpp, ...), `shared-chrome` (the `/browse` Chrome); `research-chrome` has the tier but always runs |
 | `manual` | started and stopped as a profile | `work` (the student-enrolment containers only), `dev-db` (mariadb, redis, clickstack); the VM itself (`colima-default`) and weatherorb's disabled jobs have no profile |
 
 A tier is a promise the registry holds. For a dev server behind a tailnet door the host keeps it (§Apps page): the door

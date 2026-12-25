@@ -14,10 +14,10 @@ The shim, the accounts and the edit guardrail for `secrets-run` are in the root 
 resolves every ref through 1Password in one biometric pass, and reseals.
 `secrets-run` warns after 14 days; the heartbeat pushes DOWN at 8.
 
-- **Tiering guardrail:** only T0/T1 refs are cached — `op://Private/*` and T2/prod
-  are refused by the seed (argo's `op://vps/argo/*` is an owner-classified
-  exception). Work refs *are* cached: the gate is tkrumm's `Private` vault, not
-  work-vs-personal.
+- **Tiering guardrail:** only T0/T1 refs belong in the lists. The seed itself refuses just tkrumm's
+  `op://Private/*`; nothing stops a T2/prod ref, so adding one is the owner's decision, with its reason
+  in a comment above it in the list (argo's `op://vps/argo/*` is such an exception). Work refs *are*
+  cached, careerpartner's `Private` vault included.
 - **A new ref is an incremental reseal, not a full one.** `make secrets-seed-new`
   (`secrets-seed.sh --new-only`) reads only the refs the sealed cache lacks and keeps
   every other value (the current cache is decrypted in memory — on the mini, over
@@ -62,13 +62,10 @@ resolves every ref through 1Password in one biometric pass, and reseals.
 - **1Password authorizes per calling binary** — the first `op` call from a new
   parent (`make`, a LaunchAgent) raises a one-time dialog, so "it works when I run
   it by hand" proves less than it looks like.
-- **The second dialog is macOS, not 1Password** — *"op möchte auf Daten aus anderen Apps zugreifen"* is TCC
-  `SystemPolicyAppData`: op reads the desktop app's group container. The grant is keyed on the BINARY PATH, which carries
-  the version (`…/Caskroom/1password-cli/<ver>/op`), so **every `brew upgrade 1password-cli` drops it**. Held by Full Disk
-  Access on that exact path (FDA supersedes AppData; "Allow" does **not** stick), asserted by `make brew-upgrade`. A grant
-  earned through a Claude Code chain never sticks (its TCC client is a fresh `claude/versions/<ver>` per auto-update): run
-  the seed from a plain terminal. MacBook: `op` under the `Herdr Core.app` FDA (Herdr terminals, `hc run` for
-  `ask-human --cmd`) or the opbackup launcher; acceptance `make op-tcc-probe` (`docs/tcc.md` §1Password).
+- **The second dialog is macOS, not 1Password**: *"op möchte auf Daten aus anderen Apps zugreifen"* is a TCC
+  check on the responsible process, and Allow does not stick. On the MacBook run the seed from a Herdr terminal
+  or through `hc run`, which `Herdr Core.app`'s Full Disk Access covers. Causes, grants and the acceptance check:
+  `docs/tcc.md` §1Password.
 - **`secrets-seed` never fans out on an access failure.** A batch/read that dies on
   authorization, a timeout or the desktop-app handshake aborts the run at once (no
   per-ref fallback, no retry) and prints the resolved `op` path to add to Full Disk

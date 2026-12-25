@@ -27,32 +27,12 @@ measurements behind them: `docs/writing-for-agents.md`.
 Global: `~/.claude/CLAUDE.md` stays as is — Claude and OpenCode both load it (OpenCode natively on build 2.6.3, measured once on 2026-12-18).
 OpenCode gets the rules through `instructions` globs in its global config.
 
-## History — why the shim existed, why it is gone
+## When AGENTS.md does not load
 
-Through Claude Code 2.1.280, AGENTS.md was read only when the session fetched
-Anthropic feature flags (`tengu_agents_md_mod`), so a cold `CLAUDE_CONFIG_DIR`
-(fresh machine, isolated worker) silently dropped project instructions. A
-`CLAUDE.md` containing `@AGENTS.md` was the only setup that worked on every lane,
-at the price of one 11-byte file per directory and of nested AGENTS.md being
-suppressed by a root CLAUDE.md (so each nested dir needed its own shim).
-
-Measured 2026-10-10 on 2.1.296 (mini, `claude -p`, no CLAUDE.md in
-the tree; IU creds via `secrets-run read op://common/anthropic/{API_KEY,BASE_URL}`):
-
-| Lane | AGENTS.md loaded |
-|-|-|
-| Max, warm `~/.claude` (root + nested) | yes |
-| IU endpoint, warm `~/.claude` | yes |
-| IU endpoint, cold `CLAUDE_CONFIG_DIR` (twice, same dir; haiku and sonnet) | **no** — global CLAUDE.md only |
-
-**The flag dependency did not end.** A cold dir never caches the GrowthBook
-features, so `tengu_agents_md_mod` is unset and AGENTS.md is skipped; the warm
-`~/.claude.json` has it cached `true`. The 2026-10-09 "cold loads it" reading was
-wrong. Every production lane (interactive, `rd work`)
-runs on the warm `~/.claude`; only modelpick's bench sandbox
-uses a cold dir, and its fixtures carry their own CLAUDE.md. Shims stay deleted;
-the risk is the flag flipping, which `devhost-health-check.sh`
-`check_agents_md_flag` reports as WARN. A new lane with its own config dir must
+Claude Code reads AGENTS.md only while the cached feature flag `tengu_agents_md_mod` is true in the config dir's
+`.claude.json` (measured 2026-10-10 on 2.1.296: a cold `CLAUDE_CONFIG_DIR` loads the global CLAUDE.md only). Every lane here
+runs on a warm config dir; the heartbeat's `check_agents_md_flag` WARNs when the flag in `~/.claude.json` flips.
+A new lane with its own config dir must
 either copy `cachedGrowthBookFeatures` or keep a `CLAUDE.md` → `@AGENTS.md` shim
 for its repos. OpenCode reads AGENTS.md natively and never depended on
 this.
@@ -98,10 +78,9 @@ every turn.
 }
 ```
 
-Provider wiring (verified 2026-09-24): `iu-anthropic` → `{env:IU_ANTHROPIC_BASE}/v1`
-for Claude ids (`_oc_env` points that at the local gateway on the mini, IU direct on the MacBook), and `iu` (`"npm": "@ai-sdk/openai-compatible"`) →
-`{env:IU_OPENAI_BASE}` with no model rows (the default is GPT-6.2 Sol on `iu-responses`, `docs/opencode.md`). Both keys are `{env:IU_KEY}` — env
-substitution keeps the host out of git. Full block: `config/opencode/opencode.json`.
+Provider wiring: `config/opencode/opencode.json` (`providers.<id>.package`, `settings.baseURL`, `settings.apiKey`). Host and key are
+`{env:IU_*}` placeholders, which keeps them out of git; `_oc_env` in `config/zsh/claude.zsh` fills them (the local gateway on the
+mini, IU direct on the MacBook). Models and default: `docs/opencode.md`.
 
 ## Repo contract — how agents learn a repo
 
@@ -140,8 +119,7 @@ for repos that are public (`rules/security.md`).
    plain pointer in AGENTS.md ("read `DESIGN.md` before UI work").
 3. Wording: say "agents", not "Claude", where the fact is tool-neutral. Skill
    names (`/review`, `/commit`) stay — OpenCode loads the same skills.
-4. Exceptions: `modelpick/fixtures/bench/house-rules/CLAUDE.md` is a benchmark
-   fixture — don't touch. `basalt-ui/packages/basalt-ui/AGENTS.md` ships in the
+4. Exception: `basalt-ui/packages/basalt-ui/AGENTS.md` ships in the
    NPM package; maintainer-only content must not land in it.
 5. Keep `.claude/rules` and `.claude/skills` where they are.
 6. basalt-ui's managed `<!-- basalt:begin -->` block is placed in **AGENTS.md**

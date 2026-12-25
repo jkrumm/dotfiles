@@ -15,7 +15,7 @@ Single record for the Issues and plans that follow from it. Times are CET unless
 
 ## Cause
 
-Unproven. Userspace was starved long enough that `watchdogd` missed 94 s. Candidates, none shown: memory or IO starvation (swap 9-14 GB, 12 swapfiles, Data volume at 94%), a runaway process. Nothing recorded what ran, so this cannot be settled after the fact; that is Issue 1034's job.
+Unproven. Userspace was starved long enough that `watchdogd` missed 94 s. Candidates, none shown: memory or IO starvation (swap 9-14 GB, 12 swapfiles, Data volume at 94%), a runaway process. Nothing recorded what ran, so this cannot be settled after the fact. The heartbeat now logs snapshots (`docs/devhost-health.md` §Forensics).
 
 ## Standing constraint: HerdrCore must stay recoverable and unbroken
 
@@ -30,21 +30,3 @@ Owner decision, 2026-12-14: an agent may run plain `make herdr-core-update` in a
 
 Detail of how the core runs: `docs/herdr-core.md` §How the core runs now. How to read recovery after a reboot, and the owner's quiet-window drill that proves it: `docs/recovery-drill.md`.
 
-## Open work (factory, repo dotfiles)
-
-| Issue | What |
-|-|-|
-| 1033 | Cap `hc-resume` concurrency so sshd and tailscale answer within about 2 minutes of boot |
-| 1034 | Rolling pre-hang snapshot log, panic headline in the heartbeat, one ntfy push on reboot or panic |
-| 1035 | Memory budget: explain 10-14 GB swap on 32 GB, set per-class limits as config |
-| 1026 | Disk above 90% (swapfile headroom is part of the panic picture) |
-
-## Planned: external SSD on the mini
-
-The owner is attaching a 1 TB external SSD to the mini for bulk data, first candidate the weather data (weatherorb). Not attached yet; do not assume a mount path. Design points for whoever plans it:
-
-- The volume can be absent at boot or after a USB hiccup: jobs that write there must tolerate absence and never recreate the path on the internal disk.
-- Mount order: dependents start after the volume is there.
-- TCC and Full Disk Access for the programs that read and write it (`docs/tcc.md`).
-- Keep off it: swap, the Colima/Docker VM disk, herdr-core state, anything the boot path needs.
-- Spotlight and backup status; where it sits in the per-owner disk budget (`docs/disk.md`).

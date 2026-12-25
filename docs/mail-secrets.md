@@ -35,9 +35,11 @@ Reads need nothing: `argo mail` presents the read-only `agent` key. A write the 
 
 ## The send door (`op://vps/email-gateway`)
 
-Only the VPS container reads this item, through `vps/apps/email-gateway/.env.tpl`: `SECRET_KEY`, `SES_*`, `RECEIVER_EMAIL`,
+The email-gateway container reads this item through `vps/apps/email-gateway/.env.tpl`: `SECRET_KEY`, `SES_*`, `RECEIVER_EMAIL`,
 `SY_SERENDIPITY_RECEIVER_EMAIL`, `ADMIN_PASSWORD`, `API_KEY`, `SY_SERENDIPITY_READ_KEY`, `SHUTTERFLOW_SECRET_KEY`. The VPS holds no
-mailbox credential and opens no IMAP connection.
+mailbox credential and opens no IMAP connection. A rotation also refreshes the callers: `SECRET_KEY` in `vps/.env.tpl`,
+`vps/apps/fpp/.env.tpl` and sy-serendipity's Netlify environment, `SY_SERENDIPITY_READ_KEY` in the latter,
+`SHUTTERFLOW_SECRET_KEY` in `vps/apps/shutterflow/.env.tpl`.
 
 ## Bridge
 
@@ -48,6 +50,5 @@ re-login or a mode change; read it with `info 0` in the Bridge CLI and put it wi
 A new Proton address is one more entry in `mail-core/BRIDGE_ADDRESSES` (comma-separated, written the same way, then a core
 restart); without it the mail of that address is filed under the login's account.
 
-Switching the mode: stop the core (`launchctl bootout gui/$(id -u)/com.jkrumm.mail-core`), switch Bridge, wait for its resync to
-finish, change the env file, start the core. A running core reads a Bridge that changed under it and files mail in the wrong
-accounts.
+Switching the mode or a new login: follow homelab's `docs/proton-bridge.md` §Switching mode or re-login. Stop the core first: a
+running core reads a Bridge that changed under it and files mail in the wrong accounts.

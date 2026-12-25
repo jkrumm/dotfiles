@@ -31,28 +31,6 @@ MCP server, or a Claude Code upgrade all invalidate it. Subagents and agw
 workers hold their own caches — the argument for delegating. When it is gone:
 `/compact` or `/clear`.
 
-## Skills by mode
-
-Everything routed through agw exists only on the mini.
-
-| Mode | Skills |
-|-|-|
-| agw CLI (sync, exit-10 resume `agw run wait <runId>`; every command: `agw schema --index`) | `/research` · `/otel` · `/review` (reviewer agent in-session) · `/prose` (sheet, `writer` agent, gate) · `/podcast` · `/img` · `/brain` lookups |
-| CLI + MCP · subagent | `/browse` (`browser` agent, haiku: playwright-cli on the shared Chrome, chrome-devtools CLI for traces, Lighthouse and CSS; see *Shared browser*) · `/analyze` (fallow in a native subagent) |
-| Fleet-wide sweep on spare quota | `/sweep` (many sessions, plan rows, attack, second reading of shipped changes; kit and lessons of earlier runs; only on an explicit ask; about one account week) |
-| Codebase improvement cycle | `/maturation-cycle` (a whole codebase: baseline, audits by area, target, plan rows, review; only on an explicit ask; millions of tokens) |
-| Workflow fan-out | `/lenses` (expert lenses on one undertaking, only on an explicit ask. Seam form for a system that exists: 8 to 20 lenses, one session per lens in a Herdr tab, two challengers, one plan. Wide form for a new concept: 40 to 90 Workflow agents, source audit, gap rounds, synthesis handover; tens of millions of tokens) |
-| inline — git | `/commit` (`--split`/`--amend`) |
-| inline — build | `/upgrade-deps` · `/archify` |
-| inline — ops | `/secrets` · `/cloudflare` · `/herdr` (hc, the Herdr app, the mini as dev host) · `/router` (`routerctl`) |
-| inline — writing | `/brain` |
-
-Per-repo: `dotfiles` → `/iu-endpoint`; `hermes-agent` → `/hermes-validate`,
-`/hermes-update`; `homelab` → `/audit`, `/docs`, `/upgrade-stack`; `vps` →
-`/audit`, `/docs`; `free-planning-poker` →
-`/release-fpp`; `homelab-private` → `/prowlarr`; `tinycast-extensions` →
-`/tinycast`, `/raycast-extension`, `/ticktick-api`; `brain` → `/wildrift-refresh`.
-
 ## Workspaces
 
 **`~/SourceRoot/`** — 1Password `tkrumm`, GitHub, no ticket prefixes,
@@ -68,24 +46,10 @@ tighten-only (`make github-config-tighten`): it writes what adds or strengthens
 protection and skips, with exit 3, any repo it would loosen — that one is the owner's
 by hand, so a lead raises an Errand for it.
 
-**GitHub Actions on private repos run on the VPS, never `ubuntu-latest`.** The
-account's free hosted minutes for private repos run out mid-month (2026-10:
-every run failed before its first job until the month reset); self-hosted
-minutes are free. A personal account has no account-level runners, so each
-private repo gets its own registration `vps-<repo>` (labels `self-hosted`,
-`vps`) on the VPS, under one isolated user with its own rootless Docker (no
-access to the prod daemon or secrets). Live: `shutterflow`, `weatherorb`, `rb`.
-
-- Workflows: `runs-on: [self-hosted, vps]` plus a `timeout-minutes` per job; install
-  toolchains per job (`setup-bun`, `setup-uv`, …), the host has only git/curl/unzip/
-  rootless docker. `jkrumm/rollhook-action` builds and deploys from it unchanged.
-  Service containers: loopback + dynamic port (`127.0.0.1::5432`).
-- New private repo with workflows: `make -C ~/SourceRoot/vps gh-runner-sync` (from the
-  mini or MacBook; registers every private repo that lacks a runner, `DRY_RUN=1`
-  previews), then switch its `runs-on`. Remove: `make gh-runner-remove`.
-- **Never on a public repo** (a fork PR would run code on the prod host); the setup
-  script refuses. Public repos keep `ubuntu-latest` — hosted minutes are free there.
-- Model, security, add/remove, operate: `vps/docs/gh-runner.md`.
+**GitHub Actions on private repos run on the VPS, never `ubuntu-latest`.**
+New private repo with workflows: `make -C ~/SourceRoot/vps gh-runner-sync` (`DRY_RUN=1` lists each repo's runners and what
+is missing), then `runs-on: [self-hosted, vps]` and a `timeout-minutes` per job. **Never on a public repo** (a fork PR would
+run code on the prod host): those keep `ubuntu-latest`. Why, host tools, service ports, removal: `vps/docs/gh-runner.md`.
 
 Workflow facts per repo:
 
@@ -95,7 +59,6 @@ Workflow facts per repo:
 | `hermes-agent` | `HERMES_SKILLS` in its Makefile is the source of truth for skill domains. |
 | `basalt-ui` | 3.x (latest): Tailwind 4 + Base UI parts, `--basalt-*` tokens, TanStack Charts. 2.x: Mantine v9, `--vx-*` (deprecated on npm). Always its own commit. |
 | `brain` | `wiki/` = agentic knowledge (strict lint); PARA `Projects`/`Areas` = human surface; use `/brain`. |
-| `modelpick` | Source of truth for model-choice rationale. |
 
 **`~/IuRoot/`** — 1Password `careerpartner`, GitLab, `EP-XX` ticket prefixes on
 branches and commits, all repos require PRs against `main` (exceptions are
@@ -167,7 +130,7 @@ ask the password); run one as `sudo -n <exactly that line>`.
 
 Caddy + dnsmasq serve `*.test` over HTTPS; `config/Caddyfile` is both the port
 assignment and the app registry. Every app: static port, `npx kill-port PORT && …
---strictPort`, one Caddyfile entry, `caddy-reload`, commit. On the mini each
+--strictPort`, one Caddyfile entry, `make caddy-tailnet` on the mini (`caddy-reload` alone leaves the tailnet door missing), commit. On the mini each
 `.test` block also gets a tailnet door at `https://<name>.mini.jkrumm.com`, listed
 at `https://apps.mini.jkrumm.com`. Detail: `docs/remote-dev.md` §Dev-server doors.
 
