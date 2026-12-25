@@ -34,6 +34,10 @@ set -euo pipefail
 # file below is the OFFLINE FALLBACK only: written when the factory does not
 # answer, and posted to the factory (the file resolved as superseded) by a later
 # ask/list/reap once it does. `HUMAN_QUEUE_ERRANDS=0` turns the factory path off.
+# A lead's request (`lead-<issue>-<attempt>`) names its Issue, which the factory
+# joins to the Errand without a wait, so this script tells the lead how it ended
+# (`factory session note`, through a watch file). A lead's queued file is sent with
+# that Issue by any lead's shell; elsewhere after ten minutes, without an Issue.
 #
 # Queue root: ${XDG_STATE_HOME:-$HOME/.local/state}/human-queue/, mode 700.
 # One request is two files: <id>.req (written here) and <id>.res (written by
@@ -50,7 +54,7 @@ set -euo pipefail
 # run quietly by ask/list/status) writes expired ones off as denied/expired and
 # logs them to events.log; an answered request's files are deleted after 14 days (HUMAN_QUEUE_PRUNE_DAYS). A request enqueued under FACTORY_SESSION is reported
 # back to that lead once, via `factory session note`, when its result lands; any other session asking from an
-# hc terminal gets the line there (agent-note), for a queue file as for an Errand (a <errand>.watch file).
+# hc terminal gets the line there (agent-note), for a queue file as for an Errand (a <errand>*.watch file).
 
 QUEUE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/human-queue"
 ID_RE='^[0-9]{8}T[0-9]{6}-[0-9]+$'
@@ -79,6 +83,11 @@ FACTORY_TO=()
 if command -v timeout >/dev/null 2>&1; then FACTORY_TO=(timeout 20)
 elif command -v gtimeout >/dev/null 2>&1; then FACTORY_TO=(gtimeout 20); fi
 ERRAND_ID_RE='^errand_[A-Za-z0-9-]{1,80}$'
+# A lead's FACTORY_SESSION; the first group is its Issue.
+LEAD_RE='^lead-([1-9][0-9]*)-[1-9][0-9]*$'
+# How long a lead's queued file waits for a lead's shell to send it with its Issue, so a factory restarting has
+# time and the owner is not asked twice.
+LEAD_WAIT_SECONDS=600
 
 die()  { printf '\033[31merror:\033[0m %s\n' "$*" >&2; exit 1; }
 note() { printf '\033[2m%s\033[0m\n' "$*" >&2; }
@@ -125,12 +134,19 @@ iso_in() { date -u -r "$(( $(date +%s) + $1 ))" +%Y-%m-%dT%H:%M:%SZ; }
 
 # Posts one request as an Errand; prints its id on stdout. $1 text, $2 cmd, $3 key,
 # $4 check, $5 expires (ISO, `never` or empty = the factory's rule), $6 need
-# (secret|hands|place or empty). Non-zero = fall back to the queue file, except 8:
-# the factory refused the request ("Nothing was raised", HTTP 422) and printed why on
-# stderr; queueing it would only hide the answer.
+# (secret|hands|place or empty), $7 the Issue of a lead's request (empty = none).
+# Non-zero = fall back to the queue file, except 8: the factory refused the request
+# ("Nothing was raised", HTTP 422) and printed why on stderr; queueing it would only
+# hide the answer. 9: the factory knows no such Issue.
 post_errand() {
-  local text="$1" cmd="$2" key="$3" check="$4" expires="$5" need="${6:-}"
+  local text="$1" cmd="$2" key="$3" check="$4" expires="$5" need="${6:-}" issue="${7:-}"
   local args=(errand request --source ask-human --text "$text")
+  # In a lead's session the CLI fills in that lead's Issue when none is named: a request
+  # that has none is sent under a session name that is no lead's (still the agent token).
+  local as="${FACTORY_SESSION:-}"
+  if [[ -n "$issue" ]]; then args+=(--issue "$issue")
+  elif [[ "$as" =~ $LEAD_RE ]]; then as=ask-human
+  fi
   [[ -n "$cmd" ]] && args+=(--command "$cmd" --where macbook)
   [[ -n "$key" ]] && args+=(--key "$key")
   [[ -n "$check" ]] && args+=(--check "$check")
@@ -139,13 +155,17 @@ post_errand() {
   args+=(--format json)
   local out rc=0 id errf reason
   errf="$(mktemp "${TMPDIR:-/tmp}/ask-human-err.XXXXXX")" || errf=/dev/null
-  out="$(FACTORY_ERR_FILE="$errf" factory_call "${args[@]}")" || rc=$?
+  out="$(FACTORY_SESSION="$as" FACTORY_ERR_FILE="$errf" factory_call "${args[@]}")" || rc=$?
   if (( rc != 0 )); then
     reason="$(cat "$errf" 2>/dev/null || true)"
     [[ "$errf" == /dev/null ]] || rm -f "$errf"
     if [[ "$reason" == *"Nothing was raised"* ]]; then
       refusal_text "$reason" >&2
       return 8
+    fi
+    if [[ -n "$issue" && "$reason" == *"no Issue issue_$issue"* ]]; then
+      note "the factory knows no Issue $issue"
+      return 9
     fi
     (( rc == 7 )) || note "factory errand request failed (rc $rc) — queued locally, a later ask/list/reap posts it"
     return "$rc"
@@ -201,9 +221,30 @@ errand_answer() {
   esac
 }
 
-# Posts every queue-file request written while the factory was down (not a
-# lead's: that one is told through `factory session note`) and resolves its file
-# superseded. Stops at the first failure, so a dead factory costs one call.
+# The Issue of a lead's session name, empty for any other.
+lead_issue() { [[ "$1" =~ $LEAD_RE ]] && printf '%s' "${BASH_REMATCH[1]}"; return 0; }
+
+# Seconds since a queue file was written: its `created`, else the file's mtime.
+request_age() { # <file> <json>
+  local epoch
+  epoch="$(iso_to_epoch "$(json_field "$2" created 2>/dev/null || true)")"
+  [[ -n "$epoch" ]] || epoch="$(stat -f %m "$1" 2>/dev/null || date +%s)"
+  printf '%s' "$(( $(date +%s) - epoch ))"
+}
+
+# A queued lead's request that will never be sent: written off with a line in events.log.
+# Marked notified first: there is no lead to tell.
+drop_lead_request() { # <id> <why>
+  : > "$QUEUE_DIR/$1.notified"
+  resolve_one "$1" denied "$2" 1 || return 0
+  printf '%s dropped %s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "$2" >> "$QUEUE_DIR/events.log"
+  note "request $1 not sent: $2"
+}
+
+# Posts every queue-file request written while the factory was down and resolves
+# its file superseded. A lead's file goes with its Issue from a lead's shell, and
+# from any other one (or with no Issue in its name) without, after LEAD_WAIT_SECONDS.
+# Stops at the first failure, so a dead factory costs one call.
 replay_pending() {
   factory_enabled || return 0
   [[ -d "$QUEUE_DIR" ]] || return 0
@@ -214,7 +255,11 @@ replay_pending() {
     [[ -f "$QUEUE_DIR/$id.res" ]] && continue
     json="$(cat "$f")"
     session="$(json_field "$json" session 2>/dev/null || true)"
-    [[ -n "$session" ]] && continue
+    local issue=""
+    if [[ -n "$session" ]]; then
+      [[ "${FACTORY_SESSION:-}" =~ $LEAD_RE ]] && issue="$(lead_issue "$session")"
+      [[ -n "$issue" ]] || (( $(request_age "$f" "$json") >= LEAD_WAIT_SECONDS )) || continue
+    fi
     text="$(json_field "$json" text 2>/dev/null)" || continue
     cmd="$(json_field "$json" cmd 2>/dev/null || true)"
     key="$(json_field "$json" key 2>/dev/null || true)"
@@ -229,7 +274,23 @@ replay_pending() {
     lang="$(json_field "$json" lang 2>/dev/null || true)"
     local terminal
     terminal="$(json_field "$json" terminal 2>/dev/null || true)"
-    eid="$(post_errand "$(titled "$title" "$text")" "$cmd" "$key" "$check" "$expires" "$need" 2>/dev/null)" || prc=$?
+    # An Issue that cannot be read here is left to the post, which refuses an unknown one.
+    if [[ -n "$issue" ]]; then
+      local state
+      state="$(factory_call issue show "$issue" --format json 2>/dev/null | jq -r '.state // empty' 2>/dev/null)" || state=""
+      if [[ "$state" == closed ]]; then
+        drop_lead_request "$id" "Issue $issue is closed"
+        continue
+      fi
+    fi
+    local shown
+    shown="$(titled "$title" "$text")"
+    [[ -z "$session" || -n "$issue" ]] || shown+=" (asked by $session)"
+    eid="$(post_errand "$shown" "$cmd" "$key" "$check" "$expires" "$need" "$issue" 2>/dev/null)" || prc=$?
+    if (( prc == 9 )); then
+      drop_lead_request "$id" "the factory knows no Issue $issue"
+      continue
+    fi
     # The factory refused it for good: write it off here instead of asking it again on every call.
     if (( prc == 8 )); then
       resolve_one "$id" denied "refused by the factory" 1 || true
@@ -237,9 +298,11 @@ replay_pending() {
     fi
     (( prc == 0 )) || return 0
     save_dialog "$eid" "$title" "$mission" "$lang" || note "could not keep the mission for $eid: a later push shows the plain dialog"
-    # The asking terminal hears the Errand's end, not this file's.
-    if [[ -n "$terminal" ]]; then
-      watch_errand "$eid" "$terminal" "$(titled "$title" "$text")"
+    # The asker hears the Errand's end, not this file's: a lead whose request went with its
+    # Issue by a session note (the join wakes nobody), anyone else in the asking terminal.
+    if [[ -n "$session$terminal" ]]; then
+      if [[ -n "$issue" || -z "$terminal" ]]; then watch_errand "$eid" "" "$shown" "$session"
+      else watch_errand "$eid" "$terminal" "$shown"; fi
       : > "$QUEUE_DIR/$id.notified"
     fi
     resolve_one "$id" superseded "moved to the factory as $eid" 1 || true
@@ -464,15 +527,18 @@ cmd_ask() {
     session="$FACTORY_SESSION"
   fi
 
-  # Any other session in an hc terminal that does not wait: notify_sweep sends the result there.
+  # A session in an hc terminal that does not wait: notify_sweep sends the result there, unless a
+  # session is recorded, which gets a session note (a lead's file sent from elsewhere keeps its terminal).
   local terminal=""
-  if [[ -z "${FACTORY_SESSION:-}" && "${HC_TERMINAL_ID:-}" =~ $TERM_ID_RE ]] && (( wait_seconds <= 0 )); then
+  if [[ "${HC_TERMINAL_ID:-}" =~ $TERM_ID_RE ]] && (( wait_seconds <= 0 )); then
     terminal="$HC_TERMINAL_ID"
   fi
+  local issue
+  issue="$(lead_issue "${FACTORY_SESSION:-}")"
 
   # The factory refuses a request with no command whose words name no secret and no physical step unless it states
   # its need: say so here, before anything is written.
-  if [[ -z "$cmd" && -z "$need" && -z "$session" ]] && factory_enabled; then
+  if [[ -z "$cmd" && -z "$need" ]] && [[ -z "$session" || -n "$issue" ]] && factory_enabled; then
     die "a request with no --cmd needs --need secret|hands|place (secret: a 1Password or biometric step; hands: a device, portal or click; place: a command on the MacBook)"
   fi
 
@@ -501,17 +567,29 @@ cmd_ask() {
   local id
   id="$(date +%Y%m%dT%H%M%S)-$RANDOM"
 
-  # The factory first. A lead's request stays a queue file: its answer reaches the
-  # lead as a `factory session note`, which an Errand with no Issue cannot send.
+  # The factory first. A lead's request names its Issue and its end reaches the lead as a
+  # `factory session note`; a session that is no numbered lead but is one of the factory's
+  # stays a queue file.
   local errand="" prc=1
-  if [[ -z "$session" ]]; then
+  if [[ -z "$session" || -n "$issue" ]]; then
     prc=0
-    errand="$(post_errand "$shown" "$cmd" "$key" "$check" "$factory_expires" "$need")" || prc=$?
+    errand="$(post_errand "$shown" "$cmd" "$key" "$check" "$factory_expires" "$need" "$issue")" || prc=$?
   fi
   # 8: the factory refused the request and printed why; nothing was raised and nothing is queued.
   (( prc == 8 )) && return 1
   if (( prc == 0 )); then
     printf '%s\n' "$errand"
+    # An older queued file under the same key is this request's predecessor: a later replay must not replace it.
+    if [[ -n "$key" ]]; then
+      local older
+      while IFS= read -r older; do
+        : > "$QUEUE_DIR/$older.notified"
+        resolve_one "$older" superseded "replaced by $errand" 1 || true
+      done < <(pending_with_key "$key" "$id")
+    fi
+    # Who hears the end later: a session by a note, else the asking terminal.
+    local watch_terminal="$terminal"
+    [[ -z "$session" ]] || watch_terminal=""
     save_dialog "$errand" "$title" "$mission" "$lang" || note "could not keep the mission for $errand: a later push shows the plain dialog"
     if (( push_after )); then
       local fx_tmp frc=0
@@ -521,12 +599,12 @@ cmd_ask() {
       push_request "$id" "$fx_tmp" "$errand" || frc=$?
       rm -f "$fx_tmp"
       # Still open (unanswered, unreachable, running there): the caller has no result yet.
-      case "$frc" in 69 | 75 | 76) [[ -z "$terminal" ]] || watch_errand "$errand" "$terminal" "$shown" ;; esac
+      case "$frc" in 69 | 75 | 76) watch_errand "$errand" "$watch_terminal" "$shown" "$session" ;; esac
       # 75 unanswered / 69 unreachable: the Errand stays open, nudge the phone.
       (( frc == 75 || frc == 69 )) && fire_notify_hook "$errand" "$shown"
       return "$frc"
     fi
-    [[ -z "$terminal" ]] || watch_errand "$errand" "$terminal" "$shown"
+    watch_errand "$errand" "$watch_terminal" "$shown" "$session"
     fire_notify_hook "$errand" "$shown"
     (( wait_seconds > 0 )) && { poll_errand "$errand" "$wait_seconds"; return $?; }
     return 0
@@ -561,7 +639,7 @@ cmd_ask() {
     # clicked Run and the caller has the exit code and the terminal id, so no hook.
     # 75 unanswered / 69 unreachable: still pending, so fall back to the hook.
     # A terminal that is no lead has no result at 76 either.
-    (( rc == 76 )) && [[ -n "$terminal" ]] && rm -f "$QUEUE_DIR/$id.notified"
+    (( rc == 76 )) && [[ -z "$session" && -n "$terminal" ]] && rm -f "$QUEUE_DIR/$id.notified"
     if (( rc == 75 || rc == 69 )); then
       rm -f "$QUEUE_DIR/$id.notified"
       fire_notify_hook "$id" "$shown"
@@ -1075,11 +1153,16 @@ cmd_reap() {
   notify_sweep || true
 }
 
-# Records that <terminal> asked for <errand>, for notify_sweep to report its end.
-watch_errand() { # <errand> <terminal> <text>
-  [[ "$1" =~ $ERRAND_ID_RE && "$2" =~ $TERM_ID_RE ]] || return 0
+# Records who asked for <errand>, for notify_sweep to report its end: a session (a lead, told by
+# `factory session note`, one file each so two askers of one Errand both hear) or else a terminal.
+watch_errand() { # <errand> <terminal> <text> [session]
+  local session="${4:-}" stem="$1"
+  [[ "$1" =~ $ERRAND_ID_RE ]] || return 0
+  [[ -n "$session" || "$2" =~ $TERM_ID_RE ]] || return 0
+  [[ -z "$session" ]] || stem="$1.${session//\//_}"
   ensure_queue_dir
-  ( umask 077; printf '{"terminal":%s,"text":%s}\n' "$(json_escape "$2")" "$(json_escape "$3")" > "$QUEUE_DIR/$1.watch" )
+  ( umask 077; printf '{"terminal":%s,"session":%s,"text":%s}\n' \
+    "$(json_escape "$2")" "$(json_escape "$session")" "$(json_escape "$3")" > "$QUEUE_DIR/$stem.watch" )
 }
 
 # One line into the asking terminal, delivered as any note is (agent-note: only a terminal that takes notes, spooled
@@ -1095,6 +1178,14 @@ send_terminal() { # <terminal> <message>
   case "$rc" in 0 | 75) return 0 ;; 69) return 2 ;; *) return 1 ;; esac
 }
 
+# One note to a factory session, bounded by timeout.
+send_session() { # <session> <message> <id>
+  local to=()
+  if command -v timeout >/dev/null 2>&1; then to=(timeout 15)
+  elif command -v gtimeout >/dev/null 2>&1; then to=(gtimeout 15); fi
+  ${to[@]+"${to[@]}"} "$FACTORY_CMD" session note "$1" "$2" --id "$3" </dev/null >/dev/null 2>&1
+}
+
 # A failing delivery is retried on later sweeps and given up after NOTIFY_MAX_TRIES (rc 0 then).
 notify_gave_up() { # <marker stem>
   local tries
@@ -1105,25 +1196,31 @@ notify_gave_up() { # <marker stem>
   (( tries >= NOTIFY_MAX_TRIES ))
 }
 
-# The Errands a terminal waits on: one factory read, one line per closed one.
+# The Errands an asker waits on: one factory read, one line per closed one.
 sweep_watches() {
-  local watches=() f id out row json terminal text msg rc
+  local watches=() f id stem out row json terminal session text msg rc
   for f in "$QUEUE_DIR"/*.watch; do [[ -e "$f" ]] && watches+=("$f"); done
   (( ${#watches[@]} > 0 )) || return 0
   find "$QUEUE_DIR" -maxdepth 1 \( -name '*.watch' -o -name 'errand_*.notify-tries' \) -mtime "+$PRUNE_DAYS" -delete 2>/dev/null
   out="$(factory_call errand list --format json --limit 200)" || return 0
   for f in "${watches[@]}"; do
     [[ -e "$f" ]] || continue
-    id="$(basename "$f" .watch)"
+    stem="$(basename "$f" .watch)"
+    id="${stem%%.*}"
     row="$(jq -c --arg id "$id" '[.errands[]? | select(.id == $id and .doneAt != null)][0] // empty' <<<"$out" 2>/dev/null)" || continue
     [[ -n "$row" ]] || continue
     json="$(cat "$f")"
     terminal="$(json_field "$json" terminal 2>/dev/null || true)"
     text="$(json_field "$json" text 2>/dev/null | tr '\n\t' '  ' || true)"
     msg="\"${text:0:80}\" ($id) closed as $(jq -r '.closedKind // "done"' <<<"$row"): $(jq -r '.doneNote // ""' <<<"$row")"
+    session="$(json_field "$json" session 2>/dev/null || true)"
     rc=0
-    send_terminal "$terminal" "$msg" || rc=$?
-    if (( rc == 0 )) || { (( rc == 1 )) && notify_gave_up "$id"; }; then rm -f "$f" "$QUEUE_DIR/$id.notify-tries"; fi
+    if [[ -n "$session" ]]; then
+      send_session "$session" "human queue: $msg" "ask-human-$id" || rc=1
+    else
+      send_terminal "$terminal" "$msg" || rc=$?
+    fi
+    if (( rc == 0 )) || { (( rc == 1 )) && notify_gave_up "$stem"; }; then rm -f "$f" "$QUEUE_DIR/$stem.notify-tries"; fi
   done
   return 0
 }
@@ -1133,10 +1230,8 @@ sweep_watches() {
 # ends it. Never fails or blocks the caller: bounded by timeout, every error swallowed.
 notify_sweep() {
   [[ -d "$QUEUE_DIR" ]] || return 0
-  local factory="$FACTORY_CMD" to=() res id req_json session terminal res_json
+  local res id req_json session terminal res_json
   local text status as note_text msg output
-  if command -v timeout >/dev/null 2>&1; then to=(timeout 15)
-  elif command -v gtimeout >/dev/null 2>&1; then to=(gtimeout 15); fi
   while IFS= read -r res; do
     id="$(basename "$res" .res)"
     [[ "$id" =~ $ID_RE ]] || continue
@@ -1153,7 +1248,7 @@ notify_sweep() {
     msg="human queue: \"${text:0:80}\" was $status (${as:-$status})"
     [[ -n "$note_text" ]] && msg+=" - $(printable "$note_text" | tr '\n\t' '  ')"
     if [[ -n "$session" ]]; then
-      if ${to[@]+"${to[@]}"} "$factory" session note "$session" "$msg" --id "ask-human-$id" </dev/null >/dev/null 2>&1; then
+      if send_session "$session" "$msg" "ask-human-$id"; then
         : > "$QUEUE_DIR/$id.notified"
         continue
       fi
@@ -1208,7 +1303,10 @@ Usage:
                               (seconds, Ns/Nm/Nh/Nd, never) sets when it is
                               written off; default 3d ($HUMAN_QUEUE_DEFAULT_TTL),
                               14d when FACTORY_SESSION is set (that lead is told
-                              of the result via `factory session note`).
+                              of the result via `factory session note`). A lead's
+                              request (lead-<issue>-<attempt>) is an Errand joined
+                              to its Issue; a queued one is sent with it by a lead's
+                              shell, else after ten minutes without an Issue.
                               --check <sh> (factory only): a read-only command that
                               exits 0 while the request is still needed; the
                               factory runs it hourly and closes the request when

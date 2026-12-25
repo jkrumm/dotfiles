@@ -982,7 +982,7 @@ STUB
     before="$(open_count)"; bash "$AH" reap >/dev/null 2>&1
     assert_eq "replay: idempotent" "$before" "$(open_count)"
 
-    # A lead's request stays a queue file (its answer comes as a session note), even with the factory up.
+    # A factory session with no Issue in its name stays a queue file, even with the factory up.
     sid="$(FACTORY_SESSION=lead-y bash "$AH" ask "lead asks" 2>/dev/null)"
     [[ "$sid" =~ ^[0-9]{8}T ]] && ok "lead request: stays a queue file" || bad "lead request: stays a queue file" "got [$sid]"
     bash "$AH" reap >/dev/null 2>&1
@@ -1085,7 +1085,7 @@ aht() { XDG_STATE_HOME="$TSTATE" HUMAN_QUEUE_AGENT_NOTE="$TMP/an" TERM_SENT="$SE
 t1="$(HC_TERMINAL_ID=t9ab aht ask "from a session")"
 assert_eq "terminal: recorded in the .req" "t9ab" "$(jq -r .terminal "$TQ/$t1.req")"
 t2="$(HC_TERMINAL_ID=t9ab FACTORY_SESSION=lead-x aht ask "from a lead")"
-assert_eq "terminal: a lead records none" "null" "$(jq -r .terminal "$TQ/$t2.req")"
+assert_eq "terminal: a lead's file keeps it too (a send from elsewhere answers there)" "t9ab" "$(jq -r .terminal "$TQ/$t2.req")"
 printf '{"id":"%s","status":"done","exit":0,"ran_at":"x","output_tail":"v1.2.3\\nsecond"}\n' "$t1" >"$TQ/$t1.res"
 aht reap >/dev/null; aht reap >/dev/null; aht list >/dev/null
 assert_eq "terminal: exactly one line across repeated sweeps" "1" "$(grep -c . "$SENT")"
@@ -1136,6 +1136,101 @@ assert_eq "errand: open, nothing sent" "0" "$(grep -c . "$SENT")"
 ahw reap >/dev/null; ahw reap >/dev/null
 assert_eq "errand: closed, one line" "1" "$(grep -c . "$SENT")"
 assert_contains "errand: carries the closing note" '(errand_watch-1) closed as done: exit 0: 1.2.3' "$(cat "$SENT")"
+
+echo "ask-human.sh — a lead's request reaches the factory with its Issue"
+if command -v jq >/dev/null 2>&1; then
+  LFX="$TMP/lead-factory"
+  # A stand-in that records the session it was called under. LX/closed and LX/unknown name Issues.
+  cat >"$LFX" <<'STUB'
+#!/usr/bin/env bash
+printf '%s | as=%s\n' "$*" "${FACTORY_SESSION:-}" >>"$LX/calls"
+[[ -n "${FX_DOWN:-}" ]] && exit 7
+case "$1 $2" in
+  "errand request")
+    issue=""; while [[ $# -gt 0 ]]; do [[ "$1" != --issue ]] || issue="$2"; shift; done
+    if [[ -n "$issue" && " $(cat "$LX/unknown" 2>/dev/null) " == *" $issue "* ]]; then
+      echo "{\"error\":{\"message\":\"no Issue issue_$issue\"}}" >&2; exit 1
+    fi
+    echo '{"errand":{"id":"errand_lead-1"}}' ;;
+  "errand list")
+    if [[ -e "$LX/done" ]]; then echo '{"errands":[{"id":"errand_lead-1","doneAt":"x","closedKind":"done","doneNote":"plugged in"}]}'
+    else echo '{"errands":[]}'; fi ;;
+  "issue show")
+    if [[ " $(cat "$LX/closed" 2>/dev/null) " == *" $3 "* ]]; then echo '{"state":"closed"}'; else echo '{"state":"working"}'; fi ;;
+esac
+STUB
+  chmod +x "$LFX"
+  (
+    unset FACTORY_TOKEN FACTORY_SESSION HC_TERMINAL_ID
+    export HUMAN_QUEUE_FACTORY="$LFX" HUMAN_QUEUE_ERRANDS=1 HUMAN_QUEUE_PUSH=0
+    export HUMAN_QUEUE_AGENT_NOTE="$TMP/an" TERM_SENT="$SENT"
+    fresh() { export LX="$TMP/lx-$1" XDG_STATE_HOME="$TMP/lx-$1/state"; LQ="$XDG_STATE_HOME/human-queue"; mkdir -p "$LX"; : >"$LX/calls"; }
+    calls() { grep "^$1" "$LX/calls" || true; }
+    age() { jq -c '.created = "2020-01-01T00:00:00Z"' "$LQ/$1.req" >"$LX/aged" && cp "$LX/aged" "$LQ/$1.req"; }
+
+    fresh number
+    out="$(FACTORY_SESSION=lead-77-1 bash "$AH" ask "plug it in" --need hands --key plug 2>/dev/null)"
+    assert_eq "lead with a number: prints the errand id" "errand_lead-1" "$out"
+    assert_contains "lead with a number: the request names the Issue" "--issue 77 " "$(calls 'errand request')"
+    assert_contains "lead with a number: the key goes along" "--key plug" "$(calls 'errand request')"
+    assert_eq "lead with a number: no queue file" "0" "$(ls "$LQ"/*.req 2>/dev/null | wc -l | tr -d ' ')"
+    : >"$LX/done"; bash "$AH" reap >/dev/null 2>&1; bash "$AH" reap >/dev/null 2>&1
+    assert_eq "lead with a number: told once how it ended" "1" "$(calls 'session note lead-77-1 ' | grep -c 'closed as done: plugged in')"
+
+    fresh replay
+    lid="$(FX_DOWN=1 FACTORY_SESSION=lead-77-1 HC_TERMINAL_ID=t9ab bash "$AH" ask "plug it in" --need hands --key plug 2>/dev/null)"
+    assert_eq "offline lead: file keeps session and terminal" "lead-77-1 t9ab" "$(jq -r '"\(.session) \(.terminal)"' "$LQ/$lid.req")"
+    : >"$LX/calls"; FACTORY_SESSION=lead-90-2 bash "$AH" reap >/dev/null 2>&1
+    assert_contains "replay by a lead: sent at once, with the file's Issue" "--issue 77 --key plug " "$(calls 'errand request')"
+    assert_not_contains "replay by a lead: the text is the lead's own" "asked by" "$(calls 'errand request')"
+    assert_eq "replay by a lead: the file is resolved" "superseded" "$(jq -r .resolvedAs "$LQ/$lid.res")"
+    : >"$LX/done"; bash "$AH" reap >/dev/null 2>&1
+    assert_contains "replay by a lead: the asking lead hears the end" "session note lead-77-1 " "$(calls 'session note')"
+
+    fresh other
+    lid="$(FX_DOWN=1 FACTORY_SESSION=lead-77-1 HC_TERMINAL_ID=t9ab bash "$AH" ask "plug it in" --need hands --key plug 2>/dev/null)"
+    : >"$LX/calls"; bash "$AH" reap >/dev/null 2>&1
+    assert_eq "replay by another session: not within ten minutes" "" "$(calls 'errand request')"
+    age "$lid"; : >"$SENT"; bash "$AH" reap >/dev/null 2>&1
+    assert_not_contains "replay by another session: no Issue after ten minutes" "--issue" "$(calls 'errand request')"
+    assert_contains "replay by another session: the text names the asker" "plug it in (asked by lead-77-1)" "$(calls 'errand request')"
+    assert_contains "replay by another session: the same key" "--key plug" "$(calls 'errand request')"
+    : >"$LX/done"; bash "$AH" reap >/dev/null 2>&1
+    assert_contains "replay by another session: the asking terminal hears the end" "closed as done: plugged in" "$(cat "$SENT")"
+
+    fresh closed
+    printf '77' >"$LX/closed"; printf '88' >"$LX/unknown"
+    c="$(FX_DOWN=1 FACTORY_SESSION=lead-77-1 bash "$AH" ask "for a closed Issue" --need hands 2>/dev/null)"
+    u="$(FX_DOWN=1 FACTORY_SESSION=lead-88-1 bash "$AH" ask "for an unknown Issue" --need hands 2>/dev/null)"
+    : >"$LX/calls"; FACTORY_SESSION=lead-90-1 bash "$AH" reap >/dev/null 2>&1
+    assert_eq "closed Issue: the file is resolved, not sent" "denied/Issue 77 is closed" "$(jq -r '"\(.status)/\(.resolvedNote)"' "$LQ/$c.res")"
+    assert_eq "closed Issue: no request" "0" "$(calls 'errand request' | grep -c -- '--issue 77 ')"
+    assert_eq "unknown Issue: the file is resolved" "the factory knows no Issue 88" "$(jq -r .resolvedNote "$LQ/$u.res")"
+    assert_eq "closed and unknown: a line each in the log" "2" "$(grep -c ' dropped ' "$LQ/events.log")"
+    assert_eq "closed and unknown: nobody to tell" "" "$(calls 'session note')"
+
+    fresh nonumber
+    n="$(FACTORY_SESSION=lead-x bash "$AH" ask "no number" --need hands 2>/dev/null)"
+    : >"$LX/calls"; FACTORY_SESSION=lead-90-1 bash "$AH" reap >/dev/null 2>&1
+    assert_eq "no number: waits, also in a lead's shell" "" "$(calls 'errand request')"
+    age "$n"; FACTORY_SESSION=lead-90-1 bash "$AH" reap >/dev/null 2>&1
+    assert_not_contains "no number: sent without an Issue" "--issue" "$(calls 'errand request')"
+    assert_contains "no number: not under the calling lead's session, whose Issue the CLI would fill in" "| as=ask-human" "$(calls 'errand request')"
+    : >"$LX/done"; bash "$AH" reap >/dev/null 2>&1
+    assert_contains "no number, no terminal: told by session note" "session note lead-x " "$(calls 'session note')"
+
+    fresh twice
+    old="$(FX_DOWN=1 FACTORY_SESSION=lead-77-1 bash "$AH" ask "first" --need hands --key same 2>/dev/null)"
+    FACTORY_SESSION=lead-x bash "$AH" ask "unrelated" --need hands >/dev/null 2>&1
+    : >"$LX/calls"; bash "$AH" ask "second" --need hands --key same >/dev/null 2>&1
+    age "$old" 2>/dev/null; bash "$AH" reap >/dev/null 2>&1
+    assert_eq "same key twice: the older file is replaced by the newer request" "superseded" "$(jq -r .resolvedAs "$LQ/$old.res")"
+    assert_eq "same key twice: one send under the key" "1" "$(calls 'errand request' | grep -c -- '--key same')"
+  ) 2>&1 | sed 's/^/  /' >"$TMP/lead.out"
+  cat "$TMP/lead.out"
+  pass=$((pass + $(grep -c '\[32mok' "$TMP/lead.out")))
+  fail=$((fail + $(grep -c 'FAIL' "$TMP/lead.out")))
+fi
 
 wait "$keys_pid"
 cat "$TMP/keys.out"

@@ -603,7 +603,14 @@ file is written for it. The queue file is the **offline fallback**: written when
 factory does not answer (exit 7 unreachable, any other failure), and posted by the
 next `ask`/`list`/`reap` that finds the factory up (same text, key, check; the file is
 resolved `superseded`, "moved to the factory as <id>"). A lead's request
-(`FACTORY_SESSION`) always stays a queue file: its answer is a `factory session note`.
+(`FACTORY_SESSION=lead-<issue>-<attempt>`) is posted the same way with `--issue`, which joins the
+Errand to the Issue without a wait, so the script itself tells the lead how it ended (a
+`<errand>.<session>.watch` file, `factory session note`). A lead's queued file is sent with its Issue by
+any lead's shell (dropped with a line in `events.log` when that Issue is closed or unknown); in any other
+shell, or with no Issue in the session name, it waits ten minutes (the lead's shell may still send it, and
+the owner is not asked twice), then goes without an Issue with the session named in its text, and the asking
+terminal hears the end. A newer request under the same `--key` resolves an older queued file. A factory
+session that is no numbered lead keeps the queue file.
 The dialog answer closes the Errand (`factory errand done`, `--outcome not_needed` for
 a denial); `list`, `status`, `resolve`, `clear` and `push` accept an Errand id; `clear
 <key>` closes the open request with that key. A session's agent token may not list or
@@ -711,7 +718,7 @@ tries). The Herdr sidebar's human-queue rows carry ✓ (done) and × (drop), whi
   push would run the command again. `output_tail` is the first 20 and last 20 lines
   (each cut at 400 chars, `... (N lines omitted) ...` between). No `hc` on the MacBook
   is a `failed` result that says so.
-- **The result returns to the asker.** The command's output is printed after the request id. A lead that did not wait gets a `factory session note`; any other session asking from an hc terminal (`HC_TERMINAL_ID`, recorded as `terminal`) gets one line there through `agent-note` (only a terminal that takes notes, spooled while it is blocked or cannot take it). For an Errand the factory holds, a `<errand>.watch` file in the queue dir stands in. Both are sent by the next `ask`/`list`/`push`/`resolve`/`reap` on the mini.
+- **The result returns to the asker.** The command's output is printed after the request id. A lead that did not wait gets a `factory session note`; any other session asking from an hc terminal (`HC_TERMINAL_ID`, recorded as `terminal`) gets one line there through `agent-note` (only a terminal that takes notes, spooled while it is blocked or cannot take it). For an Errand the factory holds, a `<errand>.watch` file in the queue dir stands in (`<errand>.<session>.watch` for a session). Both are sent by the next `ask`/`list`/`push`/`resolve`/`reap` on the mini.
 - **No LaunchAgent drains it, deliberately** — a manual drain sits behind the
   per-use biometric 1Password agent, so a poller means an unattended Touch ID
   prompt on a schedule forever, and `--push` needs an actual click, which is the
