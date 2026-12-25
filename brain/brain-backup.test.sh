@@ -92,4 +92,41 @@ OUT="$(env BRAIN_VAULT="$VAULT" BRAIN_SYNC_LOCK_DIR="$TMP/no-such-dir/brain-sync
 expect_contains "$OUT" "could not take the vault lock"
 [ "$(printf '%s\n' "$OUT" | wc -l)" -lt 10 ] || fail "uncreatable lock: output grew without bound"
 
+# 6. An unmerged file (a conflict brain-sync left for a person): no commit, no push,
+# one down beat naming the file, exit 1. The beat is read from a curl stub in HOME,
+# which the script puts first on PATH.
+mkdir -p "$TMP/home/.local/bin"
+cat >"$TMP/home/.local/bin/curl" <<STUB
+#!/bin/sh
+printf '%s\n' "\$*" >>"$TMP/beats"
+STUB
+chmod +x "$TMP/home/.local/bin/curl"
+
+refuses() {
+  local before origin_before
+  before="$(git -C "$VAULT" rev-parse HEAD)"
+  origin_before="$(git -C "$TMP/origin.git" rev-parse master)"
+  : >"$TMP/beats"
+  sweep HOME="$TMP/home" BRAIN_BACKUP_PUSH_URL=http://kuma.invalid/api/push/x
+  [ "$RC" -eq 1 ] || fail "$1: exit $RC, want 1"
+  [ "$(git -C "$VAULT" rev-parse HEAD)" = "$before" ] || fail "$1: the sweep committed"
+  [ "$(git -C "$TMP/origin.git" rev-parse master)" = "$origin_before" ] || fail "$1: the sweep pushed"
+  [ "$(wc -l <"$TMP/beats")" -eq 1 ] || fail "$1: want exactly one beat"
+  expect_contains "$(cat "$TMP/beats")" "status=down"
+  expect_contains "$(cat "$TMP/beats")" "$2"
+}
+
+echo stashed >"$VAULT/base.md"
+git -C "$VAULT" stash push -q
+echo theirs >"$VAULT/base.md"
+git -C "$VAULT" commit -q -am theirs
+git -C "$VAULT" stash pop -q >/dev/null 2>&1 && fail "setup: the stash pop did not conflict"
+refuses "unmerged file" "unmerged: base.md"
+
+# 7. A rebase left open with nothing unmerged is refused too.
+git -C "$VAULT" reset -q --hard
+mkdir "$VAULT/.git/rebase-merge"
+refuses "open rebase" "rebase in progress"
+rmdir "$VAULT/.git/rebase-merge"
+
 echo "brain-backup tests: ok"

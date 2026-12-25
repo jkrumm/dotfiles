@@ -112,6 +112,23 @@ acquire_lock() {
 acquire_lock || { beat up "skipped: brain-sync holds the lock"; beat_sent="yes"; exit 0; }
 trap on_exit EXIT
 
+# brain-sync leaves a conflict in the tree for a person. `git add -A` would mark it
+# resolved and push the markers, so the sweep refuses and never resolves it itself.
+GIT_DIR="$(git rev-parse --git-dir)"
+unmerged="$(git -c core.quotePath=false diff --name-only --diff-filter=U | paste -sd' ' -)"
+open_op=""
+if [ -d "$GIT_DIR/rebase-merge" ] || [ -d "$GIT_DIR/rebase-apply" ]; then
+  open_op="rebase"
+elif [ -f "$GIT_DIR/MERGE_HEAD" ]; then
+  open_op="merge"
+fi
+if [ -n "$unmerged" ] || [ -n "$open_op" ]; then
+  reason="${open_op:+$open_op in progress}${unmerged:+${open_op:+, }unmerged: $unmerged}"
+  echo "brain-backup: NOT committing — $reason. Resolve by hand in $VAULT" >&2
+  beat down "not committing — $reason"; beat_sent="yes"
+  exit 1
+fi
+
 if [ -z "$(git status --porcelain)" ]; then
   echo "brain-backup: working tree clean — nothing to commit"
   beat up "clean — nothing to commit"; beat_sent="yes"
