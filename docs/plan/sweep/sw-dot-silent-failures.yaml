@@ -4,18 +4,18 @@ prio: 20
 after: [sw-dot-registry-git]
 facts:
   why: |-
-    Three gaps between two files, by reading; none has happened that we know. The factory drops a signal for a repo that is no project, or for a work repo from an agent, and still answers with success; fileSignal takes exit 0 as filed, so there is no spool, no push and a day of quiet. An installed KeepAlive service that is not loaded is graded "not loaded" by the registry, but findings() never prints it: with hc-resume unloaded the next reboot resumes no session. A job that times out on a busy host each time stays "overloaded" however old its last success is. Read at commit 9b86a41 and opened again on 25 December. Re-check each line before acting.
-    One has happened since: on 24 December usage-tracker was killed at its deadline five times in a row, 2.5 h without a success, and every heartbeat called it "overloaded".
+    The factory drops a signal for a repo that is no project, or for a work repo from an agent, and still answers with success; fileSignal takes exit 0 as filed, so there is no spool, no push and a day of quiet. An installed KeepAlive service that is not loaded is graded "not loaded" by the registry, but findings() never prints it: an unloaded hc-resume restores no session until the next login. A job that times out on a busy host each time stays "overloaded" however old its last success is. Read at 9b86a41. Re-check each line.
+    On 24 December usage-tracker was killed at its deadline five times in a row, 2.5 h without a success, and every heartbeat called it "overloaded".
   what: |-
     scripts/lib/jobs-grade.ts 470, 578, 731 to 739; scripts/doctor-signals.ts 120 to 127; scripts/mini-registry.ts 568 to 576 and 759 to 780; their tests. The factory's answer: apps/server/src/domains/intake/rules.ts 54 to 60 in software-factory.
   change: |-
     1. Read the JSON answer of factory signal file (stdout, ignored today). Only "dropped" with detail work_repo or no_project is lost: file once on dotfiles, naming the owner repo, and spool it when that fails. Any other "dropped" (settled, repeat, replayed) is a duplicate the factory answered: count it as filed. For work_repo the dotfiles signal carries job or check name, grade and rc only, no output lines. The same for doctor-signals.
     2. findings() prints a FAIL for a core launchd service that is installed and not loaded, unless it is disabled or has a job's retired marker (readRetired in jobs-grade.ts, not the registry's retired: list of repo directories); none when the launchctl probe failed. In scripts/doctor.sh (575 to 582) --verify counts the line as a warning for another repo's service: make verify holds this repo's deploys.
-    3. A job is "failing" (return it: these timeouts never raise consecutive_fail, so falling through reads "ok") once its last success is older than the window (two windows for a daily job) and, for an interval job, its last three recorded runs all ended rc 124. One boot-grace timeout after a long downtime stays "overloaded".
+    3. A job is "failing" (return it: these timeouts never raise consecutive_fail, so falling through reads "ok") once its last success is older than the window (two windows for a daily job) and its last runs all ended rc 124 (three for an interval job, two for a daily one). One boot-grace timeout after a downtime stays "overloaded". A storm stays one message (jobs-grade.ts 41 to 43): two or more such rows in one grade file one group signal, not one each. Say so in that comment and in the overload sentence of docs/background-jobs.md.
   acceptance: |-
-    - Tests: a dropped answer is filed on dotfiles once and not twice; an unloaded core service fails and a retired one does not; the third timeout with an old last success is failing, one with a fresh success is overloaded.
+    - Tests: a dropped answer is filed on dotfiles once and not twice; an unloaded core service fails and a retired one does not; the third timeout with an old last success is failing, one with a fresh success is overloaded; two such jobs file one signal.
     - make mini-ps and the job table on the mini show no new red for a healthy service. make check passes.
   decided: |-
     The report goes to dotfiles because the work repo hears only the owner: the factory's rule stays: the sweep's.
   not: |-
-    The owner name of paper-inbox (argo). Text in docs/background-jobs.md: sw-dot-docs-cut holds it.
+    The owner name of paper-inbox (argo). The rest of docs/background-jobs.md: sw-dot-docs-cut holds it.
