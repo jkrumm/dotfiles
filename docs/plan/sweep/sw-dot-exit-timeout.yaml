@@ -4,6 +4,7 @@ prio: 20
 facts:
   why: |-
     launchd kills a job 5 s after SIGTERM when its plist names no ExitTimeOut, and basalt-server drains for up to 20 s. In mail-core.out.log 236 drains started, 206 finished, none later than 4,796 ms, and 30 end with no line; argo, with 30 s, finishes drains of 17.7 s. basalt-reference is latent (229 of 229 finished). Found by the servers sweep on 24 December. Read at commit 9b86a41; a second reader confirmed it. Re-check each line before acting.
+    By record: 9 of 109 mail-core drains have no end in ClickStack, all on 24 December, and the next start came 6 s after the stop: killed while sync, classification or sending still ran.
   what: |-
     launchd/com.jkrumm.mail-core.plist.template and launchd/com.jkrumm.basalt-reference.plist.template.
   change: |-

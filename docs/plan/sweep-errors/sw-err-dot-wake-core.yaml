@@ -1,0 +1,19 @@
+title: "A core service that is down gets its answer without a scan of the machine"
+kind: chore
+prio: 10
+paths:
+  - "mini-apps/app.ts"
+  - "mini-apps/app.test.ts"
+facts:
+  why: |-
+    When a door's service does not answer, mini-apps lists every registered service through a process scan before it knows that this one is a core service it cannot wake: 7,097 answers of 502 took 2.6 s each at the median and up to 25 s, on a host that is already busy then. The log has no times, so nobody can say when.
+  what: |-
+    Record, second reader's verdict and what must be respected: ~/.local/state/plan/sweep/out/errors/groups/launchd.json (local to the mini). Re-check every line before acting and leave out what no longer holds. Entry 4. mini-apps/app.ts (wake, rows) and its test.
+  change: |-
+    Read the tier from the registry file first and answer a core service at once. Put an ISO time and the door's name on each log line.
+  acceptance: |-
+    A test: a wake of a core door starts no process. Median of "/_wake/ 502" in mini-apps.err.log: 2.6 s today, under 50 ms after. make check-fast green.
+  decided: |-
+    The scope and each default here are the sweep's (production record of 10 to 24 December 2026), never the owner's. One revert undoes the row.
+  not: |-
+    What an on-demand app does at a wake; mini-apps/idle.ts (sw-dot-idle-probe).
