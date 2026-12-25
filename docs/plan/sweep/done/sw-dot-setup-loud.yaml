@@ -1,7 +1,9 @@
 title: "make setup fails loudly instead of installing an empty plist or skipping half a gate"
 kind: bug
 prio: 20
-after: [sw-dot-red-record]
+after: [ sw-dot-red-record ]
+issue: 10917
+outcome: done
 facts:
   why: |-
     _render-plists ignores the exit code of sed, so a missing template moves an empty file over a live plist; launchctl load's result is dropped, "installed + loaded" prints, and the next run calls the identical file up to date. Seven gates end in exit 0 on a recipe line of their own, which ends only that shell, so make runs the rest. make brew-dump drops every hand-written comment and condition from the Brewfile. Read at commit 9b86a41, lines opened again on 25 December; a second reader confirmed it. Re-check each line before acting.
