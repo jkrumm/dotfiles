@@ -22,7 +22,7 @@ The Bash and Write|Edit guards also run under OpenCode (`config/opencode/plugins
 
 ## nested-agents
 
-`hooks/nested-agents.ts` hands an agent that edits or writes a file the nested `AGENTS.md` files of that directory (Claude Code loads them only on a Read), once per session and subagent, at most about 9,500 bytes a call; it never blocks.
+`hooks/nested-agents.ts` hands an agent that edits or writes a file the nested `AGENTS.md` files of that directory (Claude Code loads them only on a Read), once per session and subagent, at most about 9,500 bytes a call. It never denies a call itself; its 60 s settings timeout is the only way it refuses one (a hook that does not finish in time).
 
 ## review-bypass-guard
 

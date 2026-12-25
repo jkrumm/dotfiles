@@ -13,7 +13,9 @@
  * ~/.claude/cache/nested-agents/ remembers `size:mtime` per file, and a changed file is delivered again. A SessionStart
  * on `compact` clears that state, because the delivered text is gone from the context.
  *
- * Fails open everywhere: it never blocks a tool call, never exits non-zero, and does nothing outside a git repository.
+ * Fails open everywhere: it never denies a tool call, never exits non-zero, and does nothing outside a git repository.
+ * Its timeout in config/settings.template.json (60 s) is the one way it can refuse a call: when Claude Code cuts it off,
+ * the Write or Edit is not run.
  * additionalContext is capped by Claude Code at 10,000 characters (longer text becomes a file path and a 2,000-character
  * preview), so the total stays below that: bodies and headers within CONTENT_BUDGET, the rest for the preamble and the
  * list of files named but not delivered.
