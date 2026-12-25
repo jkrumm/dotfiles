@@ -284,11 +284,12 @@ assert_contains "the empty placeholder: asked" "2" "$(asked "")"
 echo "ledgers and leftovers older than a day are removed, the accounts file stays"
 touch -t 202001010000 "$SLD/tokens_old.json" "$SLD/token_ledger.json.123" "$SLD/usage_accounts.json"
 : > "$SLD/tokens_new.json"
+: > "$SLD/notes.txt"; touch -t 202001010000 "$SLD/notes.txt"
 rm -f "$SLD/prune.stamp"
 jq -nc '{}' | env -i HOME="$TMP/home" PATH="$PATH" CLAUDE_SL_DIR="$SLD" /bin/bash "$SL" >/dev/null
 for _ in $(seq 1 30); do [[ ! -e "$SLD/tokens_old.json" && ! -e "$SLD/token_ledger.json.123" ]] && break; sleep 0.1; done
 [[ ! -e "$SLD/tokens_old.json" && ! -e "$SLD/token_ledger.json.123" ]] && ok "old ledger and temp file removed" || bad "old files kept" "$(ls "$SLD")"
-[[ -e "$SLD/tokens_new.json" && -e "$SLD/usage_accounts.json" ]] && ok "new ledger and accounts file kept" || bad "kept files removed" "$(ls "$SLD")"
+[[ -e "$SLD/tokens_new.json" && -e "$SLD/usage_accounts.json" && -e "$SLD/notes.txt" ]] && ok "new ledger, accounts file and a foreign file kept" || bad "kept files removed" "$(ls "$SLD")"
 
 echo "session tokens: a grown transcript adds its new whole lines, a partial line waits, a shrunk file is read whole"
 TOKTX="$TMP/proj/tok-1.jsonl"; mkdir -p "$TMP/proj/tok-1/subagents"

@@ -368,7 +368,9 @@ _pruned_at=""
 [[ "$_pruned_at" =~ ^[1-9][0-9]*$ ]] || _pruned_at=0
 if [ $(( _now_s - _pruned_at )) -gt 3600 ]; then
   mkdir -p "$_SL_DIR" && echo "$_now_s" > "$_SL_DIR/prune.stamp"
-  ( find "$_SL_DIR/" -maxdepth 1 -type f -mmin +1440 ! -name usage_accounts.json -delete ) >/dev/null 2>&1 &
+  # only names this script writes: CLAUDE_SL_DIR could name a directory that holds other files
+  ( find "$_SL_DIR/" -maxdepth 1 -type f -mmin +1440 \( -name 'tokens_*.json*' -o -name 'token_ledger.json*' \
+      -o -name 'account_v2_*' -o -name 'git_*' -o -name '.usage_accounts.*' -o -name '*.stamp' \) -delete ) >/dev/null 2>&1 &
   disown 2>/dev/null
 fi
 
