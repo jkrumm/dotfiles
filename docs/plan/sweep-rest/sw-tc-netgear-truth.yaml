@@ -29,13 +29,13 @@ facts:
     - netgear/devices.tsx:12-15: host names unescaped in a table; escapeCell in watchdog-view.tsx:19 exists.
     - netgear.tsx:81-98, :139: a refused login throws out of readStatus, so a wrong admin password is shown as "Router not reachable" (netgear/status-view.ts:325-328) and is posted again on every 10 s poll (:71, :157-161; netgear/client.ts:176-190).
   change: |-
-    Delete watchdogInView, the "running here" suffix, CLOSE_TIP and their assertions. When the newest event is older than 5 minutes, or there is none, say "no run since <date time>", or "no run yet"; use the same flag, and the pause, for the Restart texts, watchdogNextStep and roamingRow. Point both empty-log hints at make watchdog-setup. Log a lasting state once per change. Delete deferred. Escape host names in the table. When the router refuses the login, keep the Guest status, show the error text of the login as the banner and post no password again while this view is open. A router that does not answer keeps the present banner.
+    Delete watchdogInView, the "running here" suffix, CLOSE_TIP and their assertions. When the newest event is older than 5 minutes, or there is none, say "no run since <date time>", or "no run yet"; use the same flag, and the pause, for the Restart texts, watchdogNextStep and roamingRow. Without a fresh run the heading gives no drop count, and offlineLabel does not repeat an old battery-empty event. Point both empty-log hints at make watchdog-setup. Log a lasting state once per change. Delete deferred. Escape host names in the table. When the router refuses the login, keep the Guest status, show the error text of the login as the banner and post no password again while this view is open, the auto-unlock included (netgear.tsx:177-202: until now the thrown error held it back). An Admin status clears the banner. A router that does not answer keeps the present banner.
   acceptance: |-
-    - Unit cases for fresh, paused and two-month-old events: On, Paused, "no run since" with the date. The Restart text, the no-internet line and the Roaming row promise an act of the watchdog only in the first. The e2e test mocks watchdog-storage, which today reads the host's own state directory.
+    - Unit cases for fresh, paused and two-month-old events: On, Paused, "no run since" with the date. The Restart text, the no-internet line and the Roaming row promise an act of the watchdog only in the first. A two-month-old battery-empty event gives "Router not reachable". The e2e test mocks watchdog-storage, which today reads the host's own state directory.
     - 60 equal needs-pin ticks leave one line in the log.
     - A host name with | and a line break stays in its cell.
     - make check passes.
-    - Fake router and a wrong password: the view shows the Guest status and the refusal, and a second poll posts no password.
+    - An e2e case with startFakeRouter and a wrong password: the view shows the Guest status and the refusal, and router.state.requests holds one password POST after a second poll, also with a Locked SIM and a saved PIN.
   decided: |-
     Shown state only, no tick moves back into the view; parking the job is deliberate, so the wording is neutral: the sweep's.
   not: |-

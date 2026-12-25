@@ -16,7 +16,7 @@ facts:
   change: |-
     On each tick, after the pull, look for stash entries whose subject is autostash. If there is one, push as today, then beat down and name its date and files until a person drops it. Exit 0 in that case: an exit 1 on each tick would file a "job needs a fix" Issue. On the mirror compare the list before and after the pull and make no commit in the run in which a new entry appears. Never pop, never drop.
   acceptance: |-
-    - brain/brain-sync.test.sh with two clones and a bare origin in the temp directory: a clean pull beats up; an entry made by another process gives a down beat with the file name, and the push still happens; the mirror does not commit in that run.
+    - brain/brain-sync.test.sh with two clones and a bare origin in the temp directory: a clean pull beats up; an entry that was there before the run gives a down beat with the file name and exit 0, the push still happens, and a dirty mirror still commits; an entry that appears during the pull (a git wrapper in .local/bin of the test's HOME, first on the script's PATH, stores it) keeps a dirty mirror from committing in that run only.
     - make check runs the new test (target brain-sync-test beside brain-backup-test) and passes.
     - Before the merge the ship lists the entries on the mini, and on the MacBook when ssh iumac answers, because they page at once.
   decided: |-
