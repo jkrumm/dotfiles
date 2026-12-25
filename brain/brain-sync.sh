@@ -294,6 +294,12 @@ fi
 git rev-parse --abbrev-ref --symbolic-full-name '@{u}' >/dev/null 2>&1 \
   || fail "no upstream branch configured for $(git rev-parse --abbrev-ref HEAD) — this clone cannot sync"
 
+# An autostash that could not be re-applied stays in the stash list, and only the
+# run that made it sees unmerged paths. Every tick therefore reads the list; only
+# a person drops an entry, this script never pops or drops one.
+autostashes() { git stash list --format='%H %gs' | awk 'NF == 2 && $2 == "autostash" { print $1 }'; }
+stashes_before="$(autostashes)"
+
 pull_rc=0
 pull_out="$("${NET[@]}" git pull --rebase --autostash 2>&1)" || pull_rc=$?
 
@@ -353,6 +359,17 @@ if [ "$pull_rc" -ne 0 ]; then
   fail_transient "git pull failed (offline? auth? check 'git stash list' for a parked autostash): $pull_tail"
 fi
 
+# --- parked autostashes ------------------------------------------------------
+
+stashes_after="$(autostashes)"
+parked=""
+new_stash=""
+for sha in $stashes_after; do
+  grep -qxF "$sha" <<<"$stashes_before" || new_stash=1
+  files="$(git -c core.quotepath=false diff --name-only "$sha^1" "$sha" | paste -sd, - | sed 's/,/, /g')"
+  parked="${parked:+$parked; }$(git log -1 --format=%cs "$sha"): $files"
+done
+
 # --- commit (mirror only) ----------------------------------------------------
 
 # Deterministic message from the staged diff: no network, no credentials, nothing
@@ -370,7 +387,11 @@ commit_message() {
 
 summary="pulled"
 
-if [ "$ROLE" = "mirror" ]; then
+if [ "$ROLE" = "mirror" ] && [ -n "$new_stash" ]; then
+  # The pull just parked local edits: the tree is not what was written, so
+  # committing it now would record the half without them.
+  log "a new autostash appeared during the pull — not committing in this run"
+elif [ "$ROLE" = "mirror" ]; then
   if [ -n "$(git status --porcelain)" ]; then
     # git add -A respects .gitignore, so plugin data.json files and anything
     # else excluded there stay out of the commit.
@@ -409,5 +430,13 @@ fi
 
 log "$ROLE: $summary"
 reset_streak
-beat up "$ROLE: $summary"
+# Down but exit 0: the sync ran, and an exit 1 on every tick would file a "job
+# needs a fix" Issue for something only a person can settle.
+if [ -n "$parked" ]; then
+  msg="edits parked in the stash of $VAULT, apply or drop them by hand (git stash list) — $parked"
+  warn "$msg"
+  beat down "$msg"
+else
+  beat up "$ROLE: $summary"
+fi
 beat_sent="yes"

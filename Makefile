@@ -2992,6 +2992,12 @@ opbackup-seed-test:
 
 # brain-backup.sh's heartbeat and lock wait. Hermetic: a scratch vault over a local bare repo as origin and a push
 # URL that refuses connections, so nothing leaves the machine.
+CHECK_SERIAL += brain-sync-test
+.PHONY: brain-sync-test
+brain-sync-test:
+	@shellcheck -S warning $(DOTFILES_DIR)/brain/brain-sync.sh $(DOTFILES_DIR)/brain/brain-sync.test.sh
+	@$(DOTFILES_DIR)/brain/brain-sync.test.sh
+
 .PHONY: brain-backup-test
 brain-backup-test:
 	@shellcheck -S warning $(DOTFILES_DIR)/brain/brain-backup.sh $(DOTFILES_DIR)/brain/brain-backup.test.sh
