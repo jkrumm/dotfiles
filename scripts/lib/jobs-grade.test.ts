@@ -575,6 +575,45 @@ describe("undelivered pushes and host overload", () => {
     expect(filed).toHaveLength(1)
   })
 
+  test("an undelivered push does not hide a job that stopped running: past its window it is stale", () => {
+    const daily = (s: number) => grade({ rc: PUSH_UNDELIVERED_RC, every: 86400, started: ago(s) })
+    expect(daily(3600)).toBe("undelivered")
+    expect(daily(27 * 3600)).toBe("stale")
+  })
+
+  const daily = () => ({ ...pushRun("com.jkrumm.hermes-backup", T0), every: 86400 })
+  const beat = (at: number) => ({ ...pushRun("com.jkrumm.devhost-health", at), every: 300 })
+  // one grade every five minutes, one minute after the heartbeat's run
+  const replay = async (untilMin: number, jobs: (min: number) => JobState[]) => {
+    filed.length = 0
+    const state = tmpState()
+    for (let min = 0; min < untilMin; min += 5) {
+      const at = T0 + (min + 1) * MIN
+      await reportJobs(gradeRows(jobs(min), at), state, deps(at))
+    }
+  }
+
+  test("a lost daily push does not swallow a later Kuma outage of the heartbeat", async () => {
+    await replay(960, (min) => [daily(), ...(min >= 600 && min <= 900 ? [beat(T0 + min * MIN)] : [])])
+    expect(filed).toHaveLength(2)
+    expect(filed[1].text).toContain("com.jkrumm.devhost-health")
+  })
+
+  test("a lone daily undelivered job files once in 24 h", async () => {
+    await replay(24 * 60, () => [daily()])
+    expect(filed).toHaveLength(1)
+  })
+
+  test("a daily push recorded after the heartbeat's run still files once the heartbeat recovers", async () => {
+    await replay(120, (min) => (min === 10 ? [beat(T0 + 10 * MIN)] : min > 10 ? [daily()] : []))
+    expect(filed).toHaveLength(1)
+  })
+
+  test("a one-run blip after a filed daily push files nothing more", async () => {
+    await replay(720, (min) => [daily(), ...(min === 600 ? [beat(T0 + min * MIN)] : [])])
+    expect(filed).toHaveLength(1)
+  })
+
   test("a timeout is `overloaded` only while the host is over its ceiling or booting", () => {
     expect(isHostOverloaded({ load1: HOST_LOAD_PER_CPU * 12 + 1, ncpu: 12, uptimeS: 86400 })).toBe(true)
     expect(isHostOverloaded({ load1: 7, ncpu: 12, uptimeS: 86400 })).toBe(false)

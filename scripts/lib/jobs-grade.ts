@@ -476,10 +476,11 @@ function gradeState(s: JobState, o: GradeOpts): Graded {
     return why === undefined ? done("unloaded", "not loaded in launchd") : done("retired", retiredReason(why))
   }
 
-  // The check ran, the push did not arrive: the monitor's fault, never the job's. A real failure streak still wins.
-  if (s.rc === PUSH_UNDELIVERED_RC && s.consecutive_fail < FAILING_STREAK) return done("undelivered", `push target slow or down (${PUSH_TARGET}), the check itself ran`)
   const ageS = (iso: string | null) => (iso ? (o.now - Date.parse(iso)) / 1000 : Number.POSITIVE_INFINITY)
   const windowS = s.every ? windowSeconds(s.every) : null
+  // The check ran, the push did not arrive: the monitor's fault, never the job's. A real failure streak still wins, and so
+  // does a job that has not run inside its window: it falls through to `stale`.
+  if (s.rc === PUSH_UNDELIVERED_RC && s.consecutive_fail < FAILING_STREAK && !(windowS && ageS(s.started) > windowS)) return done("undelivered", `push target slow or down (${PUSH_TARGET}), the check itself ran`)
   const daily = !!s.every && s.every >= DAILY_EVERY_S
 
   if (s.rc === TIMEOUT_RC && (s.host_overloaded || o.host?.overloaded) && s.consecutive_fail < FAILING_STREAK) {
@@ -588,6 +589,10 @@ export interface JobReport {
   seenAt?: number
   /** Groups only: when the episode's earliest undelivered run started. A push group files only once its latest run is PUSH_CONFIRM_MS past it, unless a member's cadence is longer (its one run confirms). */
   firstAt?: number
+  /** Push group only: the newest undelivered run seen. A run more than EPISODE_GAP_MS past it starts a new episode. */
+  lastAt?: number
+  /** Push group only: `lastAt` of the episode before. Members whose run is not newer belong to it, not to this one. */
+  pastAt?: number
 }
 export type ReportState = Record<string, JobReport>
 
@@ -671,14 +676,32 @@ export function reportPlan(prev: ReportState, rows: Graded[], now: number): { ne
   const dueGroups: DueGroup[] = []
   for (const [key, members] of groups) {
     const old = prev[key] ?? { bad: 0, filedAt: null, ntfyAt: null }
-    const sameEpisode = old.seenAt !== undefined && now - old.seenAt <= EPISODE_GAP_MS
-    const runs = members.map((r) => Date.parse(r.last_started)).filter(Number.isFinite)
+    const push = key === PUSH_GROUP_KEY
+    const inGap = old.seenAt !== undefined && now - old.seenAt <= EPISODE_GAP_MS
+    const runAt = (r: Graded) => Date.parse(r.last_started)
+    const newest = Math.max(...members.map(runAt).filter(Number.isFinite)) // -Infinity without a run
+    // a member that stays undelivered (a daily job) keeps the group seen, so a much newer run ends the episode too
+    const outrun = push && inGap && old.lastAt !== undefined && newest - old.lastAt > EPISODE_GAP_MS
+    const sameEpisode = inGap && !outrun
+    const pastAt = outrun ? old.lastAt : sameEpisode ? old.pastAt : undefined
+    const current = pastAt === undefined ? members : members.filter((r) => runAt(r) > pastAt)
+    const runs = current.map(runAt).filter(Number.isFinite)
     const latestRun = runs.length > 0 ? Math.max(...runs) : now
-    const firstRun = (sameEpisode ? old.firstAt : undefined) ?? (runs.length > 0 ? Math.min(...runs) : now)
-    const cur = { bad: old.bad + 1, filedAt: sameEpisode ? old.filedAt : null, ntfyAt: sameEpisode ? old.ntfyAt : null, seenAt: now, firstAt: firstRun }
+    const firstSeen = Math.min(...runs, (sameEpisode ? old.firstAt : undefined) ?? Number.POSITIVE_INFINITY)
+    const firstRun = Number.isFinite(firstSeen) ? firstSeen : now
+    const lastAt = Math.max(newest, (inGap ? old.lastAt : undefined) ?? Number.NEGATIVE_INFINITY)
+    const cur: JobReport = {
+      bad: outrun ? 1 : old.bad + 1,
+      filedAt: sameEpisode ? old.filedAt : null,
+      ntfyAt: sameEpisode ? old.ntfyAt : null,
+      seenAt: now,
+      firstAt: firstRun,
+      ...(push && Number.isFinite(lastAt) ? { lastAt } : {}),
+      ...(pastAt === undefined ? {} : { pastAt }),
+    }
     next[key] = cur
-    const slowJob = members.some((r) => (r.every ?? 0) * 1000 > PUSH_CONFIRM_MS) // a job that runs less often than the window has no second run to confirm it
-    const confirmed = key !== PUSH_GROUP_KEY || slowJob || latestRun - firstRun >= PUSH_CONFIRM_MS
+    const slowJob = current.some((r) => (r.every ?? 0) * 1000 > PUSH_CONFIRM_MS) // a job that runs less often than the window has no second run to confirm it
+    const confirmed = !push || (current.length > 0 && (slowJob || latestRun - firstRun >= PUSH_CONFIRM_MS))
     if (cur.bad >= REPORT_AFTER_GRADES && confirmed && cur.filedAt === null && cur.ntfyAt === null) dueGroups.push({ key, rows: members })
   }
   for (const r of rows) {
@@ -727,8 +750,8 @@ function readReportState(path: string): ReportState {
       if (typeof v !== "object" || v === null) return []
       const o = v as Record<string, unknown>
       const seenAt = num(o.seenAt)
-      const firstAt = num(o.firstAt)
-      return [[label, { bad: num(o.bad) ?? 0, filedAt: num(o.filedAt), ntfyAt: num(o.ntfyAt), ...(seenAt === null ? {} : { seenAt }), ...(firstAt === null ? {} : { firstAt }) }]]
+      const marks = Object.fromEntries((["firstAt", "lastAt", "pastAt"] as const).flatMap((k) => (num(o[k]) === null ? [] : [[k, num(o[k])]])))
+      return [[label, { bad: num(o.bad) ?? 0, filedAt: num(o.filedAt), ntfyAt: num(o.ntfyAt), ...(seenAt === null ? {} : { seenAt }), ...marks }]]
     }))
   } catch {
     return {} // missing or corrupt = nothing reported yet
