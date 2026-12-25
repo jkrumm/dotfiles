@@ -1,0 +1,24 @@
+title: "A backup that stops running is graded stale, and a second outage files its own signal"
+kind: bug
+prio: 35
+paths:
+  - scripts/lib/jobs-grade.ts
+facts:
+  why: |-
+    Since c1e03b0a9 and 050cee9cc (row sw-dot-failed-reads) a job whose Kuma push was lost keeps rc 75. Two things follow for the one daily job with --kuma, hermes-backup.
+    1. gradeState returns undelivered on rc 75 before it looks at the age of the run. A job that then hangs stays "the check itself ran" and is never graded stale; with rc 0 it was stale after 26 h.
+    2. All undelivered jobs share one signal per episode, and an episode lasts while any member is undelivered. One lost daily push keeps it open for 24 h, so a separate Kuma outage of the five-minute heartbeat files nothing in that time.
+    A second reader ran both through gradeOne and reportPlan, also against c5df088. Re-check each line before acting.
+  what: |-
+    scripts/lib/jobs-grade.ts:469-486 (gradeState), 641-649 (reportPlan, the episode) and readReportState; scripts/jobrun.ts:258 and 424 (for reading).
+  change: |-
+    1. The rc 75 return holds only while the last run is younger than windowSeconds(s.every); an older one falls through to stale.
+    2. The group stores the newest undelivered run it has seen (a maximum, read back in readReportState). When a newer run is more than EPISODE_GAP_MS later, a new episode starts. slowJob counts only members whose run lies in the current episode. Do not end an episode by seenAt alone: a lone daily job would then file every 30 minutes.
+  acceptance: |-
+    - New tests, red before: rc 75, every 86400, started 27 h ago is stale. A daily job undelivered from minute 0 and a 300 s job undelivered from minute 600 to 900 file two signals.
+    - New tests: started 1 h ago stays undelivered; a lone daily undelivered job files once in 24 h.
+    - make check passes.
+  decided: |-
+    The sweep's: the smallest change that closes the fault.
+  not: |-
+    What jobrun writes. The rc 124 rule of c5df088.

@@ -1,0 +1,31 @@
+title: "A reverted commit is applied after a failed sync, and a cut drain never leaves the queue stopped in silence"
+kind: bug
+prio: 35
+after: [sw-dot-docs-true]
+paths:
+  - scripts/macbook-sync.sh
+  - scripts/macbook-sync.test.sh
+  - scripts/planned-restart.sh
+  - scripts/planned-restart.test.sh
+  - scripts/worktree-audit.test.sh
+facts:
+  why: |-
+    Three findings, each confirmed by a second reader by reading; 1 and 2 follow 18ae95d02 and 3633becb7 (row sw-dot-interrupted-runs), 3 follows 7c5ae7275 (row sw-dot-host-tools).
+    1. macbook-sync picks its targets from the net diff between the last fully applied commit and HEAD. A partly failed run may have applied commit B; when B is reverted the net diff is empty, no target runs, the commit counts as applied and the MacBook keeps B. The version before ran the target.
+    2. planned-restart sets DRAINED=1 only after the ssh call that drains has returned. A signal or a lost connection after the factory took the drain leaves the queue drained without a word, and docs/recovery-drill.md says every signal before step 4 undrains it.
+    3. worktree-audit.test.sh says it holds --no-optional-locks. Its fixture has no tracked file, so git never rewrites the index and the test stays green without the flag. Re-check each line before acting.
+  what: |-
+    scripts/macbook-sync.sh:62, 99 and 119-135; scripts/planned-restart.sh:147 (on_exit) and 204-205; docs/recovery-drill.md:247 (for reading); scripts/worktree-audit.test.sh:15 and 44-47.
+  change: |-
+    1. Add to the net diff the paths of every commit in the range (git log -m --format= --name-only old..new). Keep the plain diff for a stored commit that is no ancestor.
+    2. Set DRAINED=1 before the call. When it ends with a code other than 0 and 255, set it back to 0 and die with the refusal: a refused drain must not set the queue (planned-restart.test.sh:317). On 255 say that the connection was lost and the drain may have been applied, and leave DRAINED=1 so that on_exit restores the queue or prints the command.
+    3. The fixture commits one tracked file; remove the touch at line 45, which does nothing.
+  acceptance: |-
+    - New test, red before: one target passes beside a broken one, then a revert commit comes: the passing target runs again.
+    - New test, red before: a signal to the group while the drain stub sleeps ends in "queue set run". The refusal test stays green.
+    - worktree-audit.test.sh is red with --no-optional-locks removed from worktree-audit.sh:147 and green with it. Quote both.
+    - make check passes. No real restart and no real sync.
+  decided: |-
+    The sweep's: the smallest change that closes the fault.
+  not: |-
+    Reading the state of the queue before the drain. worktree-audit.sh.
