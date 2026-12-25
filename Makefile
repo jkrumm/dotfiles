@@ -2865,7 +2865,7 @@ secrets-reseal-request:
 secrets-reseal-status:
 	@bash $(DOTFILES_DIR)/scripts/secrets-reseal-request.sh status
 
-# The mini's own 1Password service account (read + write on headless.refs' vaults), once, from the
+# The mini's own 1Password service account (per vault: dotfiles-private/service-account.grants), from the
 # MacBook with the owner present; again after the list gains a vault (access is immutable).
 .PHONY: secrets-service-account
 secrets-service-account:

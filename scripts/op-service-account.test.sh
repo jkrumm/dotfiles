@@ -20,10 +20,15 @@ cat >"$TMP/bin/op" <<'STUB'
 printf '%s\n' "$*" >>"$STATE/argv"
 case "$1 ${2:-}" in
   "--version "*) echo "${STUB_VERSION:-2.42.0}" ;;
-  "account get"|"vault get") exit 0 ;;
+  "account get") exit 0 ;;
+  "vault get")
+    # a token is refused every vault listed in $STATE/refused
+    if [ -n "${OP_SERVICE_ACCOUNT_TOKEN:-}" ] && grep -qxF -- "$3" "$STATE/refused" 2>/dev/null; then
+      echo "[ERROR] \"$3\" isn't a vault in this account." >&2; exit 1
+    fi
+    [ -z "${STUB_VAULT_ERR:-}" ] || { echo "$STUB_VAULT_ERR" >&2; exit 1; } ;;
   "item list") jq -Rn '[inputs | split("\t") | {title: .[0], id: .[0], vault: {name: .[1]}}]' <"$STATE/items" ;;
-  "item get") jq -Rc '{value: .}' <"$STATE/vaults.$3" ;;
-  "item create")
+  "item get") jq -Rc '{value: .}' <"$STATE/vaults.$3" ;;  "item create")
     json=$(cat); title=$(jq -r .title <<<"$json")
     vault=""; while [ $# -gt 0 ]; do [ "$1" = --vault ] && vault=$2; shift; done
     printf '%s\t%s\n' "$title" "$vault" >>"$STATE/items"
@@ -37,7 +42,13 @@ case "$1 ${2:-}" in
 esac
 STUB
 printf '#!/usr/bin/env bash\necho "$*" >>"$STATE/seed"\nexit "${STUB_SEED_RC:-0}"\n' >"$TMP/seed.sh"
-printf '#!/usr/bin/env bash\necho "$*" >>"$STATE/ssh"\n' >"$TMP/bin/ssh-stub"
+cat >"$TMP/bin/ssh-stub" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >>"$STATE/ssh"
+case "$*" in
+  *"keys[]"*) cat "$STATE/mini_keys" 2>/dev/null || true ;;
+esac
+STUB
 printf '#!/usr/bin/env bash\necho ops_SECRETTOKEN\n' >"$TMP/bin/secrets-run"
 chmod +x "$TMP"/bin/*
 export PATH="$TMP/bin:$PATH" OP_SA_SEED="$TMP/seed.sh" OP_SA_SSH="$TMP/bin/ssh-stub"
@@ -84,6 +95,47 @@ printf 'op://Shared/s/x\n' >>"$refs"; git -C "$TMP/private" commit -qam shared &
 out=$(bash "$SCRIPT" create 2>&1); rc=$?
 check "a built-in vault is refused" test "$rc.$(creates)" = 1.2
 
+# --- grants: without a file the arguments are today's, byte by byte -------------
+git -C "$TMP/private" checkout -q HEAD~1 -- headless.refs && git -C "$TMP/private" commit -qm unshared && git -C "$TMP/private" push -q
+argv_of() { grep '^service-account create' "$STATE/argv" | tail -n 1 | sed 's/mini-service-account-[0-9]*/NAME/'; }
+check "no grants file: today's arguments" test "$(argv_of)" = "service-account create NAME --account tkrumm --raw --vault alpha:read_items,write_items --vault beta two:read_items,write_items --vault gamma:read_items,write_items"
+grants="$TMP/private/service-account.grants"
+commit_private() { git -C "$TMP/private" add -A headless.refs service-account.grants && git -C "$TMP/private" commit -qm x && git -C "$TMP/private" push -q; }
+cached_keys() { printf '%s\n' "$@" >"$STATE/mini_keys"; }
+latest_vaults() { cat "$STATE/vaults.$(tail -n 1 "$STATE/items" | cut -f1)"; }
+
+printf '# grants\nalpha write # own\nbeta two read # shared\ngamma none # server\n' >"$grants"; commit_private
+cached_keys 'op://alpha/a/x' 'op://gamma/g/x' 'op://gamma/dead/x'
+sleep 1
+out=$(bash "$SCRIPT" create 2>&1); rc=$?
+check "an unlisted cached ref of a none vault stops create" test "$rc.$(creates)" = 1.2
+check "… and is named" grep -qF 'op://gamma/dead/x' <<<"$out"
+
+echo 'drop op://gamma/dead/x' >>"$grants"; commit_private
+out=$(bash "$SCRIPT" create 2>&1); rc=$?
+check "a drop line lets create run" test "$rc.$(creates)" = 0.3
+check "write, read and none become arguments" test "$(argv_of)" = "service-account create NAME --account tkrumm --raw --vault alpha:read_items,write_items --vault beta two:read_items"
+check "a changed grant does not reuse the old item" test "$(latest_vaults)" = "alpha,beta two:read,gamma:none"
+check "the grants are printed before creating" grep -q 'grants (service-account.grants): alpha, beta two:read, gamma:none' <<<"$out"
+check "the old items are named" grep -q 'replaced accounts' <<<"$out"
+
+printf 'op://gamma/g/y\n' >>"$refs"; commit_private
+out=$(bash "$SCRIPT" create 2>&1); rc=$?
+check "a listed none ref missing after the seal ends red" test "$rc" -eq 1
+check "… naming it and not asking to revoke" bash -c 'grep -qF "op://gamma/g/y" <<<"$1" && ! grep -q "replaced accounts" <<<"$1"' _ "$out"
+printf 'alpha writ\n' >"$grants"; commit_private
+out=$(bash "$SCRIPT" create 2>&1); rc=$?
+check "a typo in a grant makes nothing" test "$rc.$(creates)" = 1.3
+printf 'delta none\n' >"$grants"; commit_private
+out=$(bash "$SCRIPT" create 2>&1); rc=$?
+check "a grant for an unlisted vault makes nothing" test "$rc.$(creates)" = 1.3
+printf 'beta two read\n' >"$grants"; commit_private
+sleep 1
+out=$(bash "$SCRIPT" create 2>&1); rc=$?
+check "a vault without a line keeps read and write and is named" bash -c 'grep -q "no line, read + write as before: alpha, gamma" <<<"$1"' _ "$out"
+printf 'gamma none\n' >>"$grants"; commit_private
+check "no value in any argument" bash -c '! grep -q ops_SECRET "$STATE/argv"'
+
 echo cache >"$TMP/backend"
 out=$(bash "$SCRIPT" create 2>&1); rc=$?
 check "create refuses the cache backend" test "$rc" -eq 1
@@ -103,6 +155,32 @@ check "check passes on SERVICE_ACCOUNT" test "$rc" -eq 0
 check "check prints the type" grep -q 'Type: SERVICE_ACCOUNT' <<<"$out"
 out=$(STUB_TYPE=MEMBER bash "$SCRIPT" check 2>&1); rc=$?
 check "check fails on another type" test "$rc" -eq 1
+
+# --- check --cut ---------------------------------------------------------------
+echo '{"op://alpha/mini-service-account-9/credential":"ENC","op://gamma/g/x":"ENC","op://gamma/g/y":"ENC"}' >"$cache"
+title=mini-service-account-9
+printf '%s\talpha\n' "$title" >"$STATE/items"
+echo 'alpha,beta two,gamma' >"$STATE/vaults.$title"; : >"$STATE/refused"
+out=$(bash "$SCRIPT" check --cut 2>&1); rc=$?
+check "check --cut fails on an account made without a cut" test "$rc" -eq 1
+check "… while check stays green" bash "$SCRIPT" check
+echo 'alpha,beta two:read,gamma:none' >"$STATE/vaults.$title"
+out=$(bash "$SCRIPT" check --cut 2>&1); rc=$?
+check "fails while the token reaches the none vault" test "$rc" -eq 1
+echo gamma >"$STATE/refused"
+out=$(bash "$SCRIPT" check --cut 2>&1); rc=$?
+check "passes when refused, cached and no older item" test "$rc" -eq 0
+: >"$STATE/refused"
+out=$(STUB_VAULT_ERR='[ERROR] Too many requests' bash "$SCRIPT" check --cut 2>&1); rc=$?
+check "a rate limit is no proof" bash -c '[ "$1" -eq 1 ] && grep -q "no proof" <<<"$2"' _ "$rc" "$out"
+echo gamma >"$STATE/refused"
+echo '{"op://alpha/mini-service-account-9/credential":"ENC","op://gamma/g/x":"ENC"}' >"$cache"
+out=$(bash "$SCRIPT" check --cut 2>&1); rc=$?
+check "fails on a listed none ref the cache lacks" test "$rc" -eq 1
+echo '{"op://alpha/mini-service-account-9/credential":"ENC","op://gamma/g/x":"ENC","op://gamma/g/y":"ENC"}' >"$cache"
+printf 'mini-service-account-1\talpha\n' >>"$STATE/items"
+out=$(bash "$SCRIPT" check --cut 2>&1); rc=$?
+check "fails while an older item is left" bash -c '[ "$1" -eq 1 ] && grep -q "older" <<<"$2"' _ "$rc" "$out"
 
 echo; echo "  $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -35,11 +35,13 @@ resolves every ref through 1Password in one biometric pass, and reseals.
   copy of its list lacks is refused (push first), and an ask that left no open request (not raised,
   denied or failed) exits 1 and prints neither "requested" nor "already requested".
 - **The mini's 1Password service account** (`scripts/op-service-account.sh`): `make secrets-service-account`
-  on the MacBook, owner present, creates it with read + write on every vault of `headless.refs` (it
+  on the MacBook, owner present, creates it with read + write on every vault of `headless.refs` unless granted less (it
   reaches every item there, cached or not; never the work account), saves the token as a
   `mini-service-account-<stamp>` item, lists its ref and runs the incremental seal. The token rests only
   in 1Password and the sealed cache; no expiry. Vault access is immutable: a new vault means the target
   again, then revoking the old account. `make doctor` on the mini proves `op user get --me` under it.
+  `dotfiles-private/service-account.grants` narrows a vault to `read` or `none` for the next account; with a
+  `none` vault `create` stops on a cached ref the list lacks, and `check --cut` proves the cut (design.md D16).
   `secrets-run` reads a tkrumm ref the cache lacks in those vaults with it and keeps the value (design.md D16).
 - **One unreachable account does not stop the other.** If an account cannot sign in,
   or none of its vaults exist on the machine sealing (careerpartner on

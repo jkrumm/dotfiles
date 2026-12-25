@@ -14,9 +14,18 @@ ulimit -c 0 2>/dev/null || true  # a core dump would capture the token
 #                                          (exit 0 yes, 3 no token in the cache yet, 1 broken)
 #   scripts/op-service-account.sh needed   Errand check: 0 = no token cached, 1 = cached, 126 = cannot tell
 #
-# Vault access is immutable: a new vault in headless.refs means `create` again, which makes a new
-# account and a new item and replaces the ref. Only the tkrumm account's list is read; the work
-# list (headless.iu.refs) is never touched.
+#   scripts/op-service-account.sh check --cut
+#                                          the mini, after `create` with a cut: the token's account is
+#                                          refused every `none` vault, the cache holds their listed refs
+#                                          and no older account item is left
+#
+# Grants: the optional service-account.grants beside headless.refs, one line a vault
+# (`<vault> write|read|none`, `#` starts the reason) or `drop <ref>` (a cached, unlisted ref nothing
+# on the mini reads). A vault without a line gets read + write; no file means read + write on all.
+#
+# Vault access is immutable: a new vault in headless.refs or a changed grant means `create` again,
+# which makes a new account and a new item and replaces the ref. Only the tkrumm account's list is
+# read; the work list (headless.iu.refs) is never touched.
 #
 # Bash 3.2.
 
@@ -26,6 +35,7 @@ PATH="${PATH}:$HOME/.local/bin:/opt/homebrew/bin"
 SECRETS_PRIVATE_REPO="${SECRETS_PRIVATE_REPO:-$HOME/SourceRoot/dotfiles-private}"
 REFS_FILE="$SECRETS_PRIVATE_REPO/headless.refs"
 CACHE_FILE="$SECRETS_PRIVATE_REPO/cache/secrets.enc.json"
+GRANTS_FILE="$SECRETS_PRIVATE_REPO/service-account.grants"
 BACKEND_MARKER="${OP_SA_BACKEND_MARKER:-$HOME/.config/secrets/backend}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SEED="${OP_SA_SEED:-$HERE/secrets-seed.sh}"
@@ -68,8 +78,70 @@ cmd_needed() {
   exit 1
 }
 
-cmd_check() {
-  local ref token out cfg rc=0 bound=()
+# op under the token in $SA_TOKEN, exported in a subshell, never an `env VAR=…` argument. The desktop
+# app is switched off so op cannot raise a biometric or app-data dialog nobody at the mini would answer.
+sa_op() {
+  local bound=()
+  command -v timeout >/dev/null 2>&1 && bound=(timeout 60)
+  (
+    unset OP_ACCOUNT OP_CONNECT_HOST OP_CONNECT_TOKEN
+    export OP_SERVICE_ACCOUNT_TOKEN="$SA_TOKEN" OP_CONFIG_DIR="$SA_CFG" OP_CACHE=false
+    export OP_LOAD_DESKTOP_APP_SETTINGS=false OP_BIOMETRIC_UNLOCK_ENABLED=false
+    ${bound[@]+"${bound[@]}"} op "$@" </dev/null
+  )
+}
+
+# What the account in use was made with must cut: every `none` vault refused, their listed refs
+# cached, no older account item left. Prints vault names and verdicts, never a value.
+check_cut() {  # $1=ref of the token's item
+  local rest vault title have v out rc n missing titles none=() entries=() keys older bad=0
+  rest="${1#op://}"; vault="${rest%%/*}"; rest="${rest#*/}"; title="${rest%%/*}"
+  have=$(sa_op item get "$title" --vault "$vault" --fields label=vaults --format json 2>/dev/null | jq -r '.value') \
+    || die "cannot read the grants of the token's own item '$title'"
+  IFS=, read -r -a entries <<<"$have"
+  for v in ${entries[@]+"${entries[@]}"}; do
+    [[ "$v" == *:none ]] && none+=("${v%:none}")
+  done
+  (( ${#none[@]} )) || die "the account in use was made with no cut (its vaults: $have) — run make secrets-service-account on the MacBook"
+  keys=$(jq -r 'keys[]' "$CACHE_FILE") || die "cannot read the keys of $CACHE_FILE"
+
+  for v in "${none[@]}"; do
+    rc=0
+    out=$(sa_op vault get "$v" 2>&1) || rc=$?
+    if (( rc == 0 )); then
+      echo "✗ $v: the token still reaches it"; bad=1
+    elif (( rc != 124 )) && ! grep -Eqi 'too many requests|rate.?limit|429' <<<"$out" \
+        && grep -Eqi "isn't a vault|vault .*not found|not authorized|forbidden|permission" <<<"$out"; then
+      echo "✓ $v: refused"
+    else
+      echo "✗ $v: no proof that it is refused (op exit $rc)"; bad=1
+    fi
+    missing=$(listed_refs | refs_of_vaults "$v" | grep -vxF -f <(printf '%s\n' "$keys")) || (( $? == 1 )) || die "cannot compare the refs"
+    if [[ -n "$missing" ]]; then
+      n=$(printf '%s\n' "$missing" | wc -l | tr -d ' ')
+      echo "✗ $v: $n listed ref(s) not in the cache"; bad=1
+    else
+      echo "✓ $v: every listed ref is in the cache"
+    fi
+  done
+
+  titles=$(sa_op item list --format json 2>/dev/null | jq -r '.[].title') || die "cannot list items under the token"
+  older=$(grep -E "^${PREFIX}-[0-9]+\$" <<<"$titles" | grep -vxF -- "$title") || (( $? == 1 )) || die "cannot compare the item titles"
+  if [[ -n "$older" ]]; then
+    echo "✗ an older ${PREFIX} item is left — revoke that account on 1Password.com → Developer and delete its item"; bad=1
+  else
+    echo "✓ no older ${PREFIX} item"
+  fi
+  (( bad == 0 )) || exit 1
+}
+
+cmd_check() {  # [--cut]
+  local ref out rc=0 cut=0
+  case "${1:-}" in
+    "") ;;
+    --cut) cut=1 ;;
+    *) die "unknown check flag '$1'" ;;
+  esac
   require_version
   command -v jq >/dev/null 2>&1 || die "jq not installed"
   [[ -f "$CACHE_FILE" ]] || die "no secrets cache at $CACHE_FILE"
@@ -78,22 +150,67 @@ cmd_check() {
     echo "no service account token in the cache — run on the MacBook: make secrets-service-account"
     exit 3
   fi
-  token=$(OP_ACCOUNT="$ACCOUNT" secrets-run read "$ref") || die "cannot read the token from the cache"
-  command -v timeout >/dev/null 2>&1 && bound=(timeout 60)
-  cfg=$(mktemp -d "${TMPDIR:-/tmp}/op-sa.XXXXXX")
-  # Exported in a subshell, never an `env VAR=…` argument. The desktop app is switched off so op
-  # cannot raise a biometric or app-data dialog nobody at the mini would answer.
-  out=$(
-    unset OP_ACCOUNT OP_CONNECT_HOST OP_CONNECT_TOKEN
-    export OP_SERVICE_ACCOUNT_TOKEN="$token" OP_CONFIG_DIR="$cfg" OP_CACHE=false
-    export OP_LOAD_DESKTOP_APP_SETTINGS=false OP_BIOMETRIC_UNLOCK_ENABLED=false
-    ${bound[@]+"${bound[@]}"} op user get --me </dev/null 2>&1
-  ) || rc=$?
-  rm -rf "$cfg"
+  SA_TOKEN=$(OP_ACCOUNT="$ACCOUNT" secrets-run read "$ref") || die "cannot read the token from the cache"
+  SA_CFG=$(mktemp -d "${TMPDIR:-/tmp}/op-sa.XXXXXX")
+  trap 'rm -rf "$SA_CFG"' EXIT
+  out=$(sa_op user get --me 2>&1) || rc=$?
   (( rc == 0 )) || die "op user get --me failed under the token (exit $rc): $(printf '%s' "$out" | head -n 1)"
   grep -Eq '^Type:[[:space:]]+SERVICE_ACCOUNT[[:space:]]*$' < <(printf '%s\n' "$out") \
     || die "op user get --me does not report Type: SERVICE_ACCOUNT"
   echo "op $OP_VERSION, Type: SERVICE_ACCOUNT"
+  (( cut )) && check_cut "$ref"
+  return 0
+}
+
+# The grants file without comments and blank lines.
+grant_lines() {
+  [[ -f "$GRANTS_FILE" ]] || return 0
+  sed 's/[[:space:]]#.*$//;s/^[[:space:]]*#.*$//;s/^[[:space:]]*//;s/[[:space:]]*$//' "$GRANTS_FILE" | grep . || true
+}
+
+lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
+
+grant_of() {  # $1=vault → write|read|none, empty without a line
+  local line want out=""
+  want=$(lower "$1")
+  while IFS= read -r line; do
+    [[ -n "$line" && "$line" != "drop "* ]] || continue
+    [[ "$(lower "${line%[[:space:]]*}" | sed 's/[[:space:]]*$//')" == "$want" ]] && out="${line##*[[:space:]]}"
+  done < <(grant_lines)
+  printf '%s' "$out"
+}
+
+# Every line is a grant for a vault of the list or a drop; a typo would silently keep write access.
+validate_grants() {
+  local line v known
+  [[ ! -e "$GRANTS_FILE" || -r "$GRANTS_FILE" ]] || die "cannot read $GRANTS_FILE"
+  known=$(list_vaults | tr '[:upper:]' '[:lower:]')
+  while IFS= read -r line; do
+    [[ -n "$line" ]] || continue
+    case "$line" in
+      "drop op://"*) continue ;;
+      *[[:space:]]write | *[[:space:]]read | *[[:space:]]none) ;;
+      *) die "service-account.grants: not '<vault> write|read|none' or 'drop <ref>': $line" ;;
+    esac
+    v=$(lower "${line%[[:space:]]*}" | sed 's/[[:space:]]*$//')
+    grep -qxF -- "$v" <<<"$known" || die "service-account.grants names '$v', which is no vault of headless.refs"
+  done < <(grant_lines)
+}
+
+listed_refs() {
+  sed 's/^[[:space:]]*//;s/[[:space:]]*$//' "$REFS_FILE" | grep '^op://' | grep -Ev "$REF_RE" || true
+}
+
+# Filters refs on stdin to those of the vaults in $1 (comma separated, any case).
+refs_of_vaults() {
+  V="$1" awk -F/ 'BEGIN { n = split(tolower(ENVIRON["V"]), a, ","); for (i = 1; i <= n; i++) s[a[i]] = 1 }
+    /^op:/ && (tolower($3) in s)'
+}
+
+mini_cache_keys() {
+  # shellcheck disable=SC2016  # $HOME expands on the mini
+  ${OP_SA_SSH:-ssh} -o BatchMode=yes -o ConnectTimeout=8 mini \
+    'PATH="$PATH:/opt/homebrew/bin" jq -r "keys[]" "$HOME/SourceRoot/dotfiles-private/cache/secrets.enc.json"'
 }
 
 # The vault names of the list, sorted, one per line, our own ref excluded.
@@ -102,10 +219,10 @@ list_vaults() {
     | grep '^op://' | grep -Ev "$REF_RE" | awk -F/ '{print $3}' | LC_ALL=C sort -u
 }
 
-# The vault holding the most refs of the list: where the token's item goes.
-busiest_vault() {
-  sed 's/^[[:space:]]*//' "$REFS_FILE" \
-    | grep '^op://' | grep -Ev "$REF_RE" | awk -F/ '{n[$3]++} END {for (v in n) print n[v] "\t" v}' \
+# The write vault holding the most refs of the list: where the token's item goes.
+busiest_vault() {  # $1=write vaults, comma separated
+  listed_refs | refs_of_vaults "$1" \
+    | awk -F/ '{n[$3]++} END {for (v in n) print n[v] "\t" v}' \
     | LC_ALL=C sort -t "$(printf '\t')" -k1,1nr -k2 | head -n 1 | cut -f2
 }
 
@@ -121,7 +238,7 @@ set_ref() {  # $1=ref
 }
 
 cmd_create() {
-  local backend="" v vaults=() vault_args=() wanted="" items title id vault have found="" old=()
+  local backend="" v g vaults=() vault_args=() wanted="" writes="" nones="" unlined="" keys="" unlisted="" missing="" items title id vault have found="" old=()
   local name token item_vault ref push_ok=1 rc=0 try saved=0
 
   [[ -r "$BACKEND_MARKER" ]] && backend=$(tr -d '[:space:]' <"$BACKEND_MARKER")
@@ -134,19 +251,38 @@ cmd_create() {
 
   # Vault access cannot change later, so a stale list is not good enough.
   git -C "$SECRETS_PRIVATE_REPO" pull --ff-only || die "cannot fast-forward $SECRETS_PRIVATE_REPO"
-  git -C "$SECRETS_PRIVATE_REPO" diff --quiet HEAD -- headless.refs \
-    || die "headless.refs has uncommitted changes — commit them first"
+  [[ -z "$(git -C "$SECRETS_PRIVATE_REPO" status --porcelain -- headless.refs service-account.grants)" ]] \
+    || die "headless.refs or service-account.grants has uncommitted changes — commit them first"
+  validate_grants
 
   while IFS= read -r v; do
     [[ -n "$v" ]] || continue
     case "$(printf '%s' "$v" | tr '[:upper:]' '[:lower:]')" in
       private|personal|employee|shared) die "headless.refs names the built-in vault '$v', which no service account may hold" ;;
     esac
-    vaults+=("$v")
-    vault_args+=(--vault "$v:read_items,write_items")
-    wanted+="${wanted:+,}$v"
+    g=$(grant_of "$v")
+    if [[ -z "$g" && -f "$GRANTS_FILE" ]]; then unlined+="${unlined:+, }$v"; fi
+    case "${g:-write}" in
+      write) vaults+=("$v"); vault_args+=(--vault "$v:read_items,write_items"); writes+="${writes:+,}$v"; wanted+="${wanted:+,}$v" ;;
+      read) vaults+=("$v"); vault_args+=(--vault "$v:read_items"); wanted+="${wanted:+,}$v:read" ;;
+      none) nones+="${nones:+,}$v"; wanted+="${wanted:+,}$v:none" ;;
+    esac
   done < <(list_vaults)
-  (( ${#vaults[@]} )) || die "headless.refs names no vault"
+  [[ -n "$wanted" ]] || die "headless.refs names no vault"
+  [[ -n "$writes" ]] || die "the grants leave no write vault for the token's item"
+  if [[ -f "$GRANTS_FILE" ]]; then
+    echo "  grants (service-account.grants): ${wanted//,/, }"
+    [[ -z "$unlined" ]] || echo "  ! no line, read + write as before: $unlined"
+  fi
+
+  # A seal drops unlisted refs, and the new account cannot read those of a `none` vault again.
+  if [[ -n "$nones" ]]; then
+    keys=$(mini_cache_keys) || die "cannot read the keys of the mini's cache — nothing was made"
+    unlisted=$(printf '%s\n' "$keys" | refs_of_vaults "$nones" \
+      | grep -vxF -f <(listed_refs; grant_lines | sed -n 's/^drop[[:space:]]*//p')) || (( $? == 1 )) || die "cannot compare the refs"
+    [[ -z "$unlisted" ]] || die "the mini's cache holds refs of a 'none' vault that headless.refs does not list — list each, or add 'drop <ref>' to service-account.grants if nothing reads it; nothing was made:
+$unlisted"
+  fi
 
   op account get --account "$ACCOUNT" >/dev/null 2>&1 || op signin --account "$ACCOUNT"
   for v in "${vaults[@]}"; do
@@ -174,9 +310,9 @@ cmd_create() {
     echo "  service account for these vaults exists already — not creating another"
   else
     name="$PREFIX-$(date -u +%Y%m%d%H%M%S)"
-    item_vault=$(busiest_vault)
-    echo "  creating service account $name (no expiry), read + write on: $wanted"
-    echo "  it reaches EVERY item of these vaults, not only the refs the cache holds"
+    item_vault=$(busiest_vault "$writes")
+    echo "  creating service account $name (no expiry), grants: ${wanted//,/, } (no suffix = read + write)"
+    echo "  it reaches EVERY item of the granted vaults, not only the refs the cache holds"
     token=$(op service-account create "$name" --account "$ACCOUNT" --raw "${vault_args[@]}" </dev/null) \
       || die "op service-account create failed"
     [[ "$token" == ops_* ]] || die "op returned no service account token — check 1Password.com → Developer for a stray '$name'"
@@ -210,6 +346,13 @@ cmd_create() {
   # 3 = partial: another ref or the work account was left out. The check below proves ours.
   (( rc == 0 || rc == 3 )) || die "the incremental seal failed (exit $rc) — run again"
 
+  if [[ -n "$nones" ]]; then
+    keys=$(mini_cache_keys) || die "cannot read the keys of the mini's cache — run again, and do not revoke the old account"
+    missing=$(listed_refs | refs_of_vaults "$nones" | grep -vxF -f <(printf '%s\n' "$keys")) || (( $? == 1 )) || die "cannot compare the refs"
+    [[ -z "$missing" ]] || die "these listed refs of a 'none' vault are not in the mini's cache, and the new account cannot read them — fix the item or the list, run again, and do not revoke the old account:
+$missing"
+  fi
+
   echo "  proving the token on the mini..."
   # shellcheck disable=SC2016  # $HOME expands on the mini
   ${OP_SA_SSH:-ssh} -o BatchMode=yes -o ConnectTimeout=8 mini 'bash "$HOME/SourceRoot/dotfiles/scripts/op-service-account.sh" check' \
@@ -224,7 +367,7 @@ cmd_create() {
 
 case "${1:-}" in
   create) cmd_create ;;
-  check) cmd_check ;;
+  check) shift; cmd_check "$@" ;;
   needed) cmd_needed ;;
-  *) echo "usage: op-service-account.sh create|check|needed" >&2; exit 2 ;;
+  *) echo "usage: op-service-account.sh create|check [--cut]|needed" >&2; exit 2 ;;
 esac

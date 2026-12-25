@@ -1085,6 +1085,35 @@ assert_eq "put: the op backend refuses a built-in vault" "1" "$rc"
 assert_contains "put: … saying so and naming the Errand" "built-in vault" "$err"
 assert_eq "put: … without calling op" "0" "$(putcalls)"
 
+# === service-account.grants: words a refusal, decides nothing ===================================
+GBIN="$TESTREPO/grant-bin"; mkdir -p "$GBIN"
+cat > "$GBIN/op" <<'STUB'
+#!/usr/bin/env bash
+[[ "${GRANT_OP_MODE:-}" == allow ]] && { echo 'still-reads-value-1234'; exit 0; }
+[[ "${GRANT_OP_MODE:-}" == readonly && "$1 $2" == "item get" ]] && { echo '{"title":"i","fields":[]}'; exit 0; }
+[[ "${GRANT_OP_MODE:-}" == readonly ]] && { echo '[ERROR] 2026/12/25 (403) Forbidden: not permitted' >&2; exit 1; }
+echo '[ERROR] 2026/12/25 "mini" isn'"'"'t a vault in this account.' >&2; exit 1
+STUB
+chmod +x "$GBIN/op"
+grun() { PATH="$GBIN:$PATH" SECRETS_PRIVATE_REPO="$SAREPO" SOPS_AGE_KEY_FILE="$AGE_KEY_FILE" \
+  SECRETS_RUN_SA_MISS_TTL=0 SECRETS_RUN_STATE_DIR="$TESTREPO/sa-state" "$SHIM" "$@"; }
+printf 'mini none # server\n' > "$SAREPO/service-account.grants"
+out=$(GRANT_OP_MODE=allow grun read op://mini/grant/old 2>/dev/null)
+assert_eq "grants: with the old account a none vault still reads" "still-reads-value-1234" "$out"
+err=$(grun read op://mini/grant/cut 2>&1 >/dev/null); rc=$?
+assert_eq "grants: a refused none vault exits 1" "1" "$rc"
+assert_contains "grants: … keeps the factory's quoted words" "not served by the mini's service account" "$err"
+assert_contains "grants: … and says to list the ref" "add the ref to headless.refs and run make secrets-reseal-request" "$err"
+err=$(printf 'x-value-abcdef\n' | grun put op://mini/grant/put 2>&1); rc=$?
+assert_eq "grants: a put in a none vault exits 1" "1" "$rc"
+assert_contains "grants: … as an Errand" "(service-account.grants: none) — writing there is an Errand" "$err"
+printf 'mini read\n' > "$SAREPO/service-account.grants"
+err=$(printf 'x-value-abcdef\n' | GRANT_OP_MODE=readonly grun put op://mini/grant/put 2>&1); rc=$?
+assert_contains "grants: a put op refuses on a read vault is an Errand" "(service-account.grants: read) — writing there is an Errand" "$err"
+rm -f "$SAREPO/service-account.grants"
+err=$(grun read op://mini/grant/cut 2>&1 >/dev/null)
+assert_contains "grants: no file keeps today's message" "run make secrets-service-account on the MacBook" "$err"
+
 # --- summary -----------------------------------------------------------------
 echo
 echo "  $pass passed, $fail failed"
