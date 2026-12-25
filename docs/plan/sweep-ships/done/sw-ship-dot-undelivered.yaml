@@ -3,6 +3,8 @@ kind: bug
 prio: 35
 paths:
   - scripts/lib/jobs-grade.ts
+issue: 11063
+outcome: done
 facts:
   why: |-
     Since c1e03b0a9 and 050cee9cc (row sw-dot-failed-reads) a job whose Kuma push was lost keeps rc 75. Two things follow for the one daily job with --kuma, hermes-backup.
