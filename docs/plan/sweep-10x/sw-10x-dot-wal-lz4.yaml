@@ -1,0 +1,21 @@
+title: "Postgres compresses the page images in its write log"
+kind: chore
+prio: 10
+after:
+  - sw-err-dot-agw-connections
+  - sw-dot-dead-make
+facts:
+  why: |-
+    Almost all of the write-ahead log on the mini is whole page images: in one minute on 25 December 6,391 images made 45.7 of 45.7 MB. pg_stat_wal counts 2,557 GB since 23 November (old test clusters caused most of it) and the checkpoint log 6.3 GB in seven quiet hours. wal_compression is off, the default. The server is built with lz4.
+  what: |-
+    config/postgres/cluster.yaml (settings), docs/postgres.md.
+  change: |-
+    Add wal_compression: lz4 to server.settings with a one-line reason, make pg-plan, make pg-apply. A reload is enough, no restart.
+  acceptance: |-
+    - make pg-plan shows this one setting before and nothing after; SHOW wal_compression answers lz4.
+    - From pg_stat_wal, wal_bytes divided by wal_fpi over one hour before and one after (7.1 KB before). Under 4 KB is the aim; the ship note gives both and the CPU time of the postmaster's children over the same hours.
+  decided: |-
+    - lz4 for its low CPU cost; if the figure stays above 6 KB, take the setting out again: the sweep's.
+    - The gain is an expectation, no page was compressed for this row. Read at the live server on 25 December 2026.
+  not: |-
+    full_page_writes, checkpoint_timeout and max_wal_size. The tables that write most: software-factory row sw-10x-sf-less-wal.
