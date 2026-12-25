@@ -610,7 +610,7 @@ _setup-appearance-sync:
 		echo "    - dev host (cache backend), skipping"; \
 	else \
 		mkdir -p "$(LAUNCHAGENTS)"; \
-		$(MAKE) --no-print-directory _render-plists PLISTS="com.jkrumm.appearance-sync" PLIST_DIR="$(DOTFILES_DIR)/scripts"; \
+		$(MAKE) --no-print-directory _render-plists PLISTS="com.jkrumm.appearance-sync" PLIST_DIR="$(DOTFILES_DIR)/scripts" || exit 1; \
 	fi
 
 .PHONY: authorized-keys authorized-keys-rollback remote-access _setup-remote-access
@@ -740,19 +740,19 @@ _setup-remote-access:
 tailnet-sshd-setup:
 	@BACKEND=$$(tr -d '[:space:]' < "$(HOME)/.config/secrets/backend" 2>/dev/null || echo ""); \
 	if [ "$$BACKEND" = "cache" ]; then \
-		echo "  tailnet-sshd: backend is 'cache' (the mini) — not applicable, skipping."; exit 0; fi
-	@echo "  Userland tailnet sshd (:2222, MDM SACL bypass)..."
-	@$(MAKE) --no-print-directory authorized-keys
-	@if ! grep -qE '^(ssh-|restrict|command=|no-|from=)' "$(HOME)/.ssh/authorized_keys" 2>/dev/null; then \
-		echo "    ! aborted — no trusted keys in ~/.ssh/authorized_keys (nothing could connect)"; exit 1; fi
-	@chmod 700 "$(HOME)/.ssh" 2>/dev/null || true
-	@mkdir -p "$(LAUNCHAGENTS)"
-	@$(MAKE) --no-print-directory _render-plists PLISTS="com.jkrumm.tailnet-sshd" PLIST_DIR="$(DOTFILES_DIR)/tailnet-sshd"
-	@sleep 2
-	@$(MAKE) --no-print-directory tailnet-sshd-status
-	@echo "    ↳ ACL: ensure tcp:2222 is in the tag:mac->tag:mac grant"
-	@echo "      (dotfiles-private/tailscale-acl.jsonc → make tailscale-acl-push)"
-	@echo "    ↳ From the mini: ssh -p 2222 iumac (config/ssh_config pins Port 2222)"
+		echo "  tailnet-sshd: backend is 'cache' (the mini) — not applicable, skipping."; exit 0; fi; \
+	echo "  Userland tailnet sshd (:2222, MDM SACL bypass)..."; \
+	$(MAKE) --no-print-directory authorized-keys || exit 1; \
+	if ! grep -qE '^(ssh-|restrict|command=|no-|from=)' "$(HOME)/.ssh/authorized_keys" 2>/dev/null; then \
+		echo "    ! aborted — no trusted keys in ~/.ssh/authorized_keys (nothing could connect)"; exit 1; fi; \
+	chmod 700 "$(HOME)/.ssh" 2>/dev/null || true; \
+	mkdir -p "$(LAUNCHAGENTS)" || exit 1; \
+	$(MAKE) --no-print-directory _render-plists PLISTS="com.jkrumm.tailnet-sshd" PLIST_DIR="$(DOTFILES_DIR)/tailnet-sshd" || exit 1; \
+	sleep 2; \
+	$(MAKE) --no-print-directory tailnet-sshd-status || exit 1; \
+	echo "    ↳ ACL: ensure tcp:2222 is in the tag:mac->tag:mac grant"; \
+	echo "      (dotfiles-private/tailscale-acl.jsonc → make tailscale-acl-push)"; \
+	echo "    ↳ From the mini: ssh -p 2222 iumac (config/ssh_config pins Port 2222)"
 tailnet-sshd-status:
 	@if netstat -an 2>/dev/null | grep -q '127.0.0.1\.2222 .*LISTEN'; then \
 		echo "    ✓ sshd listening on 127.0.0.1:2222 (loopback — invisible to corp LAN)"; \
@@ -1119,32 +1119,32 @@ BATT := $(BREW_PREFIX)/opt/batt/bin/batt
 BATT_PAUSE_FILE := $(HOME)/.config/batt/pause-until
 batt-setup:
 	@if ! pmset -g batt | grep -q InternalBattery; then \
-		echo "  batt: no internal battery (not a MacBook) — skipping."; exit 0; fi
-	@[ -x "$(BATT)" ] || { echo "  batt missing — run 'make setup' (Brewfile installs it)"; exit 1; }
-	@echo "  Battery charge limiter (batt)..."
-	@sudo brew services start batt >/dev/null 2>&1 || true
-	@sleep 1
-	@$(BATT) limit $(LIMIT) >/dev/null 2>&1 \
-		&& echo "    ✓ daemon running, charge limit set to $(LIMIT)%" \
-		|| echo "    ✗ failed to set limit — check the daemon ($$(brew --prefix)/var/log/batt.log)"
-	@# Daily reset agent: any boost (e.g. 100% via Tinycast) expires next morning (09:00 → 80%).
-	@mkdir -p "$(LAUNCHAGENTS)"
-	@$(MAKE) --no-print-directory _render-plists PLISTS="com.jkrumm.batt-reset" PLIST_DIR="$(DOTFILES_DIR)/battery"
+		echo "  batt: no internal battery (not a MacBook) — skipping."; exit 0; fi; \
+	[ -x "$(BATT)" ] || { echo "  batt missing — run 'make setup' (Brewfile installs it)"; exit 1; }; \
+	echo "  Battery charge limiter (batt)..."; \
+	sudo brew services start batt >/dev/null 2>&1 || true; \
+	sleep 1; \
+	$(BATT) limit $(LIMIT) >/dev/null 2>&1 \
+		|| { echo "    ✗ failed to set limit — check the daemon ($$(brew --prefix)/var/log/batt.log)"; exit 1; }; \
+	echo "    ✓ daemon running, charge limit set to $(LIMIT)%"; \
+	: "Daily reset agent: any boost (e.g. 100% via Tinycast) expires next morning (09:00 → 80%)."; \
+	mkdir -p "$(LAUNCHAGENTS)" || exit 1; \
+	$(MAKE) --no-print-directory _render-plists PLISTS="com.jkrumm.batt-reset" PLIST_DIR="$(DOTFILES_DIR)/battery" || exit 1
 	@# Launcher control: the Battery command of the tinycast-extensions repo,
 	@# which runs launcher/battery-limit.sh. Nothing to link.
 batt-limit:
 	@if ! pmset -g batt | grep -q InternalBattery; then \
-		echo "  batt: no internal battery — nothing to do."; exit 0; fi
-	@$(BATT) limit $(LIMIT) >/dev/null 2>&1 \
-		&& echo "  ✓ charge limit set to $(LIMIT)%" \
-		|| { echo "  ✗ daemon not running — run 'make batt-setup' first"; exit 1; }
-	@if [ -n "$(DAYS)" ]; then \
-		mkdir -p "$$(dirname "$(BATT_PAUSE_FILE)")"; \
-		UNTIL=$$(date -v+$(DAYS)d +%s); \
-		echo "$$UNTIL" > "$(BATT_PAUSE_FILE)"; \
+		echo "  batt: no internal battery — nothing to do."; exit 0; fi; \
+	$(BATT) limit $(LIMIT) >/dev/null 2>&1 \
+		|| { echo "  ✗ daemon not running — run 'make batt-setup' first"; exit 1; }; \
+	echo "  ✓ charge limit set to $(LIMIT)%"; \
+	if [ -n "$(DAYS)" ]; then \
+		mkdir -p "$$(dirname "$(BATT_PAUSE_FILE)")" || exit 1; \
+		UNTIL=$$(date -v+$(DAYS)d +%s) || exit 1; \
+		echo "$$UNTIL" > "$(BATT_PAUSE_FILE)" || exit 1; \
 		echo "  ✓ daily 09:00 auto-reset paused until $$(date -r $$UNTIL '+%a %b %d')"; \
 	else \
-		rm -f "$(BATT_PAUSE_FILE)"; \
+		rm -f "$(BATT_PAUSE_FILE)" || exit 1; \
 	fi
 batt-status:
 	@$(BATT) status 2>/dev/null || echo "  batt daemon not running — run 'make batt-setup'"
@@ -1220,10 +1220,10 @@ basalt-lab-install-test: ## Hermetic suite for scripts/basalt-lab-install.sh (te
 .PHONY: brain-sync-setup brain-sync-teardown
 brain-sync-setup:
 	@if [ ! -d "$(HOME)/SourceRoot/brain/.git" ]; then \
-		echo "  brain-sync: no git vault at ~/SourceRoot/brain — skipping."; exit 0; fi
-	@mkdir -p "$(LAUNCHAGENTS)"
-	@$(MAKE) --no-print-directory _render-plists PLISTS="com.jkrumm.brain-sync" PLIST_DIR="$(DOTFILES_DIR)/brain"
-	@echo "    ↳ every 300s → pull --rebase, push (mirror role also commits); log: ~/Library/Logs/brain-sync.log"
+		echo "  brain-sync: no git vault at ~/SourceRoot/brain — skipping."; exit 0; fi; \
+	mkdir -p "$(LAUNCHAGENTS)" || exit 1; \
+	$(MAKE) --no-print-directory _render-plists PLISTS="com.jkrumm.brain-sync" PLIST_DIR="$(DOTFILES_DIR)/brain" || exit 1; \
+	echo "    ↳ every 300s → pull --rebase, push (mirror role also commits); log: ~/Library/Logs/brain-sync.log"
 brain-sync-teardown:
 	@PLIST="$(LAUNCHAGENTS)/com.jkrumm.brain-sync.plist"; \
 	launchctl unload "$$PLIST" 2>/dev/null || true; \
@@ -1371,10 +1371,10 @@ smb-keepalive-teardown:
 .PHONY: brain-backup-setup brain-backup-teardown
 brain-backup-setup:
 	@if [ ! -d "$(HOME)/SourceRoot/brain/.git" ]; then \
-		echo "  brain-backup: no git vault at ~/SourceRoot/brain — skipping."; exit 0; fi
-	@mkdir -p "$(LAUNCHAGENTS)"
-	@$(MAKE) --no-print-directory _render-plists PLISTS="com.jkrumm.brain-backup" PLIST_DIR="$(DOTFILES_DIR)/brain"
-	@echo "    ↳ nightly at 03:30 → commit + push to origin/master; log: ~/Library/Logs/brain-backup.log"
+		echo "  brain-backup: no git vault at ~/SourceRoot/brain — skipping."; exit 0; fi; \
+	mkdir -p "$(LAUNCHAGENTS)" || exit 1; \
+	$(MAKE) --no-print-directory _render-plists PLISTS="com.jkrumm.brain-backup" PLIST_DIR="$(DOTFILES_DIR)/brain" || exit 1; \
+	echo "    ↳ nightly at 03:30 → commit + push to origin/master; log: ~/Library/Logs/brain-backup.log"
 brain-backup-teardown:
 	@PLIST="$(LAUNCHAGENTS)/com.jkrumm.brain-backup.plist"; \
 	launchctl unload "$$PLIST" 2>/dev/null || true; \
@@ -1390,12 +1390,12 @@ brain-backup-teardown:
 .PHONY: brain-web-refresh-setup brain-web-refresh-teardown
 brain-web-refresh-setup:
 	@if [ ! -d "$(HOME)/SourceRoot/brain/.git" ]; then \
-		echo "  brain-web-refresh: no git vault at ~/SourceRoot/brain — skipping."; exit 0; fi
-	@if [ ! -d "$(HOME)/SourceRoot/basalt-ui-obsidian" ]; then \
-		echo "  brain-web-refresh: no checkout at ~/SourceRoot/basalt-ui-obsidian — skipping."; exit 0; fi
-	@mkdir -p "$(LAUNCHAGENTS)"
-	@$(MAKE) --no-print-directory _render-plists PLISTS="com.jkrumm.brain-web-refresh" PLIST_DIR="$(DOTFILES_DIR)/brain-web"
-	@echo "    ↳ every 300s → rebuild apps/demo/dist when the vault's HEAD moves; log: ~/Library/Logs/brain-web-refresh.log"
+		echo "  brain-web-refresh: no git vault at ~/SourceRoot/brain — skipping."; exit 0; fi; \
+	if [ ! -d "$(HOME)/SourceRoot/basalt-ui-obsidian" ]; then \
+		echo "  brain-web-refresh: no checkout at ~/SourceRoot/basalt-ui-obsidian — skipping."; exit 0; fi; \
+	mkdir -p "$(LAUNCHAGENTS)" || exit 1; \
+	$(MAKE) --no-print-directory _render-plists PLISTS="com.jkrumm.brain-web-refresh" PLIST_DIR="$(DOTFILES_DIR)/brain-web" || exit 1; \
+	echo "    ↳ every 300s → rebuild apps/demo/dist when the vault's HEAD moves; log: ~/Library/Logs/brain-web-refresh.log"
 brain-web-refresh-teardown:
 	@PLIST="$(LAUNCHAGENTS)/com.jkrumm.brain-web-refresh.plist"; \
 	launchctl unload "$$PLIST" 2>/dev/null || true; \
@@ -2760,16 +2760,6 @@ brew-diff:
 	@echo "  Installed but NOT declared in Brewfile (dry-run — review, then add or remove):"
 	@brew bundle cleanup --file=$(DOTFILES_DIR)/Brewfile
 
-.PHONY: brew-dump
-brew-dump:
-	@# Descriptions are brew bundle's default since Homebrew 7 (--describe was removed).
-	@# --no-restart: service lifecycle is owned by the _setup-* config steps
-	@# (they handle root vs user correctly); the Brewfile stays install-only/declarative.
-	@brew bundle dump --no-restart --formulae --casks --taps --force --file=/tmp/Brewfile.gen
-	@awk '/^[^#[:space:]]/{exit} {print}' $(DOTFILES_DIR)/Brewfile > /tmp/Brewfile.head
-	@cat /tmp/Brewfile.head /tmp/Brewfile.gen > $(DOTFILES_DIR)/Brewfile
-	@echo "  ✓ Brewfile regenerated — REVIEW THE DIFF: git -C $(DOTFILES_DIR) diff Brewfile"
-
 .PHONY: brew-upgrade brew-upgrade-dry brew-upgrade-container update-inventory
 # Guarded `brew upgrade` — see scripts/brew-upgrade.sh for the full rationale.
 # Blanket-upgrading homebrew/core formulae is NOT the npm-style supply-chain
@@ -2807,27 +2797,22 @@ clean:
 
 LAUNCHAGENTS  := $(HOME)/Library/LaunchAgents
 JOBRUN_STATE_DIR := $(HOME)/.local/state/jobs
+# Exit 0 = the label is off on purpose (disabled or retired): a recipe that loads by itself skips it.
+LAUNCHD_OFF = LAUNCHAGENTS="$(LAUNCHAGENTS)" JOBRUN_STATE_DIR="$(JOBRUN_STATE_DIR)" bash $(DOTFILES_DIR)/scripts/render-plists.sh --off
 # Source dir for _render-plists; every surviving caller overrides this.
 PLIST_DIR     ?= $(DOTFILES_DIR)/scripts
 
 # Internal: render any plist list from $(PLIST_DIR) templates.
 .PHONY: _render-plists
 _render-plists:
-	@for label in $(PLISTS); do \
-		SRC="$(PLIST_DIR)/$$label.plist.template"; \
-		DST="$(LAUNCHAGENTS)/$$label.plist"; \
-		TMP="$$(mktemp)"; \
-		sed -e "s|__HOME__|$(HOME)|g" -e "s|__DOTFILES_DIR__|$(DOTFILES_DIR)|g" "$$SRC" > "$$TMP"; \
-		if [ ! -f "$$DST" ] || ! diff -q "$$TMP" "$$DST" >/dev/null 2>&1; then \
-			mv "$$TMP" "$$DST"; \
-			launchctl unload "$$DST" 2>/dev/null || true; \
-			launchctl load "$$DST"; \
-			echo "    ✓ $$label (installed + loaded)"; \
-		else \
-			rm "$$TMP"; \
-			echo "    · $$label (up to date)"; \
-		fi; \
-	done
+	@LAUNCHAGENTS="$(LAUNCHAGENTS)" JOBRUN_STATE_DIR="$(JOBRUN_STATE_DIR)" PLIST_DIR="$(PLIST_DIR)" DOTFILES_DIR="$(DOTFILES_DIR)" \
+		bash $(DOTFILES_DIR)/scripts/render-plists.sh $(PLISTS)
+
+.PHONY: render-plists-test
+CHECK_SERIAL += render-plists-test
+render-plists-test: ## Hermetic suite for scripts/render-plists.sh (launchctl and plutil stubbed)
+	@shellcheck -S warning $(DOTFILES_DIR)/scripts/render-plists.sh $(DOTFILES_DIR)/scripts/render-plists.test.sh
+	@/bin/bash $(DOTFILES_DIR)/scripts/render-plists.test.sh
 
 # ============================================================================
 # usage-tracker — local SQLite token/cost telemetry across all AI tools
@@ -3372,6 +3357,7 @@ sccache-setup:
 	mkdir -p "$(LAUNCHAGENTS)" "$(HOME)/Library/Logs"; \
 	$(MAKE) --no-print-directory _render-plists PLISTS="$(SCCACHE_LABEL)" PLIST_DIR="$(DOTFILES_DIR)/scripts" || exit 1; \
 	UID_=$$(id -u); \
+	if $(LAUNCHD_OFF) "$(SCCACHE_LABEL)"; then exit 0; fi; \
 	launchctl print "gui/$$UID_/$(SCCACHE_LABEL)" >/dev/null 2>&1 || launchctl bootstrap "gui/$$UID_" "$(LAUNCHAGENTS)/$(SCCACHE_LABEL).plist" || { echo "    ✗ $(SCCACHE_LABEL): bootstrap failed"; exit 1; }; \
 	job=$$(launchctl print "gui/$$UID_/$(SCCACHE_LABEL)" 2>/dev/null | awk '$$1 == "pid" && $$2 == "=" {print $$3; exit}'); \
 	holder=$$(lsof -nP -tiTCP:4226 -sTCP:LISTEN 2>/dev/null | head -1); \
@@ -3615,7 +3601,7 @@ photos-analysis-off: ## Dev host: keep Photos analysis (mediaanalysisd, photoana
 	if [ "$$BACKEND" != "cache" ]; then echo "    · not the dev host (backend=$${BACKEND:-unset}) — photos analysis left alone"; exit 0; fi; \
 	out=$$(bash $(DOTFILES_DIR)/scripts/host-waste-check.sh fix-mediaanalysisd) || { echo "    ✗ $$out"; exit 1; }; echo "    ✓ $$out"; \
 	mkdir -p "$(LAUNCHAGENTS)" "$(HOME)/Library/Logs"; \
-	$(MAKE) --no-print-directory _render-plists PLISTS="com.jkrumm.photos-analysis-stop" PLIST_DIR="$(DOTFILES_DIR)/scripts"; \
+	$(MAKE) --no-print-directory _render-plists PLISTS="com.jkrumm.photos-analysis-stop" PLIST_DIR="$(DOTFILES_DIR)/scripts" || exit 1; \
 	echo "    ↳ every 5 min → SIGSTOP on a running mediaanalysisd (the disable only applies at the next login); log: ~/Library/Logs/photos-analysis-stop.log"
 host-cpu: ## The host daemons' CPU in cores over SECS (default 300): Photos analysis, Spotlight, XProtect, syspolicyd, tailscaled, rclone, kernel_task
 	@bash $(DOTFILES_DIR)/scripts/host-waste-check.sh cpu $(SECS)
@@ -4056,6 +4042,7 @@ mini-apps-setup:
 	chmod +x "$(DOTFILES_DIR)/mini-apps/app.ts" "$(DOTFILES_DIR)/mini-apps/idle.ts"; \
 	mkdir -p "$(LAUNCHAGENTS)" "$(HOME)/Library/Logs"; \
 	$(MAKE) --no-print-directory _render-plists PLISTS="$(MINI_APPS_LABEL) $(MINI_APPS_IDLE_LABEL)" PLIST_DIR="$(DOTFILES_DIR)/mini-apps" || exit 1; \
+	if $(LAUNCHD_OFF) "$(MINI_APPS_LABEL)"; then exit 0; fi; \
 	launchctl bootout "gui/$$(id -u)/$(MINI_APPS_LABEL)" 2>/dev/null || true; \
 	i=0; while launchctl print "gui/$$(id -u)/$(MINI_APPS_LABEL)" >/dev/null 2>&1; do \
 		i=$$((i+1)); [ $$i -gt 40 ] && { echo "  ✗ old mini-apps job never went away"; exit 1; }; \
@@ -4123,6 +4110,7 @@ kuma-door-setup:
 	chmod +x "$(DOTFILES_DIR)/kuma-door/door.ts"; \
 	mkdir -p "$(LAUNCHAGENTS)" "$(HOME)/Library/Logs"; \
 	$(MAKE) --no-print-directory _render-plists PLISTS="$(KUMA_DOOR_LABEL)" PLIST_DIR="$(DOTFILES_DIR)/kuma-door" || exit 1; \
+	if $(LAUNCHD_OFF) "$(KUMA_DOOR_LABEL)"; then exit 0; fi; \
 	launchctl bootout "gui/$$(id -u)/$(KUMA_DOOR_LABEL)" 2>/dev/null || true; \
 	i=0; while launchctl print "gui/$$(id -u)/$(KUMA_DOOR_LABEL)" >/dev/null 2>&1; do \
 		i=$$((i+1)); [ $$i -gt 40 ] && { echo "  ✗ old kuma-door job never went away"; exit 1; }; \
@@ -4241,9 +4229,9 @@ obsidian-autostart:
 	elif [ ! -d "/Applications/Obsidian.app" ]; then \
 		echo "  ✗ Obsidian not installed at /Applications/Obsidian.app"; exit 1; \
 	else \
-		mkdir -p "$(LAUNCHAGENTS)" "$(HOME)/Library/Logs"; \
+		mkdir -p "$(LAUNCHAGENTS)" "$(HOME)/Library/Logs" || exit 1; \
 		$(MAKE) --no-print-directory _render-plists \
-			PLISTS="com.jkrumm.obsidian-autostart" PLIST_DIR="$(DOTFILES_DIR)/obsidian"; \
+			PLISTS="com.jkrumm.obsidian-autostart" PLIST_DIR="$(DOTFILES_DIR)/obsidian" || exit 1; \
 		if pgrep -x Obsidian >/dev/null 2>&1; then \
 			echo "    ✓ Obsidian running (pid $$(pgrep -x Obsidian | head -1)) — will also start at next login"; \
 		else \
@@ -4511,17 +4499,23 @@ restart-resume-teardown:
 	rm -f "$$PLIST" "$(JOBRUN_STATE_DIR)/com.jkrumm.restart-resume.json"; \
 	echo "  ✓ restart-resume torn down (unloaded, plist and jobrun state removed)"
 
+# The monitor is OPTIONAL here, unlike devhost-health-setup which refuses
+# without one. Drift is a report a human reads; the agent is useful on a
+# machine with no Kuma wiring at all, and drift-check.sh skips the push
+# silently when the URL file is absent (same contract as secrets).
+# Seed the brew-upgrade stamp to NOW rather than leaving it absent. Without
+# this, installing the agent immediately starts a 30-day clock from "never
+# run" on a machine that has in fact run it — and a monitor whose first act
+# is to report a fault it invented is one you learn to disbelieve. Same
+# reasoning as opbackup-setup backdating its stamp off the newest remote
+# backup. Only ever seeds; an existing stamp is left alone.
 drift-check-setup:
 	@BACKEND=$$(tr -d '[:space:]' < "$(HOME)/.config/secrets/backend" 2>/dev/null || echo ""); \
 	if [ "$$BACKEND" != "cache" ]; then \
 		echo "    · not the dev host (backend=$${BACKEND:-unset}) — drift-check-setup skipped"; \
 		exit 0; \
-	fi
-	@# The monitor is OPTIONAL here, unlike devhost-health-setup which refuses
-	@# without one. Drift is a report a human reads; the agent is useful on a
-	@# machine with no Kuma wiring at all, and drift-check.sh skips the push
-	@# silently when the URL file is absent (same contract as secrets).
-	@if [ -f "$(DRIFT_PUSH_URL_FILE)" ]; then \
+	fi; \
+	if [ -f "$(DRIFT_PUSH_URL_FILE)" ]; then \
 		chmod 600 "$(DRIFT_PUSH_URL_FILE)" || { \
 			echo "  ✗ cannot chmod 600 $(DRIFT_PUSH_URL_FILE) — refusing to install a forgeable heartbeat"; exit 1; }; \
 		echo "    ✓ push URL present (monitor: MacMini Drift - Push)"; \
@@ -4531,26 +4525,21 @@ drift-check-setup:
 		echo "      (group 'Local', interval 172800, maxretries 0 — 2d must exceed the"; \
 		echo "      agent's daily cadence), make uk-sync, then write <base>/api/push/<token>"; \
 		echo "      to that path, chmod 600."; \
-	fi
-	@# Seed the brew-upgrade stamp to NOW rather than leaving it absent. Without
-	@# this, installing the agent immediately starts a 30-day clock from "never
-	@# run" on a machine that has in fact run it — and a monitor whose first act
-	@# is to report a fault it invented is one you learn to disbelieve. Same
-	@# reasoning as opbackup-setup backdating its stamp off the newest remote
-	@# backup. Only ever seeds; an existing stamp is left alone.
-	@STAMP="$(HOME)/.local/state/brew-upgrade/last-success"; \
+	fi; \
+	STAMP="$(HOME)/.local/state/brew-upgrade/last-success"; \
 	if [ ! -f "$$STAMP" ]; then \
-		mkdir -p "$$(dirname "$$STAMP")" && : > "$$STAMP" \
-			&& echo "    ✓ brew-upgrade stamp seeded (clock starts now, not at 'never')"; \
-	fi
-	@$(MAKE) --no-print-directory drift-check-teardown
-	@echo "    ↳ drift now rides the devhost-health heartbeat once a day (bounded, reports only, never upgrades)"
+		mkdir -p "$$(dirname "$$STAMP")" || exit 1; \
+		: > "$$STAMP" || exit 1; \
+		echo "    ✓ brew-upgrade stamp seeded (clock starts now, not at 'never')"; \
+	fi; \
+	$(MAKE) --no-print-directory drift-check-teardown || exit 1; \
+	echo "    ↳ drift now rides the devhost-health heartbeat once a day (bounded, reports only, never upgrades)"
 
 # Removes the retired com.jkrumm.drift-check agent: unload + plist + jobrun state. Idempotent.
 drift-check-teardown:
 	@PLIST="$(LAUNCHAGENTS)/com.jkrumm.drift-check.plist"; \
 	launchctl unload "$$PLIST" 2>/dev/null || true; \
-	rm -f "$$PLIST" "$(JOBRUN_STATE_DIR)/com.jkrumm.drift-check.json"; \
+	rm -f "$$PLIST" "$(JOBRUN_STATE_DIR)/com.jkrumm.drift-check.json" || exit 1; \
 	echo "    ✓ retired drift-check agent removed (unloaded, plist and jobrun state)"
 
 # ----------------------------------------------------------------------------
@@ -4604,6 +4593,7 @@ _agent-converge:
 	bash "$(DOTFILES_DIR)/scripts/agent-refresh.sh" com.jkrumm.host-agent "$$@" \
 		"$(DOTFILES_DIR)/agent/config.yaml" "$(DOTFILES_DIR)/agent/config.mini.yaml"
 	@for label in com.jkrumm.mactop com.jkrumm.host-agent; do \
+		if $(LAUNCHD_OFF) "$$label"; then continue; fi; \
 		if launchctl list 2>/dev/null | awk -v l="$$label" '$$3==l{f=1} END{exit !f}'; then \
 			echo "    ✓ $$label loaded"; \
 		else \
@@ -4678,7 +4668,7 @@ lock-at-boot-setup:
 		esac; \
 		mkdir -p "$(LAUNCHAGENTS)" "$(HOME)/Library/Logs"; \
 		$(MAKE) --no-print-directory _render-plists \
-			PLISTS="com.jkrumm.lock-at-boot" PLIST_DIR="$(DOTFILES_DIR)/scripts"; \
+			PLISTS="com.jkrumm.lock-at-boot" PLIST_DIR="$(DOTFILES_DIR)/scripts" || exit 1; \
 		echo "    ↳ auto-login lands on a lock screen; session + keychain stay up"; \
 	fi
 lock-at-boot-teardown:
@@ -4727,7 +4717,6 @@ help:
 	@echo ""
 	@echo "  make brew-check         Verify the machine matches the Brewfile (read-only)"
 	@echo "  make brew-diff          List installed packages not declared in the Brewfile (dry-run)"
-	@echo "  make brew-dump          Regenerate the Brewfile from the machine — then review the git diff"
 	@echo "  make brew-upgrade       Upgrade outdated homebrew/core formulae (skips pinned caddy + casks + third-party taps, then asserts the invariants)"
 	@echo "  make brew-upgrade-dry   Preview without upgrading"
 	@echo "  make bun-upgrade        Move the system Bun (oven-sh/bun only, cleanup off, no restart); lists processes on the old path"

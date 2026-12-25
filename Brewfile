@@ -6,7 +6,7 @@
 #
 #   make brew-check   verify machine == Brewfile (read-only)
 #   make brew-diff    list installed-but-undeclared packages (dry-run)
-#   make brew-dump    regenerate from machine — then REVIEW THE GIT DIFF before commit
+# Edit by hand and review the diff; make brew-diff shows what is installed but missing here.
 #
 # The git history of this file is the supply-chain audit trail: nothing joins
 # the manifest without a reviewed diff.

@@ -18,11 +18,10 @@ nothing joins the manifest without a reviewed diff):
 
 - `make brew-check` — verify machine == Brewfile (read-only).
 - `make brew-diff` — list installed-but-undeclared packages (dry-run).
-- `make brew-dump` — regenerate from machine (brew-native only; preserves the header), then **review the git diff** before committing.
 
-Adding a brew package: `brew install X` → `make brew-dump` → review diff → commit
-(or edit `Brewfile` → `brew bundle install`). Source of truth is the **file**, not
-the machine.
+Adding a brew package: edit `Brewfile` by hand → `brew bundle install` → commit.
+`make brew-diff` shows what is installed and missing from the file. Source of truth
+is the **file**, not the machine.
 
 **Hardening** lives in `config/zsh/brew.zsh`: `HOMEBREW_REQUIRE_TAP_TRUST=1`
 (refuse untrusted third-party taps). `_setup-packages` auto-runs `brew trust` on exactly

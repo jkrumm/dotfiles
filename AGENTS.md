@@ -83,7 +83,7 @@ Each row holds the rule that applies before you read the file.
 | A job, container or door on the mini | Register it in the same commit as its plist; `make mini-ps` and `make doctor` fail on a breach | `config/mini/AGENTS.md`, `rules/run-on-mini.md`, skill `mini-service` |
 | Colima | The mini runs no Docker VM: stopped is normal, only `make colima-start` starts it, never `brew services` | `colima/AGENTS.md` |
 | Postgres | The mini's one bare Homebrew server, never Docker; `make pg-plan` / `make pg-apply` (`--config` for another server) | `config/postgres/AGENTS.md`, `docs/postgres.md` |
-| Brewfile | `brew install X`, `make brew-dump`, review the diff; auto-upgrade stays off | `docs/homebrew.md` |
+| Brewfile | Edit it by hand; `make brew-diff` shows what is missing; auto-upgrade stays off | `docs/homebrew.md` |
 | Heartbeat, drift, boot posture | The doctor and heartbeat are read-only views; `pmset -a autorestart 1` must stay on, its absence is silent | `docs/devhost-health.md`, `docs/make-targets.md` |
 | The Kuma door | Monitors are generated, never hand-edited | `kuma-door/AGENTS.md` |
 | MacBook-only jobs (opbackup, battery, db-tunnel, smb-keepalive) | They cost every mini agent context for no benefit, so they stay out of mini docs | `docs/macbook.md` |
