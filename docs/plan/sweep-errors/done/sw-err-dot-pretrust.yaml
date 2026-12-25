@@ -5,6 +5,8 @@ paths:
   - "scripts/claude-pretrust.sh"
   - "scripts/claude-pretrust.test.sh"
   - "Makefile"
+issue: 10880
+outcome: done
 facts:
   why: |-
     20 lead starts in 14 days waited 10 s for this script and were cut; 114 empty temporary copies of ~/.claude.json lie in the home folder. The stall sits between mktemp (:34) and the first jq (:35); a rerun by hand takes 0.18 s. The cause is unknown.
