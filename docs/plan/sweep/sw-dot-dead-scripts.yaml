@@ -7,7 +7,7 @@ facts:
   what: |-
     scripts/hc-reap.py (22, 49, 54, 404 to 468, 495); scripts/bun-move.sh (the ~/.bun/bin/bun case); scripts/drift-check.sh (116 and 409 STALE_KEYS, 379); scripts/ext-mirror.py (312 to 319, 380 to 390); bunx_path_dir in scripts/lib/bun-bin.sh 28; the fallbacks without jq in scripts/lib/human-queue-json.sh; gui_alert in scripts/human-queue.sh 337; scripts/herdr-app-setup.sh 60 to 67 and 70 to 73 (68 binds the live keys and stays); the rd reap help on that session kind in scripts/remote-dev.sh 1063; the needed verb of scripts/op-service-account.sh; their tests.
   change: |-
-    Delete each with the tests that only pin it. gui_alert becomes gui_dialog. In op-service-account.test.sh, the cases "create refuses the cache backend" and "check fails on an old op" get an assertion that fails without their guard.
+    Delete each with the tests that only pin it. gui_alert becomes gui_dialog. Correct in the same change the texts no other row takes: docs/make-targets.md 19, docs/homebrew.md 103 and skills/upgrade-deps/machine.md 59 on bun-cleanup, its two help lines in the Makefile (3107, 4715), docs/remote-dev.md 101 and the comment in scripts/com.jkrumm.hc-reap.plist.template on background sessions. In op-service-account.test.sh, the cases "create refuses the cache backend" and "check fails on an old op" get an assertion that fails without their guard.
   acceptance: |-
     - Before a cleanup goes, show that its target is absent on both Macs.
     - hc-reap: the terminal and shell passes and the shell: state keys behave as before.
@@ -16,4 +16,4 @@ facts:
   decided: |-
     A claude session put in the background by hand is no longer stopped: accepted, the sweep's.
   not: |-
-    rd agents and rd read; the docs, which sw-dot-docs-cut updates; the source guard in caddy-tailnet.sh.
+    rd agents and rd read; the other docs, which sw-dot-docs-cut updates; the source guard in caddy-tailnet.sh.

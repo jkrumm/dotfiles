@@ -16,6 +16,7 @@ paths:
   - "extension/scripts/coresvg-render.swift"
   - "scripts/van-sampler-handoff.sh"
   - "extension/src/home"
+  - "extension/src/speed-test/heroes.ts"
   - "extension/src/ticktick/format.ts"
   - "extension/src/e2e/van-power.e2e.test.tsx"
   - "extension/src/e2e/home.e2e.test.tsx"
@@ -26,7 +27,7 @@ facts:
   why: |-
     About 1,800 lines (the readers' estimate) are reached by tests, previews and a bench only. Each chart change has to carry them.
   what: |-
-    Read at 995ff93. A second reader tried to refute each point (sweep, 2026-12-25). Re-check each line before acting and leave out what no longer holds.
+    Read at 995ff93. Re-check each line before acting and leave out what no longer holds.
     - Line numbers are those of 995ff93 (git show). No command calls: ringGaugeRow, ring, batteryGlyph, signalBars, heroColumns (gauges.ts); sparkline and the second y axis: TimeSeries.axis, alignedDomain, alignTo (series.ts); BarItem.segments and thresholdBar (bars.ts); the standard size of statCards with StatCard.sub and trend (cards.ts; delta, tone and unit are live). Whatever else stands in the first reader's ranges is live, for example BarChartSpec (bars.ts:40-59), TimeChartSpec and buildAxis.
     - van/legacy.ts and van-power.tsx:200-276: the LocalStorage migration; on 2026-12-25 the only installation held no van-* key and the state files exist.
     - scripts/van-sampler-handoff.sh: its branch is merged.
@@ -34,10 +35,10 @@ facts:
     - netgear/flows.ts:59-77, :157-177, :187-214 (rejoin), :575-701: only live-actions.ts and tests. netgear/types.ts: RouterStatus fields serviceType, rxLevel, bars, batteryState, simPukRetry and batteryTemperature are read by tests only.
     - spotify/parse.ts: volumeAbsolute, shuffle and repeat (volumeDelta is used), ticktick/format.ts:22-25, home/parse.ts and types.ts: actionCount, total, serialize wrappers. chart-previews.ts:44-82 and coresvg-render.swift:17-45 hold the same palette.
   change: |-
-    Delete them with their tests, previews and doc lines. live-actions.ts keeps its gate and a bare client.reboot(). Two series on the left axis (home/heroes.ts:192, :202; speed-test/heroes.ts:106) must stay on it. Keep ringMarkup, sparklineMarkup, splitSvgDocument, heroRows, menuBarRing, menuBarDot, volumeDelta, tile, pollUntilReachable, POST_REBOOT_CONNECT_*, migrateSamplerState and the Swift helper flags.
+    Delete them with their tests, previews and doc lines. Of the palette only the Swift copy goes: chart-previews.ts hands coresvg-render the SVG already passed through themed(), and the Swift rewrite goes with its table. live-actions.ts keeps its gate and a bare client.reboot(). Two series on the left axis (home/heroes.ts:192, :202; speed-test/heroes.ts:106) must stay on it. Keep ringMarkup, sparklineMarkup, splitSvgDocument, heroRows, menuBarRing, menuBarDot, volumeDelta, tile, pollUntilReachable, POST_REBOOT_CONNECT_*, migrateSamplerState and the Swift helper flags.
   acceptance: |-
     - Before the first deletion write the SVG of every productionHeroes(NOW) entry, and of one tile with a trend, one menuBarRing and one menuBarDot, to a temporary folder, after the last one compare: no byte differs.
-    - git grep of each deleted name finds nothing; make check passes. The ship names the lines removed.
+    - git grep of each deleted function, type and constant with a name of its own finds nothing. Words that live on elsewhere (ring, sparkline, segments, axis, sub, trend, total, bars, repeat, rejoin) are checked by their import, call or type instead. One chart-previews run with --coresvg still draws colours in both themes. make check passes. The ship names the lines removed.
     - The ship asks for one look at Van Power after the next make deploy on the MacBook.
   decided: |-
     Git history keeps the primitives: the sweep's.
