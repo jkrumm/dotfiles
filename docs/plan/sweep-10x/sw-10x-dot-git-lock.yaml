@@ -12,9 +12,9 @@ facts:
   what: |-
     scripts/disk-sweep.sh (STEPS, a new step beside worktrees), scripts/disk-sweep.test.sh, docs/disk.md.
   change: |-
-    A step git-locks: for each repository under ~/SourceRoot and ~/IuRoot (main checkouts, the object store is shared by the worktrees) remove .git/objects/maintenance.lock when it is older than a day and no git process with maintenance, gc or repack in its arguments runs; print one line with the names. When such a process runs, or pgrep gives no answer, remove nothing and say so. Then the automatic maintenance of git itself packs the repository at its next commit or fetch; the step starts no gc.
+    A step git-locks: for each repository under ~/SourceRoot and ~/IuRoot (main checkouts, the object store is shared by the worktrees) remove .git/objects/maintenance.lock when it is older than a day and no git process runs one of the subcommands maintenance, gc or repack; print one line with the names. Ask "$PGREP" -f '^([^ ]*/)?git( .*)? (maintenance run|gc|repack)( |$)': the words alone are no test, because the file watchers of Claude Code are git processes that carry gc.auto=0 and maintenance.auto=false for days. When it matches, or pgrep fails (exit 2 or more), remove nothing and say so. Then the automatic maintenance of git itself packs the repository at its next commit or fetch; the step starts no gc.
   acceptance: |-
-    - Tests in disk-sweep.test.sh, red today: a lock two days old goes, one an hour old stays, both stay while a stubbed pgrep reports a git maintenance, and when it fails.
+    - Tests in disk-sweep.test.sh, red today: a lock two days old goes, one an hour old stays, both stay while a stubbed pgrep reports a git maintenance, and when it fails; the pattern handed to it matches `git maintenance run --auto` and not `git -c gc.auto=0 -c maintenance.auto=false fsmonitor--daemon run`.
     - After the first run on the mini the three locks are gone. The ship note names git count-objects -v of basalt-ui a day later (358,760 loose before). When it has not fallen, run git gc there once at low priority, with the default expiry.
     - make check passes.
   decided: |-
