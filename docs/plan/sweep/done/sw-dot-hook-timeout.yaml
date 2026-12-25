@@ -1,6 +1,8 @@
 title: "A slow context hook no longer refuses an edit"
 kind: bug
 prio: 30
+issue: 10843
+outcome: done
 facts:
   why: |-
     nested-agents.ts only adds text, but it is the one PreToolUse hook with a timeout, 5 s. On 24 December between 21:43 and 22:32 UTC it did not finish in time on the loaded mini and 18 Write and Edit calls were refused ("the hook did not finish, so this call was not run"). Three texts say it never blocks. A second reader confirmed it. Read at commit 9b86a41 and opened again on 25 December. Re-check each line before acting.
