@@ -1,5 +1,7 @@
 title: "Delete finished plans and the retired-era archive"
 kind: docs
+issue: 10672
+outcome: done
 facts:
   why: |-
     docs/archive (15,937 lines) stays for one stated reason, that jkrumm.com copies its diagram; jkrumm.com took that page down on 19 December. docs/waves and docs/agent-workflows hold finished plans, docs/agents-md-split.md a one-time ledger nothing points at. Git keeps all of it. Read at commit 9b86a41, lines opened again on 25 December; a second reader confirmed it. Re-check each line before acting.
