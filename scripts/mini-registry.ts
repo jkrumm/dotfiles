@@ -16,7 +16,7 @@
 // from the command line selects an entry, it never reaches a shell.
 
 import { spawn } from "node:child_process"
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync, statSync } from "node:fs"
 import { connect } from "node:net"
 import { homedir } from "node:os"
 import { basename, dirname, join, resolve } from "node:path"
@@ -276,15 +276,32 @@ function readText(file: string): string | undefined {
 }
 
 // A checkout on another branch may not have the repo's file: its rows are then the ones on origin's default branch,
-// so the doctor sees a job the owner registered even while the main checkout is elsewhere. A folder inside a checkout
-// (not a checkout itself) takes no rows from its enclosing repository.
+// so the doctor sees a job the owner registered even while the main checkout is elsewhere. A checkout on that branch
+// answers with its own files, and a folder inside a checkout (not a checkout itself) takes no rows from its enclosing
+// repository; neither starts git.
 function repoRegistry(dir: string): { file: string; text: string } | undefined {
   const file = join(dir, REPO_FILE)
   const own = readText(file)
   if (own !== undefined) return { file, text: own }
+  if (!offDefaultBranch(dir)) return undefined
   if (gitOut(dir, "rev-parse", "--show-prefix")?.trim() !== "") return undefined
   const text = gitOut(dir, "show", `origin/HEAD:${REPO_FILE}`)
   return text === undefined ? undefined : { file: join(dir, `origin/HEAD:${REPO_FILE}`), text }
+}
+
+// Read from the .git files, not from git: true when origin's default branch may hold what the worktree does not.
+function offDefaultBranch(dir: string): boolean {
+  const dotGit = join(dir, ".git")
+  if (!existsSync(dotGit)) return false
+  // a linked worktree or a submodule has a .git file that names the directory
+  const gitDir = statSync(dotGit).isFile() ? resolve(dir, readFileSync(dotGit, "utf8").replace(/^gitdir:\s*/, "").trim()) : dotGit
+  const common = resolve(gitDir, readText(join(gitDir, "commondir"))?.trim() ?? ".")
+  // reftable keeps no ref files
+  if (existsSync(join(common, "reftable"))) return true
+  const head = readText(join(gitDir, "HEAD"))?.trim()
+  if (head === undefined) return true
+  const origin = readText(join(common, "refs", "remotes", "origin", "HEAD"))?.trim()
+  return origin !== undefined && head !== origin.replace("refs/remotes/origin/", "refs/heads/")
 }
 
 function gitOut(dir: string, ...args: string[]): string | undefined {
@@ -493,7 +510,13 @@ export type Snapshot = {
   // the Caddyfile's door -> upstream port, and the pids listening on a port: a dev server is running when its door's port has a listener
   doorPorts?: Map<string, number>
   listeners?: Map<number, number[]>
+  // probes that did not answer: what they would have listed is unknown, not empty
+  failed?: Probe[]
 }
+
+export type Probe =
+  | "top" | "ps" | "launchctl list" | "launchctl print-disabled" | "launchctl print" | "plutil" | "caddy-registry" | "lsof"
+  | "docker" | "container ls"
 
 // ---------------------------------------------------------------- state
 
@@ -755,18 +778,22 @@ export function debtLines(r: RuleReport): string[] {
 }
 
 // check: 1 = fail (an unregistered loaded job, a run-rule breach with no debt, a stale debt field, a service below its declared band or whose
-// plist lost its ProcessType), 2 = warn (budget breach), 0 = clean
-export function findings(rows: Row[], drift: Drift, rules?: RuleReport): { lines: string[]; rc: number } {
+// plist lost its ProcessType), 2 = warn (budget breach, or a probe failed), 0 = clean. A finding that would rest on a failed
+// probe's empty answer is left out; the other probes' findings only ever list what was seen.
+export function findings(rows: Row[], drift: Drift, rules?: RuleReport, failed: Probe[] = []): { lines: string[]; rc: number } {
+  const lost = (...probes: Probe[]) => probes.some((p) => failed.includes(p))
   const lines: string[] = []
   for (const l of drift.unknown_jobs) lines.push(`FAIL loaded job not in the registry: ${l}`)
   const worktree = drift.worktree_jobs.filter((l) => !rules?.worktreeLabels.has(l.split(" ")[0]))
   for (const l of worktree) lines.push(`FAIL job program inside a worktree: ${l}`)
   for (const b of rules?.failures ?? []) lines.push(`FAIL ${b.service} breaks rule ${b.rule}: ${b.detail}`)
-  for (const s of rules?.stale ?? []) lines.push(`FAIL ${s.service}: the ${s.rule} breach is gone, remove its debt/exception field`)
-  for (const r of rows.filter((r) => r.holders?.length)) lines.push(`FAIL ${r.name} listens on its port from pid ${r.holders!.join(", ")}, not from its launchd job: ${r.fix ?? "stop that process, the job then starts"}`)
+  // a worktree program is only seen on a plist that was read and, for a user job, a loaded one
+  for (const s of (rules?.stale ?? []).filter((s) => !(s.rule === "worktree-program" && lost("launchctl list", "plutil")))) lines.push(`FAIL ${s.service}: the ${s.rule} breach is gone, remove its debt/exception field`)
+  // without the job's process tree every listener looks foreign
+  for (const r of rows.filter((r) => r.holders?.length && !lost("top", "launchctl list"))) lines.push(`FAIL ${r.name} listens on its port from pid ${r.holders!.join(", ")}, not from its launchd job: ${r.fix ?? "stop that process, the job then starts"}`)
   for (const r of rows.filter((r) => r.below_band)) lines.push(`FAIL runs below its declared process type: ${r.name} at priority ${r.pri}, ${r.process_type} is ${INTERACTIVE_PRI} (${r.fix ?? "reload the job"}; docs/mini-registry.md §Process type)`)
   // the running process can still be fine while the file launchd reads at the next boot is not: brew rewrites its plists on a restart
-  for (const r of rows.filter((r) => r.process_type && r.plist_process_type !== undefined && r.plist_process_type?.toLowerCase() !== r.process_type)) {
+  for (const r of rows.filter((r) => !lost("plutil") && r.process_type && r.plist_process_type !== undefined && r.plist_process_type?.toLowerCase() !== r.process_type)) {
     lines.push(`FAIL plist has no ProcessType ${r.process_type}: ${r.name} (${r.plist_process_type ?? "key missing"}; the next start loses the band)`)
   }
   for (const w of rules?.warnings ?? []) lines.push(`WARN ${w}`)
@@ -775,8 +802,7 @@ export function findings(rows: Row[], drift: Drift, rules?: RuleReport): { lines
   for (const c of drift.unknown_containers) lines.push(`WARN container the registry does not know: ${c} (register it, or make mini-prune)`)
   for (const l of drift.temp_jobs) lines.push(`WARN temporary job loaded: ${l} (launchctl remove it once it has been read)`)
   for (const d of drift.disabled) lines.push(`WARN disabled but still installed: ${d} (make mini-prune removes the plist)`)
-  const failed = lines.some((l) => l.startsWith("FAIL"))
-  return { lines, rc: failed ? 1 : lines.length ? 2 : 0 }
+  return { lines, rc: lines.some((l) => l.startsWith("FAIL")) ? 1 : lines.length || failed.length ? 2 : 0 }
 }
 
 // ---------------------------------------------------------------- prune
@@ -881,15 +907,24 @@ export function stepFor(s: Service, verb: "start" | "stop", snap: Pick<Snapshot,
 
 // ---------------------------------------------------------------- live snapshot
 
-async function run(argv: string[], env: Record<string, string> = {}, timeoutMs = 20000): Promise<{ out: string; rc: number }> {
+export type Ran = { out: string; rc: number; killed?: boolean }
+export type Runner = (argv: string[], env?: Record<string, string>, timeoutMs?: number) => Promise<Ran>
+
+async function run(argv: string[], env: Record<string, string> = {}, timeoutMs = 20000): Promise<Ran> {
   try {
     const p = Bun.spawn(argv, { stdout: "pipe", stderr: "pipe", env: { ...process.env, ...env }, timeout: timeoutMs })
     const out = await new Response(p.stdout).text()
-    return { out, rc: await p.exited }
+    const rc = await p.exited
+    return { out, rc, killed: p.signalCode !== null }
   } catch {
     return { out: "", rc: 127 }
   }
 }
+
+const exitedBadly = (r: Ran) => r.rc !== 0
+const silent = (r: Ran) => r.rc !== 0 || !r.out.trim()
+// lsof and `docker inspect` exit 1 when one of the things asked about is gone by now; what they did print still counts
+const nothingUsable = (r: Ran) => r.rc !== 0 && !(r.rc === 1 && r.out.trim())
 
 const PLIST_DIRS: [string, "gui" | "system"][] = [
   [join(HOME, "Library", "LaunchAgents"), "gui"],
@@ -897,7 +932,7 @@ const PLIST_DIRS: [string, "gui" | "system"][] = [
   ["/Library/LaunchDaemons", "system"],
 ]
 
-async function readPlists(): Promise<Plist[]> {
+async function readPlists(run: Runner): Promise<Plist[]> {
   const files: { path: string; domain: "gui" | "system" }[] = []
   for (const [dir, domain] of PLIST_DIRS) {
     if (!existsSync(dir)) continue
@@ -942,50 +977,60 @@ function readVms(procs: Proc[], files: Map<number, string[]>, vmNames: string[])
   return out
 }
 
-export async function snapshot(services: Service[], { withDoors }: { withDoors: boolean } = { withDoors: false }): Promise<Snapshot> {
+export async function snapshot(services: Service[], { withDoors = false, runner = run }: { withDoors?: boolean; runner?: Runner } = {}): Promise<Snapshot> {
+  const failed = new Set<Probe>()
+  // a killed probe always failed; `bad` says which exits of a finished one do too
+  const probe = async (name: Probe, argv: string[], bad: (r: Ran) => boolean = () => false, env?: Record<string, string>, timeoutMs?: number) => {
+    const r = await runner(argv, env, timeoutMs)
+    if (r.killed || bad(r)) failed.add(name)
+    return r
+  }
   const uid = process.getuid?.() ?? 501
   const docker = process.env.DOCKER_BIN ?? "/opt/homebrew/bin/docker"
   const needDoors = withDoors || services.some((s) => s.kind === "dev-server" && s.doors.length)
   // a process_type service's listeners are read too: a server outside its job's tree on its port is a FAIL
   const needLsof = needDoors || services.some((s) => s.process_type && s.ports.length)
   const [top, pri, list, disabled, plists, doors, lsof, appleLs] = await Promise.all([
-    run(["/usr/bin/top", "-l", "1", "-stats", "pid,ppid,mem,command"], {}, 25000),
-    run(["/bin/ps", "-axo", "pid=,pri="]),
-    run(["/bin/launchctl", "list"]),
-    run(["/bin/launchctl", "print-disabled", `gui/${uid}`]),
-    readPlists(),
+    probe("top", ["/usr/bin/top", "-l", "1", "-stats", "pid,ppid,mem,command"], silent, {}, 25000),
+    probe("ps", ["/bin/ps", "-axo", "pid=,pri="], silent),
+    probe("launchctl list", ["/bin/launchctl", "list"], silent),
+    probe("launchctl print-disabled", ["/bin/launchctl", "print-disabled", `gui/${uid}`], exitedBadly),
+    readPlists((argv) => probe("plutil", argv)),
     needDoors
-      ? run(["/usr/bin/python3", "-I", join(DOTFILES, "scripts", "lib", "caddy-registry.py"), "--caddyfile", join(DOTFILES, "config", "Caddyfile"), "--caddy-bin", process.env.CADDY_BIN ?? "/opt/homebrew/bin/caddy", "--quiet"])
+      ? probe("caddy-registry", ["/usr/bin/python3", "-I", join(DOTFILES, "scripts", "lib", "caddy-registry.py"), "--caddyfile", join(DOTFILES, "config", "Caddyfile"), "--caddy-bin", process.env.CADDY_BIN ?? "/opt/homebrew/bin/caddy", "--quiet"], exitedBadly)
       : Promise.resolve({ out: "", rc: 0 }),
-    needLsof ? run(["/usr/sbin/lsof", "-nP", "-iTCP", "-sTCP:LISTEN", "-Fpn"]) : Promise.resolve({ out: "", rc: 0 }),
-    run([process.env.CONTAINER_BIN ?? "/opt/homebrew/bin/container", "ls", "-a", "--format", "json"]),
+    needLsof ? probe("lsof", ["/usr/sbin/lsof", "-nP", "-iTCP", "-sTCP:LISTEN", "-Fpn"], nothingUsable) : Promise.resolve({ out: "", rc: 0 }),
+    // not installed, or its system service not started, is an answer: no container runs
+    probe("container ls", [process.env.CONTAINER_BIN ?? "/opt/homebrew/bin/container", "ls", "-a", "--format", "json"], (r) => r.rc === 0 && !parseAppleContainers(r.out)),
   ])
   const procs = parseTop(top.out)
   const vmNames = [...new Set(services.filter((s) => s.kind === "vm").map((s) => s.vm!))]
   const vz = vzProcs(procs).map((p) => p.pid)
-  // lsof exits 1 when any pid is gone by now; what it did print still counts
-  const files = parseOpenFiles(vz.length ? (await run(["/usr/sbin/lsof", "-nP", "-p", vz.join(","), "-Fpn"])).out : "")
+  const files = parseOpenFiles(vz.length ? (await probe("lsof", ["/usr/sbin/lsof", "-nP", "-p", vz.join(","), "-Fpn"], nothingUsable)).out : "")
   const vms = readVms(procs, files, vmNames)
   const apple = appleLs.rc === 0
     ? parseAppleContainers(appleLs.out)?.map((c) => ({ ...c, mib: vmFootprint(vzProcs(procs), files, `/com.apple.container/containers/${c.name}/`) }))
     : undefined
   const systemRunning = new Set<string>()
   await Promise.all(plists.filter((p) => p.domain === "system").map(async (p) => {
-    const r = await run(["/bin/launchctl", "print", `system/${p.label}`])
+    // a daemon that is not loaded exits non-zero: only a killed call is a failure
+    const r = await probe("launchctl print", ["/bin/launchctl", "print", `system/${p.label}`])
     if (/state = running/.test(r.out)) systemRunning.add(p.label)
   }))
   const containers = new Map<string, Container[]>()
   await Promise.all([...vms].filter(([, v]) => v.running).map(async ([name]) => {
     const env = { DOCKER_HOST: dockerHost(name) }
     const [ps, stats, ids] = await Promise.all([
-      run([docker, "ps", "-a", "--format", '{{.Names}}|{{.Label "com.docker.compose.project"}}|{{.State}}'], env),
-      run([docker, "stats", "--no-stream", "--format", "{{.Name}}|{{.MemUsage}}"], env),
-      run([docker, "ps", "-aq"], env),
+      probe("docker", [docker, "ps", "-a", "--format", '{{.Names}}|{{.Label "com.docker.compose.project"}}|{{.State}}'], exitedBadly, env),
+      probe("docker", [docker, "stats", "--no-stream", "--format", "{{.Name}}|{{.MemUsage}}"], exitedBadly, env),
+      probe("docker", [docker, "ps", "-aq"], exitedBadly, env),
     ])
+    // an unread list is not an empty VM: its rows are not judged absent
+    if (ps.rc !== 0) return
     const list = parseContainers(ps.out, stats.out)
     const idList = ids.out.split("\n").filter(Boolean)
     if (idList.length) {
-      const inspect = await run([docker, "inspect", "--format", INSPECT_FORMAT, ...idList], env)
+      const inspect = await probe("docker", [docker, "inspect", "--format", INSPECT_FORMAT, ...idList], nothingUsable, env)
       const by = parseInspect(inspect.out)
       for (const c of list) Object.assign(c, by.get(c.name))
     }
@@ -994,7 +1039,7 @@ export async function snapshot(services: Service[], { withDoors }: { withDoors: 
   return {
     uid, procs, pri: parsePri(pri.out), loaded: parseLaunchctlList(list.out), disabled: parseDisabled(disabled.out), plists, systemRunning, vms, containers, apple,
     doors: doors.out.split("\n").map((l) => l.split("\t")[0]).filter(Boolean),
-    doorPorts: parseDoorPorts(doors.out), listeners: parseListeners(lsof.out),
+    doorPorts: parseDoorPorts(doors.out), listeners: parseListeners(lsof.out), failed: [...failed].sort(),
   }
 }
 
@@ -1212,9 +1257,11 @@ async function main(argv: string[]) {
     return failed ? 1 : 0
   }
   if (verb === "check") {
-    const f = findings(rows, drift, rules)
+    const failed = snap.failed ?? []
+    const f = findings(rows, drift, rules, failed)
     for (const l of f.lines) console.log(l)
-    console.log(f.rc === 0 ? `registry: ${rows.length} services, no drift, within budget` : `registry: ${f.lines.length} finding(s) over ${rows.length} services (make mini-ps)`)
+    const unread = failed.length ? `, probes failed: ${failed.join(", ")} (what depends on them is not graded)` : ""
+    console.log(f.rc === 0 ? `registry: ${rows.length} services, no drift, within budget` : `registry: ${f.lines.length} finding(s) over ${rows.length} services${unread} (make mini-ps)`)
     return f.rc
   }
 

@@ -66,7 +66,7 @@ services:
 A file may end with a top-level `debt:` list of `{ repo, target, rule, plan }` for what belongs to no service (a make target that runs docker as a build tool).
 
 A repo that adds a job registers it in the same commit: a `mini-services.yaml` at its root with the same `services:`
-list (only the repo's own entries; `repo` may be omitted). A checkout on another branch without the file is read from `origin/HEAD`. A duplicate name or label across files is an error, and a
+list (only the repo's own entries; `repo` may be omitted). A checkout on another branch (or a detached head) without the file is read from `origin/HEAD`; one on the default branch answers with its own files, so a checkout behind origin shows a new row once it is pulled. A duplicate name or label across files is an error, and a
 registry that does not parse or validate FAILs the check.
 
 A repo that moved away and can no longer be edited (archived) keeps its old file in the checkout. The host file's top-level

@@ -6,7 +6,7 @@ import { join } from "node:path"
 import {
   type Container, type Plist, type Snapshot, footprint, findings, grade, loadAll, normalizeLabel, parseContainers, parseDisabled,
   canVerb, listenerPids, parseDoorPorts, parseListeners, startDetached, stopListeners,
-  debtLines, gradeRules, hostRefusal, parseAppleContainers, parseOpenFiles, vmFootprint, parseInspect, pruneActions, parseLaunchctlList, parsePri, parseRegistry, parseTop, refusal, startOrder, stepFor, treePids, validate,
+  debtLines, gradeRules, hostRefusal, parseAppleContainers, parseOpenFiles, vmFootprint, parseInspect, pruneActions, parseLaunchctlList, parsePri, parseRegistry, parseTop, refusal, startOrder, stepFor, treePids, validate, snapshot, type Ran, type Runner,
 } from "./mini-registry.ts"
 import { scratchTmp } from "./lib/test-tmp.ts"
 
@@ -44,6 +44,49 @@ const load = () => {
 const plist = (label: string, program = "/bin/true", domain: "gui" | "system" = "gui"): Plist => ({ label, path: `/p/${label}.plist`, program, domain })
 const snap = (o: Partial<Snapshot> = {}): Snapshot => ({
   uid: 501, procs: [], pri: new Map(), loaded: [], disabled: new Set(), plists: [], systemRunning: new Set(), vms: new Map(), containers: new Map(), doors: [], ...o,
+})
+
+describe("failed probes", () => {
+  const services = parseRegistry(
+    "services:\n  - { name: cache, repo: dotfiles, kind: launchd, tier: core, label: com.jkrumm.cache, process_type: interactive, ports: [4226], memory_mib: 1 }",
+    "test", undefined, HOME,
+  ).services
+  // the job listens on its own port; every other probe answers, docker and container are not installed
+  const probes = (failing: Record<string, Ran> = {}): Runner => async (argv) => {
+    const key = argv.join(" ")
+    const answer = Object.entries(failing).find(([part]) => key.includes(part))?.[1]
+    if (answer) return answer
+    if (argv[0].endsWith("/top")) return { out: "7 1 5M cache", rc: 0 }
+    if (key.endsWith("launchctl list")) return { out: "PID\tStatus\tLabel\n7\t0\tcom.jkrumm.cache", rc: 0 }
+    if (argv[0].endsWith("/ps")) return { out: "7 31", rc: 0 }
+    if (argv[0].endsWith("/lsof")) return { out: "p7\nn127.0.0.1:4226", rc: 1 }
+    if (argv[0].endsWith("/container") || argv[0].endsWith("/docker")) return { out: "", rc: 127 }
+    return { out: "{}", rc: 0 }
+  }
+  const check = async (runner: Runner) => {
+    const s = await snapshot(services, { runner })
+    const { rows, drift } = grade(services, s)
+    return { failed: s.failed, ...findings(rows, drift, gradeRules(services, s), s.failed) }
+  }
+  const holder = (f: { lines: string[] }) => f.lines.filter((l) => l.includes("listens on its port"))
+
+  test("absent docker and container, and lsof's exit 1 with output, are answers", async () => {
+    const f = await check(probes())
+    expect(f.failed).toEqual([])
+    expect(holder(f)).toEqual([])
+  })
+
+  test("a failed launchctl list is exit 2 and no foreign-holder FAIL", async () => {
+    const f = await check(probes({ "launchctl list": { out: "", rc: 143, killed: true } }))
+    expect(f.failed).toEqual(["launchctl list"])
+    expect(holder(f)).toEqual([])
+    expect(f.rc).toBe(2)
+  })
+
+  test("a silent lsof and a killed container ls are named", async () => {
+    const f = await check(probes({ "-iTCP": { out: "", rc: 1 }, "container ls": { out: "", rc: 143, killed: true } }))
+    expect(f.failed).toEqual(["container ls", "lsof"])
+  })
 })
 
 describe("registry parsing", () => {
@@ -132,6 +175,28 @@ describe("registry parsing", () => {
     const loaded = loadAll([join(dir, "src")], join(dir, "host.yaml"), dir)
     expect(loaded.errors).toEqual([])
     expect(loaded.services.map((s) => [s.name, s.repo])).toEqual([["web", "dotfiles"], ["owned", "myrepo"]])
+  })
+
+  test("the .git files decide: the default branch is answered by the worktree, another branch in a linked worktree by origin", () => {
+    const dir = mkdtempSync(join(tmpdir(), "mini-reg-"))
+    const repo = join(dir, "src", "myrepo")
+    mkdirSync(repo, { recursive: true })
+    const git = (...args: string[]) => Bun.spawnSync(["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { stderr: "ignore" })
+    writeFileSync(join(repo, "mini-services.yaml"), "services:\n  - { name: owned, kind: launchd, tier: core, label: com.jkrumm.owned, memory_mib: 1 }")
+    writeFileSync(join(dir, "host.yaml"), "services:\n  - { name: web, repo: dotfiles, kind: launchd, tier: core, label: com.jkrumm.web, memory_mib: 1 }")
+    const names = (root: string) => loadAll([root], join(dir, "host.yaml"), dir).services.map((s) => s.name)
+    git("init", "-q", "-b", "main")
+    git("add", "mini-services.yaml")
+    git("commit", "-qm", "registry")
+    git("update-ref", "refs/remotes/origin/main", "HEAD")
+    git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+    git("rm", "-q", "mini-services.yaml")
+    // origin/main still holds the file: on main the checkout's own files are the answer
+    expect(names(join(dir, "src"))).toEqual(["web"])
+    git("commit", "-qm", "dropped")
+    mkdirSync(join(dir, "trees"))
+    git("worktree", "add", "-q", "-b", "feature", join(dir, "trees", "wt"), "HEAD")
+    expect(names(join(dir, "trees"))).toEqual(["web", "owned"])
   })
 
   test("a retired repo's own file is not read: the host file holds its rows", () => {
