@@ -1,6 +1,8 @@
 title: "A suite that stays red at night is not skipped after an edit to a file it began to read"
 kind: bug
 prio: 35
+issue: 10907
+outcome: done
 paths:
   - scripts/check-select.py
   - scripts/check-select.test.py
