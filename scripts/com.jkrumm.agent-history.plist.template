@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.jkrumm.agent-history</string>
+  <!-- Nightly packs of settled agent transcripts, slimmed and redacted, to the HomeLab disk.
+       See scripts/agent-history.ts and docs/storage.md §Agent history. -->
+  <key>ProgramArguments</key>
+  <array>
+    <string>__HOME__/.local/bin/jobrun</string>
+    <string>com.jkrumm.agent-history</string>
+    <string>--owner</string><string>dotfiles</string>
+    <string>--every</string><string>86400</string>
+    <string>--timeout</string><string>14400</string>
+    <string>--lock</string><string>agent-history</string>
+    <string>--</string>
+    <string>__DOTFILES_DIR__/scripts/agent-history.ts</string>
+  </array>
+  <!-- launchd's PATH is minimal: bun's dir, ~/.local/bin (hl, secrets-run) and Homebrew (zstd, rclone). -->
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>__HOME__/.bun/bin:__HOME__/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <!-- 07:30, after the EXT mirror's 05:00 run. -->
+  <key>StartCalendarInterval</key>
+  <dict><key>Hour</key><integer>7</integer><key>Minute</key><integer>30</integer></dict>
+  <key>RunAtLoad</key><false/>
+  <key>Nice</key><integer>10</integer>
+  <key>StandardOutPath</key><string>__HOME__/Library/Logs/agent-history.log</string>
+  <key>StandardErrorPath</key><string>__HOME__/Library/Logs/agent-history.log</string>
+</dict>
+</plist>

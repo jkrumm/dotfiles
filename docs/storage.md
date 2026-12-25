@@ -65,6 +65,22 @@ The nightly export (`com.jkrumm.icloud-photos-export`) is retired. The owner cho
 
 Phone photos taken after 2026-11-21 are not in the archive: iCloud and the phone are their only copies.
 
+## Agent history
+
+`scripts/agent-history.ts` (`com.jkrumm.agent-history`, 07:30 on the mini) keeps agent transcripts past the 7 days Claude Code holds them
+and past the factory archive's 5 GiB cap.
+
+| Piece | Rule |
+|-|-|
+| Input | `~/.claude/projects` and `~/.local/share/factory/archive`, files untouched for 24 h; once, the one-off copy in `~/.local/state/transcript-archive` |
+| Left out | work: project dirs under `IuRoot`, any session or factory attempt with a cwd there; an archived file with no readable cwd (counted in the log) |
+| Content | request, data-flow, file-history and call-started lines, `rendered` and all of `toolUseResult` but its status fields are dropped; secrets read `[SECRET]`: known key prefixes, private keys, URL passwords, bearer and basic values, values of password, secret, token, `*_KEY` and api/access/private keys (pattern based, not a guarantee: a session cookie or an unnamed key stays) |
+| Pack | `hdd/inbox/agent-history/<yyyy>/<mm>/<source>-<day>-<run>.tar.zst`, never overwritten; read with `zstd -d --long=27 -c <pack> \| tar -x` |
+| Ledger | `~/.local/state/agent-history/ledger.json` (path and size; entered only after the remote size matches): a grown session is packed again |
+| Copies | one, outside `HDD/backups`, so none goes to B2; nothing prunes it (the mini's key cannot delete there) |
+
+**Never delete the one-off copy:** it alone holds old work-repo sessions that the packs leave out, so removing it is the owner's.
+
 ## EXT mirror
 
 `scripts/ext-mirror.py` (`make ext-mirror-setup`, mini only, once `attached` is true) keeps `EXT/mirror/{ssd,fuji,videos}` equal to

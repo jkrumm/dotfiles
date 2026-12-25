@@ -120,4 +120,5 @@ The alert is ClickStack's `Infra mini filesystem >= 93% (15m)` and the heartbeat
 - **Android SDK and emulator** (weatherorb `apps/mobile`) were removed; reinstall steps are in its README.
 - **`~/.Trash`, `~/Library/{Mail,Messages,Biome}` and `MobileSync` need Full Disk Access**, which only a core terminal or `hc exec` has (`du` skips them silently elsewhere, and the Trash once held 246 GiB): `hc exec -- du -xhd1 ~/.Trash`.
 - `docker system df` overstates reclaimable image space; the host only gets space back after `fstrim`.
+- Agent transcripts older than a week: packed on the HomeLab (`docs/storage.md` §Agent history); `~/.local/state/transcript-archive` is the one-off copy, never deleted.
 - The mini's Photos library is gone and the nightly export is retired (`docs/storage.md`).

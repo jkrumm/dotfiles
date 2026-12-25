@@ -25,9 +25,9 @@ const IPV4 = /\b\d{1,3}(\.\d{1,3}){3}\b/
 const HOST_NAME = /\b[a-z0-9-]+(\.[a-z0-9-]+)*\.(com|net|org|io|dev|app|lan|local|home|arpa|test|internal)\b/i
 
 describe("docs/storage.yaml", () => {
-  test("declares the four disks, the eleven classes and the three copy jobs", () => {
+  test("declares the four disks, the twelve classes and the three copy jobs", () => {
     expect(map.disks.map((d) => d.id)).toEqual(["SSD", "HDD", "EXT", "B2"])
-    expect(map.classes).toHaveLength(11)
+    expect(map.classes).toHaveLength(12)
     expect(map.copies).toHaveLength(3)
   })
 

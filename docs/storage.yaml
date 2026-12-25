@@ -56,6 +56,10 @@ classes:
     home: HDD
     local_copy: none
     offsite: none, replaceable
+  - class: Agent transcripts, packed (slimmed and redacted)
+    home: HDD/inbox/agent-history
+    local_copy: none
+    offsite: none, can be missed
   - class: Machine and service backups (Hermes, Postgres dumps, account dumps)
     home: HDD/backups
     local_copy: none

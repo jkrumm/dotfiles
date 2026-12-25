@@ -161,6 +161,7 @@ setup:
 	@$(MAKE) --no-print-directory vps-steps-trim-setup
 	@$(MAKE) --no-print-directory ext-mirror-setup
 	@$(MAKE) --no-print-directory hl-manifest-setup
+	@$(MAKE) --no-print-directory agent-history-setup
 	@$(MAKE) --no-print-directory macwhisper-export-setup
 	@$(MAKE) --no-print-directory shared-chrome-setup
 	@$(MAKE) --no-print-directory smb-keepalive-setup
@@ -3390,6 +3391,25 @@ sccache-teardown:
 	rm -f "$$PLIST"; \
 	echo "  ✓ sccache torn down (unloaded, plist removed; a server a build started keeps running until it stops)"
 
+# Nightly packs of settled agent transcripts to the HomeLab disk (scripts/agent-history.ts, docs/storage.md §Agent
+# history). Dev host only. The suite runs with the other `scripts/*.test.ts` in jobs-test.
+.PHONY: agent-history-setup agent-history-teardown agent-history-run
+agent-history-setup:
+	@BACKEND=$$(tr -d '[:space:]' < "$(HOME)/.config/secrets/backend" 2>/dev/null || echo ""); \
+	if [ "$$BACKEND" != "cache" ]; then \
+		echo "    · not the dev host (backend=$${BACKEND:-unset}) — agent-history skipped"; exit 0; fi; \
+	chmod +x "$(DOTFILES_DIR)/scripts/agent-history.ts"; \
+	mkdir -p "$(LAUNCHAGENTS)" "$(HOME)/Library/Logs"; \
+	$(MAKE) --no-print-directory _render-plists PLISTS="com.jkrumm.agent-history" PLIST_DIR="$(DOTFILES_DIR)/scripts" || exit 1; \
+	echo "    ↳ daily at 07:30 → settled transcripts, slimmed and redacted, into homelab hdd/inbox/agent-history; log: ~/Library/Logs/agent-history.log"
+agent-history-teardown:
+	@PLIST="$(LAUNCHAGENTS)/com.jkrumm.agent-history.plist"; \
+	launchctl unload "$$PLIST" 2>/dev/null || true; \
+	rm -f "$$PLIST" "$(JOBRUN_STATE_DIR)/com.jkrumm.agent-history.json"; \
+	echo "  ✓ agent-history torn down (unloaded, plist and jobrun state removed; ledger and packs stay)"
+agent-history-run: ## Pack settled agent transcripts once now (the nightly job's own run, foreground)
+	@nice -n 10 bun $(DOTFILES_DIR)/scripts/agent-history.ts
+
 # The daily disk budget check (docs/disk.md, scripts/disk-budget.ts): config/mini/disk-budget.yaml measured on disk (docs/disk.md §The measure), one factory signal
 # per row over its cap. Dev host only: the table describes the mini. `disk-budget-test` lints the committed table (caps under the
 # commit limit, docs/disk.md in sync) and runs the suite; `disk-budget-run` measures once now and files signals.
@@ -4745,6 +4765,7 @@ help:
 	@echo "  make log-rotate-test    Hermetic suite for log-rotate.sh (list derived from plists)"
 	@echo "  make disk-sweep-test    Hermetic suite for disk-sweep.sh (every step that needs no live host)"
 	@echo "  make storage-yaml-test  Parse docs/storage.yaml (the storage map): disks, classes, copies, no host name"
+	@echo "  make agent-history-setup        Load the 07:30 job that packs agent transcripts to the HomeLab (mini; -run, -teardown)"
 	@echo "  make disk-budget-test   Lint config/mini/disk-budget.yaml (caps under the commit limit, docs/disk.md in sync) + the check's suite"
 	@echo "  make volume-gate-test   Hermetic suite for the external volume gate, unlock job and check"
 	@echo "  make cargo-target-seed-test Hermetic suite for cargo-target-seed (the touch rule, key, clone, build, prune)"

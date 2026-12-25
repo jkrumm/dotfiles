@@ -42,6 +42,7 @@ services:
   - { name: brain-backup, repo: dotfiles, kind: launchd, tier: core, label: com.jkrumm.brain-backup, memory_mib: 50 }
   - { name: brain-sync, repo: dotfiles, kind: launchd, tier: core, label: com.jkrumm.brain-sync, memory_mib: 50 }
   - { name: brain-web-refresh, repo: dotfiles, kind: launchd, tier: core, label: com.jkrumm.brain-web-refresh, memory_mib: 50 }
+  - { name: agent-history, repo: dotfiles, kind: launchd, tier: core, label: com.jkrumm.agent-history, memory_mib: 600, note: "07:30 daily; packs settled agent transcripts, slimmed and redacted, to homelab:hdd/inbox/agent-history" }
   - { name: browser-reap, repo: dotfiles, kind: launchd, tier: core, label: com.jkrumm.browser-reap, memory_mib: 50 }
   - { name: claude-accounts-poll, repo: dotfiles, kind: launchd, tier: core, label: com.jkrumm.claude-accounts-poll, memory_mib: 80, exception: { keepalive-poll: "owner 2026-12-08: a poller per machine replaces the hourly keepalive" }, note: "the KeepAlive quota poller and login keepalive (claude-account poll --daemon); budget is a placeholder, the first deployed hour re-measures it" }
   - { name: check-record, repo: dotfiles, kind: launchd, tier: core, label: com.jkrumm.check-record, memory_mib: 600, note: "02:30 nightly; every check suite one at a time in a private clone, records what each reads, one factory signal when one is red" }
