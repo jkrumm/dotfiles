@@ -13,7 +13,7 @@ facts:
   change: |-
     Count the "Dropping data" lines of the last 24 hours and the items they name; any is a warning with count, status and first time. Keep the ten-minute look for a failure that is still going on, and correct its comment and text.
   acceptance: |-
-    Tests with a log that has a drop 20 hours ago (warning with the count), one 30 hours ago (none) and one retried failure (no drop). make check-fast green.
+    Tests with a log that has a drop 20 hours ago (warning with the count), one 30 hours ago (none) and one retried failure (no drop). make check green.
   decided: |-
     The scope and each default here are the sweep's (production record of 10 to 24 December 2026), never the owner's. One revert undoes the row.
   not: |-

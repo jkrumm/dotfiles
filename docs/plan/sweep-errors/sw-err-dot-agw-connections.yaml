@@ -14,7 +14,7 @@ facts:
   change: |-
     Raise connection_limit of agent_workflows from 32 to 48. Rewrite the comment with the real ceilings, and the history line in docs/devhost-health.md. Apply with make pg-apply (ALTER ROLE, no restart) from a checkout at origin/master.
   acceptance: |-
-    pg_roles shows 48; the sum of live sessions of all roles at a busy hour stays under max_connections 100 less 3, named in the ship. ClickStack logs of agw and agw-audio with "too many connections": 39 in 14 days today, none in the 7 days after. make check-fast green.
+    pg_roles shows 48; the sum of live sessions of all roles at a busy hour stays under max_connections 100 less 3, named in the ship. ClickStack logs of agw and agw-audio with "too many connections": 39 in 14 days today, none in the 7 days after (named as open in the ship). make check green.
   decided: |-
     The scope and each default here are the sweep's (production record of 10 to 24 December 2026), never the owner's. One revert undoes the row.
   not: |-

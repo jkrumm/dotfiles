@@ -16,7 +16,7 @@ facts:
   change: |-
     Run make vps-steps-trim-teardown on the mini first, then delete all of it.
   acceptance: |-
-    launchctl list and ~/.local/state/jobs hold no vps-steps-trim after the ship; rg vps-steps-trim finds nothing but history; make mini-ps names no breach. make check-fast green.
+    launchctl list and ~/.local/state/jobs hold no vps-steps-trim after the ship; rg vps-steps-trim finds nothing but history; make mini-ps names no breach. make check green.
   decided: |-
     The scope and each default here are the sweep's (production record of 10 to 24 December 2026), never the owner's. One revert undoes the row.
   not: |-

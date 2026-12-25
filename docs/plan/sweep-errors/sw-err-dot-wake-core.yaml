@@ -10,9 +10,9 @@ facts:
   what: |-
     Record, second reader's verdict and what must be respected: ~/.local/state/plan/sweep/out/errors/groups/launchd.json (local to the mini). Re-check every line before acting and leave out what no longer holds. Entry 4. mini-apps/app.ts (wake, rows) and its test.
   change: |-
-    Read the tier from the registry file first and answer a core service at once. Put an ISO time and the door's name on each log line.
+    Read the tier from the registry files first and answer a core door at once: parseRegistry over config/mini/services.yaml and each repo mini-services.yaml with plain file reads (not loadAll, it starts git for every repo without a file). A door not found as core there goes through rows() as today. Put an ISO time and the door's name on each log line.
   acceptance: |-
-    A test: a wake of a core door starts no process. Median of "/_wake/ 502" in mini-apps.err.log: 2.6 s today, under 50 ms after. make check-fast green.
+    A test: a wake of a core door starts no process. Median of the core-door "/_wake/ 502" lines dated after the deploy in mini-apps.err.log: under 50 ms (2.6 s today); named as open if there are none yet. make check green.
   decided: |-
     The scope and each default here are the sweep's (production record of 10 to 24 December 2026), never the owner's. One revert undoes the row.
   not: |-

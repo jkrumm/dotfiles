@@ -3,15 +3,17 @@ kind: bug
 prio: 10
 paths:
   - "scripts/claude-pretrust.sh"
+  - "scripts/claude-pretrust.test.sh"
+  - "Makefile"
 facts:
   why: |-
     20 lead starts in 14 days waited 10 s for this script and were cut; 114 empty temporary copies of ~/.claude.json lie in the home folder. The stall sits between mktemp (:34) and the first jq (:35); a rerun by hand takes 0.18 s. The cause is unknown.
   what: |-
     Record, second reader's verdict and what must be respected: ~/.local/state/plan/sweep/out/errors/groups/sf-process.json (local to the mini). Re-check every line before acting and leave out what no longer holds. Entry 0. scripts/claude-pretrust.sh.
   change: |-
-    Write one line per step with the elapsed ms to a log file (stdout is lost when the caller kills the script), only when a run takes over 2 s or ends early. Remove the temporary file on every exit, a TERM included. Delete the empty ones that lie there, once, after a look at the list.
+    The factory ends the script with SIGKILL at 10 s (it execs the script), so no trap runs. Write as you go: before each step append step, elapsed ms and the temporary path to a per-run file named by pid in ~/.local/state/claude-pretrust/ (stdout is lost). A run that ends normally under 2 s deletes it; a slower or failed one appends it to claude-pretrust.log there. Each run first folds the file of a dead pid into that log and removes the temporary file it names. Delete the empty ones that lie there, once, after a look at the list.
   acceptance: |-
-    A test: a run cut by TERM leaves no temporary file and one log line with its step. After the next cut start the line names the step: file it as a signal with the finding.
+    A test (run by a Makefile target that make check includes): a run killed with SIGKILL while a stub jq hangs; the next run removes its temporary file and logs the step it died in. make check green. The first real cut start is named as open in the ship: its log line is then filed as a signal.
   decided: |-
     The scope and each default here are the sweep's (production record of 10 to 24 December 2026), never the owner's. One revert undoes the row.
   not: |-
