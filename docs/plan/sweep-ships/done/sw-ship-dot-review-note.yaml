@@ -5,6 +5,8 @@ seat:
   role: light
 paths:
   - skills/review/SKILL.md
+issue: 11090
+outcome: done
 facts:
   why: |-
     agent-workflows 98470cce1 (row sw-agw-review-prepare) puts a warning into `note` when the frontmatter of a REVIEW.md is malformed, so that its sensitive paths are not routed deep. The script in the review skill returns only status, reason, rule, jobId, jobDir and model, so no Claude session sees it. A second reader confirmed it by walking the code. Re-check each line before acting.
