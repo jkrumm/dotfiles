@@ -1,7 +1,9 @@
 title: "Three background jobs stop working for nothing: idle stop, host-churn, log-rotate"
 kind: chore
 prio: 30
-after: [sw-dot-registry-git]
+after: [ sw-dot-registry-git ]
+issue: 10920
+outcome: done
 facts:
   why: |-
     The idle stop runs mini-registry ps every 120 s to find running dev servers, 4.7 CPU s a run at load 270 (one timing), and most runs find none. host-churn runs top -l 2 and a ps per row every 60 s, about 1,900 CPU s a day, for a before-and-after table (issue 4595) whose After row is still blank. log-rotate starts basename and two plutil for each of 103 plists every 15 minutes, about 800 process starts a run. Read at commit 9b86a41; a second reader confirmed it. Re-check each line before acting.
