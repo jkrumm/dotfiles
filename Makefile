@@ -3599,15 +3599,15 @@ photos-analysis-off: ## Dev host: keep Photos analysis (mediaanalysisd, photoana
 host-cpu: ## The host daemons' CPU in cores over SECS (default 300): Photos analysis, Spotlight, XProtect, syspolicyd, tailscaled, rclone, kernel_task
 	@bash $(DOTFILES_DIR)/scripts/host-waste-check.sh cpu $(SECS)
 
-# The file-churn recorder (issue 4595, docs/remote-dev.md §File churn): one row a minute of system CPU share, fseventsd and the
+# The file-churn recorder (issue 4595, docs/remote-dev.md §File churn): one row every 600 s of system CPU share, fseventsd and the
 # busiest processes with their parents, so a change to the churn has a before and an after from the host's own rows.
 .PHONY: host-churn host-churn-setup host-churn-teardown host-churn-test
 host-churn: ## System CPU share, fseventsd cores and the busiest processes over the last MINUTES (default 60) of the recorder's rows
 	@bash $(DOTFILES_DIR)/scripts/host-churn.sh report $(MINUTES)
-host-churn-setup: ## Dev host and MacBook: install the one-row-a-minute churn recorder (LaunchAgent com.jkrumm.host-churn)
+host-churn-setup: ## Dev host and MacBook: install the churn recorder, one row every 600 s (LaunchAgent com.jkrumm.host-churn)
 	@mkdir -p "$(LAUNCHAGENTS)" "$(HOME)/Library/Logs"
 	@$(MAKE) --no-print-directory _render-plists PLISTS="com.jkrumm.host-churn" PLIST_DIR="$(DOTFILES_DIR)/scripts"
-	@echo "    ↳ every 60 s → a row in ~/Library/Logs/host-churn.tsv; read it with make host-churn MINUTES=60"
+	@echo "    ↳ every 600 s → a row in ~/Library/Logs/host-churn.tsv; read it with make host-churn MINUTES=60"
 host-churn-teardown:
 	@PLIST="$(LAUNCHAGENTS)/com.jkrumm.host-churn.plist"; \
 	launchctl unload "$$PLIST" 2>/dev/null || true; \

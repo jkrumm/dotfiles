@@ -119,23 +119,51 @@ RETIRED=(
 # Log paths of every com.jkrumm.* / com.iu.* plist, one per line. log-rotate's own log stays
 # out (see its plist: truncating the file it is writing to), and anything outside $HOME
 # (/dev/null, /var/log) is not ours to truncate.
-derive_files() {
-  local plist label key path
-  for plist in "$PLIST_DIR"/com.jkrumm.*.plist "$PLIST_DIR"/com.iu.*.plist; do
-    [ -f "$plist" ] || continue
-    label=$(basename "$plist" .plist)
-    [ "$label" = "com.jkrumm.log-rotate" ] && continue
-    for key in StandardOutPath StandardErrorPath; do
-      path=$(/usr/bin/plutil -extract "$key" raw -o - -- "$plist" 2>/dev/null) || continue
-      # A symlink under $HOME could point at a non-log file; cp and `: >` would follow it.
-      [ -L "$path" ] && { echo "warn: $path ($label) is a symlink — not rotated" >&2; continue; }
-      case "$path" in "$HOME"/*) printf '%s\n' "$path" ;; esac
-    done
-  done
+# One process reads every plist. Comments are dropped on a second try: several of ours say `--flag` in one, which
+# CoreFoundation accepts and a strict XML parser does not.
+read_plists() {
+  /usr/bin/python3 -I -c '
+import plistlib, re, sys
+for name in sys.argv[1:]:
+    try:
+        with open(name, "rb") as handle:
+            raw = handle.read()
+        try:
+            plist = plistlib.loads(raw)
+        except Exception:
+            plist = plistlib.loads(re.sub(rb"<!--.*?-->", b"", raw, flags=re.S))
+        paths = [plist.get(key) for key in ("StandardOutPath", "StandardErrorPath")]
+    except Exception as error:
+        print(f"warn: {name} is unreadable, its logs are not rotated: {error}", file=sys.stderr)
+        continue
+    label = name.rsplit("/", 1)[-1][: -len(".plist")]
+    for path in paths:
+        if isinstance(path, str):
+            print(f"{label}\t{path}")
+' "$@"
 }
 
+derive_files() {
+  local plist label path listed
+  local -a plists=()
+  for plist in "$PLIST_DIR"/com.jkrumm.*.plist "$PLIST_DIR"/com.iu.*.plist; do
+    [ -f "$plist" ] || continue
+    [ "${plist##*/}" = "com.jkrumm.log-rotate.plist" ] && continue
+    plists+=("$plist")
+  done
+  [ "${#plists[@]}" -gt 0 ] || return 0
+  listed=$(read_plists "${plists[@]}") || return 1
+  while IFS=$'\t' read -r label path; do
+    # A symlink under $HOME could point at a non-log file; cp and `: >` would follow it.
+    [ -L "$path" ] && { echo "warn: $path ($label) is a symlink — not rotated" >&2; continue; }
+    case "$path" in "$HOME"/*) printf '%s\n' "$path" ;; esac
+  done <<<"$listed"
+}
+
+# A reader that failed as a whole fails the run: an empty list would let the retired-log prune delete a live log.
+derived=$(derive_files)
 FILES=()
-while IFS= read -r line; do FILES+=("$line"); done < <({ derive_files; printf '%s\n' "${EXTRA[@]}"; } | awk '!seen[$0]++')
+while IFS= read -r line; do [ -n "$line" ] && FILES+=("$line"); done < <(printf '%s\n' "$derived" "${EXTRA[@]}" | awk '!seen[$0]++')
 
 rotated=0
 checked=0

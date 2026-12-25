@@ -1,7 +1,11 @@
 import { describe, expect, test, setDefaultTimeout } from "bun:test"
 setDefaultTimeout(30_000)
-import type { Row } from "../scripts/mini-registry"
-import { lastRequests, mergeLast, planIdle } from "./idle"
+import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs"
+import { createServer, type Server } from "node:net"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { parseRegistry, type Row } from "../scripts/mini-registry"
+import { cachedDoorPorts, lastRequests, main, mergeLast, planIdle } from "./idle"
 
 const MIN = 60000
 const NOW = 1_800_000_000_000
@@ -84,5 +88,86 @@ describe("planIdle", () => {
 
   test("a server that stopped drops out of the first-seen map", () => {
     expect(plan([row({ state: "stopped" })], {}, { pg: NOW - 1 * MIN }).firstSeen).toEqual({})
+  })
+})
+
+describe("the door probe before ps", () => {
+  const listen = (host: string) => new Promise<Server>((resolve) => {
+    const server = createServer((sock) => sock.destroy())
+    server.listen(0, host, () => resolve(server))
+  })
+  const portOf = (server: Server) => (server.address() as { port: number }).port
+  const close = (server: Server) => new Promise((resolve) => server.close(resolve))
+
+  const load = (extra = "") => parseRegistry(`services:
+  - { name: a, repo: r, kind: dev-server, tier: on-demand, door: a, memory_mib: 1${extra} }
+  - { name: b, repo: r, kind: dev-server, tier: on-demand, door: b, memory_mib: 1 }
+`, "test")
+
+  // runs the job once and returns the registry calls it made
+  async function run(ports: [string, number][], { extra = "" } = {}) {
+    const dir = mkdtempSync(join(tmpdir(), "idle-"))
+    const doorLog = join(dir, "doors.log")
+    const stateFile = join(dir, "idle.json")
+    writeFileSync(doorLog, "")
+    writeFileSync(stateFile, JSON.stringify({ firstSeen: { a: 1 }, last: { a: 2 } }))
+    const calls: string[][] = []
+    const registry = async (args: string[]) => { calls.push(args); return { rc: 0, out: JSON.stringify({ services: [] }) } }
+    const rc = await main({ doorLog, stateFile, load: () => load(extra), doorPorts: async () => new Map(ports), registry })
+    const state = JSON.parse(readFileSync(stateFile, "utf8"))
+    rmSync(dir, { recursive: true, force: true })
+    expect(rc).toBe(0)
+    return { calls, state }
+  }
+
+  async function closedPort() {
+    const server = await listen("127.0.0.1")
+    const port = portOf(server)
+    await close(server)
+    return port
+  }
+
+  test("no open port starts no registry process, forgets first-seen and keeps the last requests", async () => {
+    const port = await closedPort()
+    const { calls, state } = await run([["a", port], ["b", port]])
+    expect(calls).toEqual([])
+    expect(state).toEqual({ firstSeen: {}, last: { a: 2 } })
+  })
+
+  for (const host of ["127.0.0.1", "::1"]) {
+    test(`one open port on ${host} runs the full path`, async () => {
+      const server = await listen(host)
+      const { calls } = await run([["a", await closedPort()], ["b", portOf(server)]])
+      await close(server)
+      expect(calls).toEqual([["ps", "--format", "json"]])
+    })
+  }
+
+  test("a process: row runs the full path with every port closed", async () => {
+    const { calls } = await run([["a", await closedPort()]], { extra: ", process: node" })
+    expect(calls).toEqual([["ps", "--format", "json"]])
+  })
+})
+
+describe("cachedDoorPorts", () => {
+  test("adapts once per Caddyfile mtime", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "idle-"))
+    const caddyfile = join(dir, "Caddyfile")
+    writeFileSync(caddyfile, "")
+    let adapted = 0
+    const read = () => cachedDoorPorts(caddyfile, join(dir, "doors.json"), async () => { adapted++; return `a\t700${adapted}\t0\t-\t-\n` })
+    expect(await read()).toEqual(new Map([["a", 7001]]))
+    expect(await read()).toEqual(new Map([["a", 7001]]))
+    utimesSync(caddyfile, new Date(), new Date(Date.now() + 5000))
+    expect(await read()).toEqual(new Map([["a", 7002]]))
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  test("a failed read is null and is not cached", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "idle-"))
+    writeFileSync(join(dir, "Caddyfile"), "")
+    expect(await cachedDoorPorts(join(dir, "Caddyfile"), join(dir, "doors.json"), async () => null)).toBeNull()
+    expect(await cachedDoorPorts(join(dir, "Caddyfile"), join(dir, "doors.json"), async () => "a\t7001\t0\t-\t-\n")).toEqual(new Map([["a", 7001]]))
+    rmSync(dir, { recursive: true, force: true })
   })
 })

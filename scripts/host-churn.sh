@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # host-churn — what the file churn costs the dev host: system CPU share, fseventsd, the busiest processes with their parents.
 #
-#   host-churn.sh sample            append one TSV row to ~/Library/Logs/host-churn.tsv (the job com.jkrumm.host-churn, every 60 s)
+#   host-churn.sh sample            append one TSV row to ~/Library/Logs/host-churn.tsv (the job com.jkrumm.host-churn, every 600 s)
 #   host-churn.sh report [MINUTES]  summarise the rows of the last MINUTES (default 60): means and peaks, the busiest processes
 #
 # WHY. Issue 4595: at load 41 the mini ran 57 % system CPU with fseventsd at 69 %, two rm -rf at 70 %+ and photoanalysisd at
@@ -58,7 +58,7 @@ sample() {
   fi
   claude=$({ pgrep -x claude || true; } | wc -l | tr -d ' ')
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$ts" "${load:-?}" "${sys:-?}" "${user:-?}" "${idle:-?}" "$cores" "$claude" "$rows" >>"$LOG"
-  # Bounded: a day of one-minute rows is 1 440; keep fourteen days.
+  # Bounded: a day of ten-minute rows is 144; the cap keeps ten weeks or more.
   if [ "$(wc -l <"$LOG")" -gt "$MAX_ROWS" ]; then
     tail -n "$((MAX_ROWS / 2))" "$LOG" >"$LOG.tmp" && mv "$LOG.tmp" "$LOG"
   fi

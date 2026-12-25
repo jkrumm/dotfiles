@@ -985,7 +985,7 @@ The mini has no monitor in use; its display is 1920 x 1080 at 120 Hz and never s
 
 Issue 4595. On 2026-12-03 at 10:22Z the mini ran at load 41 with 57 % system CPU and 4 % idle while the factory granted one test slot: `fseventsd` at 69 %, two `rm -rf` at 70 % and more (a pack consumer's install under `$TMPDIR`, a `node_modules`), `photoanalysisd` 17 %, `mds` 7 %. The recorder, the measurements and the changes are here; each change is beside its make target.
 
-**The recorder.** `make host-churn MINUTES=60` reads `~/Library/Logs/host-churn.tsv`, one row a minute from `com.jkrumm.host-churn` (`make host-churn-setup`, in `make setup` on the mini and in `runner-mode-setup` on the MacBook): load, system/user/idle CPU, `fseventsd` cores, the number of `claude` processes, the six busiest processes with their parents.
+**The recorder.** `make host-churn MINUTES=60` reads `~/Library/Logs/host-churn.tsv`, one row every 600 s from `com.jkrumm.host-churn` (`make host-churn-setup`, in `make setup` on the mini and in `runner-mode-setup` on the MacBook): load, system/user/idle CPU, `fseventsd` cores, the number of `claude` processes, the six busiest processes with their parents.
 
 | | Window | Rows | Leads | System CPU | `fseventsd` | Busiest |
 |-|-|-|-|-|-|-|

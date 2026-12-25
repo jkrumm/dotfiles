@@ -2,16 +2,19 @@
 // The idle stop: an on-demand dev server whose door had no request for its idle window ends. Run every 120 s by
 // jobrun (com.jkrumm.mini-apps-idle). The request times come from Caddy's door log (caddy-doors.log: the wildcard tailnet
 // block writes it world-readable, the main access log is root-only); a server's own start time comes from the first run
-// of this job that saw it running, kept in a state file. docs/mini-registry.md §Apps page.
-import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, writeFileSync } from "node:fs"
+// of this job that saw it running, kept in a state file. While no door port answers, no process snapshot is taken.
+// docs/mini-registry.md §Apps page.
+import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, statSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
-import { IDLE_MINUTES, type Row } from "../scripts/mini-registry"
+import { doorUp, IDLE_MINUTES, loadAll, parseDoorPorts, type Loaded, type Row } from "../scripts/mini-registry"
 
 const HOME = homedir()
 const DOOR_LOG = process.env.MINI_APPS_DOOR_LOG ?? "/opt/homebrew/var/log/caddy-doors.log"
 const STATE_FILE = process.env.MINI_APPS_IDLE_STATE ?? join(HOME, ".local", "state", "mini-apps", "idle.json")
 const REGISTRY = join(import.meta.dir, "..", "scripts", "mini-registry.ts")
+const CADDYFILE = join(import.meta.dir, "..", "config", "Caddyfile")
+const CADDY_PARSER = join(import.meta.dir, "..", "scripts", "lib", "caddy-registry.py")
 // the newest request per door is kept in the state file between runs: a busy neighbour that pushes a door's last line out of
 // this tail (or a log roll) must not read as "never requested"
 const TAIL_BYTES = 4 * 1024 * 1024
@@ -83,25 +86,72 @@ function tail(path: string, bytes: number): string {
   }
 }
 
+// Door to upstream port, cached by the Caddyfile's mtime: reading it costs a python and a `caddy adapt`. null: unreadable.
+export async function cachedDoorPorts(caddyfile: string, cacheFile: string, adapt: () => Promise<string | null>): Promise<Map<string, number> | null> {
+  const mtime = statSync(caddyfile).mtimeMs
+  try {
+    const cached = JSON.parse(readFileSync(cacheFile, "utf8")) as { mtime: number; ports: [string, number][] }
+    if (cached.mtime === mtime) return new Map(cached.ports)
+  } catch {} // no cache yet, or a torn one: read the Caddyfile
+  const out = await adapt()
+  const ports = out === null ? null : parseDoorPorts(out)
+  if (!ports?.size) return null
+  mkdirSync(dirname(cacheFile), { recursive: true })
+  writeFileSync(cacheFile, JSON.stringify({ mtime, ports: [...ports] }))
+  return ports
+}
+
+async function adaptCaddyfile(): Promise<string | null> {
+  const caddy = process.env.CADDY_BIN ?? "/opt/homebrew/bin/caddy"
+  const p = Bun.spawn(["/usr/bin/python3", "-I", CADDY_PARSER, "--caddyfile", CADDYFILE, "--caddy-bin", caddy, "--quiet"], { stdout: "pipe", stderr: "inherit" })
+  const out = await new Response(p.stdout).text()
+  return (await p.exited) === 0 ? out : null
+}
+
+// Whether an on-demand dev server can be running, asked without a process snapshot: its door's port answers. Everything
+// this cannot tell from a port (a `process:` row, a registry error, no door map) says yes, and `mini-registry ps` decides.
+export async function mayRun({ services, errors }: Pick<Loaded, "services" | "errors">, doorPorts: () => Promise<Map<string, number> | null>): Promise<boolean> {
+  const servers = services.filter((s) => s.kind === "dev-server" && s.tier === "on-demand")
+  if (errors.length || servers.some((s) => s.process)) return true
+  const ports = await doorPorts()
+  if (!ports) return true
+  for (const s of servers) if (await doorUp(s, { doorPorts: ports })) return true
+  return false
+}
+
 async function registry(args: string[]): Promise<{ rc: number; out: string }> {
   const p = Bun.spawn([process.execPath, REGISTRY, ...args], { stdout: "pipe", stderr: "pipe" })
   const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()])
   return { rc: await p.exited, out: out + err }
 }
 
-async function main(): Promise<number> {
+const DEPS = {
+  doorLog: DOOR_LOG,
+  stateFile: STATE_FILE,
+  load: (): Pick<Loaded, "services" | "errors"> => loadAll(),
+  doorPorts: () => cachedDoorPorts(CADDYFILE, join(dirname(STATE_FILE), "idle-doors.json"), adaptCaddyfile),
+  registry,
+}
+
+export async function main({ doorLog, stateFile, load, doorPorts, registry }: typeof DEPS = DEPS): Promise<number> {
   // Without the door log nothing says whether a server is in use: stop nothing.
-  if (!existsSync(DOOR_LOG)) { console.log(`no door log at ${DOOR_LOG}: nothing is stopped (make caddy-tailnet writes it)`); return 0 }
+  if (!existsSync(doorLog)) { console.log(`no door log at ${doorLog}: nothing is stopped (make caddy-tailnet writes it)`); return 0 }
+  if (!(await mayRun(load(), doorPorts))) {
+    mkdirSync(dirname(stateFile), { recursive: true })
+    writeFileSync(stateFile, JSON.stringify({ firstSeen: {}, last: readState(stateFile).last }))
+    console.log("0 dev server(s) running, 0 stopped (no door port open)")
+    return 0
+  }
   const ps = await registry(["ps", "--format", "json"])
   if (ps.rc !== 0) { console.error(`mini-registry ps exited ${ps.rc}: ${ps.out.slice(-300)}`); return 1 }
   const rows = (JSON.parse(ps.out) as { services: Row[] }).services
   const now = Date.now()
-  const prior = readState(STATE_FILE)
+  const prior = readState(stateFile)
   const doors = rows.filter((r) => r.kind === "dev-server" && r.tier === "on-demand").flatMap((r) => r.doors)
-  const last = mergeLast(prior.last, lastRequests(tail(DOOR_LOG, TAIL_BYTES)), doors)
+  const last = mergeLast(prior.last, lastRequests(tail(doorLog, TAIL_BYTES)), doors)
   const plan = planIdle({ rows, last: new Map(Object.entries(last)), firstSeen: prior.firstSeen, now })
-  mkdirSync(dirname(STATE_FILE), { recursive: true })
-  writeFileSync(STATE_FILE, JSON.stringify({ firstSeen: plan.firstSeen, last }))
+  mkdirSync(dirname(stateFile), { recursive: true })
+  writeFileSync(stateFile, JSON.stringify({ firstSeen: plan.firstSeen, last }))
   let failed = 0
   for (const name of plan.stop) {
     console.log(`idle stop ${name}`)

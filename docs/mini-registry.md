@@ -127,7 +127,7 @@ Stop button, and wakes a stopped door. Three pieces, none holding a service list
 |-|-|
 | `mini-apps/app.ts` (`com.jkrumm.mini-apps`, `127.0.0.1:7797`, core) | `GET /_apps/status` (the rows of `mini-ps --format json`, cached 5 s), `POST /_apps/start/<name>` and `/_apps/stop/<name>`, `GET /_wake/` and `POST /_wake/start`, `POST /_hooks/macwhisper` (MacWhisper's webhook: a doorbell that writes `~/.local/state/macwhisper-export/bell`, kickstarts `com.jkrumm.macwhisper-export` and answers 202; the body is never read or logged) |
 | `scripts/caddy-tailnet.sh` (generated include) | `/_apps/*` and `/_hooks/*` on the landing host, `/_wake/*` on every door host, `handle_errors` on a door's 502, the door log |
-| `mini-apps/idle.ts` (`com.jkrumm.mini-apps-idle`, every 120 s under `jobrun`) | stops an idle on-demand dev server |
+| `mini-apps/idle.ts` (`com.jkrumm.mini-apps-idle`, every 120 s under `jobrun`) | stops an idle on-demand dev server; while no on-demand door port answers on loopback it ends before `mini-registry ps` |
 
 **The endpoint** runs `mini-registry up|down <name>` as an argv array: a request value picks a registry entry and nothing else,
 no value reaches a shell. A change needs `POST`, an `Origin` equal to `Host` (and `Sec-Fetch-Site` same-origin when sent), and a

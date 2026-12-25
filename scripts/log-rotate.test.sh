@@ -125,6 +125,20 @@ done
 check "the backlog drained across those runs" sh -c '[ -z "$(ls "$1")" ]' _ "$CR"
 check "the script runs at background priority (re-exec guard set)" grep -q 'exec /usr/sbin/taskpolicy -b' "$HERE/log-rotate.sh"
 
+# One reader takes every plist: a broken one costs only its own logs, and a comment holding `--` (ours do) is not broken.
+rm -f "$LOGS"/*.1
+printf 'not a plist' > "$AGENTS/com.jkrumm.broken.plist"
+plist com.jkrumm.delta "$LOGS/delta.log" "$LOGS/delta.log"
+plist com.jkrumm.dashes "$LOGS/dashes.log" "$LOGS/dashes.log"
+sed -i '' 's|<dict>|<dict><!-- run with --every 60 -->|' "$AGENTS/com.jkrumm.dashes.plist"
+big "$LOGS/delta.log"; big "$LOGS/dashes.log"
+out7=$(LOG_ROTATE_MAX_BYTES=1024 bash "$HERE/log-rotate.sh" 2>&1); rc7=$?
+check "a broken plist does not fail the run" test "$rc7" -eq 0
+check "a broken plist is named" sh -c 'printf "%s" "$1" | grep -q "com.jkrumm.broken.plist is unreadable"' _ "$out7"
+check "the plists beside a broken one are rotated" rotated delta.log
+check "a comment holding -- does not hide a plist's log" rotated dashes.log
+rm -f "$AGENTS/com.jkrumm.broken.plist"
+
 out3=$(CHROME_CLONE_ROOT="$TMP/absent" bash "$HERE/log-rotate.sh" 2>&1); rc3=$?
 check "missing chrome root is a no-op" sh -c '[ "$1" -eq 0 ] && [ ! -e "$2" ] && printf "%s" "$3" | grep -q "nothing to sweep"' _ "$rc3" "$TMP/absent" "$out3"
 
