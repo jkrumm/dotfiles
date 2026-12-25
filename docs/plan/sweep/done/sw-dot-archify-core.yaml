@@ -1,6 +1,8 @@
 title: "Archify ships without its unused code-analysis module"
 kind: chore
 seat: { tier: opus, effort: medium, why: "Seat: opus because it deletes 350 files and re-records the vendor patch." }
+issue: 10671
+outcome: done
 facts:
   why: |-
     skills/archify is 468,000 of about 620,000 tracked lines. modules/code-analysis is 350 of its 672 files, 339,285 lines and 16.6 MB, mostly a TypeScript compiler. No transcript on the mini since 8 December calls it, and it carries 322 of the 881 lines of our patch. Commit b489597 vendored it whole and wrote down how to go back. No CPU gain is claimed. Read at commit 9b86a41, lines opened again on 25 December; a second reader confirmed it. Re-check each line before acting.
