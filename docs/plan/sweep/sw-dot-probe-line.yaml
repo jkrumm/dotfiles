@@ -1,0 +1,21 @@
+title: "The code rule says how a failed probe is reported, the one habit a sentence changes"
+kind: docs
+prio: 15
+paths:
+  - "rules/code-style.md"
+facts:
+  why: |-
+    An error read as an empty or healthy answer is among the most frequent confirmed mistakes of the sweep: 108 findings in 20 repos, 25 of them here. In a replay on Sonnet at medium, a script that reports the age of backups named a failed listing in 6 of 8 answers with the sentence below and in 0 of 8 without it. On two other tasks it changed nothing (10 of 10 against 9 of 10).
+  what: |-
+    rules/code-style.md, at the end of the file.
+  change: |-
+    Add this line, as tested:
+    - **"Could not read" is no empty answer.** Keep a failed or unreadable probe as its own named state up to the screen, log or exit code: no `|| true`, no `2>/dev/null` on it, no `catch` that returns `[]`.
+  acceptance: |-
+    wc -c rules/code-style.md stays under 2,100. make check passes. The rule still loads for *.sh and *.ts (its paths are unchanged).
+  evidence: |-
+    ~/.local/state/plan/sweep/out/packages/replay (result.json, result-2.json) on the mini: tasks t4, t7 and t8, judged blind. In the first run the line stood among seven others.
+  decided: |-
+    Seven other habits were tested in the same way and are not added: on small tasks agents already did the right thing without them. The sweep's.
+  not: |-
+    The scripts that make the mistake today: sw-dot-silent-failures, sw-dot-failed-reads.
