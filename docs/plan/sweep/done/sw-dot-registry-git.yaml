@@ -1,6 +1,8 @@
 title: "The mini registry reads repos without 154 git starts, and a failed probe is not an empty answer"
 kind: chore
 prio: 30
+issue: 10681
+outcome: done
 facts:
   why: |-
     loadAll runs git rev-parse, then git show origin/HEAD, for every SourceRoot and IuRoot directory without a mini-services.yaml. Every registry verb pays it, the idle stop (every 120 s) and the heartbeat (every 300 s) included: about 930 runs a day at about 2 CPU s (one timing at load 270, not repeated). Second fault: snapshot() ignores the exit code of top, ps and launchctl, so a killed probe reads as "nothing there"; the check can print "no drift" or fail a healthy listener. Read at commit 9b86a41; a second reader confirmed it. Re-check each line before acting.
