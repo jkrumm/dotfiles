@@ -1,0 +1,21 @@
+title: "agw no longer hits its database role limit in a burst of requests"
+kind: bug
+prio: 10
+after: [sw-dot-heartbeat-registry]
+paths:
+  - "config/postgres/cluster.yaml"
+  - "docs/devhost-health.md"
+facts:
+  why: |-
+    On 24 December (11:07 and 21:20) and once on the 17th agw was refused "too many connections for role agent_workflows": 39 log lines, 18 runs set back and retried, one caller answered 500. No run and no usage row was lost.
+  what: |-
+    Record, second reader's verdict and what must be respected: ~/.local/state/plan/sweep/out/errors/groups/agw-conns.json (local to the mini). Re-check every line before acting and leave out what no longer holds.
+    config/postgres/cluster.yaml:89-98: the comment counts "lease 1", but each driven run takes a connection of its own (agent-workflows packages/runtime/src/lease.ts:44-56, up to 17). The host can open 42, agw-audio on the same role up to 35. docs/devhost-health.md:493 still ends the history at 64.
+  change: |-
+    Raise connection_limit of agent_workflows from 32 to 48. Rewrite the comment with the real ceilings, and the history line in docs/devhost-health.md. Apply with make pg-apply (ALTER ROLE, no restart) from a checkout at origin/master.
+  acceptance: |-
+    pg_roles shows 48; the sum of live sessions of all roles at a busy hour stays under max_connections 100 less 3, named in the ship. ClickStack logs of agw and agw-audio with "too many connections": 39 in 14 days today, none in the 7 days after. make check-fast green.
+  decided: |-
+    The scope and each default here are the sweep's (production record of 10 to 24 December 2026), never the owner's. One revert undoes the row.
+  not: |-
+    One shared lease connection in agent-workflows: more work, and only worth it if 48 is hit again.
