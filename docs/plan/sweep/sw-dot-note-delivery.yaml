@@ -6,15 +6,15 @@ facts:
   why: |-
     A note to a working terminal waits until it is idle. After 30 minutes it is deleted and only a local log says so; the sender last read "queued". Of 150 queued notes 57 arrived late and 81 were dropped. The drainer's lock is never removed either: the EXIT trap names a local variable that is gone, and 42 stale locks lay there. A second reader confirmed both. Read at commit 9b86a41 and opened again on 25 December. Re-check each line before acting.
   what: |-
-    scripts/agent-note.sh 37, 66 to 70, 118 to 146, 163 to 187, 279; scripts/agent-note.test.sh 154 to 214; docs/remote-dev.md 162 and 491.
+    scripts/agent-note.sh 37, 66 to 70, 118 to 146, 163 to 187, 279; scripts/agent-note.test.sh 154 to 214; docs/remote-dev.md 162 and 491; what skills/herdr/SKILL.md 32, skills/herdr/reference/remote-dev.md 79 and the script header say about queueing.
   change: |-
     1. Prove once on a scratch terminal that hc send to a working Claude Code session queues the text as its next input. When it does, send at once to a working terminal whose status.app is Claude Code. Blocked, unreported and other programs stay queued.
     2. A note that expires sends one line back to its sender; a note about a note never does, and the rate limit holds.
     3. The lock path outlives the function and the lock is gone after a drain; look at the queue once more after releasing it.
-    4. Read the accept label again before a late send. Refuse a third argument in place of dropping it.
+    4. Read the accept label again before a late send: a withdrawn label drops the note and tells the sender as an expiry does, a failed hc get keeps it. Refuse a third argument in place of dropping it.
   acceptance: |-
     - A test each: working, blocked, expired with a notice to the sender, no notice about a notice, lock gone, label withdrawn, third word.
-    - Exit codes 0, 75, 64 and 69 keep their meaning. If step 1 fails, step 2 alone ships and the ship note says so.
+    - Exit codes 0, 75, 64 and 69 keep their meaning. If step 1 fails, steps 2 to 4 ship without it and the ship note says so.
     - make check passes; docs/remote-dev.md says what happens to a note.
   decided: |-
     A blocked terminal is never typed into: today's rule. The rest: the sweep's.

@@ -5,12 +5,12 @@ facts:
   why: |-
     After a restart hc-resume types "env CLAUDE_CONFIG_DIR=... claude --resume". env starts the binary and passes by the zsh function that gives an interactive session the orchestrator's FACTORY_TOKEN, so its factory calls then count as the owner's own. Found by reading, not reproduced. Read at commit 9b86a41 and opened again on 25 December. Re-check each line before acting.
   what: |-
-    scripts/hc-resume.ts resumeLine (152 to 162) and scripts/hc-resume.test.ts; the function is _claude_run in config/zsh/claude-auth.zsh 182 to 195.
+    scripts/hc-resume.ts resumeLine (152 to 162) and scripts/hc-resume.test.ts; the function is _claude_run in config/zsh/claude-auth.zsh 182 to 195; docs/herdr-core.md 43 and 206 and docs/claude-accounts.md 172 describe the typed line.
   change: |-
-    Type a line that calls the claude function with CLAUDE_CONFIG_DIR and CLAUDE_ACCOUNT_PICKED set, so the account stays the one of the session and no new pick runs. Other flags and the refusals stay as they are.
+    Type a line that calls the claude function, not env, so the account stays the one of the session and no new pick runs. CLAUDE_ACCOUNT_PICKED is the id whose dir in config/claude-accounts.json (expand ~) equals the jk.claude.config label, iu without the label; the marker counts only when the two agree. With the label, prefix CLAUDE_CONFIG_DIR and the marker; without it, unset CLAUDE_CONFIG_DIR first, never set it empty. A dir no account names keeps today's env line. Other flags and the refusals stay as they are.
   acceptance: |-
     - Tests: the typed line for the default and for a second account; a session id or MCP name it cannot trust still types nothing.
-    - On a scratch terminal: a resumed session has FACTORY_TOKEN set (its presence, never the value) and the right account.
+    - On a scratch core started with env -u FACTORY_TOKEN -u FACTORY_SESSION -u FACTORY_ROLE -u CLAUDE_CONFIG_DIR -u CLAUDE_ACCOUNT_PICKED (its terminals inherit them): a resumed session has FACTORY_TOKEN set (its presence, never the value) and the right account.
     - make check passes.
   decided: |-
     Factory leads are left alone: the factory resumes them: the sweep's.

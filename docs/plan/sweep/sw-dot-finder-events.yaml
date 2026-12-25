@@ -7,9 +7,9 @@ facts:
   what: |-
     docs/host-waste.md. The figures: ~/Library/Logs/host-churn.tsv. The spindump is kept as spin-2026-12-24.txt under ~/.local/state/plan/sweep/out/host/, from line 302961.
   change: |-
-    Compare the cores of fseventsd over a busy hour before and after Finder was restarted with no window open: end it by its pid, launchd starts it again. Under 0.03 cores saved, write the figure into docs/host-waste.md and close. Above it, name the setting that keeps Finder without windows on the mini and what it would change, as a finding for the owner.
+    Restart Finder with no window open: end it by its pid, launchd starts it again. Compare the mean fseventsd cores of the host-churn.tsv rows with load1 25 to 45, each of the three 24 h before the restart against the 24 h after it (defer the Issue for that day; a day with under 3 h of such rows does not count). One hour each side decides nothing: neighbouring hours of that load differ by 0.06 cores in the middle case. Saved is the lowest day before minus the day after. Under 0.03 cores, write the figures into docs/host-waste.md and close. Above it, name the setting that keeps Finder without windows on the mini and what it would change, as a finding for the owner.
   acceptance: |-
-    - Both hours stand in docs/host-waste.md with their load, their count of processes started and the cores of fseventsd.
+    - docs/host-waste.md holds the day after and the three days before, each with its row count, mean load1, mean count of claude processes and mean fseventsd cores.
     - Finder runs again afterwards. No sudo, no change of a macOS default in this row.
   decided: |-
     A measurement with a stop, because one quiet window proves no saving: the sweep's.
