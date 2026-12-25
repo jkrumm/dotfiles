@@ -11,10 +11,11 @@ facts:
   what: |-
     scripts/lib/jobs-grade.ts:660-719 (reportPlan), 892-956 (reportJobs, readReportState), scripts/lib/jobs-grade.test.ts:627-635.
   change: |-
-    Keep the inherited time in a field of its own, read back in readReportState and kept through the ok, held and vanished branches. It keeps a job quiet only while the job is starved; filedAt belongs to the job's own signals. For a starved row, grouped or alone, take the field from the group's entry of this grade, or from the stored group while it is within EPISODE_GAP_MS, else keep the row's own.
+    Keep the inherited time in a field of its own, read back in readReportState and kept through the ok, held and vanished branches and the last loop of reportPlan, which deletes a row with bad 0 and no recent filedAt or ntfyAt: a recent inherited time counts there too. It keeps a job quiet only while the job is starved; filedAt belongs to the job's own signals. For a starved row, grouped or alone, take the field from the group's entry of this grade, or from the stored group while it is within EPISODE_GAP_MS, else keep the row's own.
   acceptance: |-
     - New test, red before: the group has filed, then rc 1 on one member files its own signal at the second bad grade.
     - The shrink test looks at least two grades later and is red without the field; the same with the shrink right after the filing grade.
+    - Guard: the group has filed, a member is starved in one more grade, ok for 40 minutes, then starves alone: nothing files that day (green today, red if the last loop drops the field).
     - make check passes.
   decided: |-
     The sweep's: the smallest change that closes the fault.
