@@ -6,6 +6,8 @@ paths:
   - scripts/disk-sweep.test.sh
   - config/herdr-app/mods/jk-spaces/main.js
   - scripts/herdr-mods-spaces.test.ts
+issue: 11243
+outcome: done
 facts:
   why: |-
     Three rests of the sweep.
