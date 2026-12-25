@@ -1,13 +1,15 @@
 title: "A reverted commit is applied after a failed sync, and a cut drain never leaves the queue stopped in silence"
 kind: bug
 prio: 35
-after: [sw-dot-docs-true]
+after: [ sw-dot-docs-true ]
 paths:
   - scripts/macbook-sync.sh
   - scripts/macbook-sync.test.sh
   - scripts/planned-restart.sh
   - scripts/planned-restart.test.sh
   - scripts/worktree-audit.test.sh
+issue: 11304
+outcome: done
 facts:
   why: |-
     Three findings, each confirmed by a second reader by reading; 1 and 2 follow 18ae95d02 and 3633becb7 (row sw-dot-interrupted-runs), 3 follows 7c5ae7275 (row sw-dot-host-tools).
