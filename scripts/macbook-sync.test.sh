@@ -202,6 +202,16 @@ rm -f "$STATE"
 bash "$MAC/scripts/macbook-sync.sh" --run "$before" "$(head_of)" >/dev/null 2>&1
 assert_eq "seeded with the old HEAD after a failure" "$before" "$(applied)"
 
+echo "== one run of the targets at a time"
+echo $$ >"$STATE.lock" # a live pid: this suite's own
+rm -f "$RAN"
+bash "$MAC/scripts/macbook-sync.sh" --run "$before" "$(head_of)" >"$TMP/locked" 2>&1
+assert_eq "locked: rc" "1" "$?"
+assert_contains "locked: reason" "another sync is running" "$(cat "$TMP/locked")"
+assert_eq "locked: nothing ran" "" "$(ran)"
+assert_eq "locked: the other run's lock stays" "$$" "$(cat "$STATE.lock")"
+rm -f "$STATE.lock"
+
 echo "== a stored commit that is no ancestor any more"
 side="$(git -C "$MAC" commit-tree -p "$before" -m side "$before^{tree}")"
 echo "$side" >"$STATE"

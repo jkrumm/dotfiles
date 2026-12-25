@@ -209,6 +209,9 @@ say "2 tell the leads"
 # No remote pipe into jq: it would exit 0 after a failed factory call.
 sessions="$(mini "factory read sessions --live --format json" 2>/dev/null)" \
   || die "could not read the session list from the factory: no lead could be told"
+# -e with the type test: jq exits 0 on empty input, which is no empty list.
+printf '%s' "$sessions" | jq -e '.sessions | type == "array"' >/dev/null 2>&1 \
+  || die "the factory's session list is not readable: no lead could be told"
 leads="$(printf '%s' "$sessions" | jq -r '.sessions[] | select(.role == "lead" and .state != "idle") | .id')" \
   || die "the factory's session list is not readable: no lead could be told"
 n=0

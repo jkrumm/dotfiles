@@ -50,6 +50,7 @@ case "$last" in
   *"queue set drain"*) [ -f "$ST/drain_fail" ] && exit 1 ;;
   *"queue set run"*) [ -f "$ST/run_fail" ] && exit 1 ;;
   *"read sessions"*) [ -f "$ST/sessions_fail" ] && exit 1
+    [ -f "$ST/sessions_empty" ] && exit 0
     [ -f "$ST/no_leads" ] && { echo '{"sessions":[]}'; exit 0; }
     echo '{"sessions":[{"id":"lead-1-1","role":"lead","state":"working"},{"id":"lead-2-1","role":"lead","state":"blocked"},{"id":"lead-3-1","role":"lead","state":"idle"},{"id":"w-1","role":"worker","state":"working"}]}' ;;
   *"capacity get"*) [ -f "$ST/nocapacity" ] && exit 1; printf 'alpha\nbeta\n' ;;
@@ -187,6 +188,10 @@ assert_eq "unreadable session list: exit 1" "$RC" 1
 assert_contains "says why" "$OUT" "could not read the session list"
 assert_not_contains "no restart" "$(log)" "updater"
 assert_contains "the queue goes back" "$(log)" "queue set run"
+reset; touch "$ST/sessions_empty"; run
+assert_eq "no answer at all: exit 1" "$RC" 1
+assert_not_contains "no answer: no restart" "$(log)" "updater"
+assert_contains "no answer: the queue goes back" "$(log)" "queue set run"
 reset; touch "$ST/no_leads"; run
 assert_eq "an empty list is valid: exit 0" "$RC" 0
 assert_contains "says none told" "$OUT" "0 lead(s) told"

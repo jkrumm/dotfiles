@@ -4,8 +4,8 @@
 # Brings this dotfiles checkout level with origin/master and converges the config the pulled commits touched:
 #   1. refuses unless the checkout is on master with a clean tree (the owner edits here; nothing is stashed);
 #   2. fetches the public repo over https (no SSH identity: `ssh iumac` carries none) and fast-forwards only;
-#   3. re-execs the pulled copy of this script (`--run <old> <new>`), which reads config/macbook-sync.tsv and runs
-#      each `make` target whose path prefix the pulled range changed, once, in table order.
+#   3. re-execs the pulled copy of this script (`--run <applied> <head>`), which reads config/macbook-sync.tsv and runs
+#      each `make` target whose path prefix that range changed, in table order.
 # No arguments. Exit 0 when the checkout is level and every target that ran passed; 1 on a refusal or a failed
 # target (a failed target does not stop the later ones).
 #
@@ -47,6 +47,11 @@ if [ "${1:-}" = "--run" ]; then
   new="${3:-}"
   [[ "$old" =~ ^[0-9a-f]{40}$ && "$new" =~ ^[0-9a-f]{40}$ && $# -eq 3 ]] || die "bad range"
   [ -f "$TABLE" ] || die "no $TABLE"
+
+  # One run of the targets at a time: a second call would see the applied commit trail and run them again.
+  mkdir -p "$(dirname "$STATE")" || die "cannot create $(dirname "$STATE")"
+  /usr/bin/shlock -f "$STATE.lock" -p $$ || die "another sync is running (pid $(cat "$STATE.lock" 2>/dev/null))"
+  trap 'rm -f "$STATE.lock"' EXIT
 
   export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 
