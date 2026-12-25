@@ -8,8 +8,10 @@ facts:
     scripts/macbook-sync.sh 65 to 101, scripts/planned-restart.sh 140 to 162 and 209 to 215, and their tests.
   change: |-
     1. Keep the last fully applied commit in a state file outside the checkout, written only when all targets ended 0. When it trails HEAD, run the targets from there, also with nothing to pull.
+       With no state file, first write the HEAD from before the pull into it, so the first failure is retried too.
     2. Set the signal trap next to "trap on_exit EXIT", so both paths have it.
     3. When the session list cannot be read, planned-restart stops before the restart and puts the queue back.
+       That read is a remote pipe into jq, which exits 0 after a failed factory call: check factory's own exit. An empty list stays valid.
   acceptance: |-
     - Tests: a failed target runs again on the next call and exits non-zero until it passes; a stored commit that is no ancestor any more is handled; a signal to the process group in the grace time ends in "queue set run".
     - From the restart step on the queue still stays drained. make check passes.

@@ -7,7 +7,7 @@ facts:
   what: |-
     launchd/com.jkrumm.mail-core.plist.template and launchd/com.jkrumm.basalt-reference.plist.template.
   change: |-
-    Add ExitTimeOut 30 to both, with one comment line: longer than the 20 s drain. Render with make mail-core-setup and make basalt-reference-setup. A loaded job keeps its old plist until bootout and bootstrap: argo's mail-core deploy does that; do it once for basalt-reference (its deploy uses kickstart -k).
+    Add ExitTimeOut 30 to both, with one comment line: longer than the 20 s drain. Render with make mail-core-setup and make basalt-reference-setup. Run both from the main checkout after the merge. A loaded job keeps its old plist until bootout and bootstrap, and no deploy will do that here (argo's skips mail-core when no mail-core path changed, basalt-reference's uses kickstart -k): for each of the two labels once, append `date +%s` to ~/.local/state/devhost/deliberate-restart/<label>, bootout, wait until launchctl print fails, bootstrap.
   acceptance: |-
     - launchctl print shows exit timeout 30 for both labels, and both answer their health path afterwards.
     - plutil -lint passes on both rendered plists; make check passes.
