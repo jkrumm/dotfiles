@@ -41,6 +41,8 @@ File no seat. The factory seats the Issue itself: the light row (haiku, high) wh
 A mechanical sweep the light rule would not name (one pattern over many files, proven by a check) files `{"role":"light","moveUp":true}`.
 
 - Never file Sonnet at high: where Sonnet medium is not enough, Opus is the better step at a similar cost.
+- Never file Opus at high: medium found the same facts for a fifth fewer tokens. Low saves nothing against medium.
+- Sonnet medium holds where the facts name the paths and the mechanism. A cause still to be found, or a plan that must hold several distant places together, is the case for opus.
 - Size is no reason for opus. When a row looks too hard for the lead row, first sharpen its facts or split it.
 - Opus-seated Issues are about a third of the spend. Say why in the
   facts, one sentence (`Seat: opus because ...`).
