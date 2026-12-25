@@ -288,7 +288,7 @@ Cloudflare token (chmod 600).
   Host header — add `.mini.jkrumm.com` to `server.allowedHosts` (Vite/Astro) or
   `*.mini.jkrumm.com` to `allowedDevOrigins` (Next — **no leading-dot support**).
 - **Every listening port needs an ACL grant and the failure is silent** (no
-  refusal, no log line, just a timeout). Dev servers sit in `tcp:7700-7799`.
+  refusal, no log line, just a timeout). There is no dev-port range: reach a dev server through its `.test` door.
 - **DNS negative-caches at two layers**: the LAN router (~30 min after a new A
   record) and macOS `mDNSResponder`, which `dscacheutil -flushcache` does **not**
   clear — only `sudo killall -HUP mDNSResponder`. `check_dev_vhosts` uses `dig`,

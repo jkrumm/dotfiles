@@ -295,7 +295,7 @@ verbs and grading: [`mini-registry.md`](mini-registry.md).
 | Tier | Rule | Members |
 |-|-|-|
 | `core` | always on | herdr-core, the factory, agent-workflows, Postgres, Caddy, hermes, the home jobs, iris, argo, finances, modelpick, linewatch, rb, the schedules |
-| `on-demand` | starts on the first request, stops after an idle window | dev servers behind `.test` doors, `research-chrome`, `shared-chrome` |
+| `on-demand` | starts on the first request, stops after an idle window | dev servers behind `.test` doors, `shared-chrome`; `research-chrome` has the tier but always runs |
 | `manual` | started and stopped as a profile | `work` (student-enrolment containers), `dev-db` (mariadb, redis, clickstack) |
 
 The tier is recorded here and enforced by nothing yet; the rows that make `on-demand` and `manual` real are in

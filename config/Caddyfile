@@ -318,7 +318,7 @@ mail.test {
 # Tailnet-only by design: the vault carries private health data and there is
 # deliberately no auth layer, so the tailnet ACL is the whole perimeter. The
 # mini's automatic `brain.mini.jkrumm.com` door is how the iPhone reaches it.
-# Port 7733: inside the tailnet ACL's tcp:7700-7799 grant, and free (7732 was
+# Port 7733: free (7732 was
 # linewatch/web's Vite dev port until Issue 2098 removed it).
 #
 # The reader is only files, so Caddy serves them: no container, no VM (it was
@@ -375,7 +375,7 @@ brain.test {
 }
 
 # sy-serendipity — Astro static site; `bun run dev` / `bun run preview` both
-# bind 7734 (--strictPort), inside the tailnet ACL's tcp:7700-7799 grant.
+# bind 7734 (--strictPort).
 sy-serendipity.test {
 	import local
 	reverse_proxy localhost:7734
