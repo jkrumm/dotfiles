@@ -48,11 +48,13 @@ const PLAIN_WORDS = /^[A-Za-z]?[a-z]+(?:[-./][a-z]+)*\.?$/
 
 // A key, then an assignment or comparison (a type annotation may stand before the `=`) or a --flag and a space, then
 // the value: quoted (with any depth of JSON escaping) or bare, up to the next space or quote.
-// Only a real type name counts as an annotation: `password: Tr0ub4dor=horse` is one value.
+// An annotation is a built-in type name before `=`, or any name with a space before `=` (`: Token = "x"`), so that
+// `password: Tr0ub4dor=horse` stays one value.
+const IDENT = String.raw`[A-Za-z_][\w.<>\[\]]*`
 const TYPE = String.raw`(?:string|str|number|boolean|bytes|unknown|any|null|undefined)`
 const keyValue = (key: string, flags: string) =>
   new RegExp(
-    String.raw`(${key}(?:\\*["'])?\]?(?:[ \t]*(?:\??:[ \t]*${TYPE}(?:[ \t]*\|[ \t]*${TYPE})*[ \t]*=(?![=>])|===|==|!==|!=|=>|:=|=|:)[ \t]*|(?<=--[A-Za-z-]{0,40})[ \t]+))(?:(\\*)(["'\x60])((?:(?!\2\3)(?:\\.|[^\\])){1,500})(\2\3)|([^\s"'\x60]+)|(\\*)(["'\x60])(?!\7\8)([^\n]+))`,
+    String.raw`(${key}(?:\\*["'])?\]?(?:[ \t]*(?:\??:[ \t]*(?:${TYPE}(?:[ \t]*\|[ \t]*${TYPE})*[ \t]*|${IDENT}(?:[ \t]*\|[ \t]*${IDENT})*[ \t]+)=(?![=>])|===|==|!==|!=|=>|:=|=|:)[ \t]*|(?<=--[A-Za-z-]{0,40})[ \t]+))(?:(\\*)(["'\x60])((?:(?!\2\3)(?:\\.|[^\\])){1,500})(\2\3)|([^\s"'\x60]+)|(\\*)(["'\x60])(?!\7\8)([^\n]+))`,
     flags,
   )
 // Any case: a key ending in password, passwd, secret, token or an api/access/secret/private/auth key. Upper case only:
