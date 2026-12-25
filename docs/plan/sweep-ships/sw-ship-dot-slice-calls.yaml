@@ -1,0 +1,24 @@
+title: "make check follows every make call of a recipe line when it picks suites"
+kind: bug
+prio: 35
+paths:
+  - scripts/check-select.py
+  - scripts/check-select.test.py
+  - scripts/makefile-readers.test.py
+facts:
+  why: |-
+    a6271d264 lets make check pick suites by the part of the Makefile each one uses. The slicer reads only the first $(MAKE) of a recipe line: MAKE_CALL takes the rest of the line, and the word loop stops at the first separator. For "$(MAKE) one && $(MAKE) two" an edit of two changes no slice, so a suite that reaches it would be skipped on an old green stamp. Seven rules of today's Makefile have this shape (colima-start, smb-keepalive-setup and others); no suite reaches one yet, so nothing is skipped wrongly today. The guard test for suites that read the real Makefile also misses an argument list ("make", "-C", root), make after cd to a variable, --directory and "$MAKE". A second reader evaluated both on the tree; re-check each line before acting.
+  what: |-
+    scripts/check-select.py:67 (MAKE_CALL) and 185 to 211 (called); scripts/makefile-readers.test.py:34 (NAMES_IT) and SCRATCH; scripts/check-select.test.py.
+  change: |-
+    1. MAKE_CALL matches only $(MAKE) or ${MAKE}; the rest is the line from the end of each match. The word loop then follows every call or raises Unreadable.
+    2. NAMES_IT also matches "make" as a quoted list element, --directory and --file with a variable, $MAKE, and make after cd to a variable. A file that holds such a line only as data goes into SCRATCH.
+  acceptance: |-
+    - Cases in check-select.test.py, each red before the change: an edit of the second target selects the suite for "one; two", "one && two" and a backslash continuation; a second call with a computed target selects its suite after any edit.
+    - One case per new spelling in makefile-readers.test.py.
+    - The ship names how many suites an edit of an unrelated recipe selects before and after: it must stay 0.
+    - make check passes.
+  decided: |-
+    The nightly full run stays the backstop for a reader no pattern finds; no wrapper around make. The sweep's.
+  not: |-
+    The rules for what every suite depends on, and the list of whole-file readers beyond what step 2 finds.
