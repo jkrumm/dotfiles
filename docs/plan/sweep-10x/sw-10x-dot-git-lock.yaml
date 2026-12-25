@@ -1,0 +1,24 @@
+title: "A dead lock no longer keeps git from packing a repository for weeks"
+kind: bug
+prio: 20
+after: [sw-dot-disk-caps, sw-err-dot-sweep-locked]
+paths:
+  - scripts/disk-sweep.sh
+  - scripts/disk-sweep.test.sh
+  - docs/disk.md
+facts:
+  why: |-
+    git skips its automatic maintenance while .git/objects/maintenance.lock exists. A killed run left that empty file in basalt-ui on 3 December and in dotfiles and vps on 12 November; the host has booted since and no git maintenance runs. basalt-ui now holds 358,760 loose objects (1.8 GB, about 0.5 GB more a week) beside 65 packs, though only 134,063 objects are reachable. Each clone, checkout and diff of a review opens them one by one: 5.8 s a prepare there, about 3.2 s expected after packing (a fit over five repositories, not measured).
+  what: |-
+    scripts/disk-sweep.sh (STEPS, a new step beside worktrees), scripts/disk-sweep.test.sh, docs/disk.md.
+  change: |-
+    A step git-locks: for each repository under ~/SourceRoot and ~/IuRoot (main checkouts, the object store is shared by the worktrees) remove .git/objects/maintenance.lock when it is older than a day and no git process with maintenance, gc or repack in its arguments runs; print one line with the names. When such a process runs, or pgrep gives no answer, remove nothing and say so. Then the automatic maintenance of git itself packs the repository at its next commit or fetch; the step starts no gc.
+  acceptance: |-
+    - Tests in disk-sweep.test.sh, red today: a lock two days old goes, one an hour old stays, both stay while a stubbed pgrep reports a git maintenance, and when it fails.
+    - After the first run on the mini the three locks are gone. The ship note names git count-objects -v of basalt-ui a day later (358,760 loose before). When it has not fallen, run git gc there once at low priority, with the default expiry.
+    - make check passes.
+  decided: |-
+    A cure in the daily sweep instead of a warning in the heartbeat, because nobody needs to decide anything: the sweep's.
+    Counted by two readers on 25 December, verdict on the time saved: plausible. Re-check each line before acting.
+  not: |-
+    git gc --prune=now: worktrees and review snapshots use objects no branch names. Other lock files (index.lock and the like). The two clones under ~/.local/state/dotfiles-check.
