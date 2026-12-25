@@ -1,0 +1,23 @@
+title: "The hourly cache trim on the VPS that never trimmed is gone"
+kind: chore
+prio: 0
+after: [sw-dot-dead-make, sw-dot-docs-cut]
+paths:
+  - "scripts/vps-steps-trim.sh"
+  - "scripts/vps-steps-trim.test.sh"
+  - "scripts/com.jkrumm.vps-steps-trim.plist.template"
+  - "Makefile"
+  - "config/mini/services.yaml"
+facts:
+  why: |-
+    The job ran 514 times since 3 December and removed nothing once. When the disk is over its line it stops because "a bun process runs", and on that host two production servers are bun processes, always. The factory's own trim bounds the same cache (14 days, 12 GiB).
+  what: |-
+    Record, second reader's verdict and what must be respected: ~/.local/state/plan/sweep/out/errors/groups/sf-remote.json (local to the mini). Re-check every line before acting and leave out what no longer holds. Entry 0. scripts/vps-steps-trim.sh:30, its test, scripts/com.jkrumm.vps-steps-trim.plist.template, the four Make targets, the setup call and the check entry in the Makefile, the row in config/mini/services.yaml, lines in docs/remote-dev.md, docs/architecture.md, docs/make-targets.md.
+  change: |-
+    Run make vps-steps-trim-teardown on the mini first, then delete all of it.
+  acceptance: |-
+    launchctl list and ~/.local/state/jobs hold no vps-steps-trim after the ship; rg vps-steps-trim finds nothing but history; make mini-ps names no breach. make check-fast green.
+  decided: |-
+    The scope and each default here are the sweep's (production record of 10 to 24 December 2026), never the owner's. One revert undoes the row.
+  not: |-
+    The factory's trim (software-factory adapters/remote/trim.ts). Repairing the guard: the job would do what the factory already does.
