@@ -232,7 +232,7 @@ touch "$T/ask.noraise"; echo 1 > "$T/ask.rc"
 req
 assert_eq "15. a failed ask exits non-zero" "1" "$RC"
 case "$OUT" in *"requested "*) bad "15. says no 'requested'" "$OUT" ;; *) ok "15. says no 'requested'" ;; esac
-assert_contains "15. and says nothing was raised" "not raised" "$OUT"
+assert_contains "15. and says no request is open, without claiming which way" "not raised, or already denied or failed" "$OUT"
 assert_eq "15. keeps no key" "no" "$([[ -e "$T/state/last-key" ]] && echo yes || echo no)"
 touch "$T/list.fail"; req
 assert_eq "15. an unreadable list after a failed ask exits non-zero" "1" "$RC"

@@ -27,7 +27,7 @@ set -euo pipefail
 #     the MacBook seals from its own checkout and cannot see it. With no pushed copy to read
 #     it says so and asks; the MacBook command still asserts each ref.
 #   - "requested" means raised: ask-human exit 0, 69, 75 or 76, or else the key is in
-#     `ask-human list`. Otherwise it exits 1 and keeps no key.
+#     `ask-human list`. Otherwise (not raised, denied or failed) it exits 1 and keeps no key.
 #   - a personal (tkrumm) ref needs nobody: `request` reads it with `secrets-run read`,
 #     which fetches a ref its cache lacks through the mini's service account and keeps it.
 #     Only what that could not fetch (the work account, a vault not served, the rate
@@ -254,7 +254,9 @@ cmd_request() {
       fi
       if ! grep -q "\"key\":\"$key\"" <<<"$open"; then
         rm -f "$LAST_KEY_FILE"
-        echo "✗ not raised: ask-human ask exited $rc and no open request has key $key" >&2
+        # A Deny or a failed command also ends here: ask-human answers the request and hands
+        # that code back, so this cannot say which. Its own output above does.
+        echo "✗ no open request with key $key (ask-human ask exited $rc): not raised, or already denied or failed — read its output above before asking again" >&2
         return 1
       fi
       ;;
