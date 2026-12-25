@@ -1,12 +1,11 @@
 ---
-description: How a background-job or service failure reaches a human today, on both Macs. Covers the three alert paths (Uptime Kuma, HyperDX, jobs-grade; jobs-grade ends in a factory signal on the owner repo, with ntfy only as the fallback; Kuma and HyperDX still in Slack until their own moves), the jobrun/jobs-grade tiers T0 and T1, the source of truth per question, dead-man's-switch vs failure semantics, and the MacBook. Nothing auto-heals, with one exception, the restart of a factory server that does not answer. The warden-era design is archived in docs/archive/ops-signals-2026-10-warden-era.md.
+description: How a background-job or service failure reaches a human today, on both Macs. Covers the three alert paths (Uptime Kuma, HyperDX, jobs-grade; jobs-grade ends in a factory signal on the owner repo, with ntfy only as the fallback; Kuma and HyperDX still in Slack until their own moves), the jobrun/jobs-grade tiers T0 and T1, the source of truth per question, dead-man's-switch vs failure semantics, and the MacBook. Nothing auto-heals, with one exception, the restart of a factory server that does not answer. The warden-era design is in git history.
 ---
 
 # Ops signals — from a failing job to a human
 
 > **Nothing auto-heals**, with one exception (§The one auto-heal). Every alert ends in a message a human reads and acts on: a factory signal on the owner repo for job failures, ntfy topic `alerts` (priority 3) only when the factory is unreachable (Kuma and HyperDX still post to Slack until they move too). The autonomous
-> remediation loop (warden) was switched off 2026-10-27; its design is kept in
-> `docs/archive/ops-signals-2026-10-warden-era.md`. GitHub issues are no longer worked
+> remediation loop (warden) was switched off 2026-10-27; its design is in git history. GitHub issues are no longer worked
 > automatically.
 
 ## 1. Alert paths
@@ -17,7 +16,7 @@ description: How a background-job or service failure reaches a human today, on b
 | HyperDX alert | alert and OK → `Slack #alerts` | Slack `#alerts` |
 | Background job (`jobrun` / Hermes cron) | run record → `jobs-grade` (the only grader) → `jobs-grade --summary --report`, run inside the 300 s mini heartbeat | a factory **signal on the job's owner repo** once the job is not ok for 2 consecutive grades (at most one per job per day; failures a line outage or restart caused are held first, below); an alert the factory did not take is spooled and replayed; ntfy topic `alerts` at priority 3 only as the fallback when `factory` is unreachable. A lead fixes it; the owner is not paged |
 | The mini's doctor (`make doctor`) | daily `com.jkrumm.doctor` under jobrun (`scripts/doctor-signals.ts`) runs the read-only doctor and wraps the filing around it | one factory **signal per FAIL**, `Doctor: <section>: <subject>` (stable, so a standing FAIL joins its open Issue), on the registry's repo for a failing launchd label, else (or with no factory project for it) `dotfiles`; warnings and info file nothing; no page. A signal the factory does not take is spooled (`~/.local/state/doctor-signals/spool/`, the same spool rules as jobs-grade's, below) and replayed by the next daily run. A FAIL does not fail the job; a doctor with no verdict does, and jobs-grade reports it |
-| KeepAlive service | `services` and `check_launchd_restarts` components of the 300 s heartbeat → the **detail** Kuma push (`MacMini Dev Host Detail - Push`, opt-in URL file) | Dead port or restart loop: DOWN on the detail monitor → the factory door → a lead. Until that monitor and its URL file exist (homelab signal filed with issue 870) a component FAIL is WARN text on `MacMini Dev Host - Push` and **reaches nobody** |
+| KeepAlive service | `services` and `check_launchd_restarts` components of the 300 s heartbeat → the **detail** Kuma push (`MacMini Dev Host Detail - Push`, opt-in URL file) | Dead port or restart loop: DOWN on the detail monitor → the factory door → a lead. |
 | MacBook | `~/.wakeup` runs `jobs-grade --notify` | macOS notification only; the hook's stderr is in `~/Library/Logs/wakeup-{jobs-grade,claude-account}.log` (last run) |
 
 **A home-line outage or a host restart is not a job's fault.** `jobs-grade` reads linewatch on loopback only

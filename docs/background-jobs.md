@@ -1,5 +1,5 @@
 ---
-description: How background jobs on both Macs are recorded and graded - the four-level maturity ladder, the `jobrun` run record and `jobs-grade` pattern, the canary, and the MacBook jobs. Signal flow and alert paths are in ops-signals.md. The per-job inventory, defects and migration order of the retired remediation loop are archived in docs/archive/background-jobs-2026-10-warden-era.md.
+description: How background jobs on both Macs are recorded and graded - the four-level maturity ladder, the `jobrun` run record and `jobs-grade` pattern, the canary, and the MacBook jobs. Signal flow and alert paths are in ops-signals.md. The per-job inventory, defects and migration order of the retired remediation loop are in git history (the warden-era background-jobs note).
 ---
 
 # Background jobs — maturity ladder, `jobrun`, grading
@@ -12,11 +12,11 @@ Where a job or service on the mini runs, what it declares and what never runs th
 >   self-heal reaches a lead as a factory signal on the owner repo (`jobs-grade --report`; ntfy only if the factory is unreachable, `ops-signals.md`). Nothing auto-heals: the
 >   autonomous remediation loop was switched off 2026-10-27.
 > - **One exception to "no daemon":** the MacBook's van-sampler needs a signed Swift executable as
->   its launchd program, for the Bluetooth TCC grant (the archived ops-signals design §7).
+>   its launchd program, for the Bluetooth TCC grant (the retired ops-signals design §7, in git history).
 
 The per-job inventory for the mini (dotfiles and other SourceRoot repos), the IuRoot jobs, the defects
 list and the migration order were written against the retired remediation loop (switched off
-2026-10-27) and are archived in `docs/archive/background-jobs-2026-10-warden-era.md` (snapshot of
+2026-10-27) and are in git history (the warden-era background-jobs note, snapshot of
 2026-10-17; levels there assume a remediator).
 
 ## Maturity ladder
@@ -30,7 +30,7 @@ list and the migration order were written against the retired remediation loop (
 
 Levels are cumulative: a job at 3 must also be at 2. Self-healing that nobody can see failing is
 still a 1. The target is the *right* level, not the highest. The detectors stop at 2 or 3 on
-purpose: the heartbeat and Kuma pushers must stay dumb. (The archived inventory also uses a level 4,
+purpose: the heartbeat and Kuma pushers must stay dumb. (The retired inventory, in git history, also uses a level 4,
 "remediated", which existed only under the retired loop.)
 
 ### MacBook

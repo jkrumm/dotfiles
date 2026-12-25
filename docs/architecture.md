@@ -35,7 +35,7 @@ older doc on that topic. This map only places its parts on machines.
 ## Diagrams
 
 No diagram is current. The estate, agent-platform, dispatch-path and episode-lifecycle diagrams
-described the warden-era platform; only `docs/archive/diagrams/agent-platform.html` is kept (see `docs/archive/README.md`); the text above and
+described the warden-era platform; the warden-era diagrams are in git history; the text above and
 [`agent-platform.md`](agent-platform.md) are the current map. A new one is a self-contained HTML
 compiled from a `.json` spec with the vendored `archify` skill
 (`node skills/archify/bin/archify.mjs deliver <type> <spec.json> <out.html> --quality showcase`),
@@ -374,7 +374,7 @@ rule: `docs/ops-signals.md`. Its one exception: the heartbeat restarts a factory
 | `1Password Backup - Push` (opbackup, MacBook) | push | the weekly backup left the box | Kuma, Slack | the owner | dotfiles | kept |
 | `com.jkrumm.hermes-liveness`, `Hermes Backup - Push` | push | Hermes gateway (and the inference gateway door token), the 03:00 backup | Kuma, Slack | the owner | hermes-agent | kept; see Open below |
 | `com.jkrumm.linewatch-watchdog`, `com.jkrumm.linewatch-heartbeat` | push (`Home Line - Push`, `Home Line - Watchdog` latch) | the home internet line, the collector | Kuma, Slack | the owner | linewatch | kept; see Open below |
-| `com.iu.prometheus-vpn-watcher` | in-process self-heal ladder (IuRoot, read-only mention) | the VPN | a desktop notification per the archived note `docs/archive/background-jobs-2026-10-warden-era.md` | unspecified | IuRoot | not reviewed here |
+| `com.iu.prometheus-vpn-watcher` | in-process self-heal ladder (IuRoot, read-only mention) | the VPN | a desktop notification per the retired warden-era background-jobs note (git history) | unspecified | IuRoot | not reviewed here |
 
 **`fseventsd` leak (2026-11-06):** the system daemon (pid 551, up 5 days) grew to 61 GiB, 55 GiB compressed, filled the 64 GiB swap and held `MacMini Dev Host - Push` DOWN. The heartbeat's memory component now names it above 10 GiB (WARN). The restart is `sudo killall fseventsd` (launchd respawns it at a few MiB; run it through `ask-human`, the mini's sudo password is MacBook-only). `launchctl kickstart -k system/com.apple.fseventsd` does **not** work: SIP refuses it. It recurred (2026-11-12: 2.1 GB, 260 % CPU, 5 days up, swapouts 5 GB per 300 s), so `com.jkrumm.fseventsd-watch` now restarts it hourly when its memory is above 1.5 GB or its CPU stays at 150 % for 10 min, through its line of the passwordless root list (`scripts/sudoers.d/factory-host`, installed by the owner with `make sudoers-install`: every line, who runs it and what it grants in `docs/global-reference.md` §Root commands without a password; until it is installed the job logs that and exits 0). Whether worktree churn feeds the leak is unproven: only 6 worktrees exist now, too few to implicate them.
 

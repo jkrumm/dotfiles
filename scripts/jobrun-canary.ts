@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// jobrun-canary — the end-to-end probe for the job failure chain (docs/waves/PLAN.md Wave 7).
+// jobrun-canary — the end-to-end probe for the job failure chain.
 // Exits 1 unless config/jobrun-canary.json has `"healthy": true`; the job com.jkrumm.jobrun-canary
 // runs it every 300 s under jobrun. Keep it healthy and committed. Flipping it is how the chain is
 // exercised: locally uncommitted to see `failing` (Wave 5), committed by the owner to let a remediation

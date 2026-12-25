@@ -23,9 +23,8 @@ human acts; there is no autonomous remediation loop.
 STATUS: adopted 2026-10-02, landed as of 2026-10-10 (setup round 4 closed the
 rename of the worker engine and OpenCode as the worker default). The autonomous remediation
 loop was switched off 2026-10-27 by agent-workflows P0; its design and the
-status rows that described it are in
-`docs/archive/agent-platform-2026-10-warden-era.md`. The workflow platform (`agw`,
-agent-workflows) is built; `docs/agent-workflows/concept.md` is its design record. This page wins over any older
+status rows that described it are in git history. The workflow platform (`agw`,
+agent-workflows) is built; agent-workflows `docs/concept.md` is its design record. This page wins over any older
 doc that contradicts it; open work is the factory's Issues and each repo's plan (`docs/plan.yaml` or `docs/plan/<plan>/`, skill `factory`).
 Before-the-rewrite design: [[agent-platform-history]].
 
