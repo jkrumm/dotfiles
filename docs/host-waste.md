@@ -140,7 +140,7 @@ bytes, hence the rclone limit.
 
 ## Finder and fseventsd
 
-fseventsd averaged 0.185 cores over the 7 days to 2026-12-25 (8,686 rows with a delta), as the sweep read it. Finder (pid 473, up since 2026-11-01) was the largest client in one 10 s spindump on 2026-12-24 at 11:45. One quiet window shows who, not how much, so the measure is the day-by-day comparison below.
+fseventsd averaged 0.185 cores over the 7 days to 2026-12-25 (8,686 rows with a delta), as the sweep read it. Finder (pid 473, up since the boot of 2026-12-14) was the largest client in one 10 s spindump on 2026-12-24 at 11:45. One quiet window shows who, not how much, so the measure is the day-by-day comparison below.
 
 **Restart:** `kill -TERM 473` at 2026-12-25 11:00:46Z; launchd started Finder again as pid 67466 (parent 1). No sudo, no macOS default changed. Not checked: whether Finder had a window open (the AppleScript window count hung and was ended), so any window closed with the restart.
 
