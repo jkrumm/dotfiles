@@ -1158,7 +1158,8 @@ case "$1 $2" in
     fi
     echo '{"errand":{"id":"errand_lead-1"}}' ;;
   "errand list")
-    if [[ -e "$LX/done" ]]; then echo '{"errands":[{"id":"errand_lead-1","doneAt":"x","closedKind":"done","doneNote":"plugged in"}]}'
+    if [[ -e "$LX/newer" ]]; then cat "$LX/newer"
+    elif [[ -e "$LX/done" ]]; then echo '{"errands":[{"id":"errand_lead-1","doneAt":"x","closedKind":"done","doneNote":"plugged in"}]}'
     else echo '{"errands":[]}'; fi ;;
   "issue show")
     if [[ " $(cat "$LX/closed" 2>/dev/null) " == *" $3 "* ]]; then echo '{"state":"closed"}'; else echo '{"state":"working"}'; fi ;;
@@ -1223,6 +1224,15 @@ STUB
     assert_contains "no number: not under the calling lead's session, whose Issue the CLI would fill in" "| as=ask-human" "$(calls 'errand request')"
     : >"$LX/done"; bash "$AH" reap >/dev/null 2>&1
     assert_contains "no number, no terminal: told by session note" "session note lead-x " "$(calls 'session note')"
+
+    fresh late
+    old="$(FX_DOWN=1 FACTORY_SESSION=lead-77-1 bash "$AH" ask "stale words" --need hands --key late 2>/dev/null)"
+    age "$old"
+    echo '{"errands":[{"id":"errand_newer-1","requestKey":"late","raisedAt":"2021-01-01T00:00:00.5Z","doneAt":null}]}' >"$LX/newer"
+    : >"$LX/calls"; FACTORY_SESSION=lead-90-1 bash "$AH" reap >/dev/null 2>&1
+    assert_eq "a newer request under the key: the queued file is not sent over it" "" "$(calls 'errand request')"
+    assert_eq "a newer request under the key: the file names it" "replaced by errand_newer-1" "$(jq -r .resolvedNote "$LQ/$old.res")"
+    assert_eq "a newer request under the key: the asker watches it" "1" "$(ls "$LQ"/errand_newer-1.lead-77-1.watch 2>/dev/null | wc -l | tr -d ' ')"
 
     fresh twice
     old="$(FX_DOWN=1 FACTORY_SESSION=lead-77-1 bash "$AH" ask "first" --need hands --key same 2>/dev/null)"

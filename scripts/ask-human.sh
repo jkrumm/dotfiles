@@ -232,6 +232,15 @@ request_age() { # <file> <json>
   printf '%s' "$(( $(date +%s) - epoch ))"
 }
 
+# The newest Errand under <key> raised after <created>, empty for none. Non-zero: the factory
+# could not be read, which is no "none".
+newer_errand() { # <key> <created>
+  local out
+  out="$(factory_call errand list --format json --limit 200)" || return 1
+  jq -r --arg key "$1" --arg since "$2" '[.errands[]? | select(.requestKey == $key)
+    | select((.raisedAt | sub("\\.[0-9]+Z$"; "Z")) > $since)] | sort_by(.raisedAt) | last | .id // empty' <<<"$out" 2>/dev/null
+}
+
 # A queued lead's request that will never be sent: written off with a line in events.log.
 # Marked notified first: there is no lead to tell.
 drop_lead_request() { # <id> <why>
@@ -286,6 +295,19 @@ replay_pending() {
     local shown
     shown="$(titled "$title" "$text")"
     [[ -z "$session" || -n "$issue" ]] || shown+=" (asked by $session)"
+    # A file sent late must not replace a request raised under its key since it was written:
+    # that one stands, and this asker hears how it ends.
+    local created newer=""
+    created="$(json_field "$json" created 2>/dev/null || true)"
+    if [[ -n "$key" && -n "$created" ]]; then
+      newer="$(newer_errand "$key" "$created")" || return 0
+      if [[ -n "$newer" ]]; then
+        watch_errand "$newer" "$terminal" "$shown" "$session"
+        [[ -z "$session$terminal" ]] || : > "$QUEUE_DIR/$id.notified"
+        resolve_one "$id" superseded "replaced by $newer" 1 || true
+        continue
+      fi
+    fi
     eid="$(post_errand "$shown" "$cmd" "$key" "$check" "$expires" "$need" "$issue" 2>/dev/null)" || prc=$?
     if (( prc == 9 )); then
       drop_lead_request "$id" "the factory knows no Issue $issue"

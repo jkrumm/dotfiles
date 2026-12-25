@@ -609,7 +609,8 @@ Errand to the Issue without a wait, so the script itself tells the lead how it e
 any lead's shell (dropped with a line in `events.log` when that Issue is closed or unknown); in any other
 shell, or with no Issue in the session name, it waits ten minutes (the lead's shell may still send it, and
 the owner is not asked twice), then goes without an Issue with the session named in its text, and the asking
-terminal hears the end. A newer request under the same `--key` resolves an older queued file. A factory
+terminal hears the end. A newer request under the same `--key` resolves an older queued file, and a queued file is never sent over an
+Errand raised under its key since it was written (its asker watches that one). A factory
 session that is no numbered lead keeps the queue file.
 The dialog answer closes the Errand (`factory errand done`, `--outcome not_needed` for
 a denial); `list`, `status`, `resolve`, `clear` and `push` accept an Errand id; `clear
