@@ -1,0 +1,25 @@
+title: "make doctor names a failed probe, and one broken plist hides only its own service"
+kind: bug
+prio: 35
+after: [sw-ship-dot-red-record]
+paths:
+  - scripts/mini-registry.ts
+  - scripts/mini-registry.test.ts
+  - scripts/doctor.sh
+  - docs/mini-registry.md
+facts:
+  why: |-
+    Two faults of the ship of sw-dot-registry-git (1da214b, 7e3fc36). (1) mini-registry.ts check names a failed probe only in its last line; section_registry of scripts/doctor.sh (565 to 593) cuts that line whenever a WARN line stands above it, and a budget WARN always does. So make doctor and make verify do not say that a probe was unread and its findings left out, though docs/mini-registry.md:222 says they do. (2) The plutil probe counts exit 1 as failed (mini-registry.ts:998), under one name for about 100 plists. One plist that cannot be converted drops the FAIL "plist has no ProcessType" for every service (:796). A second reader ran both with stubs; re-check each line before acting.
+  what: |-
+    scripts/doctor.sh section_registry; scripts/mini-registry.ts readPlists, findings and the plutil probe, with their tests; the exit-code table of docs/mini-registry.md.
+  change: |-
+    1. section_registry, exit 2: also warn with the summary line when it contains "probes failed".
+    2. Only a killed or missing plutil is a failed probe. A plist whose output does not parse is read once more (brew may be rewriting it); if it still fails, print "WARN plist cannot be read: <label>", FAIL when its service declares a process_type, and leave only that row out of the ProcessType check.
+  acceptance: |-
+    - New case: a stubbed check with one budget WARN and a summary with a failed probe shows both in section_registry. Red today.
+    - New case: one rejected plist beside another interactive service without ProcessType keeps that FAIL and names the rejected file. Red today.
+    - make check passes; make doctor on the mini shows no new FAIL.
+  decided: |-
+    The second read replaces the predicate that was added against a false FAIL during a brew upgrade: the sweep's.
+  not: |-
+    The wording "probes failed", which sw-dot-heartbeat-registry matches; the exit codes.
