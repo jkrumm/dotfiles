@@ -1,7 +1,9 @@
 title: "A note to a working agent arrives, and a lost one is reported to its sender"
 kind: bug
 prio: 20
-after: [sw-dot-failed-reads, sw-dot-idle-probe]
+after: [ sw-dot-failed-reads, sw-dot-idle-probe ]
+issue: 11027
+outcome: done
 facts:
   why: |-
     A note to a working terminal waits until it is idle. After 30 minutes it is deleted and only a local log says so; the sender last read "queued". Of 150 queued notes 57 arrived late and 81 were dropped. The drainer's lock is never removed either: the EXIT trap names a local variable that is gone, and 42 stale locks lay there. A second reader confirmed both. Read at commit 9b86a41 and opened again on 25 December. Re-check each line before acting.
