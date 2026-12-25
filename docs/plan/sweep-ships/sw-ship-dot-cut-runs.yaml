@@ -18,11 +18,11 @@ facts:
     scripts/macbook-sync.sh:62, 99 and 119-135; scripts/planned-restart.sh:147 (on_exit) and 204-205; docs/recovery-drill.md:247 (for reading); scripts/worktree-audit.test.sh:15 and 44-47.
   change: |-
     1. Add to the net diff the paths of every commit in the range (git log -m --format= --name-only old..new). Keep the plain diff for a stored commit that is no ancestor.
-    2. Set DRAINED=1 before the call. When it ends with a code other than 0 and 255, set it back to 0 and die with the refusal: a refused drain must not set the queue (planned-restart.test.sh:317). On 255 say that the connection was lost and the drain may have been applied, and leave DRAINED=1 so that on_exit restores the queue or prints the command.
+    2. Set DRAINED=1 before the call. When it ends with a code other than 0, 7 and 255, set it back to 0 and die with the refusal: a refused drain must not set the queue (planned-restart.test.sh:317). On 255 (ssh) and 7 (the factory CLI got no answer) die saying that the connection was lost and the drain may have been applied, and leave DRAINED=1 so that on_exit restores the queue or prints the command.
     3. The fixture commits one tracked file; remove the touch at line 45, which does nothing.
   acceptance: |-
     - New test, red before: one target passes beside a broken one, then a revert commit comes: the passing target runs again.
-    - New test, red before: a signal to the group while the drain stub sleeps ends in "queue set run". The refusal test stays green.
+    - New test, red before: a signal to the group while the drain stub sleeps ends in "queue set run"; so does a drain stub that exits 7. The refusal test stays green.
     - worktree-audit.test.sh is red with --no-optional-locks removed from worktree-audit.sh:147 and green with it. Quote both.
     - make check passes. No real restart and no real sync.
   decided: |-

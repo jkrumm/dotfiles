@@ -13,10 +13,10 @@ facts:
     scripts/lib/jobs-grade.ts:469-486 (gradeState), 641-649 (reportPlan, the episode) and readReportState; scripts/jobrun.ts:258 and 424 (for reading).
   change: |-
     1. The rc 75 return holds only while the last run is younger than windowSeconds(s.every); an older one falls through to stale.
-    2. The group stores the newest undelivered run it has seen (a maximum, read back in readReportState). When a newer run is more than EPISODE_GAP_MS later, a new episode starts. slowJob counts only members whose run lies in the current episode. Do not end an episode by seenAt alone: a lone daily job would then file every 30 minutes.
+    2. The group stores the newest undelivered run it has seen (a maximum, read back in readReportState). When a newer run is more than EPISODE_GAP_MS later, a new episode starts. firstAt and slowJob count only members whose run lies in the current episode: the daily job's old run must not confirm a one-minute blip. Do not end an episode by seenAt alone: a lone daily job would then file every 30 minutes.
   acceptance: |-
     - New tests, red before: rc 75, every 86400, started 27 h ago is stale. A daily job undelivered from minute 0 and a 300 s job undelivered from minute 600 to 900 file two signals.
-    - New tests: started 1 h ago stays undelivered; a lone daily undelivered job files once in 24 h.
+    - New tests: started 1 h ago stays undelivered; a lone daily undelivered job files once in 24 h, also when one single heartbeat run at minute 600 is undelivered.
     - make check passes.
   decided: |-
     The sweep's: the smallest change that closes the fault.
