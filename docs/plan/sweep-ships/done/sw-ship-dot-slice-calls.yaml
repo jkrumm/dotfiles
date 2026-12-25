@@ -5,6 +5,8 @@ paths:
   - scripts/check-select.py
   - scripts/check-select.test.py
   - scripts/makefile-readers.test.py
+issue: 10956
+outcome: done
 facts:
   why: |-
     a6271d264 lets make check pick suites by the part of the Makefile each one uses. The slicer reads only the first $(MAKE) of a recipe line: MAKE_CALL takes the rest of the line, and the word loop stops at the first separator. For "$(MAKE) one && $(MAKE) two" an edit of two changes no slice, so a suite that reaches it would be skipped on an old green stamp. Seven rules of today's Makefile have this shape (colima-start, smb-keepalive-setup and others); no suite reaches one yet, so nothing is skipped wrongly today. The guard test for suites that read the real Makefile also misses an argument list ("make", "-C", root), make after cd to a variable, --directory and "$MAKE". A second reader evaluated both on the tree; re-check each line before acting.
