@@ -483,7 +483,7 @@ export function parseOpenFiles(out: string): Map<number, string[]> {
   return byPid
 }
 
-export type Plist = { label: string; path: string; program: string; domain: "gui" | "system"; processType?: string }
+export type Plist = { label: string; path: string; program: string; domain: "gui" | "system"; processType?: string; unreadable?: boolean }
 
 // `ps -axo pid=,pri=`: the scheduler priority of every process.
 export function parsePri(out: string): Map<number, number> {
