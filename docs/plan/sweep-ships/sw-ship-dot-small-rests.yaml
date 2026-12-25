@@ -1,0 +1,28 @@
+title: "The secrets skill names the reseal after a rotation, a cache step has its test back, and a new place is asked once"
+kind: bug
+prio: 35
+paths:
+  - skills/secrets/SKILL.md
+  - scripts/disk-sweep.test.sh
+  - config/herdr-app/mods/jk-spaces/main.js
+  - scripts/herdr-mods-spaces.test.ts
+facts:
+  why: |-
+    Three rests of the sweep.
+    1. f6806f422 (row sw-dot-secrets-skill) cut the sentence that ties a rotation to a full seed: the mini goes on serving its cached old value, and the route the skill names reads only refs the cache lacks. For a new work ref it does not say that the ref must be listed first.
+    2. 68b4d1bfc (row sw-dot-disk-caps) removed the only test of count_stale_left with the node cache; bun-transpiler-cache still judges its run by it, since a red night of 334 rewritten files.
+    3. e600b3bdf (row sw-dot-spaces-git) promises one git call for each new place. When git takes over 250 ms the next tick asks again; the test's git answers at once and cannot see it.
+  what: |-
+    skills/secrets/SKILL.md:38 and 56; scripts/disk-sweep.sh:97-110 and 426, scripts/disk-sweep.test.sh:148-158; config/herdr-app/mods/jk-spaces/main.js:115 and 212-227, scripts/herdr-mods-spaces.test.ts:16.
+  change: |-
+    1. After "A rotated value needs no file change": the mini serves the old value until a full make secrets-seed on the MacBook with the owner there; make secrets-reseal-request does nothing here; on the mini put --replace updates both for a personal ref; restart what holds the old value. Before the reseal request: add the ref to headless.iu.refs or headless.refs in dotfiles-private, commit and push.
+    2. Restore the deleted rm stub for bun-transpiler-cache with one file that stays, one that is written back and one that goes, all two days old.
+    3. refreshGit takes one key at a time and remembers the one it asks; due() leaves that one out. A command's end, a move and a machine that is back still ask again.
+  acceptance: |-
+    - The restored case expects a failed step with "(1 could not be)" and the rewritten file still there; it turns red when line 426 uses count_gone for a moment.
+    - New test, red before: a git call that answers after the second tick: one call per place.
+    - make check passes.
+  decided: |-
+    The sweep's: the smallest change that closes the fault. A second reader confirmed it by walking the code. Re-check each line before acting; drop a point that no longer holds and say so.
+  not: |-
+    The caps in config/mini/disk-budget.yaml.
