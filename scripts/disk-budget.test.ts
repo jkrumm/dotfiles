@@ -57,7 +57,7 @@ beforeAll(() => {
   writeFileSync(calls, "")
   fakeFactory = join(tmp, "factory")
   // Logs its argv, one line per call; refuses a repo named unknown-repo the way the factory refuses a repo it does not know.
-  writeFileSync(fakeFactory, '#!/bin/sh\nprintf "CALL %s\\n" "$*" >> "' + calls + '"\ncase "$*" in *"--repo unknown-repo"*) echo "no such repo" >&2; exit 1;; esac\n')
+  writeFileSync(fakeFactory, '#!/bin/sh\nprintf "CALL %s\\n" "$*" >> "' + calls + '"\ncase "$*" in *"--repo unknown-repo"*) echo "no such repo" >&2; exit 1;; *"--repo dropped-repo"*) echo \'{"outcome":"dropped","detail":"no_project"}\'; exit 0;; esac\n')
   chmodSync(fakeFactory, 0o755)
   // `hc exec --timeout N -- argv`: logs the call and runs argv.
   fakeHc = join(tmp, "hc")
@@ -257,5 +257,56 @@ describe("the user TMPDIR", () => {
     expect(out).toContain("GiB (du -xk")
     expect(status().tmpdir.signal).toBeNull()
     expect(logged().some((c) => c.includes("user TMPDIR"))).toBe(false)
+  })
+})
+
+describe("an unmeasured row", () => {
+  // du prints nothing and fails: the row has no figure this run, as a stalled walk leaves it.
+  const stubBin = () => join(tmp, "stub-bin")
+  const stubbed = () => ({ PATH: stubBin() + ":" + (process.env.PATH ?? "") })
+  const stalled = () => join(tmp, "stalled")
+  const budget = () => yaml(row(stalled(), "stallrepo", 5))
+  const filedTo = (repo: string) => logged().filter((l) => l.includes("--repo " + repo)).length
+
+  beforeAll(() => {
+    mkdirSync(stubBin(), { recursive: true })
+    writeFileSync(join(stubBin(), "du"), "#!/bin/sh\nexit 1\n")
+    chmodSync(join(stubBin(), "du"), 0o755)
+    mkdirSync(stalled(), { recursive: true })
+  })
+
+  test("three runs in a row without a figure file one signal on the owner; a fourth files none", () => {
+    resetState()
+    mkdirSync(join(tmp, "state"), { recursive: true })
+    writeFileSync(join(tmp, "state", "state.json"), JSON.stringify({ filed: {} }))
+    run(budget(), stubbed())
+    run(budget(), stubbed())
+    expect(filedTo("stallrepo")).toBe(0)
+    run(budget(), stubbed())
+    expect(filedTo("stallrepo")).toBe(1)
+    run(budget(), stubbed())
+    expect(filedTo("stallrepo")).toBe(1)
+    expect(status().rows[0]).toMatchObject({ measured_gib: null, signal: "open", unmeasured_runs: 4 })
+  })
+
+  test("a measurement clears the count and the signal's record", () => {
+    run(budget())
+    const state = JSON.parse(readFileSync(join(tmp, "state", "state.json"), "utf8"))
+    expect(state.unmeasured?.[stalled()] ?? 0).toBe(0)
+    expect(state.filed["unmeasured:" + stalled()]).toBeUndefined()
+    expect(status().rows[0].measured_gib).not.toBeNull()
+  })
+})
+
+describe("the owner's signal", () => {
+  test("a repo the factory keeps for nobody (no_project) gets the signal on dotfiles, owner named", () => {
+    resetState()
+    bytes(join(home, "dropme", "blob"), 2 * 1024 * 1024)
+    const { rc } = run(yaml(row("~/dropme", "dropped-repo", 0.001)))
+    expect(rc).toBe(0)
+    const sent = logged()
+    expect(sent.some((l) => l.includes("--repo dropped-repo"))).toBe(true)
+    expect(sent.some((l) => l.includes("--repo dotfiles") && l.includes("Owner repo dropped-repo is no factory project"))).toBe(true)
+    expect(status().rows[0].signal).toBe("filed")
   })
 })

@@ -14,7 +14,7 @@
 // owner and stamps it, so the next run stays quiet until the row has been under cap again or REFILE_DAYS have passed. The job
 // fails on what only a human edit repairs: a table that over-commits the volume, a signal the factory refused for the owner
 // and for dotfiles alike, or no herdr core being up. A row whose du stalls twice, or whose clone walk passes its deadline, is reported unmeasured
-// (measured_gib null) for that run: a stall is transient.
+// (measured_gib null) for that run: a stall is transient. Three runs in a row file one signal on the owner; a measurement clears the count.
 //
 // du below HOME runs as a child of the herdr core (hc exec), which carries Herdr Core.app's Full Disk Access (docs/tcc.md):
 // a launchd job's own du blocks on the permission dialog of ~/Documents, ~/Downloads and other apps' data until its timeout.
@@ -28,12 +28,14 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync
 import { setPriority } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { cloneAwareKib } from "./lib/clone-size.ts"
+import { fileSignal as gradeFileSignal } from "./lib/jobs-grade.ts"
 
 const DOTFILES = resolve(import.meta.dir, "..")
 const DEFAULT_FILE = join(DOTFILES, "config", "mini", "disk-budget.yaml")
 const DEFAULT_DOC = join(DOTFILES, "docs", "disk.md")
 const KIB_PER_GIB = 1048576
 const REFILE_DAYS = 14
+const UNMEASURED_RUNS = 3 // runs in a row without a figure before a row's signal; one stall stays quiet
 const SCAN_BUDGET_MS = 2_400_000 // a full scan measured 22 min at load 20-27
 const RUN_BUDGET_MS = 3_000_000 // the scan and the rows, after the TMPDIR measure; the plist's 4200 s jobrun timeout covers both
 const ROW_TIMEOUT_MS = 300_000
@@ -252,7 +254,7 @@ function userTmpdir(): string | null {
 
 // ---- signals ----
 
-interface State { filed: Record<string, { at: string; measured_gib: number; cap_gib: number }> }
+interface State { filed: Record<string, { at: string; measured_gib: number | null; cap_gib: number }>; unmeasured?: Record<string, number> }
 const readJson = <T>(p: string, fallback: T): T => {
   try { return JSON.parse(readFileSync(p, "utf8")) as T } catch { return fallback }
 }
@@ -263,15 +265,17 @@ function writeAtomic(p: string, text: string) {
   renameSync(tmp, p)
 }
 
-function fileSignal(factory: string, repo: string, title: string, text: string): boolean {
-  const r = spawnSync(factory, ["signal", "file", "--from", "agent:dotfiles", "--repo", repo, "--title", title, "--text", text], { encoding: "utf8", timeout: 60_000 })
-  if (r.status !== 0) console.error(`signal to ${repo} refused: ${(r.stderr || r.stdout || r.error?.message || "").trim().slice(0, 300)}`)
-  return r.status === 0
+// The factory's filer answers through the grader's (jobs-grade.ts): a signal it keeps for nobody (dropped, no_project, work_repo) lands on dotfiles.
+const fileSignal = (factory: string, repo: string, title: string, text: string): Promise<boolean> => gradeFileSignal({ repo, title, text }, factory)
+
+// A repo the factory refuses still gets the finding, on dotfiles, with the owner named in the title.
+async function fileForOwner(factory: string, owner: string, title: string, text: string): Promise<boolean> {
+  return (await fileSignal(factory, owner, title, text)) || (await fileSignal(factory, "dotfiles", `[owner ${owner}] ${title}`, text))
 }
 
 // ---- the check ----
 
-function check(file: string): number {
+async function check(file: string): Promise<number> {
   const { budget, errors } = parseBudget(readFileSync(file, "utf8"))
   if (!budget) {
     for (const e of errors) console.error(`disk-budget: ${e}`)
@@ -332,10 +336,11 @@ function check(file: string): number {
     return !at || now.getTime() - Date.parse(at) > REFILE_DAYS * 86_400_000
   }
   let nFiled = 0
+  const unmeasuredNext: Record<string, number> = {}
   // Without a scan there is no uncovered-path check: its signals stay on record, so the next run does not file them again.
   if (!scanOk) for (const key of Object.keys(state.filed)) if (key.startsWith("unknown:")) keep(key)
 
-  const rows = budget.rows.map((row) => {
+  const rows = await Promise.all(budget.rows.map(async (row) => {
     const path = expand(row.path)
     const privateOnly = row.measure === "private"
     const clones = row.class === "build" || privateOnly
@@ -346,7 +351,26 @@ function check(file: string): number {
       if (kib === undefined) {
         console.error(`disk-budget: could not measure ${row.path} (du or the clone walk stalled, or the run budget is spent); no value this run, not a failure`)
         keep(row.path)
-        return { path: row.path, owner: row.owner, class: row.class, enforced_by: row.enforced_by, cap_gib: row.cap_gib, measured_gib: null, over: false, present, signal: null }
+        const misses = (state.unmeasured?.[row.path] ?? 0) + 1
+        unmeasuredNext[row.path] = misses
+        let signal: "filed" | "open" | null = null
+        if (misses >= UNMEASURED_RUNS) {
+          const key = `unmeasured:${row.path}`
+          keep(key)
+          if (due(key)) {
+            const title = `disk budget: ${row.path} has no measurement for ${misses} runs in a row (${row.owner})`
+            const text = [
+              `${row.path} could not be measured in ${misses} runs in a row: du, or the clone walk, stalled on it or ran past the run budget. Its cap, ${row.cap_gib} GiB, is not checked meanwhile (config/mini/disk-budget.yaml in dotfiles, docs/disk.md). Class ${row.class}; held by: ${row.enforced_by}.`,
+              "Find what stalls the walk (a tree it cannot read, or one too big for the run budget) and fix it, or say so in a signal on dotfiles.",
+            ].join("\n\n")
+            if (await fileForOwner(factory, row.owner, title, text)) {
+              filed[key] = { at: now.toISOString(), measured_gib: null, cap_gib: row.cap_gib }
+              signal = "filed"
+              nFiled++
+            } else failures++
+          } else signal = "open"
+        }
+        return { path: row.path, owner: row.owner, class: row.class, enforced_by: row.enforced_by, cap_gib: row.cap_gib, measured_gib: null, unmeasured_runs: misses, over: false, present, signal }
       }
     }
     if (!present) kib = 0
@@ -363,7 +387,7 @@ function check(file: string): number {
           "Bring the path under its cap, or, if it needs more, say so in a signal on dotfiles: a cap changes by editing its row, and the caps plus the system share must stay under the volume limit.",
         ].filter(Boolean).join("\n\n")
         // A repo the factory does not know still gets the finding, on dotfiles, with the owner named in the title.
-        if (fileSignal(factory, row.owner, title, text) || fileSignal(factory, "dotfiles", `[owner ${row.owner}] ${title}`, text)) {
+        if (await fileForOwner(factory, row.owner, title, text)) {
           filed[row.path] = { at: now.toISOString(), measured_gib: measured, cap_gib: row.cap_gib }
           signal = "filed"
           nFiled++
@@ -372,9 +396,9 @@ function check(file: string): number {
     }
     console.log(`disk-budget: ${over ? "OVER" : "ok  "} ${row.path} ${fmt(measured)} / ${row.cap_gib} GiB (${row.owner}, ${row.class})${present ? "" : " absent"}${signal ? ` signal ${signal}` : ""}`)
     return { path: row.path, owner: row.owner, class: row.class, enforced_by: row.enforced_by, cap_gib: row.cap_gib, measured_gib: Number(measured.toFixed(4)), over, present, signal }
-  })
+  }))
 
-  const unknown = findUnknown(sizes, budget.rows, budget.unknown_gib * KIB_PER_GIB).map(([p, kib]) => {
+  const unknown = await Promise.all(findUnknown(sizes, budget.rows, budget.unknown_gib * KIB_PER_GIB).map(async ([p, kib]) => {
     const key = `unknown:${p}`
     const measured = gib(kib)
     const shown = p.startsWith(home() + "/") ? "~" + p.slice(home().length) : p
@@ -383,7 +407,7 @@ function check(file: string): number {
     if (due(key)) {
       const title = `disk budget: ${shown} is ${fmt(measured)} GiB and no row covers it`
       const text = `${shown} measures ${fmt(measured)} GiB (du -xk), above the ${budget.unknown_gib} GiB line for a path outside the disk budget (config/mini/disk-budget.yaml in dotfiles, docs/disk.md). Find its owner and add a row with an owner repo, a cap and what enforces it, or remove what is growing there.`
-      if (fileSignal(factory, "dotfiles", title, text)) {
+      if (await fileSignal(factory, "dotfiles", title, text)) {
         filed[key] = { at: now.toISOString(), measured_gib: measured, cap_gib: budget.unknown_gib }
         signal = "filed"
         nFiled++
@@ -391,7 +415,7 @@ function check(file: string): number {
     } else signal = "open"
     console.log(`disk-budget: UNKNOWN ${shown} ${fmt(measured)} GiB, no row${signal ? ` signal ${signal}` : ""}`)
     return { path: p, measured_gib: Number(measured.toFixed(4)), signal }
-  })
+  }))
 
   // The user TMPDIR sits inside the /private/var row, so it has no row of its own: measured each run (above), signalled over tmpdir_cap_gib.
   const tmpGib = tmpKib === undefined ? null : Number(gib(tmpKib).toFixed(4))
@@ -412,7 +436,7 @@ function check(file: string): number {
       if (due(key)) {
         const title = "disk budget: user TMPDIR " + tmpPath + " is " + fmt(measured) + " GiB, cap " + cap + " GiB (dotfiles)"
         const text = "The user TMPDIR " + tmpPath + " measures " + fmt(measured) + " GiB (du -xk) against tmpdir_cap_gib " + cap + " in config/mini/disk-budget.yaml. It sits inside the /private/var row. Find what grows in it (the top level is swept by age by the ktrace, tmpdir, bun-tmp and node-cache steps; a writer that keeps files open or writes below the top level is not), fix the writer, or raise tmpdir_cap_gib with a reason."
-        if (fileSignal(factory, "dotfiles", title, text)) {
+        if (await fileSignal(factory, "dotfiles", title, text)) {
           filed[key] = { at: now.toISOString(), measured_gib: Number(measured.toFixed(4)), cap_gib: cap }
           tmpSignal = "filed"
           nFiled++
@@ -421,7 +445,7 @@ function check(file: string): number {
     }
   }
 
-  writeAtomic(join(stateDir, "state.json"), JSON.stringify({ filed }, null, 2) + "\n")
+  writeAtomic(join(stateDir, "state.json"), JSON.stringify({ filed, unmeasured: unmeasuredNext }, null, 2) + "\n")
   writeAtomic(
     join(stateDir, "status.json"),
     JSON.stringify(
@@ -446,7 +470,7 @@ function check(file: string): number {
 
 // ---- main ----
 
-function main(argv: string[]): number {
+async function main(argv: string[]): Promise<number> {
   const opt = (name: string) => {
     const i = argv.indexOf(name)
     return i >= 0 ? argv[i + 1] : undefined
@@ -455,7 +479,7 @@ function main(argv: string[]): number {
   const doc = resolve(opt("--doc") ?? process.env.DISK_BUDGET_DOC ?? DEFAULT_DOC)
   switch (argv[0] ?? "check") {
     case "check":
-      return check(file)
+      return await check(file)
     case "lint": {
       const errors = lint(file, doc)
       for (const e of errors) console.error(`disk-budget: ${e}`)
@@ -478,4 +502,4 @@ function main(argv: string[]): number {
   }
 }
 
-if (import.meta.main) process.exit(main(process.argv.slice(2)))
+if (import.meta.main) main(process.argv.slice(2)).then((rc) => process.exit(rc))
