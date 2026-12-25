@@ -1903,7 +1903,7 @@ basalt-reference-setup: ## Install the basalt-reference env.tpl and LaunchAgent 
 # The classifier runs on Haiku through the agw inference gateway on loopback, paid by the Claude API credit (owner, 2026-12-07;
 # effort low from email-gateway's replay of stored verdicts). LLM_API_KEY is the gateway's door token for caller `mail-core`:
 # setup writes the same value into the gateway's door-token file (scripts/door-token.sh).
-# The two OTEL_ lines are Argo's own exporter refs (argo/.env.tpl); mail-core's launch.sh builds the OTLP headers from the key.
+# Telemetry goes to the host agent's loopback receiver (docs/host-agent.md): no key, and it queues on disk while ClickStack is away.
 MAIL_CORE_LABEL := com.jkrumm.mail-core
 define MAIL_CORE_ENV
 IMAP_HOST=homelab
@@ -1934,8 +1934,7 @@ LLM_BASE_URL=http://127.0.0.1:7794/anthropic
 LLM_API_KEY=op://mini/mail-core/GATEWAY_DOOR_TOKEN
 LLM_MODEL=claude-haiku-5-5
 LLM_EFFORT=low
-OTEL_EXPORTER_OTLP_ENDPOINT=op://mini/agent-workflows/OTEL_EXPORTER_OTLP_ENDPOINT
-OTEL_EXPORTER_OTLP_AUTHORIZATION=op://vps/argo/HYPERDX_API_KEY_PROD
+OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4417
 endef
 export MAIL_CORE_ENV
 # argo's CLI token for `argo mail`: the read-only `agent` key (argo reads this template through `secrets-run export` when neither

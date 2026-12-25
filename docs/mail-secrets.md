@@ -24,7 +24,9 @@ through `secrets-run` at launch, so a changed value needs `launchctl kickstart -
 | `mail-core/PASSKEY_ORIGIN` | the core (`MAIL_CORE_PASSKEY_ORIGIN`) | the origin Argo's dashboard is served from, for the passkey check; not a secret, kept here because this repo is public |
 | `mail-core/GATEWAY_DOOR_TOKEN` | the core (`LLM_API_KEY`) and the inference gateway's door-token file (`scripts/door-token.sh`) | the classifier's door on the gateway |
 | `argo/GATEWAY_DOOR_TOKEN` | Argo (caller `argo`, its streaming coach call) and the gateway's door-token file (`make argo-door-setup`) | Argo's own door on the gateway, so its usage is counted apart from `mail-core`; not a mail credential, listed beside its sibling |
-| `agent-workflows/OTEL_EXPORTER_OTLP_ENDPOINT`, `vps/argo/HYPERDX_API_KEY_PROD` | the core (`OTEL_EXPORTER_OTLP_*`; `launch.sh` builds the header); shared with Argo and the other services that export to the same collector | telemetry export; owned elsewhere, listed because the core's env file carries them |
+
+Telemetry needs no secret: the env file names the host agent's loopback receiver (`OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4417`,
+`docs/host-agent.md`), which holds the ingest key.
 
 ## Agent sessions
 

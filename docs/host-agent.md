@@ -29,7 +29,7 @@ the ClickStack alerts below covered the mini; the heartbeat keeps running beside
   temperature (Linux only; the Macs' comes from mactop, below).
 - **OTLP in.** An app sends traces, metrics and logs to `127.0.0.1:4417` with no key. The agent adds `host.name`, adds
   `deployment.environment.name` when the app set none, and leaves the app's own `service.name` alone. Only the agent holds the key. Each app
-  moves to it in its own later change: linewatch and `basalt-reference` (its plist sets `OTEL_EXPORTER_OTLP_ENDPOINT`) have.
+  moves to it in its own later change: linewatch, `basalt-reference` (its plist sets `OTEL_EXPORTER_OTLP_ENDPOINT`) and mail-core (its env file does) have.
 - **Secrets.** The wrapper reads the endpoint and key through `secrets-run` at start: nothing on disk, nothing in the plist. The MacBook's
   backend is `op`, which a LaunchAgent cannot answer (the first install needs the owner at Touch ID), so `make agent-setup` there reads the two refs once into
   `~/.config/host-agent/agent.env` (mode 600, refused otherwise, rewritten on every run so a rotated key is picked up); the wrapper reads it as `KEY=value`
