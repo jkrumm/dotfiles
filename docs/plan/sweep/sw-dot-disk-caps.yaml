@@ -7,12 +7,12 @@ facts:
   what: |-
     scripts/disk-budget.ts 224 to 233 and 342 to 351; scripts/disk-sweep.sh 367 to 410 and the xargs -0 lists at 255, 310, 349, 659, 704, 738, 892 (and the chmod at 891); SCCACHE_MAX_GB at 44; their tests; docs/disk.md 73, 83 and 92. The server cap: scripts/com.jkrumm.sccache.plist.template 26.
   change: |-
-    1. Count the unmeasured runs of a row in a row; file one signal at the third, clear it on a measurement.
+    1. Count the unmeasured runs of a row in a row; file one signal at the third, clear it on a measurement. The live state.json holds only `filed`: a missing count reads as 0.
     2. Delete the age pass of node-cache and move its guard to the cap pass: an unreadable tree fails the step and removes nothing.
-    3. Drop an unterminated last entry of a list before a recursive delete, so a full disk cannot hand rm a cut path.
+    3. Drop an unterminated last entry of a list before the chmod (254, 891) and the recursive delete, so a full disk cannot hand rm a cut path.
     4. The sccache limit of the sweep becomes 6 GiB, with a comment that it stays above the cap of the server. The step stays: the MacBook has no capped server.
   acceptance: |-
-    - Tests: three unmeasured runs file one signal, a fourth none; an unreadable subdirectory removes nothing; a list cut in the middle of a path deletes only whole entries.
+    - Tests: from a state.json with only `filed`, three unmeasured runs file one signal, a fourth none; an unreadable subdirectory removes nothing though files are over the cap; a list cut in the middle of a path deletes only whole entries.
     - A scratch case with a du stub that reports 5319792 KiB and DISK_SWEEP_SCCACHE_MAX_GB unset says "under cap" and keeps the cache; red before the change.
     - make check passes.
   decided: |-

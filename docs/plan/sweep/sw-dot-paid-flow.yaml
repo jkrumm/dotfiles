@@ -7,9 +7,10 @@ facts:
   what: |-
     scripts/macwhisper-export.ts (runFlow 725 to 800, purge 803, retryable 834, the loop at 880 to 900) and scripts/macwhisper-export.test.ts.
   change: |-
-    Back off, do not give up: after MAX_FLOW_ATTEMPTS failures of a sessionless meeting start at most one flow a day (a lastAttempt time in meta). A meeting that waits does not count in flows. purge keeps the meta of a meeting that is still listed and not exported.
+    Back off, do not give up: after MAX_FLOW_ATTEMPTS failures of a sessionless meeting start at most one flow a day (a lastAttempt time in meta). Write lastAttempt with every failure, a missing audio file included, and never at the start: a flow still running (rc 10) or a deferred commit is picked up by the next run under the same key. A meeting held back by this is skipped before the Teams lookup and takes no flow slot; a running flow still takes one. purge keeps the meta of a meeting that is still listed and not exported; it runs before the list is read today, so that decision moves behind the list. The first export sets exportedAt anew: the 14 days of audio count from the export, not from the first failure.
   acceptance: |-
-    - Test: a sessionless meeting whose flow always fails starts three flows, then one a day over a simulated three days, with a meeting listed after it still exported.
+    - Test: a sessionless meeting whose flow always fails starts three flows, then one a day over a simulated three days, with a meeting listed after it still exported; the same for a meeting whose audio file is missing: one fetch a day.
+    - Test: a meeting exported 15 days after its first failure still has its folder after that run.
     - The existing case near line 595 (a failed sessionless flow writes no note and is retried) stays green.
     - make check passes.
   decided: |-

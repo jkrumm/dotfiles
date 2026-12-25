@@ -8,12 +8,12 @@ facts:
   what: |-
     scripts/agent-note.sh 37, 66 to 70, 118 to 146, 163 to 187, 279; scripts/agent-note.test.sh 154 to 214; docs/remote-dev.md 162 and 491; what skills/herdr/SKILL.md 32, skills/herdr/reference/remote-dev.md 79 and the script header say about queueing.
   change: |-
-    1. Prove once on a scratch terminal that hc send to a working Claude Code session queues the text as its next input. When it does, send at once to a working terminal whose status.app is Claude Code. Blocked, unreported and other programs stay queued.
-    2. A note that expires sends one line back to its sender; a note about a note never does, and the rate limit holds.
+    1. Prove once on a scratch terminal that hc send to a working Claude Code session queues the text as its next input. When it does, send at once to a working terminal whose status.app is Claude Code. The drainer follows the same rule, so a note queued while the terminal was blocked goes out once it works again. Blocked, unreported and other programs stay queued.
+    2. A note that expires sends one line back to its sender; a note about a note never does, and the rate limit holds. Send it as a process of its own with HC_TERMINAL_ID empty, as scripts/ask-human.sh does: the drainer inherits the sender's id, and a refusal exits the process it runs in. A spooled file without a known sender expires as today.
     3. The lock path outlives the function and the lock is gone after a drain; look at the queue once more after releasing it.
     4. Read the accept label again before a late send: a withdrawn label drops the note and tells the sender as an expiry does, a failed hc get keeps it. Refuse a third argument in place of dropping it.
   acceptance: |-
-    - A test each: working, blocked, expired with a notice to the sender, no notice about a notice, lock gone, label withdrawn, third word.
+    - A test each: working, blocked, blocked then working (the drainer sends), expired with a notice to the sender, no notice about a notice, lock gone, label withdrawn, third word, a refused notice with the next queued note still sent.
     - Exit codes 0, 75, 64 and 69 keep their meaning. If step 1 fails, steps 2 to 4 ship without it and the ship note says so.
     - make check passes; docs/remote-dev.md says what happens to a note.
   decided: |-

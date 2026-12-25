@@ -7,11 +7,11 @@ facts:
   what: |-
     scripts/backup-1password.py (152 to 226, 271 to 286), scripts/backup-1password.test.py, scripts/opbackup-auto.sh 172 to 185, scripts/opbackup-auto.test.sh, docs/opbackup.md.
   change: |-
-    1. For document items and items with files, read the bytes (base64) into the same in-memory JSON; a failed read aborts the export. `op read` appends a newline unless given --no-newline: compare each read length with the size in files[] and abort on a mismatch.
+    1. For document items and items with files, read the bytes (base64) into the same in-memory JSON; a failed read aborts the export. Address vault, item, section (when files[] gives one) and file by id, never by name: `op read` refuses a name with brackets or umlauts. The recovery notes in the script say how to decode one file from the decrypted JSON. `op read` appends a newline unless given --no-newline: compare each read length with the size in files[] and abort on a mismatch.
     2. Move the choice of what prune keeps into a function of its own and test it.
     3. A failed prune is a warning after a recorded success, and still sends its own notification, so a prune that keeps failing reaches the owner.
   acceptance: |-
-    - Tests with a stubbed op: a document's bytes are in the export; one failed file read uploads nothing.
+    - Tests with a stubbed op: a document's bytes are in the export, and so are those of an attachment in a section whose name has brackets and an umlaut (only ids on the op argv); one failed file read or a size mismatch uploads nothing.
     - Prune test: the newest 8 and the newest of each month stay, over a year of dates.
     - One attended run by the owner (ask-human, the MacBook checkout pulled to the shipped commit first) shows no more prompts than before; its size, item count and count of files read are in the ship note, no names.
     - make check passes.

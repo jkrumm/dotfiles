@@ -9,10 +9,10 @@ facts:
   change: |-
     1. Preflight: a failed hc ls or unreadable JSON is a refusal that names the command.
     2. core-health: a crash or timeout of hc-responsible.py is a warning of its own, not health.
-    3. jobrun: an undelivered Kuma push is written to the state file, so jobs-grade can grade it. The run itself still counts as a success there: last_ok and consecutive_fail (jobrun.ts 239) follow the command, not the push.
+    3. jobrun: an undelivered Kuma push is written to the state file as rc 75, in the last entry of runs too: that is what jobs-grade grades undelivered. Write the state before the push as today and once more only when the push failed. The run itself still counts as a success there: last_ok and consecutive_fail (jobrun.ts 239) follow the command, not the push. nextState keeps its rule for a command that itself exits 75. The case in jobrun.test.ts 278 to 285 that expects rc 0 in the state changes to 75.
     4. agent-note ls and ls-local check that the core is up before they call hc, and a failure is not an empty list.
   acceptance: |-
-    - One test per point that feeds the failed answer and was red before.
+    - One test per point that feeds the failed answer and was red before. The preflight has no test yet: add one to make herdr-core-test, with stubs for curl, codesign, spctl and uname, because that target runs on Linux too.
     - Exit 75 of jobrun is unchanged; HC_SESSION scratch stays exempt in agent-note.
     - make check passes.
   decided: |-

@@ -8,11 +8,11 @@ facts:
     skills/cloudflare/SKILL.md 138 to 192, and the token tables at 24 to 35 and 45.
   change: |-
     1. One snippet for both servers: GET the list, insert one host before the catch-all, PUT. It takes the server, the hostname and the service URL; an https service keeps originRequest noTLSVerify true (Traefik has an internal certificate, as in vps scripts/edge-cache.py), and nothing is PUT when the GET fails or the list has no catch-all. homelab/.env.tpl has held no CLOUDFLARE_MANAGE_TOKEN, ACCOUNT_ID or ZONE_ID since homelab commit cff58a2: give HomeLab calls the needed op://common/cloudflare references on the op run line itself (`op run` resolves references already in the environment); no homelab change. Remove both hardcoded PUT examples; step 4 of the HomeLab workflow points at the snippet.
-    2. Keep a first-time setup of an empty tunnel, marked as that, which stops when the tunnel already has a list.
+    2. Keep a first-time setup of an empty tunnel, marked as that, which GETs first and PUTs only after a successful answer that holds no hostname entry; a failed GET stops it too.
     3. State the deploy token's permissions once. The two lists disagree (Secrets Store; KV, R2, D1, Pages): keep every permission either one names, the live token is not read here.
   acceptance: |-
     - The insert step run on a saved sample list with an apex, a second zone and a wildcard: output before and after in the ship note, every old entry kept, the catch-all last, an inserted https entry with noTLSVerify; a saved failed GET yields no PUT. No call to the live API.
-    - No snippet in the file PUTs a list it did not read first, except the marked first-time one.
+    - No snippet in the file PUTs a list without a successful GET first; the first-time one, run on a saved failed GET and on a saved filled list, PUTs nothing.
     - make check passes.
   decided: |-
     The fresh setup of a VPS (docs/provisioning.md in vps) still finds its first list here: the sweep's.
