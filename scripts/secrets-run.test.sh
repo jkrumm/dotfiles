@@ -1108,7 +1108,7 @@ err=$(printf 'x-value-abcdef\n' | grun put op://mini/grant/put 2>&1); rc=$?
 assert_eq "grants: a put in a none vault exits 1" "1" "$rc"
 assert_contains "grants: … as an Errand" "(service-account.grants: none) — writing there is an Errand" "$err"
 printf 'mini read\n' > "$SAREPO/service-account.grants"
-err=$(printf 'x-value-abcdef\n' | GRANT_OP_MODE=readonly grun put op://mini/grant/put 2>&1); rc=$?
+err=$(printf 'x-value-abcdef\n' | GRANT_OP_MODE='readonly' grun put op://mini/grant/put 2>&1); rc=$?
 assert_contains "grants: a put op refuses on a read vault is an Errand" "(service-account.grants: read) — writing there is an Errand" "$err"
 rm -f "$SAREPO/service-account.grants"
 err=$(grun read op://mini/grant/cut 2>&1 >/dev/null)
