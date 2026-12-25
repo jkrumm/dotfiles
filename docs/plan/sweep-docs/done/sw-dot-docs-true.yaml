@@ -1,7 +1,7 @@
 title: "The docs agents act on match the code"
 kind: docs
 prio: 10
-seat: {role: lead, moveUp: true}
+seat: { role: lead, moveUp: true }
 paths:
   - "docs/apple-signing.md"
   - "docs/agents-md.md"
@@ -22,6 +22,8 @@ paths:
   - "docs/symlink-map.md"
   - "docs/theme.md"
   - "docs/incident-2026-11-13-mini-panic.md"
+issue: 10892
+outcome: done
 facts:
   why: |-
     Agents take these pages for the truth. 63 passages are wrong, repeated or needless; 17 of them make an agent act wrongly. docs/tailnet.md:3-17 promises a port range for dev servers that the access rules do not hold and names the wrong machine for one of two tools; kuma-door/AGENTS.md:9-12 gives a bare sync command that fails on the server; scripts/AGENTS.md:17-20 claims a check for production secrets that does not exist; docs/recovery-drill.md:207 expects no second start where one comes.
