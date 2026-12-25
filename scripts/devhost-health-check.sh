@@ -341,7 +341,7 @@ run_bounded() {
   shift
   name="$1"
   out=$(/usr/bin/mktemp "$STATE_DIR/bounded.XXXXXX") || { echo "$name: cannot create a capture file in $STATE_DIR"; return 1; }
-  # The shell's own "child setpgid" race message goes to /dev/null; the command's stderr still reaches the caller (fd 3).
+  # The group silences the launch step: the shell's own "child setpgid" race message. The command's stderr still reaches the caller (fd 3).
   set -m
   { "$@" >"$out" 2>&3 3>&- & } 3>&2 2>/dev/null
   pid=$!
@@ -1308,7 +1308,7 @@ check_registry() {
     0|1|2)
       line=$(printf '%s\n' "$out" | tr '\n' ';' | sed 's/;$//; s/;/; /g')
       printf '%s\n' "$line"
-      if [[ "$line" != *"probes failed:"* && "$line" != *"not graded"* ]] && { (( rc == 0 )) || [[ "$line" == *"finding(s) over "* ]]; }; then
+      if [[ "$line" != *"probes failed:"* && "$line" != *"not graded"* ]] && { (( rc == 0 )) || { (( rc == 2 )) && [[ "$line" == *"finding(s) over "* ]]; }; }; then
         _factory_put "$REGISTRY_VERDICT_FILE" "$now $rc $line" || true
       fi
       return "$rc" ;;

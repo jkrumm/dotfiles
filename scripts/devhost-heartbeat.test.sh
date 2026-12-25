@@ -834,9 +834,10 @@ reg_run $'WARN over budget: x 60 MiB of 50\nregistry: 1 finding(s) over 40 servi
 assert_eq "WARN: checked once, then repeated" 1 "$(regs)"
 assert_contains "WARN: the stored finding is repeated" "over budget: x" "$reg_detail"
 rm -f "$REG_RUNS" "$TMP/state/registry-verdict"
-reg_run "FAIL loaded job not in the registry: com.x" 1; reg_run "FAIL loaded job not in the registry: com.x" 1
+reg_run $'FAIL loaded job not in the registry: com.x\nregistry: 1 finding(s) over 40 services (make mini-ps)' 1; reg_run $'FAIL loaded job not in the registry: com.x\nregistry: 1 finding(s) over 40 services (make mini-ps)' 1
 assert_eq "FAIL: never stored, the next heartbeat checks again" 2 "$(regs)"
 assert_contains "FAIL: the composite is down" "status=down" "$reg_detail"
+assert_eq "a FAIL with a finding summary: no verdict file" 0 "$([[ -f "$TMP/state/registry-verdict" ]] && echo 1 || echo 0)"
 rm -f "$REG_RUNS" "$TMP/state/registry-verdict"
 reg_run "WARN registry: probes failed: caddy-registry (what depends on them is not graded)" 2; reg_run "WARN registry: probes failed: caddy-registry (what depends on them is not graded)" 2
 assert_eq "a named failed probe: never stored" 2 "$(regs)"
