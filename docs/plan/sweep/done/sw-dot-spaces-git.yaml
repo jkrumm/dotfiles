@@ -1,6 +1,8 @@
 title: "The Herdr sidebar stops polling the mini for data it does not draw"
 kind: chore
 prio: 30
+issue: 10685
+outcome: done
 facts:
   why: |-
     jk-spaces runs git status and two rev-parse for a repo when it is new, after each command or agent turn, on file changes and every 60 s, but row() draws neither branch nor ahead and behind. git status walks the whole tree. It also runs agw agents on the mini every 10 s (57,297 calls in seven days, about 1 CPU s for each 90 s window) and matches the answer by a cwd that is never a folder path, so nothing of it is drawn. Seven identical jsconfig.json files the app writes itself are tracked beside it. Read at commit 9b86a41, lines opened again on 25 December; a second reader confirmed it. Re-check each line before acting.
