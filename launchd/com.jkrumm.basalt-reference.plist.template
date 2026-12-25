@@ -34,6 +34,8 @@
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <!-- A fail-closed exit 78 (bad config, Postgres down) retries every minute, not every 10 s. -->
+  <!-- SIGTERM drains run up to 20 s; launchd's default kills at 5 s, so the job gets 30 s (the argo value). -->
+  <key>ExitTimeOut</key><integer>30</integer>
   <key>ThrottleInterval</key><integer>60</integer>
   <key>StandardOutPath</key><string>__HOME__/Library/Logs/basalt-reference.out.log</string>
   <key>StandardErrorPath</key><string>__HOME__/Library/Logs/basalt-reference.err.log</string>
