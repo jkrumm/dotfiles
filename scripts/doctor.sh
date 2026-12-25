@@ -579,6 +579,7 @@ section_registry() {
   if [ "$rc" -eq 1 ] && [ "$VERIFY" -eq 1 ]; then
     local own_fail
     own_fail=$(printf '%s\n' "$out" | grep -vE '^FAIL loaded job not in the registry|^registry: ' \
+      | awk '!/^FAIL service not loaded \[/ || /^FAIL service not loaded \[dotfiles\]/' \
       | grep -E '^FAIL|^  [^ ]' | grep -vE '^  duplicate name |^FAIL registry invalid:$' || true)
     if [ -z "$own_fail" ]; then rc=2; fi
   fi
@@ -588,8 +589,9 @@ section_registry() {
       local wl n=0
       while IFS= read -r wl; do
         [ -n "$wl" ] || continue
-        warn "registry" "${wl#WARN }"; n=$((n + 1))
-      done < <(printf '%s\n' "$out" | grep '^WARN ')
+        wl=${wl#WARN }
+        warn "registry" "${wl#FAIL }"; n=$((n + 1))
+      done < <(printf '%s\n' "$out" | grep -E '^WARN |^FAIL service not loaded ')
       # an unread probe is named in the last line alone
       if [ "$n" -eq 0 ] || [[ "$summary" == *"probes failed"* ]]; then warn "registry" "$summary"; fi ;;
     *) bad "registry" "$summary" ;;

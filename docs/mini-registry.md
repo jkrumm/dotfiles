@@ -213,6 +213,7 @@ another repo's plist, not measured to starve).
 | a loaded job of our label families the registry does not know | FAIL | FAIL, the factory files an Issue |
 | a loaded `tmp.` job (a hand-started measurement) | WARN | WARN (named in the message) |
 | a job whose program is inside a worktree | FAIL | FAIL |
+| a core launchd service installed and not loaded, unless disabled or retired (`<label>.retired` in the job state dir) | FAIL (`make verify`: WARN for another repo's service) | FAIL |
 | a registry that does not parse or validate | FAIL | FAIL |
 | a service running below its declared `process_type`, or whose plist lost it | FAIL | FAIL |
 | a breach of a run rule (`rules/run-on-mini.md`) with no `debt`/`exception` on its entry | FAIL | FAIL |

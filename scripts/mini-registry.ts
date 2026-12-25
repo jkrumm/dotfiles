@@ -20,6 +20,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, 
 import { connect } from "node:net"
 import { homedir } from "node:os"
 import { basename, dirname, join, resolve } from "node:path"
+import { defaultStateDir, readRetired } from "./lib/jobs-grade.ts"
 
 const HOME = homedir()
 const DOTFILES = join(import.meta.dir, "..")
@@ -530,6 +531,7 @@ export type State = "running" | "stopped" | "not loaded" | "disabled" | "not ins
 
 export type Row = {
   name: string
+  label?: string
   tier: Tier
   kind: Kind
   profile?: string
@@ -652,7 +654,7 @@ export function grade(services: Service[], snap: Snapshot): { rows: Row[]; drift
     const tree = new Set(pid === null ? [] : treePids(pid, snap.procs).map((p) => p.pid))
     const holders = s.process_type ? [...new Set(s.ports.flatMap((p) => snap.listeners?.get(p) ?? []))].filter((p) => !tree.has(p)) : []
     return {
-      name: s.name, tier: s.tier, kind: s.kind, profile: s.profile, state, footprint_mib: mib === null ? null : Math.round(mib),
+      name: s.name, label: s.label, tier: s.tier, kind: s.kind, profile: s.profile, state, footprint_mib: mib === null ? null : Math.round(mib),
       budget_mib: s.memory_mib, over: mib !== null && s.memory_mib > 0 && mib > s.memory_mib, doors: s.doors, note: s.note,
       pri, process_type: s.process_type, fix: s.fix, holders, below_band: s.process_type === "interactive" && pri !== null && pri < INTERACTIVE_PRI,
       plist_process_type: s.process_type && plistFile && !plistFile.unreadable ? plistFile.processType ?? null : undefined,
@@ -791,12 +793,16 @@ export function debtLines(r: RuleReport): string[] {
 // check: 1 = fail (an unregistered loaded job, a run-rule breach with no debt, a stale debt field, a service below its declared band or whose
 // plist lost its ProcessType), 2 = warn (budget breach, or a probe failed), 0 = clean. A finding that would rest on a failed
 // probe's empty answer is left out; the other probes' findings only ever list what was seen.
-export function findings(rows: Row[], drift: Drift, rules?: RuleReport, failed: Probe[] = []): { lines: string[]; rc: number } {
+export function findings(rows: Row[], drift: Drift, rules?: RuleReport, failed: Probe[] = [], retired: ReadonlyMap<string, string> = new Map()): { lines: string[]; rc: number } {
   const lost = (...probes: Probe[]) => probes.some((p) => failed.includes(p))
   const lines: string[] = []
   for (const l of drift.unknown_jobs) lines.push(`FAIL loaded job not in the registry: ${l}`)
   const worktree = drift.worktree_jobs.filter((l) => !rules?.worktreeLabels.has(l.split(" ")[0]))
   for (const l of worktree) lines.push(`FAIL job program inside a worktree: ${l}`)
+  // an unloaded core job does nothing until the next login; a disabled or retired one is off on purpose (disabled is its own state)
+  const retiredLabels = new Set([...retired.keys()].map(normalizeLabel))
+  const unloaded = lost("launchctl list", "launchctl print-disabled") ? [] : rows.filter((r) => r.kind === "launchd" && r.tier === "core" && r.state === "not loaded" && r.label && !retiredLabels.has(normalizeLabel(r.label)))
+  for (const r of unloaded) lines.push(`FAIL service not loaded [${r.repo}]: ${r.name} (${r.label} is installed; ${r.fix ?? "load it with launchctl bootstrap, or retire or disable it"})`)
   for (const b of rules?.failures ?? []) lines.push(`FAIL ${b.service} breaks rule ${b.rule}: ${b.detail}`)
   // a worktree program is only seen on a plist that was read and, for a user job, a loaded one
   for (const s of (rules?.stale ?? []).filter((s) => !(s.rule === "worktree-program" && lost("launchctl list", "plutil")))) lines.push(`FAIL ${s.service}: the ${s.rule} breach is gone, remove its debt/exception field`)
@@ -1187,6 +1193,7 @@ export function renderTable(rows: Row[], drift: Drift, services: Service[], rule
   section("containers the registry does not know", drift.unknown_containers)
   section("doors no service claims", drift.unclaimed_doors)
   section("disabled leftovers (plist still installed)", drift.disabled)
+  section("plists that cannot be read", drift.unreadable_plists)
   if (Object.values(drift).every((l) => l.length === 0)) out.push("  none")
   if (rules) {
     out.push("", "RUN RULES (rules/run-on-mini.md)")
@@ -1289,7 +1296,7 @@ async function main(argv: string[]) {
   }
   if (verb === "check") {
     const failed = snap.failed ?? []
-    const f = findings(rows, drift, rules, failed)
+    const f = findings(rows, drift, rules, failed, readRetired(defaultStateDir()))
     for (const l of f.lines) console.log(l)
     const unread = failed.length ? `, probes failed: ${failed.join(", ")} (what depends on them is not graded)` : ""
     console.log(f.rc === 0 ? `registry: ${rows.length} services, no drift, within budget` : `registry: ${f.lines.length} finding(s) over ${rows.length} services${unread} (make mini-ps)`)

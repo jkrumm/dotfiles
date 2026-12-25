@@ -3,7 +3,7 @@ setDefaultTimeout(30_000)
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { type Expected, type Graded, type JobState, BOOT_GRACE_S, EPISODE_GAP_MS, HOST_LOAD_PER_CPU, PUSH_UNDELIVERED_RC, awakeSeconds, isHostOverloaded, parseDisabled, cronEvery, judgeAgainstAwake, gradeAll, gradeOne, parseJobrunArgs, readCronStates, readExpected, readRetired, renderTable, REPORT_AFTER_GRADES, REPORT_EVERY_MS, reportJobs, reportPlan, signalFor, summarize, windowSeconds } from "./jobs-grade.ts"
+import { type Expected, type Graded, type JobState, BOOT_GRACE_S, EPISODE_GAP_MS, HOST_LOAD_PER_CPU, PUSH_UNDELIVERED_RC, awakeSeconds, isHostOverloaded, parseDisabled, cronEvery, judgeAgainstAwake, gradeAll, gradeOne, parseJobrunArgs, readCronStates, readExpected, readRetired, renderTable, REPORT_AFTER_GRADES, REPORT_EVERY_MS, fileSignal, reportJobs, reportPlan, signalFor, summarize, windowSeconds } from "./jobs-grade.ts"
 import { scratchTmp } from "./test-tmp.ts"
 
 scratchTmp("jg")
@@ -607,5 +607,69 @@ describe("undelivered pushes and host overload", () => {
     const again = [job({ rc: 124, host_overloaded: true, consecutive_fail: 1 })]
     for (let i = 0; i < 3; i++) await reportJobs(gradeRows(again, later + i * 5 * MIN), state, deps(later + i * 5 * MIN))
     expect(filed).toHaveLength(2)
+  })
+})
+
+describe("a timeout on a busy host that never succeeds any more", () => {
+  const busy = (label: string, p: Partial<JobState> = {}, n = 3) => job({
+    label, rc: 124, consecutive_fail: 0, host_overloaded: true, last_ok: ago(9000), tail: ["secret line"],
+    runs: Array.from({ length: n }, (_, i) => ({ run_id: String(i), started: ago(900 - i * 300), rc: 124, duration_ms: 1000, host_overloaded: true })), ...p,
+  })
+  const row = (s: JobState) => gradeOne(s, { now: NOW, loaded })
+
+  test("the third timeout with an old last success is failing, one with a fresh success is overloaded", () => {
+    expect(row(busy("a")).grade).toBe("failing")
+    expect(row(busy("a", { last_ok: ago(600) })).grade).toBe("overloaded")
+    expect(row(busy("a", {}, 2)).grade).toBe("overloaded")
+    expect(row(busy("a", { last_ok: null }, 1)).grade).toBe("overloaded") // one boot-grace timeout after a downtime
+  })
+  test("a daily job needs two timeouts and two windows without a success", () => {
+    const daily = { every: 86400 }
+    expect(row(busy("d", { ...daily, last_ok: ago(3 * 86400) }, 2)).grade).toBe("failing")
+    expect(row(busy("d", { ...daily, last_ok: ago(86400 + 3600) }, 2)).grade).toBe("overloaded")
+  })
+  test("two such jobs file one signal, also after it shrinks to one", async () => {
+    const state = join(mkdtempSync(join(tmpdir(), "jg-")), "report.json")
+    const filed: { title: string; text: string }[] = []
+    const rows = [row(busy("a")), row(busy("b"))]
+    for (let i = 0; i < 4; i++) await reportJobs(i < 3 ? rows : [rows[0]], state, { now: NOW + i * 300_000, file: async (s) => { filed.push(s); return true }, ntfy: async () => {} })
+    expect(filed.map((f) => f.title)).toEqual(["Background jobs keep timing out on an overloaded host"])
+    expect(filed[0].text).not.toContain("secret line")
+  })
+})
+
+describe("a signal the factory keeps for nobody", () => {
+  const stub = (detail: string) => {
+    const dir = mkdtempSync(join(tmpdir(), "factory-stub-"))
+    const log = join(dir, "args.log")
+    const bin = join(dir, "factory")
+    // dotfiles is heard; every other repo is answered `dropped` with the detail
+    writeFileSync(bin, `#!/bin/sh
+repo=""; text=""
+while [ $# -gt 0 ]; do case "$1" in --repo) repo=$2 ;; --text) text=$2 ;; esac; shift; done
+printf '%s|%s\\n' "$repo" "$(printf '%s' "$text" | tr '\\n' ' ')" >> "${log}"
+if [ "$repo" = dotfiles ]; then echo '{"outcome":"filed","detail":"new"}'; else echo '{"outcome":"dropped","detail":"${detail}"}'; fi
+`, { mode: 0o755 })
+    return { bin, calls: () => readFileSync(log, "utf8").split("\n").filter(Boolean) }
+  }
+  const sig = { repo: "workrepo", title: "t", text: "output tail: secret line", brief: "Job x is failing, rc=1." }
+
+  test("a work repo's is filed on dotfiles once, without output lines", async () => {
+    const f = stub("work_repo")
+    expect(await fileSignal(sig, f.bin)).toBe(true)
+    expect(f.calls()).toHaveLength(2)
+    expect(f.calls()[1]).toContain("dotfiles|Owner repo workrepo")
+    expect(f.calls()[1]).toContain("Job x is failing")
+    expect(f.calls()[1]).not.toContain("secret line")
+  })
+  test("a repo that is no project keeps its text", async () => {
+    const f = stub("no_project")
+    expect(await fileSignal(sig, f.bin)).toBe(true)
+    expect(f.calls()[1]).toContain("secret line")
+  })
+  test("a duplicate the factory answered is filed, not filed again", async () => {
+    const f = stub("settled")
+    expect(await fileSignal(sig, f.bin)).toBe(true)
+    expect(f.calls()).toHaveLength(1)
   })
 })

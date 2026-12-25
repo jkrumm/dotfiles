@@ -30,6 +30,10 @@ also ends 60 minutes after the line returned (a daily job has not run again), so
 suppressed. Failures inside a window do not count towards `flapping` either. linewatch down, slow or answering garbage means
 no line window, never "no outage": the job is graded as before (the restart window needs nothing external).
 
+**A signal the factory keeps for nobody is filed on dotfiles.** `factory signal file` answers success for a signal it drops;
+`work_repo` and `no_project` are filed once on dotfiles, naming the owner repo (a work repo's with job or check name, grade
+and rc only) and spooled when that fails. Every other drop is a duplicate the factory answered and counts as filed.
+
 **An alert the factory did not take is spooled, not lost.** When `factory signal file` fails (the factory down, or its loopback
 call timing out), the alert is written to `~/.local/state/jobs-grade/spool/` (one file per job or group key; a repeat keeps the
 original time). Every later run replays the spool first, oldest first, stopping at the first refusal, and the text of a replayed

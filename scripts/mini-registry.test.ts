@@ -5,7 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
   type Container, type Plist, type Snapshot, footprint, findings, grade, loadAll, normalizeLabel, parseContainers, parseDisabled,
-  canVerb, listenerPids, parseDoorPorts, parseListeners, startDetached, stopListeners,
+  canVerb, listenerPids, renderTable, parseDoorPorts, parseListeners, startDetached, stopListeners,
   debtLines, gradeRules, hostRefusal, parseAppleContainers, parseOpenFiles, vmFootprint, parseInspect, pruneActions, parseLaunchctlList, parsePri, parseRegistry, parseTop, refusal, startOrder, stepFor, treePids, validate, snapshot, type Ran, type Runner,
 } from "./mini-registry.ts"
 import { scratchTmp } from "./lib/test-tmp.ts"
@@ -434,6 +434,23 @@ describe("grade", () => {
     const pruned = grade(services, snap({ disabled: new Set(["com.iu.job"]) }))
     expect(pruned.rows.find((r) => r.name === "job")?.state).toBe("not installed")
     expect(pruned.drift.disabled).toEqual([])
+  })
+
+  test("an unloaded core service fails; a retired or disabled one and a failed launchctl probe do not", () => {
+    const g = grade(services, snap({ plists: [plist("com.jkrumm.web")] }))
+    const lines = (...a: Parameters<typeof findings> extends [unknown, unknown, ...infer R] ? R : never) => findings(g.rows, g.drift, ...a).lines.filter((l) => l.includes("not loaded"))
+    expect(lines()).toEqual(["FAIL service not loaded [app]: web (com.jkrumm.web is installed; load it with launchctl bootstrap, or retire or disable it)"])
+    expect(lines(undefined, [], new Map([["com.jkrumm.web", "frozen"]]))).toEqual([])
+    expect(lines(undefined, ["launchctl list"])).toEqual([])
+    const off = grade(services, snap({ disabled: new Set(["com.jkrumm.web"]), plists: [plist("com.jkrumm.web")] }))
+    expect(findings(off.rows, off.drift).lines.filter((l) => l.includes("not loaded"))).toEqual([])
+  })
+
+  test("a plist that cannot be read is named in the table", () => {
+    const g = grade(services, snap())
+    const table = renderTable(g.rows, { ...g.drift, unreadable_plists: ["com.jkrumm.broken"] }, services)
+    expect(table).toContain("plists that cannot be read (1)")
+    expect(table).toContain("com.jkrumm.broken")
   })
 
   test("a loaded job the registry does not know fails, naming it; removing it passes again", () => {

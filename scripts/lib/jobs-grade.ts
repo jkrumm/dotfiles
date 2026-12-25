@@ -40,7 +40,13 @@
 //
 // Overloaded: a timeout (rc=124) while the host is over its load ceiling (HOST_LOAD_PER_CPU x cpus) or inside the boot grace is the
 // host's problem, not the job's. jobrun records `host_overloaded` on the run and does not count it as a failure; the grade is
-// `overloaded` and `--report` files ONE signal per overload episode, however many jobs timed out.
+// `overloaded` and `--report` files ONE signal per overload episode, however many jobs timed out. It stays `overloaded` only while
+// the job still succeeds: once its last success is older than the window (two windows for a daily job) and its last runs all timed
+// out (three for an interval job, two for a daily one), it grades `failing`. A storm stays one message: two or more such rows in
+// one grade file one group signal, not one each.
+//
+// Dropped: the factory answers success for a signal it keeps for nobody (`work_repo`, `no_project`). Those are filed once on
+// dotfiles instead, naming the owner repo (a work repo's without output lines); every other `dropped` is a duplicate it answered.
 //
 // Line outage / host restart: failures a home-line outage (linewatch, loopback `GET /api/outages`) or a host restart (boot time)
 // caused are not the job's fault. A `failing` row whose whole streak finished inside such a window is HELD (`held` set, nothing
@@ -97,6 +103,8 @@ export interface Graded {
   owner_sha?: string | null
   runs?: JobState["runs"]
   tail?: string[]
+  /** Failing because every recent run timed out on an overloaded host: several in one grade are reported as one group. */
+  starved?: true
   /** Set when the failures are a line outage's or a restart's doing and the finding is held back (never filed while set). */
   held?: string
 }
@@ -114,6 +122,9 @@ export const DAILY_GRACE_S = 2 * 3600
 export const PUSH_UNDELIVERED_RC = 75
 export const PUSH_TARGET = "Uptime Kuma"
 export const TIMEOUT_RC = 124
+// Overload timeouts in a row that, with an old last success, make a job `failing`.
+export const STARVED_RUNS = 3
+export const STARVED_DAILY_RUNS = 2
 // Host overload: 1-minute load above HOST_LOAD_PER_CPU x cpus (a healthy mini ran load 7 on 12 cpus; 2026-11-12 hit 260+), or booted
 // less than BOOT_GRACE_S ago (the heartbeat's own boot grace).
 export const HOST_LOAD_PER_CPU = 2
@@ -467,11 +478,18 @@ function gradeState(s: JobState, o: GradeOpts): Graded {
 
   // The check ran, the push did not arrive: the monitor's fault, never the job's. A real failure streak still wins.
   if (s.rc === PUSH_UNDELIVERED_RC && s.consecutive_fail < FAILING_STREAK) return done("undelivered", `push target slow or down (${PUSH_TARGET}), the check itself ran`)
-  if (s.rc === TIMEOUT_RC && (s.host_overloaded || o.host?.overloaded) && s.consecutive_fail < FAILING_STREAK) return done("overloaded", "host overloaded, run timed out (rc=124)")
-
   const ageS = (iso: string | null) => (iso ? (o.now - Date.parse(iso)) / 1000 : Number.POSITIVE_INFINITY)
   const windowS = s.every ? windowSeconds(s.every) : null
   const daily = !!s.every && s.every >= DAILY_EVERY_S
+
+  if (s.rc === TIMEOUT_RC && (s.host_overloaded || o.host?.overloaded) && s.consecutive_fail < FAILING_STREAK) {
+    const need = daily ? STARVED_DAILY_RUNS : STARVED_RUNS
+    const last = (s.runs ?? []).slice(-need)
+    const starved = windowS !== null && last.length === need && last.every((r) => r.rc === TIMEOUT_RC) && ageS(s.last_ok) > windowS * (daily ? 2 : 1)
+    if (!starved) return done("overloaded", "host overloaded, run timed out (rc=124)")
+    const sinceOk = s.last_ok ? `${Math.round(ageS(s.last_ok) / 60)} min` : "ever"
+    return { ...done("failing", `no success for ${sinceOk}, the last ${need} runs timed out (rc=124)`), starved: true }
+  }
 
   if (s.consecutive_fail >= FAILING_STREAK) return done("failing", `${s.consecutive_fail} consecutive failures (rc=${s.rc})`)
   // Interval jobs also fail by not succeeding for too long while the last run is red.
@@ -583,7 +601,7 @@ export function signalFor(r: Graded): { repo: string; title: string; text: strin
     ...(r.tail?.length ? ["output tail:", ...r.tail.slice(-20)] : []),
     "Find the root cause and fix the job (or its plist/timeout). Grading: `bun scripts/lib/jobs-grade.ts --table` in dotfiles; run state under ~/.local/state/jobs.",
   ]
-  return { repo, title: `Background job ${r.label} needs a fix`, text: clip(lines.join("\n"), 8000) }
+  return { repo, title: `Background job ${r.label} needs a fix`, text: clip(lines.join("\n"), 8000), brief: `Job ${r.label} is ${r.grade}, rc=${r.rc}.` }
 }
 
 // Grades that are one shared cause, not one job's fault: every row in such a grade joins ONE group, reported once per episode.
@@ -592,6 +610,7 @@ export const EPISODE_GAP_MS = 30 * 60_000
 export const PUSH_CONFIRM_MS = 300_000
 export const PUSH_GROUP_KEY = `push:${PUSH_TARGET}`
 export const OVERLOAD_GROUP_KEY = "host:overloaded"
+export const STARVED_GROUP_KEY = "host:starved"
 const GROUP_OF: Partial<Record<Grade, string>> = { undelivered: PUSH_GROUP_KEY, overloaded: OVERLOAD_GROUP_KEY }
 
 export interface DueGroup {
@@ -602,6 +621,17 @@ export interface DueGroup {
 /** The one signal for a group: it names the push target, or the overloaded host, and every job it hit. */
 export function signalForGroup(g: DueGroup): { repo: string; title: string; text: string } {
   const jobs = g.rows.map((r) => `- ${r.label} (owner ${r.owner}): last rc=${r.rc}, last run ${r.last_started || "never"}`)
+  if (g.key === STARVED_GROUP_KEY) {
+    return {
+      repo: "dotfiles",
+      title: "Background jobs keep timing out on an overloaded host",
+      text: clip([
+        `${g.rows.length} job(s) have not succeeded inside their window: every recent run timed out (rc=${TIMEOUT_RC}) while the host was over its load ceiling.`,
+        ...jobs,
+        "Look at what loads the host, then at the jobs' deadlines. Grading: `bun scripts/lib/jobs-grade.ts --table` in dotfiles.",
+      ].join("\n"), 8000),
+    }
+  }
   if (g.key === PUSH_GROUP_KEY) {
     return {
       repo: "dotfiles",
@@ -635,6 +665,9 @@ export function reportPlan(prev: ReportState, rows: Graded[], now: number): { ne
     const key = GROUP_OF[r.grade]
     if (key) groups.set(key, [...(groups.get(key) ?? []), r])
   }
+  const starved = rows.filter((r) => r.starved && !r.held)
+  if (starved.length > 1) groups.set(STARVED_GROUP_KEY, starved)
+  const grouped = new Set([...groups.values()].flat().map((r) => r.label))
   const dueGroups: DueGroup[] = []
   for (const [key, members] of groups) {
     const old = prev[key] ?? { bad: 0, filedAt: null, ntfyAt: null }
@@ -649,7 +682,12 @@ export function reportPlan(prev: ReportState, rows: Graded[], now: number): { ne
     if (cur.bad >= REPORT_AFTER_GRADES && confirmed && cur.filedAt === null && cur.ntfyAt === null) dueGroups.push({ key, rows: members })
   }
   for (const r of rows) {
-    if (GROUP_OF[r.grade]) continue // counted in its group, never as the job's own failure
+    if (grouped.has(r.label)) {
+      // counted in its group, never as the job's own failure; a starved job keeps the group's stamp, so a storm that shrinks to one stays one message
+      const filedAt = r.starved ? next[STARVED_GROUP_KEY]?.filedAt : null
+      if (filedAt) next[r.label] = { bad: 0, filedAt, ntfyAt: null }
+      continue
+    }
     const old = prev[r.label] ?? { bad: 0, filedAt: null, ntfyAt: null }
     if (r.held) {
       next[r.label] = old // a line outage's or a restart's doing: the counters wait, nothing becomes due
@@ -727,15 +765,41 @@ async function postNtfy(text: string): Promise<void> {
   if (!res.ok) throw new Error(`http ${res.status}`)
 }
 
-/** `factory signal file` for one signal. Resolves true when the factory took it. */
-export async function fileSignal(s: Sig, bin: string = process.env.JOBS_GRADE_FACTORY_BIN || "factory"): Promise<boolean> {
+export const FALLBACK_REPO = "dotfiles"
+/** The answers that keep a signal for nobody. Every other `dropped` (settled, repeat, replayed) is a duplicate the factory answered. */
+const LOST_DETAILS = new Set(["work_repo", "no_project"])
+
+/** One `factory signal file` call: null = refused, else why the factory lost it (undefined = it did not). */
+async function sendSignal(s: Sig, bin: string): Promise<{ lost?: string } | null> {
   const PATH = `${process.env.PATH ?? "/usr/bin:/bin"}:${join(homedir(), ".local/bin")}`
-  const proc = Bun.spawn([bin, "signal", "file", "--from", SIGNAL_FROM, "--repo", s.repo, "--title", s.title, "--text", s.text], {
-    env: { ...process.env, PATH }, stdout: "ignore", stderr: "pipe", timeout: 20_000,
+  const proc = Bun.spawn([bin, "signal", "file", "--from", SIGNAL_FROM, "--repo", s.repo, "--title", s.title, "--text", s.text, "--format", "json"], {
+    env: { ...process.env, PATH }, stdout: "pipe", stderr: "pipe", timeout: 20_000,
   })
-  const [err, code] = await Promise.all([new Response(proc.stderr).text(), proc.exited])
-  if (code !== 0) console.error(`factory signal for ${s.title} failed (rc=${code}): ${err.trim().split("\n")[0] ?? ""}`)
-  return code === 0
+  const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited])
+  if (code !== 0) {
+    console.error(`factory signal for ${s.title} failed (rc=${code}): ${err.trim().split("\n")[0] ?? ""}`)
+    return null
+  }
+  try {
+    const ack = JSON.parse(out) as { outcome?: unknown; detail?: unknown }
+    return ack.outcome === "dropped" && LOST_DETAILS.has(String(ack.detail)) ? { lost: String(ack.detail) } : {}
+  } catch {
+    return {} // exit 0 with no readable answer: taken
+  }
+}
+
+/** File one signal. Resolves true when the factory took it. One it would keep for nobody goes to dotfiles instead, naming the owner repo. */
+export async function fileSignal(s: Sig, bin: string = process.env.JOBS_GRADE_FACTORY_BIN || "factory"): Promise<boolean> {
+  const first = await sendSignal(s, bin)
+  if (!first) return false
+  if (!first.lost) return true
+  if (s.repo === FALLBACK_REPO) return false
+  // a work repo's output stays out of this repo's signals: name, grade and rc only
+  const text = first.lost === "work_repo"
+    ? `Owner repo ${s.repo} is a work repo, which hears the owner only.\n${s.brief ?? ""}`.trim()
+    : clip(`Owner repo ${s.repo} is no factory project.\n${s.text}`, 8000)
+  const again = await sendSignal({ ...s, repo: FALLBACK_REPO, text }, bin)
+  return again !== null && !again.lost
 }
 
 // --- The spool: an alert the factory did not take is kept, not lost -----------------------------------
@@ -748,6 +812,8 @@ export interface Sig {
   repo: string
   title: string
   text: string
+  /** Name, grade and rc: all that leaves for another repo when the owner is a work repo. */
+  brief?: string
 }
 export interface Spooled {
   key: string

@@ -14,10 +14,9 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { homedir, hostname, tmpdir } from "node:os"
 import { join } from "node:path"
-import { fileSignal, lateSignal, readSpool, spoolAlert, type Sig } from "./lib/jobs-grade.ts"
+import { FALLBACK_REPO, fileSignal, lateSignal, readSpool, spoolAlert, type Sig } from "./lib/jobs-grade.ts"
 import { loadAll, normalizeLabel } from "./mini-registry.ts"
 
-const FALLBACK_REPO = "dotfiles"
 const TEXT_MAX = 8000
 
 export interface Failure {
@@ -62,7 +61,7 @@ export function signalsFor(failures: Failure[], output: string, ownerOf: (subjec
       "The failing section's lines (checks that held are left out):",
       ...failingLines(output, first),
     ].join("\n")
-    return { key, sig: { repo: ownerOf(first.subject) ?? FALLBACK_REPO, title: `Doctor: ${key}`, text: text.slice(0, TEXT_MAX) } }
+    return { key, sig: { repo: ownerOf(first.subject) ?? FALLBACK_REPO, title: `Doctor: ${key}`, text: text.slice(0, TEXT_MAX), brief: `Check ${key} fails (FAIL).` } }
   })
 }
 

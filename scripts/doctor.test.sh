@@ -163,6 +163,21 @@ printf 'cache' > "$TMP/cfg/secrets/backend"
 out=$(doctor registry DOTFILES_DIR="$TMP/reg")
 assert_eq "registry: the budget warning and the unread probe both warn" "0 passed, 2 warnings, 0 info." "$(last "$out")"
 assert_eq "registry: the unread probe is named" 1 "$(printf '%s\n' "$out" | grep -c '⚠.*probes failed: docker\|registry .*probes failed: docker')"
+# registry: an unloaded core service of another repo fails make doctor, warns make verify; this repo's own fails both
+not_loaded() {
+  printf '#!/bin/sh\n[ "$2" = check ] || exit 0\necho "FAIL service not loaded [%s]: svc (l is installed)"\necho "registry: 1 finding(s) over 3 services (make mini-ps)"\nexit 1\n' "$1" > "$TMP/bin/bun"
+  chmod +x "$TMP/bin/bun"
+}
+verify_registry() { env PATH="$TMP/bin:$PATH" XDG_CONFIG_HOME="$TMP/cfg" DOCTOR_SECTIONS=registry DOTFILES_DIR="$TMP/reg" bash "$HERE/doctor.sh" --local --verify 2>&1; }
+not_loaded vps
+out=$(verify_registry); rc=$?
+assert_eq "registry: --verify passes another repo's unloaded service" 0 "$rc"
+assert_eq "registry: --verify counts it as a warning" "0 passed, 1 warnings, 0 info." "$(last "$out")"
+out=$(doctor registry DOTFILES_DIR="$TMP/reg"); rc=$?
+assert_eq "registry: doctor fails it" 1 "$rc"
+not_loaded dotfiles
+out=$(verify_registry); rc=$?
+assert_eq "registry: --verify fails this repo's unloaded service" 1 "$rc"
 rm -f "$TMP/bin/bun"
 
 # worktrees: the scan is make doctor's, never make verify's

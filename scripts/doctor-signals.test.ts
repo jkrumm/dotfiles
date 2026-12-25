@@ -95,5 +95,6 @@ describe("doctor-signals", () => {
     expect(sig.text).toContain("DOCTOR_SECTIONS=launchagents make")
     expect(sig.text).toContain("✗ com.jkrumm.argo")
     expect(sig.text).not.toContain("com.jkrumm.ok")
+    expect(sig.brief).toBe("Check launchagents: com.jkrumm.argo fails (FAIL).")
   })
 })
