@@ -58,20 +58,17 @@ const keyValue = (key: string, flags: string) =>
 const KEY_VALUES = [keyValue("(?:password|passwd|secret|token|(?:api|access|secret|private|auth)[_-]?key)", "gi"), keyValue("(?<=[A-Z0-9])_KEY", "g")]
 
 // Not a secret: a variable reference or config path, a placeholder, an op:// ref, a type name, a number, an already
-// masked value.
+// masked value. Each form has to be the whole value: everything else is masked, code such as `getToken()` included.
 const NOT_A_VALUE =
-  /^(?:\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|\$|<[^>]*>|(?:env|process|this|deps|config|opts)\.[A-Za-z0-9_.]+|op:\/\/.*|\[SECRET\].*|await|new|string|number|boolean|null|undefined|true|false|-?\d+(?:\.\d+)?)$/
+  /^(?:\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|\$|<[^>]*>|(?:env|process|this|deps|config|opts)\.[A-Za-z0-9_.]+|op:\/\/.*|\[SECRET\]|await|new|string|number|boolean|null|undefined|true|false|-?\d+(?:\.\d+)?)$/
 
-// `token = getToken()` and `token = this.env.get(name)` are code, not values: an empty call, or a dotted callee. A
-// bare word followed by "(" and anything else may be a password, so it is masked.
-const CALL = /^(?:[A-Za-z_$][A-Za-z_$]*\(\)|[A-Za-z_$][A-Za-z_$]*(?:\??\.[A-Za-z_$][A-Za-z_$]*)+\()/
 // Punctuation that closes the statement around a bare value, not part of it when judging what it is.
 const TRAILING = /[),;.\]}]+$/
 const notAValue = (v: string) => NOT_A_VALUE.test(v) || NOT_A_VALUE.test(v.replace(TRAILING, "")) || /^[([{]*$/.test(v.replace(TRAILING, ""))
 
 const maskValue = (m: string, head: string, esc: string, quote: string | undefined, quoted: string, close: string, bare: string) => {
   if (quote !== undefined) return NOT_A_VALUE.test(quoted) ? m : `${head}${esc}${quote}${SECRET}${close}`
-  if (CALL.test(bare) || notAValue(bare)) return m
+  if (notAValue(bare)) return m
   return `${head}${SECRET}`
 }
 
