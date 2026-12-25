@@ -1,6 +1,8 @@
 title: "The disk jobs report an unmeasured row, walk once, and keep a full compiler cache"
 kind: bug
 prio: 20
+issue: 10674
+outcome: done
 facts:
   why: |-
     The walk of /private/var hit its 300 s limit on 22, 23 and 24 December. The row is empty, the run counts no failure and files nothing, so its 50 GiB cap is not checked. In the sweep, the 3-day pass of node-cache removed 0 files in all ten logged runs while the size cap removed thousands: the first walk is wasted. The scratch step removes the whole sccache cache above 5 GiB, while the server caps itself at 5G: a full one measured 5,319,792 KiB, just over the limit, so a full cache is thrown away and every Rust build starts cold (found by the host sweep). Read at commit 9b86a41, lines opened again on 25 December; a second reader confirmed it. Re-check each line before acting.
