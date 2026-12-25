@@ -3,6 +3,8 @@ kind: docs
 prio: 15
 paths:
   - "rules/code-style.md"
+issue: 10885
+outcome: done
 facts:
   why: |-
     An error read as an empty or healthy answer is among the most frequent confirmed mistakes of the sweep: 108 findings in 20 repos, 25 of them here. In a replay on Sonnet at medium, a script that reports the age of backups named a failed listing in 6 of 8 answers with the sentence below and in 0 of 8 without it. On two other tasks it changed nothing (10 of 10 against 9 of 10).
