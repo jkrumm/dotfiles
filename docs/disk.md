@@ -90,7 +90,7 @@ So `du -sh` on a build or private row reads higher than the budget does. A clone
 | `worktrees` | `target/`, `node_modules/` and `.venv/` of a closed Issue's factory worktree (source stays) |
 | `idle-worktrees` | `node_modules/` and `.venv/` of a `~/IuRoot/worktrees/*` worktree where nothing changed in 14 days, no process holds a file and no LaunchAgent or LaunchDaemon plist names it (source stays; reinstall with the repo's install command) |
 | `incremental` | cargo's `incremental` caches under a main checkout's `target/` under `~/SourceRoot` (any `incremental` dir up to three levels deep: `debug/`, `release/`, `<triple>/debug/`), when nothing in one changed in 2 h; deps and check output stay |
-| `seeds`, `scratch` | cargo seeds a day old except the current key's and the newest; `~/cache` dirs of closed Issues, idle ones over 14 days, sccache over 6 GB (the server caps itself at 5 GB, so a full cache is kept) |
+| `seeds`, `scratch` | cargo seeds a day old except the current key's and the newest; `~/cache` dirs of closed Issues, idle ones over 14 days, sccache over 17 GB (the server caps itself at 15 GB, so a full cache is kept) |
 | `docker` | build cache over 5 GB, stopped containers named `word_word` idle over 7 days (they pin their images; one with a restart policy or an anonymous volume stays, compose containers have a dash; a `--name a_b` one without either goes too, its writable layer with it), dangling and unused images over 48 h, anonymous volumes. Named volumes are only listed |
 | `colima-trim` | `fstrim` returns pruned blocks to the host (20+ GiB regrow within hours) |
 

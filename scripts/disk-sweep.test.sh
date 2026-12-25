@@ -467,7 +467,7 @@ check "scratch: 14-day wave clone gone" test ! -e "$W2/clean-old"
 check "scratch: fresh clone, loose file and ~/.cache/uv kept" sh -c '[ -f "$1/clean-new/src/f" ] && [ -f "$1/loose.log" ] && [ -f "$2/.cache/uv/wheel/f" ]' _ "$W2" "$HOME"
 check "scratch: over-cap sccache removed" test ! -e "$SC"
 check "scratch: sccache server stopped before removal" grep -qx -- '--stop-server' "$TMP/sccache.log"
-# sccache at 5,319,792 KiB (measured 2026-12-25, just over the server's 5G) is under the default 6 GiB cap: kept.
+# sccache at 5,319,792 KiB (measured 2026-12-25, just over the server's cap of that day, 5G) is under the default cap: kept.
 SC5="$TMP/sccache-5gib"; mkdir -p "$SC5/blob" "$FAKE/du-bin"; echo x > "$SC5/blob/f"
 cat > "$FAKE/du-bin/du" <<'DU'
 #!/bin/sh

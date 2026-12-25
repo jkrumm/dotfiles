@@ -23,7 +23,7 @@
     <key>SCCACHE_START_SERVER</key><string>1</string>
     <key>SCCACHE_NO_DAEMON</key><string>1</string>
     <key>SCCACHE_IDLE_TIMEOUT</key><string>0</string>
-    <key>SCCACHE_CACHE_SIZE</key><string>5G</string>
+    <key>SCCACHE_CACHE_SIZE</key><string>15G</string>
   </dict>
   <key>StandardOutPath</key><string>__HOME__/Library/Logs/sccache.log</string>
   <key>StandardErrorPath</key><string>__HOME__/Library/Logs/sccache.log</string>
