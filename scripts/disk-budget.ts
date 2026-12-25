@@ -439,7 +439,7 @@ async function check(file: string): Promise<number> {
       keep(key)
       if (due(key)) {
         const title = "disk budget: user TMPDIR " + tmpPath + " is " + fmt(measured) + " GiB, cap " + cap + " GiB (dotfiles)"
-        const text = "The user TMPDIR " + tmpPath + " measures " + fmt(measured) + " GiB (du -xk) against tmpdir_cap_gib " + cap + " in config/mini/disk-budget.yaml. It sits inside the /private/var row. Find what grows in it (the top level is swept by age by the ktrace, tmpdir, bun-tmp and node-cache steps; a writer that keeps files open or writes below the top level is not), fix the writer, or raise tmpdir_cap_gib with a reason."
+        const text = "The user TMPDIR " + tmpPath + " measures " + fmt(measured) + " GiB (du -xk) against tmpdir_cap_gib " + cap + " in config/mini/disk-budget.yaml. It sits inside the /private/var row. Find what grows in it (the top level is swept by age by the ktrace, tmpdir and bun-tmp steps, and node-cache bounds its compile cache by size; a writer that keeps files open or writes below the top level is not), fix the writer, or raise tmpdir_cap_gib with a reason."
         if (await fileSignal(factory, "dotfiles", title, text)) {
           filed[key] = { at: now.toISOString(), measured_gib: Number(measured.toFixed(4)), cap_gib: cap }
           tmpSignal = "filed"
