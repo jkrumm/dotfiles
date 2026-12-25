@@ -1,6 +1,8 @@
 title: "Host tools leave a live worktree alone and report what Tailscale and Homebrew said"
 kind: bug
 prio: 30
+issue: 10677
+outcome: done
 facts:
   why: |-
     make worktree-prune, which the doctor suggests, removes every clean worktree with no commits ahead: also one a lead has just started in or is still deploying from. The audit runs du over every worktree, though --count needs only a few. The ACL push prints "valid." when Tailscale answers 200 with failed tests. The Tailscale upgrade restarts a hardcoded launchd label Homebrew renames, and a failed brew outdated prints "none pending". The same audit runs inside make verify, which is the factory's Watch of every dotfiles ship, only to print a line that can never fail it: 105 s of a verify of 144 s (own process sample, 25 December), 124 verifies and 24,466 s in 7 days. The Watch judges ships one after another, so on 24 December 42 first checks of other repos waited 7,977 s behind it.
