@@ -27,8 +27,8 @@ Args: `[scope (default uncommitted; head, <ref>, <a>..<b>) | --pr N | --branch B
    await $`set --; [ -n "$FACTORY_SESSION" ] && set -- --session "$FACTORY_SESSION"; agw review submit ${p.jobId} --attempt 1 --reviewer ${rep.resolvedModel} "$@" --commit --format json < ${p.jobDir}/reply.json`
    ```
    `--reviewer` is the model that ran; without it `factory land` refuses. In OpenCode it is the `model` line of `~/.config/opencode/agent/reviewer.md`, and you write the reply to the file, byte for byte.
-   `reply.json` is `null` or holds no JSON object while the reviewer still runs: wait for it and submit again as `--attempt 1`; start no second reviewer.
-   Refused: run the agent once more with the error appended, `--attempt 2`. Refused again: `needs-human`.
+   `reply.json` is `null` or holds no JSON object while the reviewer still runs: wait for it and submit again with the same `--attempt`; start no second reviewer.
+   Refused: run the agent once more with the error appended, wait for it as in step 2, submit as `--attempt 2`. Refused again: `needs-human`.
 4. **Report** `outcome`, the findings by tag with `file:line`, criteria not met, and `stepBack` if set. No raw JSON.
 
 ## Fix loop
