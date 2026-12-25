@@ -1,7 +1,9 @@
 title: "The heartbeat checks the registry once an hour and its log loses two shell errors"
 kind: chore
 prio: 30
-after: [sw-dot-registry-git]
+after: [ sw-dot-registry-git ]
+issue: 10919
+outcome: done
 facts:
   why: |-
     check_registry runs the whole mini-registry check in every 300 s heartbeat (5.0 CPU s and 58 s wall at load 270, one timing) to find drift that changes on a deploy; com.jkrumm.doctor runs the same check daily and files signals. The log also carries 133 "child setpgid" lines and 15 "No such file" lines a week. About 85 runs in the suite snapshot the real process table, which nothing asserts. Read at commit 9b86a41; a second reader confirmed it. Re-check each line before acting.
