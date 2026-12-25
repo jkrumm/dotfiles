@@ -58,7 +58,7 @@ assert_eq "the next run exits 0" 0 "$rc"
 assert_eq "its temporary copy is removed" no "$([[ -e $tmp ]] && echo yes || echo no)"
 assert_eq "the dead run's progress file is removed" no "$([[ -e $run ]] && echo yes || echo no)"
 assert_eq "the log names the dead run" 1 "$(grep -c "^== run $victim died" "$LOG" 2>/dev/null)"
-assert_eq "the log keeps the step it died in" 1 "$(awk -F'\t' '$2 ~ /^write / { n++ } END { print n + 0 }' "$LOG" 2>/dev/null)"
+assert_eq "the log keeps the step it died in" 1 "$(awk -v id="$victim" -F'\t' '/^== / { on = index($0, "== run " id " died") == 1; next } on && $2 ~ /^write / { n++ } END { print n + 0 }' "$LOG" 2>/dev/null)"
 assert_eq "the run still trusts the folder" true "$(jq -r --arg p "$WORK" '.projects[$p].hasTrustDialogAccepted' "$HOME/.claude.json")"
 left=0; for f in "$STATE"/run.*; do [[ -e $f ]] && left=$((left + 1)); done
 assert_eq "no progress file is left after a fast clean run" 0 "$left"
