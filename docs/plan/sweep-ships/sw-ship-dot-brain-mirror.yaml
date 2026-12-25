@@ -1,0 +1,21 @@
+title: "On the MacBook a parked brain entry is reported when it wakes"
+kind: bug
+prio: 35
+paths:
+  - brain/brain-sync.sh
+  - docs/brain-access.md
+facts:
+  why: |-
+    f5b8de97b and 4ba938d97 (row sw-dot-brain-stash) report a parked autostash by one failing heartbeat and exit 0. The MacBook has no heartbeat address on purpose, so beat() does nothing there and the run counts as good: on the machine where the owner edits by hand nobody hears of it, while the docs say each tick reports it. And the MacBook's checkout did not hold the change yet at 08:38 on 25 December. A second reader confirmed it by walking the code. Re-check each line before acting.
+  what: |-
+    brain/brain-sync.sh:122-130 (beat), 365-393 (the mirror) and 434-442, docs/brain-access.md:19-22.
+  change: |-
+    With a parked entry and no heartbeat address, exit 1 after the push, so that the jobs grade shows it on wake. With an address it still exits 0. One sentence in docs/brain-access.md on which machine reports where.
+  acceptance: |-
+    - New test, red before: mirror role, no address, a parked entry: it pushes and exits 1; with an address it exits 0.
+    - After the land: ssh iumac dotfiles-sync, then brain/brain-sync.sh on the MacBook holds "autostashes" and its next tick is logged as usual. When the MacBook is asleep, the Issue says that this step is open.
+    - make check passes.
+  decided: |-
+    The sweep's: the smallest change that closes the fault.
+  not: |-
+    A heartbeat for the MacBook.
