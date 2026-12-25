@@ -2983,6 +2983,7 @@ wakeup-test:
 
 # brain-sync.sh's report of edits left in the stash. Hermetic: two scratch clones of a local bare origin.
 CHECK_SERIAL += brain-sync-test
+CHECK_SERIAL += claude-pretrust-test
 .PHONY: brain-sync-test
 brain-sync-test:
 	@shellcheck -S warning $(DOTFILES_DIR)/brain/brain-sync.sh $(DOTFILES_DIR)/brain/brain-sync.test.sh
@@ -3020,6 +3021,12 @@ claude-launcher-test:
 	@/bin/bash $(DOTFILES_DIR)/scripts/claude-relogin.test.sh
 	@/bin/bash $(DOTFILES_DIR)/scripts/devhost-login-expiry.test.sh
 	@/bin/bash $(DOTFILES_DIR)/scripts/statusline.test.sh
+
+# Hermetic: a run SIGKILLed mid-write leaves its progress file; the next run folds it into the log and removes the temporary copy.
+.PHONY: claude-pretrust-test
+claude-pretrust-test:
+	@shellcheck -S warning $(DOTFILES_DIR)/scripts/claude-pretrust.sh $(DOTFILES_DIR)/scripts/claude-pretrust.test.sh
+	@/bin/bash $(DOTFILES_DIR)/scripts/claude-pretrust.test.sh
 
 .PHONY: brew-service-test
 brew-service-test:

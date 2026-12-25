@@ -165,7 +165,7 @@ an account without a `.claude.json` is skipped): `scripts/claude-pretrust.sh "$H
 `scripts/claude-trust-sync.sh`, which copies `hasTrustDialogAccepted=true` from the default `~/.claude.json` into each
 extra account for exactly the project paths the default already trusts. It never loosens: it sets true only where the
 default says true (false or unknown paths are left alone; entries that are not JSON objects are ignored on both sides), touches no other key, writes one atomic replace per account
-(original mode kept) and nothing at all when the account is already in sync. An account dir it cannot write in prints a diagnostic and makes the run exit 1. A folder the default has never opened still prompts once per account.
+(original mode kept) and nothing at all when the account is already in sync. An account dir it cannot write in prints a diagnostic and makes the run exit 1. A folder the default has never opened still prompts once per account. A killed or slow pre-trust run leaves its steps in `~/.local/state/claude-pretrust/claude-pretrust.log` (header of `scripts/claude-pretrust.sh`).
 
 Known gaps:
 
