@@ -1,4 +1,4 @@
-// The mode mark and forecast words of the Herdr mods jk-status (bar chip) and jk-details (usage popup), on fixture
+// The mode mark of (and jk-details' forecast words for) the Herdr mods jk-status (bar chip) and jk-details (usage popup), on fixture
 // `claude-account status --json` rows. The mods import host modules (herdr, gpui-kit, gpui-base) that exist only inside
 // the app, so they are stubbed here; the functions under test are pure.
 import { describe, expect, mock, test, setDefaultTimeout } from "bun:test"
@@ -42,14 +42,6 @@ describe.each([
     expect(mod.modeMark(undefined)).toBe("")
   })
 
-  test("forecast in words only for an account that will not be full at its reset", () => {
-    expect(mod.forecastWords(rows[2])).toBe("ends the week at 0%, 100% unused at reset")
-    expect(mod.forecastWords(rows[0])).toBe("ends the week at 20%, 80% unused at reset")
-    expect(mod.forecastWords(rows[1])).toBeNull()
-    expect(mod.forecastWords({ forecast: null })).toBeNull()
-    expect(mod.forecastWords({})).toBeNull()
-  })
-
   test("staleness comes from the sample's freshness, its age from sampled_at", () => {
     const now = 1_800_000_000
     expect(mod.isStale({ freshness: "fresh", sampled_at: now - 60 })).toBe(false)
@@ -61,6 +53,14 @@ describe.each([
     expect(mod.ageWord(now - 3 * 86400, now)).toBe("3d")
     expect(mod.ageWord(null, now)).toBe("")
   })
+})
+
+test("jk-details gives the forecast in words only for an account that will not be full at its reset", () => {
+  expect(details.forecastWords(rows[2])).toBe("ends the week at 0%, 100% unused at reset")
+  expect(details.forecastWords(rows[0])).toBe("ends the week at 20%, 80% unused at reset")
+  expect(details.forecastWords(rows[1])).toBeNull()
+  expect(details.forecastWords({ forecast: null })).toBeNull()
+  expect(details.forecastWords({})).toBeNull()
 })
 
 test("jk-details names the mode in words", () => {

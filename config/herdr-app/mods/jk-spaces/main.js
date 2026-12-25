@@ -4,18 +4,15 @@
 // that needs you, rows are a status dot and the name (no letter avatar, no folder
 // colors, no git tail), tight indented rows so every space shows at once; this computer is labelled "MacBook".
 //
-// Workspace spaces: stable colored avatars, worktrees under their checkout,
-// grouped by machine when more than one is known. After a space's name, the repo
-// its first terminal is in now, only where unusual: branch, ahead/behind. Agent state lives in the agents list, not here. Click to
-// switch, right-click for its menu, drag to reorder.
+// Spaces in order, worktrees under their checkout, grouped by machine when more
+// than one is known. Click to switch, right-click for its menu, drag to reorder.
+// Git is asked only which repo a space's first terminal is in now.
 //
-// Status dot: herdr-core's terminal status, merged with `agw agents` for the mini's
-// projects, polled every 10 s and matched to the mini space whose folder is the
-// longest prefix of its cwd. The most urgent state wins.
+// Status dot: the space status herdr-core reports.
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { spaces, machines, panes, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, home } from "herdr";
+import { spaces, machines, panes, run, openOverlay, exec, hc, theme, shared, setShared, window, layout, home } from "herdr";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -41,9 +38,8 @@ const ZED = "/opt/homebrew/bin/zed";
 const INDENT = 6; // rows sit a little right of their folder header
 const where = (s, ps) => JSON.stringify([s.machine ?? null, place(s, ps)]);
 const base = (path) => path.replace(/\/+$/, "").split("/").pop();
-// Changes made outside Herdr (an editor's save, a commit in another app): looked
-// for this often, in repos the list shows, while the window is in front.
-const FALLBACK = 60000;
+// How often a place git couldn't answer for is asked again, while the window is in front.
+const RETRY = 60000;
 
 
 // Folders: groups.json's groups in order; a space joins the
@@ -52,11 +48,8 @@ const FALLBACK = 60000;
 const GROUPS = ".config/herdr-app/groups.json";
 const URGENT = (status) => status === "blocked" || status === "done";
 
-// Most urgent first; anything else is unknown and ignored.
-const RANK = ["blocked", "done", "working", "idle"];
-const worst = (states) => RANK.find((s) => states.includes(s)) ?? null;
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-const AGENTS = `PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH" agw agents | jq -c '[.data.projects[] | {cwd, states: [.agents[].state]}]'`;
+// The statuses a row draws; anything else is unknown and ignored.
+const STATUSES = ["blocked", "done", "working", "idle"];
 
 // What a dot means, on hover.
 const MEANING = {
@@ -77,14 +70,13 @@ export function tone(t, status) {
 
 export default class Spaces extends View {
   init(_props, cx) {
-    this.git = {}; // where() -> { name, branch, ahead, behind, repo, linked }, null: not a repo
+    this.git = {}; // where() -> { name, repo, linked }, null: not a repo
     this.checked = {}; // where() -> when it was last looked at
     this.unsure = new Set(); // where()s git couldn't answer for (a machine away)
     this.pending = new Set(); // where()s to look at next
     this.busy = {}; // pane -> an agent working or a program in front of its shell
     this.ready = {}; // machine -> its layout was readable at the last look
     this.at = {}; // space -> its where() at the last look
-    this.watching = new Set(); // local repos' git folders
     // Spaces made while this runs wait (at most a moment) for their git, so a
     // worktree appears under its repo instead of jumping there.
     this.shown = new Set(spaces().map((s) => s.id));
@@ -95,17 +87,11 @@ export default class Spaces extends View {
     this.folded = new Set(JSON.parse(localStorage.getItem("machines.folded") ?? "[]"));
     this.foldersFolded = new Set(JSON.parse(localStorage.getItem("folders.folded") ?? "[]"));
     this.groups = { list: [], fallback: "OTHER" };
-    this.projects = []; // `agw agents` projects on mini: [{ cwd, states }]
-    this.mini = {}; // space -> the status of its agents on mini
-    this.polling = false;
     this.loadGroups(cx);
     cx.timer.every(60000, (cx) => this.loadGroups(cx));
     this.refreshMachines(cx);
-    this.refreshAgents(cx);
-    cx.timer.every(10000, (cx) => this.refreshAgents(cx));
     cx.timer.every(15000, cx => this.refreshMachines(cx));
-    // `git status` walks the whole tree, on another machine a process there:
-    // only when its answer could have changed (see `due`).
+    // Asks git only where a look could say something new (see `due`).
     cx.timer.every(250, (cx) => this.checkNew(cx));
   }
 
@@ -118,16 +104,16 @@ export default class Spaces extends View {
     if (sp.some((s) => !this.shown.has(s.id))) cx.notify();
   }
 
-  // Places whose git could have changed: new ones (a new space, a cd), where a
-  // command or an agent's turn just ended (a checkout, a commit, edits), those on
-  // a machine that is back, and repos in view whose fallback is due.
+  // Places to ask git about: new ones (a new space, a cd), and those without a
+  // repo once that may have changed (a command ended, their machine is back, moved
+  // there), plus the timed retry of those git couldn't answer for.
   due(now, sp, ps) {
-    // Moved there: what it knew of that place may be old.
     const at = {};
     for (const s of sp) at[s.id] = where(s, ps);
     const keys = new Set(Object.values(at).filter((k) => JSON.parse(k)[1]));
+    const open = (k) => keys.has(k) && (!this.git[k] || this.unsure.has(k));
     const due = new Set([...keys].filter((k) => !(k in this.git)));
-    for (const [id, k] of Object.entries(at)) if (this.at[id] && this.at[id] !== k && keys.has(k)) due.add(k);
+    for (const [id, k] of Object.entries(at)) if (this.at[id] && this.at[id] !== k && open(k)) due.add(k);
     this.at = at;
     const spaceOf = {};
     for (const s of sp) for (const t of s.tabs ?? []) spaceOf[t.id] = s;
@@ -135,27 +121,21 @@ export default class Spaces extends View {
     for (const p of ps) {
       if (!p.terminal || !spaceOf[p.tab]) continue;
       busy[p.pane] = p.status === "working" || !(p.program?.shell || p.program?.agent);
-      if (this.busy[p.pane] && !busy[p.pane]) this.sameRepo(at[spaceOf[p.tab].id], keys).forEach((k) => due.add(k));
+      const k = at[spaceOf[p.tab].id];
+      if (this.busy[p.pane] && !busy[p.pane] && open(k)) due.add(k);
     }
     this.busy = busy;
     for (const m of machines()) {
       const ready = m.layout === "ready";
-      if (ready && this.ready[m.name] === false) for (const k of keys) if (JSON.parse(k)[0] === m.name) due.add(k);
+      if (ready && this.ready[m.name] === false) for (const k of keys) if (JSON.parse(k)[0] === m.name && open(k)) due.add(k);
       this.ready[m.name] = ready;
     }
     if (window().active) {
-      for (const k of keys) {
-        const asks = this.git[k] || this.unsure.has(k);
-        if (asks && !this.folded.has(JSON.parse(k)[0]) && now - (this.checked[k] ?? 0) > FALLBACK) due.add(k);
+      for (const k of this.unsure) {
+        if (keys.has(k) && !this.folded.has(JSON.parse(k)[0]) && now - (this.checked[k] ?? 0) > RETRY) due.add(k);
       }
     }
     return due;
-  }
-
-  // `key` and the other places in its repo (a commit there moves their ahead/behind).
-  sameRepo(key, keys) {
-    const repo = this.git[key]?.repo;
-    return [key, ...(repo ? [...keys].filter((k) => this.git[k]?.repo === repo) : [])];
   }
 
   loadGroups(cx) {
@@ -176,36 +156,8 @@ export default class Spaces extends View {
     });
   }
 
-  refreshAgents(cx) {
-    const mini = machines().find((m) => m.name === "mini");
-    if (this.polling || mini?.layout !== "ready") return;
-    this.polling = true;
-    cx.spawn(async (cx) => {
-      const r = await exec("sh", ["-c", AGENTS], { on: "mini" }).catch(() => null);
-      this.polling = false;
-      let next;
-      try { next = JSON.parse(r?.stdout ?? ""); } catch { return; }
-      if (!Array.isArray(next) || same(next, this.projects)) return;
-      this.projects = next;
-      cx.notify();
-    });
-  }
-
-  // Each mini space's agents' status: a project belongs to the space whose folder is
-  // the longest prefix of its cwd.
-  miniStatus(sp) {
-    const mine = sp.filter((s) => s.machine === "mini" && s.folder).map((s) => ({ id: s.id, folder: s.folder.replace(/\/+$/, "") }));
-    const states = {};
-    for (const { cwd, states: list } of this.projects) {
-      const owner = mine.filter((s) => cwd === s.folder || cwd?.startsWith(`${s.folder}/`)).sort((a, b) => b.folder.length - a.folder.length)[0];
-      if (owner) (states[owner.id] ??= []).push(...list);
-    }
-    return Object.fromEntries(Object.entries(states).map(([id, list]) => [id, worst(list)]).filter(([, status]) => status));
-  }
-
-  // core's status for the space merged with its agents on mini.
   statusOf(w) {
-    return worst([w.status, this.mini[w.id]].filter(Boolean));
+    return STATUSES.includes(w.status) ? w.status : null;
   }
 
   // The folder a row belongs to: its repo's name, else its folder's name.
@@ -268,22 +220,18 @@ export default class Spaces extends View {
         this.pending.clear();
         for (const key of keys) await this.check(key, cx);
       }
-      const used = new Set(Object.values(this.git).filter(Boolean).map((g) => JSON.parse(g.repo)).filter(([on]) => !on).map(([, repo]) => repo));
-      for (const repo of this.watching) if (!used.has(repo)) this.watching.delete(repo);
       this.refreshing = false;
       cx.notify();
     });
   }
 
-  // One place's git: branch, ahead/behind, its repo.
+  // One place's repo.
   async check(key, cx) {
     const [on, cwd] = JSON.parse(key);
     this.checked[key] = Date.now();
     this.unsure.delete(key);
     try {
-      // No optional locks: a status that touched the index would wake the watch again.
-      // Writes nothing under .git (index lock, fsmonitor cookie): watch() would wake on it.
-      const r = await exec("git", ["--no-optional-locks", "-c", "core.fsmonitor=false", "status", "--porcelain=v2", "--branch"], { cwd, on });
+      const r = await exec("git", ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"], { cwd, on });
       if (r.code !== 0) {
         // Only git's own "no" is remembered as no repo; anything else is asked again.
         if (!/not a git repository/i.test(r.stderr)) this.unsure.add(key);
@@ -291,40 +239,14 @@ export default class Spaces extends View {
         return;
       }
       // The repo's own .git folder names it; a worktree's top differs from it.
-      const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd, on });
-      const common = await exec("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd, on });
-      const repo = common.stdout.trim();
+      const [top, repo] = r.stdout.trim().split("\n");
       const name = repo.endsWith("/.git") ? base(repo.slice(0, -5)) : base(repo).replace(/\.git$/, "");
-      const info = { name, branch: null, ahead: 0, behind: 0, repo: JSON.stringify([on, repo]), linked: repo !== `${top.stdout.trim()}/.git` };
-      for (const line of r.stdout.split("\n")) {
-        if (line.startsWith("# branch.head ")) info.branch = line.slice(14);
-        else if (line.startsWith("# branch.ab ")) {
-          const [a, b] = line.slice(12).split(" ");
-          info.ahead = Math.abs(parseInt(a, 10)) || 0;
-          info.behind = Math.abs(parseInt(b, 10)) || 0;
-        }
-      }
-      this.git[key] = info;
-      if (!on) this.watch(repo, cx);
+      this.git[key] = { name, repo: JSON.stringify([on, repo]), linked: repo !== `${top}/.git` };
     } catch {
       // Couldn't ask (the machine is away): keep what it showed, look again later.
       this.git[key] ??= null;
       this.unsure.add(key);
     }
-  }
-
-  watch(repo, cx) {
-    if (this.watching.has(repo)) return;
-    this.watching.add(repo);
-    cx.spawn(async (cx) => {
-      try {
-        while (this.watching.has(repo)) {
-          await watchFolder(repo);
-          const mine = JSON.stringify([null, repo]);
-          if (this.watching.has(repo)) this.refreshGit(Object.keys(this.git).filter((k) => this.git[k]?.repo === mine), cx);
-        }
-      } catch { this.watching.delete(repo); }
-    });
   }
 
   menu(w) {
@@ -492,7 +414,6 @@ export default class Spaces extends View {
     const collapsed = narrow();
     const palette = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];
     const sp = spaces();
-    this.mini = this.miniStatus(sp);
     const ids = new Set(sp.map(p => p.id));
     const kept = Object.fromEntries(Object.entries(shared("space.colors") ?? {}).filter(([id]) => ids.has(id)));
     let changed = Object.keys(kept).length !== Object.keys(shared("space.colors") ?? {}).length;

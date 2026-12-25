@@ -82,14 +82,6 @@ export function ageWord(sampledAt, nowS = Date.now() / 1000) {
   return `${Math.floor(s / 86400)}d`;
 }
 
-// The forecast in words, only for an account that will not be full at its reset (status: no `full_at`, some of the week
-// unused). Null otherwise, or when status gave no forecast.
-export function forecastWords(a) {
-  const f = a?.forecast;
-  if (!f || f.full_at != null || !(f.waste_percent > 0) || f.weekly_at_reset == null) return null;
-  return `ends the week at ${Math.round(f.weekly_at_reset)}%, ${Math.round(f.waste_percent)}% unused at reset`;
-}
-
 // usage rows + status rows -> usage rows carrying `mode` and `forecast` (unchanged where status has no row).
 export function withStatus(rows, status) {
   const byId = new Map((status ?? []).map((s) => [s.id, s]));
