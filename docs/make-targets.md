@@ -24,10 +24,10 @@
 | `make logs` | Bounded tail of `~/Library/Logs/{devhost-health,…}.log`, then exits. |
 | `make mini-prune` | Mini: lists, with `ARGS=--apply` removes, the plist of every disabled job and every stopped container no registry row names (`docs/mini-registry.md`). |
 | `make deploy` | `make setup` under the repo-contract name; prints what it does. Refuses inside a linked worktree (`scripts/deploy-guard.sh`): the plists it renders embed the checkout path, so run it as `make -C` the main checkout. |
-| `make worktree-audit` / `worktree-prune` | List / reclaim clean, fully-merged git worktrees across `~/SourceRoot` + `~/IuRoot` — they pile up in four different parent dirs (repo-local, `.claude/worktrees/`, `~/IuRoot/worktrees/`, `~/IuRoot/.wt/`), so it asks git rather than assuming a location. |
+| `make worktree-audit` / `worktree-prune` | List / reclaim clean, fully-merged git worktrees (untouched for two days, never a factory lead's) across `~/SourceRoot` + `~/IuRoot` — they pile up in four different parent dirs (repo-local, `.claude/worktrees/`, `~/IuRoot/worktrees/`, `~/IuRoot/.wt/`), so it asks git rather than assuming a location. |
 
 `make doctor` on **both** machines: LaunchAgent grading, the architecture-map
-assertion, the brew report, a worktree-audit nudge. **Mini** adds drift (no push)
+assertion, the brew report, a worktree-audit nudge (not in `make verify`). **Mini** adds drift (no push)
 and names the heartbeat rather than running it (it always pushes). **MacBook** adds the remote path
 (Tailscale, ssh, the core link `hc machine ls`, GitHub credential), Kuma monitor states, then recurses into the
 mini's doctor over ssh — `--local` skips that. Read-only by construction.

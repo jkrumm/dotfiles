@@ -165,6 +165,14 @@ assert_eq "registry: the budget warning and the unread probe both warn" "0 passe
 assert_eq "registry: the unread probe is named" 1 "$(printf '%s\n' "$out" | grep -c '⚠.*probes failed: docker\|registry .*probes failed: docker')"
 rm -f "$TMP/bin/bun"
 
+# worktrees: the scan is make doctor's, never make verify's
+mkdir -p "$TMP/wta/scripts"
+printf '#!/bin/bash\ntouch "%s"\necho "worktrees: none reclaimable"\n' "$TMP/wta/ran" > "$TMP/wta/scripts/worktree-audit.sh"
+env PATH="$TMP/bin:$PATH" XDG_CONFIG_HOME="$TMP/cfg" DOCTOR_SECTIONS=worktrees DOTFILES_DIR="$TMP/wta" bash "$HERE/doctor.sh" --local --verify >/dev/null
+assert_eq "--verify never starts worktree-audit.sh" no "$([ -e "$TMP/wta/ran" ] && echo yes || echo no)"
+doctor worktrees DOTFILES_DIR="$TMP/wta" >/dev/null
+assert_eq "a plain run starts it" yes "$([ -e "$TMP/wta/ran" ] && echo yes || echo no)"
+
 echo
 if [ "$fail" -ne 0 ]; then echo "$fail failed, $pass passed"; exit 1; fi
 echo "all $pass passed"

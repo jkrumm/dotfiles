@@ -71,7 +71,7 @@ upgrade_linux() {
 }
 
 upgrade_mini() {
-  local want="$1" cur="$2" lan old new log rc
+  local want="$1" cur="$2" lan old new log rc label
   log='$HOME/Library/Logs/tailscale-upgrade.log'
   lan=$("${SSH[@]}" mini 'ipconfig getifaddr en0' </dev/null 2>/dev/null) || lan=""
   if [[ -n "$lan" ]] && "${SSH[@]}" -o ConnectTimeout=4 -o IdentitiesOnly=yes -o IdentityAgent=none -i "$HOME/.ssh/id_ed25519_mini" "jkrumm@$lan" true </dev/null 2>/dev/null; then
@@ -82,6 +82,9 @@ upgrade_mini() {
     die "no LAN path to the mini: run this at home, or FORCE=1 to rely on the watchdog's rollback alone"
   fi
 
+  # Homebrew renames this label (scripts/lib/brew-service.sh): ask the mini, before anything changes there.
+  label=$("${SSH[@]}" mini 'bash "$HOME/SourceRoot/dotfiles/scripts/lib/brew-service.sh" label tailscale system' </dev/null) || label=""
+  [[ -n "$label" ]] || die "mini: the tailscale system service label did not resolve; the daemon was not touched"
   "${SSH[@]}" mini "$MINI_TS serve status --json" </dev/null >/tmp/ts-serve-before.$$ 2>/dev/null
   # The rollback target is what RUNS, not what is linked: a rerun after a failed attempt has the new keg linked already.
   old=$("${SSH[@]}" mini "ls /opt/homebrew/Cellar/tailscale | grep -E '^$cur(_[0-9]+)?\$' | tail -1" </dev/null)
@@ -103,7 +106,7 @@ upgrade_mini() {
 # Runs as root, detached: it outlives the ssh session the restart ends.
 ts='$MINI_TS'
 echo "\$(date) restart: $old -> $new"
-launchctl kickstart -k system/homebrew.mxcl.tailscale
+launchctl kickstart -k system/$label
 for _ in \$(seq 1 45); do
   sleep 2
   v=\$(\$ts version --daemon 2>/dev/null | awk -F': ' '/^Daemon:/{print \$2}' | cut -d- -f1)
@@ -115,7 +118,7 @@ echo "\$(date) ROLLBACK to $old: the new daemon did not reach Running"
 owner=\$(stat -f %Su /opt/homebrew/Cellar)
 ln -sfn "../Cellar/tailscale/$old" /opt/homebrew/opt/tailscale
 chown -h "\$owner" /opt/homebrew/opt/tailscale
-launchctl kickstart -k system/homebrew.mxcl.tailscale
+launchctl kickstart -k system/$label
 echo "\$(date) rolled back; the CLI links still point at $new (brew link --overwrite after a look)"
 WATCHDOG
   "${SSH[@]}" mini 'test -s "$HOME/.local/state/tailscale-watchdog.sh"' </dev/null || die "mini: watchdog not written; the daemon was not touched"

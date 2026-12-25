@@ -29,6 +29,8 @@ set -u -o pipefail   # NOT -e: one section failing must not abort the rest
 #                     monitor. Still FAIL there: herdr-core, Claude account routing, an agent whose plist
 #                     points into this checkout, an unmapped label of this checkout, a registry rule breach.
 #                     (Pending OS/tailscale updates, failing jobs and storage are WARN in both.)
+#                     It leaves the worktree section out: that line can never fail it, and its scan took
+#                     most of the run.
 #
 # THREE GRADES, ONE VERDICT. ok = a check that held; warn = a condition somebody should act on; info = a fact (a count something else
 # pages, a section that does not apply). The last line says "clean" only with zero failures AND zero warnings, otherwise
@@ -726,7 +728,7 @@ want jobs && section_jobs
 want storage && section_storage
 want brew && section_brew
 want bun && section_bun
-want worktrees && section_worktrees
+[ "$VERIFY" -eq 0 ] && want worktrees && section_worktrees
 
 if [ "$BACKEND" = "cache" ]; then
   want external_volume && section_external_volume   # the mini's drive: never on the MacBook

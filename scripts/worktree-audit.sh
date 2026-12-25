@@ -12,8 +12,10 @@
 # reports every linked worktree regardless of where it physically lives.
 #
 # CLASSIFICATION IS FAIL-CLOSED. A worktree is only ever SAFE to remove when
-# it is clean, unlocked, present on disk, AND its branch has zero commits
-# ahead of origin's default branch. Anything we cannot prove merged — no
+# it is clean, unlocked, present on disk, untouched for two days, not a factory
+# lead's, AND its branch has zero commits ahead of origin's default branch.
+# A fresh worktree is clean and has no commits yet, and a lead deploys from its
+# merged one: both only look finished. Anything we cannot prove merged — no
 # upstream default branch, a rev-list that errors, a detached HEAD, a locked
 # worktree — is KEPT. `--prune` never passes `--force` to `git worktree
 # remove` for the same reason: a race that dirties a worktree between the
@@ -91,6 +93,26 @@ print_row() {
     "$(short_path "$path")" "$size" "${branch:-detached}" "$date" "$verdict" "$reason"
 }
 
+# The factory's own rule for a stale worktree: two days.
+FRESH_SECS=172800
+
+# 0 when the worktree was touched within FRESH_SECS or its age cannot be read:
+# the newer mtime of index and HEAD in its git dir.
+recently_touched() {
+  local gitdir f mtime newest=0
+  gitdir=$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null) || return 0
+  for f in "$gitdir/index" "$gitdir/HEAD"; do
+    mtime=$(stat -f %m "$f" 2>/dev/null) || return 0
+    [ "$mtime" -gt "$newest" ] && newest=$mtime
+  done
+  [ $(($(date +%s) - newest)) -lt "$FRESH_SECS" ]
+}
+
+# A factory lead's worktree is removed by the factory itself.
+factory_owned() {
+  [[ "$1" =~ ^factory/[0-9]+-[0-9]+$ ]] || [[ "${2##*/}" =~ ^factory-[0-9]+-[0-9]+$ ]]
+}
+
 # Classify and (in --prune mode) act on one linked worktree.
 #   repo           main repo path (the one `git worktree list` was run against)
 #   wpath          the linked worktree's path
@@ -107,19 +129,22 @@ handle_worktree() {
     return 0
   fi
 
-  size_kb=$(du -sk "$wpath" 2>/dev/null | cut -f1)
-  size_kb="${size_kb:-0}"
-  size=$(human_kb "$size_kb")
+  size="-"
   date=$(git -C "$wpath" log -1 --format=%cs 2>/dev/null || echo "?")
 
   if [ -z "$default_branch" ]; then
     verdict="KEEP"; reason="no-upstream-default"
   elif [ "$wlocked" -eq 1 ]; then
     verdict="KEEP"; reason="locked"
+  elif factory_owned "$wbranch" "$wpath"; then
+    verdict="KEEP"; reason="factory"
   elif [ -z "$wbranch" ]; then
     verdict="KEEP"; reason="detached"
+  elif recently_touched "$wpath"; then
+    verdict="KEEP"; reason="touched < 2 days"
   else
-    dirty=$(git -C "$wpath" status --porcelain 2>/dev/null || true)
+    # --no-optional-locks: a plain status rewrites the index and renews the age.
+    dirty=$(git --no-optional-locks -C "$wpath" status --porcelain 2>/dev/null || true)
     if [ -n "$dirty" ]; then
       verdict="KEEP"; reason="dirty"
     elif ! ahead=$(git -C "$repo" rev-list --count "origin/$default_branch..$wbranch" 2>/dev/null); then
@@ -129,6 +154,12 @@ handle_worktree() {
     else
       verdict="SAFE"; reason="clean, merged"
     fi
+  fi
+
+  if [ "$verdict" = "SAFE" ]; then
+    size_kb=$(du -sk "$wpath" 2>/dev/null | cut -f1)
+    size_kb="${size_kb:-0}"
+    size=$(human_kb "$size_kb")
   fi
 
   print_row "$wpath" "$size" "$wbranch" "$date" "$verdict" "$reason"

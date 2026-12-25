@@ -71,7 +71,7 @@ section_formulae() {
   local held outdated name n=0 pending="" held_out="" tap=""
   # The HELD list lives in brew-upgrade.sh; read it, do not copy it.
   held=$(sed -n 's/^HELD=(\(.*\))$/\1/p' "$ROOT/scripts/brew-upgrade.sh")
-  outdated=$(brew outdated --formula --quiet 2>/dev/null </dev/null) || outdated=""
+  outdated=$(brew outdated --formula --quiet 2>/dev/null </dev/null) || { echo "  ! brew outdated --formula failed"; return; }
   while IFS= read -r name; do
     [ -n "$name" ] || continue
     case " $held " in *" $name "*) held_out="$held_out $name"; continue ;; esac
@@ -93,14 +93,15 @@ EOF
 
 section_casks() {
   section casks
-  local json rows tok inst cur url verdict go_list=""
+  local json rows tok inst cur info url verdict go_list=""
   echo "  cooldown: $(( $(cooldown_secs) / 86400 )) days (~/.bunfig.toml minimumReleaseAge)"
-  json=$(bounded 120 brew outdated --cask --greedy --json=v2 2>/dev/null </dev/null) || json=""
+  json=$(bounded 120 brew outdated --cask --greedy --json=v2 2>/dev/null </dev/null) || json=""  # empty = failed
   [ -n "$json" ] || { echo "  ! brew outdated --cask failed"; return; }
   rows=$(printf '%s' "$json" | jq -r '.casks[] | [.name, ((.installed_versions // []) | join(",")), .current_version] | @tsv')
   while IFS=$'\t' read -r tok inst cur; do
     [ -n "$tok" ] || continue
-    url=$(brew info --cask --json=v2 "$tok" 2>/dev/null </dev/null | jq -r '.casks[0].url // ""')
+    info=$(brew info --cask --json=v2 "$tok" 2>/dev/null </dev/null) || { echo "  $tok $inst -> $cur  ! brew info failed"; continue; }
+    url=$(printf '%s' "$info" | jq -r '.casks[0].url // ""')
     verdict=$(cask_verdict "$tok" "$url" "$cur")
     echo "  $tok $inst -> $cur  $verdict"
     case "$verdict" in go*) go_list="$go_list $tok" ;; esac

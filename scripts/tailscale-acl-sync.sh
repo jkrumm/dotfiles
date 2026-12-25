@@ -151,6 +151,23 @@ cmd_diff() {
   diff -u "$tmp" "$ACL_FILE" || true
 }
 
+# Tailscale answers 200 to a failed validation and says so in the body. Warnings alone pass, printed.
+check_validation() {
+  local verdict="ok"
+  if [ -n "$1" ]; then
+    verdict=$(printf '%s' "$1" | jq -r '
+      if (has("message") or has("data")) | not then "ok"
+      elif .message == "warning(s) found" and (.data | type == "array" and length > 0
+        and all(.[]; has("warnings") and (has("errors") | not))) then "warn"
+      else "fail" end' 2>/dev/null) || verdict="fail"
+  fi
+  case "$verdict" in
+    ok) echo "    valid." ;;
+    warn) echo "    valid, with warnings: $1" ;;
+    *) die "validation failed: $1" ;;
+  esac
+}
+
 cmd_push() {
   local token tailnet
   token=$(oauth_token)
@@ -158,13 +175,13 @@ cmd_push() {
 
   echo "==> Validating $ACL_FILE against Tailscale..."
   local validate_out
-  validate_out=$(curl -sf -X POST \
+  validate_out=$(curl -sS --fail-with-body -X POST \
     -H "Authorization: Bearer $token" \
     -H "Content-Type: application/hujson" \
     --data-binary "@$ACL_FILE" \
     "$API_BASE/tailnet/$tailnet/acl/validate") \
-    || die "validation failed:\n$validate_out"
-  echo "    valid."
+    || die "validation call refused: $validate_out"
+  check_validation "$validate_out"
 
   if [ "${ACL_PUSH_YES:-0}" != "1" ]; then
     echo ""
@@ -175,12 +192,13 @@ cmd_push() {
   fi
 
   echo "==> Pushing ACL..."
-  curl -sf -X POST \
+  local push_out
+  push_out=$(curl -sS --fail-with-body -X POST \
     -H "Authorization: Bearer $token" \
     -H "Content-Type: application/hujson" \
     --data-binary "@$ACL_FILE" \
-    "$API_BASE/tailnet/$tailnet/acl" >/dev/null \
-    || die "push failed"
+    "$API_BASE/tailnet/$tailnet/acl") \
+    || die "push failed: $push_out"
   echo "    applied — propagation is near-instant."
 }
 

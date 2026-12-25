@@ -1288,6 +1288,12 @@ worktree-audit:
 worktree-prune:
 	@bash $(DOTFILES_DIR)/scripts/worktree-audit.sh --prune
 
+.PHONY: worktree-audit-test
+worktree-audit-test:
+	@shellcheck -S warning $(DOTFILES_DIR)/scripts/worktree-audit.sh $(DOTFILES_DIR)/scripts/worktree-audit.test.sh
+	@/bin/bash $(DOTFILES_DIR)/scripts/worktree-audit.test.sh
+CHECK_SERIAL += worktree-audit-test
+
 # Persistent loopback forwards into the mini's dev databases, so dbOSK (and the
 # mysql CLI, and any script) has a fixed endpoint that is simply always there.
 # Declared state + the full "why not tailscale serve / not Caddy" argument:
