@@ -62,8 +62,9 @@ const KEY_VALUES = [keyValue("(?:password|passwd|secret|token|(?:api|access|secr
 const NOT_A_VALUE =
   /^(?:\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|\$|<[^>]*>|(?:env|process|this|deps|config|opts)\.[A-Za-z0-9_.]+|op:\/\/.*|\[SECRET\].*|await|new|string|number|boolean|null|undefined|true|false|-?\d+(?:\.\d+)?)$/
 
-// `token = getToken(` is code, not a value: a dotted name without digits, then "(".
-const CALL = /^[A-Za-z_$][A-Za-z_$.?]*\(/
+// `token = getToken()` and `token = this.env.get(name)` are code, not values: an empty call, or a dotted callee. A
+// bare word followed by "(" and anything else may be a password, so it is masked.
+const CALL = /^(?:[A-Za-z_$][A-Za-z_$]*\(\)|[A-Za-z_$][A-Za-z_$]*(?:\??\.[A-Za-z_$][A-Za-z_$]*)+\()/
 // Punctuation that closes the statement around a bare value, not part of it when judging what it is.
 const TRAILING = /[),;.\]}]+$/
 const notAValue = (v: string) => NOT_A_VALUE.test(v) || NOT_A_VALUE.test(v.replace(TRAILING, "")) || /^[([{]*$/.test(v.replace(TRAILING, ""))
