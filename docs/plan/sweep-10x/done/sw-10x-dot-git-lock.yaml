@@ -1,11 +1,13 @@
 title: "A dead lock no longer keeps git from packing a repository for weeks"
 kind: bug
 prio: 20
-after: [sw-dot-disk-caps, sw-err-dot-sweep-locked]
+after: [ sw-dot-disk-caps, sw-err-dot-sweep-locked ]
 paths:
   - scripts/disk-sweep.sh
   - scripts/disk-sweep.test.sh
   - docs/disk.md
+issue: 11384
+outcome: done
 facts:
   why: |-
     git skips its automatic maintenance while .git/objects/maintenance.lock exists. A killed run left that empty file in basalt-ui on 3 December and in dotfiles and vps on 12 November; the host has booted since and no git maintenance runs. basalt-ui now holds 358,760 loose objects (1.8 GB, about 0.5 GB more a week) beside 65 packs, though only 134,063 objects are reachable. Each clone, checkout and diff of a review opens them one by one: 5.8 s a prepare there, about 3.2 s expected after packing (a fit over five repositories, not measured).
