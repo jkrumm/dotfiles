@@ -51,7 +51,7 @@ TOOL_TIMEOUT=600
 UV_LOCK_WAIT="${DISK_SWEEP_UV_LOCK_TIMEOUT:-20}"
 
 # Cheap independent steps first, so a wedged Docker daemon cannot starve them of the job timeout.
-STEPS=(tmpdir bun-tmp ktrace node-cache bun-transpiler-cache claude-spills pkg-caches lima-cache sim-runtimes simulators worktrees idle-worktrees incremental seeds scratch docker colima-trim)
+STEPS=(tmpdir git-lock bun-tmp ktrace node-cache bun-transpiler-cache claude-spills pkg-caches lima-cache sim-runtimes simulators worktrees idle-worktrees incremental seeds scratch docker colima-trim)
 
 # Free KB on the volume holding $1; 0 when df cannot say, so the arithmetic below never breaks.
 free_kb() {
@@ -474,6 +474,53 @@ step_claude-spills() {
     return 1
   fi
   echo "claude-spills: $removed tool-result spill(s) over a day old removed from $root, $(delta "$before" "$after")"
+}
+
+# A maintenance.lock a killed `git maintenance` or gc leaves stops git's automatic maintenance for good: git skips its automatic run
+# while the empty file exists (2026-12-25: basalt-ui held 372,719 loose objects beside 68 packs; dotfiles and vps each held one from
+# November). Per main checkout under ~/SourceRoot and ~/IuRoot the lock goes when it is over a day old and no git maintenance, gc or
+# repack runs on the machine. One pgrep decides for all, with a pattern limited to those subcommands: the file watchers of Claude Code
+# are git processes that carry gc.auto=0 and maintenance.auto=false for days. A pgrep that gives no answer removes nothing and fails
+# the step. The step starts no gc: git's own automatic maintenance packs the repository at its next commit or fetch.
+step_git-lock() {
+  local pgrep_re='^([^ ]*/)?git( .*)? (maintenance run|gc|repack)( |$)'
+  local before after lock repo rc=0 total=0 removed=0 failed=0 names="" failed_names=""
+  local stale=()
+  before=$(free_kb "$HOME")
+  for lock in "$HOME"/SourceRoot/*/.git/objects/maintenance.lock "$HOME"/IuRoot/*/.git/objects/maintenance.lock; do
+    [ -f "$lock" ] || continue
+    total=$((total + 1))
+    [ -n "$(find "$lock" -maxdepth 0 -mmin +1440 -print)" ] || continue
+    stale+=("$lock")
+  done
+  if [ "${#stale[@]}" -eq 0 ]; then
+    echo "git-lock: no stale maintenance.lock ($total present), $(delta "$before" "$(free_kb "$HOME")")"
+    return 0
+  fi
+  with_timeout 30 "$PGREP" -f "$pgrep_re" >/dev/null || rc=$?
+  if [ "$rc" -eq 0 ]; then
+    echo "git-lock: skipped: a git maintenance, gc or repack is running, ${#stale[@]} stale lock(s) kept for the next run, $(delta "$before" "$(free_kb "$HOME")")"
+    return 0
+  fi
+  if [ "$rc" -ne 1 ]; then
+    echo "git-lock: FAILED: pgrep gave no answer (exit $rc), nothing removed, ${#stale[@]} stale lock(s) left"
+    return 1
+  fi
+  for lock in "${stale[@]}"; do
+    repo=${lock%/.git/objects/maintenance.lock}
+    repo=${repo#"$HOME"/}
+    if rm -f -- "$lock" && [ ! -e "$lock" ]; then
+      removed=$((removed + 1)); names+="${names:+, }$repo"
+    else
+      failed=$((failed + 1)); failed_names+="${failed_names:+, }$repo"
+    fi
+  done
+  after=$(free_kb "$HOME")
+  if [ "$failed" -gt 0 ]; then
+    echo "git-lock: FAILED: $removed stale maintenance.lock(s) removed${names:+ ($names)}, $failed could not be ($failed_names), $(delta "$before" "$after")"
+    return 1
+  fi
+  echo "git-lock: $removed stale maintenance.lock(s) over a day old removed${names:+ ($names)}, $(delta "$before" "$after")"
 }
 
 # Size in KB, or non-zero when du could not measure all of it — a cap check must not read that as 0.

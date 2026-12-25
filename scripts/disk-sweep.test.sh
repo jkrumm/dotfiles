@@ -690,4 +690,34 @@ check "claude-spills: old transcripts, subagent logs and memory stay" sh -c '[ -
 out_cs2=$(DISK_SWEEP_CLAUDE_DIR="$TMP/none" bash "$HERE/disk-sweep.sh" claude-spills 2>&1); rc_cs2=$?
 check "claude-spills: no projects dir is a skip, exit 0" sh -c '[ "$1" -eq 0 ] && printf "%s" "$2" | grep -q "claude-spills: skipped"' _ "$rc_cs2" "$out_cs2"
 
+# (g) git-lock: a maintenance.lock over a day old in a main checkout under SourceRoot or IuRoot goes; a fresh one, another lock file,
+# and every lock while a git maintenance runs (or pgrep gives no answer) stay.
+GL="$HOME/SourceRoot"; GI="$HOME/IuRoot"
+mkdir -p "$GL/stale-repo/.git/objects" "$GL/fresh-repo/.git/objects" "$GI/iu-repo/.git/objects"
+: > "$GL/stale-repo/.git/objects/maintenance.lock"; old 2 "$GL/stale-repo/.git/objects/maintenance.lock"
+: > "$GL/stale-repo/.git/index.lock"; old 2 "$GL/stale-repo/.git/index.lock"
+: > "$GL/fresh-repo/.git/objects/maintenance.lock"; touch -t "$(date -v-1H +%Y%m%d%H%M)" "$GL/fresh-repo/.git/objects/maintenance.lock"
+: > "$GI/iu-repo/.git/objects/maintenance.lock"; old 2 "$GI/iu-repo/.git/objects/maintenance.lock"
+out_gl=$(DISK_SWEEP_PGREP="$FAKE/pgrep-none" bash "$HERE/disk-sweep.sh" git-lock 2>&1); rc_gl=$?
+printf '%s\n' "$out_gl" | sed 's/^/    | /'
+check "git-lock: exit 0, both stale locks removed" sh -c '[ "$1" -eq 0 ] && [ ! -e "$2" ] && [ ! -e "$3" ] && printf "%s" "$4" | grep -q "^git-lock: 2 stale maintenance.lock"' _ "$rc_gl" "$GL/stale-repo/.git/objects/maintenance.lock" "$GI/iu-repo/.git/objects/maintenance.lock" "$out_gl"
+check "git-lock: a lock an hour old stays" test -f "$GL/fresh-repo/.git/objects/maintenance.lock"
+check "git-lock: another lock file in the same repo stays" test -f "$GL/stale-repo/.git/index.lock"
+check "git-lock: the line names both checkouts" sh -c 'printf "%s" "$1" | grep -q "SourceRoot/stale-repo" && printf "%s" "$1" | grep -q "IuRoot/iu-repo"' _ "$out_gl"
+# A git maintenance running: the lock stays, the step is green and says why. The stub records the pattern pgrep was asked with.
+GB="$GL/busy-repo/.git/objects"; mkdir -p "$GB"; : > "$GB/maintenance.lock"; old 2 "$GB/maintenance.lock"
+printf '%s\n' '#!/bin/sh' 'printf "%s\n" "$@" > "$FAKE_PGREP_ARGV"' 'exit 0' > "$FAKE/pgrep-busy"; chmod +x "$FAKE/pgrep-busy"
+export FAKE_PGREP_ARGV="$TMP/pgrep-argv"
+out_gb=$(DISK_SWEEP_PGREP="$FAKE/pgrep-busy" bash "$HERE/disk-sweep.sh" git-lock 2>&1); rc_gb=$?
+check "git-lock: a running git maintenance keeps the lock, exit 0, says so" sh -c '[ "$1" -eq 0 ] && [ -f "$2" ] && printf "%s" "$3" | grep -q "^git-lock: skipped: a git maintenance"' _ "$rc_gb" "$GB/maintenance.lock" "$out_gb"
+pat=$(tail -n 1 "$FAKE_PGREP_ARGV")
+check "git-lock: the pattern matches git maintenance run --auto" sh -c 'printf "%s\n" "git maintenance run --auto" | grep -Eq "$1"' _ "$pat"
+check "git-lock: the pattern skips a file watcher's fsmonitor daemon" sh -c '! printf "%s\n" "git -c gc.auto=0 -c maintenance.auto=false fsmonitor--daemon run" | grep -Eq "$1"' _ "$pat"
+# A pgrep that gives no answer (exit 2): nothing removed, the step fails.
+printf '%s\n' '#!/bin/sh' 'exit 2' > "$FAKE/pgrep-broken"; chmod +x "$FAKE/pgrep-broken"
+out_gx=$(DISK_SWEEP_PGREP="$FAKE/pgrep-broken" bash "$HERE/disk-sweep.sh" git-lock 2>&1); rc_gx=$?
+check "git-lock: a pgrep that gives no answer removes nothing and fails the step" sh -c '[ "$1" -ne 0 ] && [ -f "$2" ] && printf "%s" "$3" | grep -q "git-lock: FAILED: pgrep"' _ "$rc_gx" "$GB/maintenance.lock" "$out_gx"
+DISK_SWEEP_PGREP="$FAKE/pgrep-none" bash "$HERE/disk-sweep.sh" git-lock >/dev/null 2>&1; rc_gz=$?
+check "git-lock: once git is quiet the held lock goes" sh -c '[ "$1" -eq 0 ] && [ ! -e "$2" ]' _ "$rc_gz" "$GB/maintenance.lock"
+
 exit "$fail"
