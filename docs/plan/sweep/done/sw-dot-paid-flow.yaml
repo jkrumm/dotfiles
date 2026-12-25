@@ -1,6 +1,8 @@
 title: "A meeting whose speaker flow keeps failing no longer starts a paid flow every ten minutes"
 kind: bug
 prio: 20
+issue: 10679
+outcome: done
 facts:
   why: |-
     A meeting without a session gets no note when its flow fails, so it is due again on every 10-minute run, each under a new -try-N key, which is a new paid run. MAX_FLOW_ATTEMPTS is only applied to meetings that have a note. purge() deletes the unexported folder after 24 h and the count starts again; three such meetings fill MAX_FLOWS and starve the rest. Static: the export log shows no such loop yet. Read at commit 9b86a41; a second reader confirmed it. Re-check each line before acting.
