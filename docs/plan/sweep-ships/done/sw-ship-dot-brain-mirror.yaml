@@ -4,6 +4,8 @@ prio: 35
 paths:
   - brain/brain-sync.sh
   - docs/brain-access.md
+issue: 11112
+outcome: done
 facts:
   why: |-
     f5b8de97b and 4ba938d97 (row sw-dot-brain-stash) report a parked autostash by one failing heartbeat and exit 0. The MacBook has no heartbeat address on purpose, so beat() does nothing there and the run counts as good: on the machine where the owner edits by hand nobody hears of it, while the docs say each tick reports it. And the MacBook's checkout did not hold the change yet at 08:38 on 25 December. A second reader confirmed it by walking the code. Re-check each line before acting.
