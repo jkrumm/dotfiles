@@ -341,8 +341,9 @@ run_bounded() {
   shift
   name="$1"
   out=$(/usr/bin/mktemp "$STATE_DIR/bounded.XXXXXX") || { echo "$name: cannot create a capture file in $STATE_DIR"; return 1; }
+  # The shell's own "child setpgid" race message goes to /dev/null; the command's stderr still reaches the caller (fd 3).
   set -m
-  "$@" >"$out" &
+  { "$@" >"$out" 2>&3 3>&- & } 3>&2 2>/dev/null
   pid=$!
   set +m
   start=$SECONDS
@@ -1287,12 +1288,30 @@ check_spotlight() {
 # The service registry (config/mini/services.yaml, docs/mini-registry.md): a loaded job the registry does not know and a
 # job whose program lives in a worktree, a service running below its declared process_type and a plist that lost it FAIL (the detail monitor goes DOWN and the factory door files an Issue); a memory
 # budget breach is a WARN. `make doctor` runs the same check on demand; this is what makes it reach the factory on its own.
+# An OK or WARN answer that graded every probe is replayed for an hour (DEVHOST_REGISTRY_CACHE_SECS): the check costs
+# 5 CPU s and up to 58 s wall at load 270, and com.jkrumm.doctor runs it daily and files the same findings. A FAIL, a run
+# with a probe that failed ("probes failed:"), a "not graded" answer or a timeout is never stored: the next heartbeat runs it.
+REGISTRY_CACHE_SECS="${DEVHOST_REGISTRY_CACHE_SECS:-3600}"
+REGISTRY_VERDICT_FILE="$STATE_DIR/registry-verdict"
+
 check_registry() {
-  local bun_dir out rc=0
+  local bun_dir out line rc=0 now at stored_rc detail
+  now=$("$DATE_BIN" +%s)
+  if read -r at stored_rc detail 2>/dev/null < "$REGISTRY_VERDICT_FILE" \
+    && [[ "$at" =~ ^[0-9]+$ && "$stored_rc" =~ ^[02]$ ]] && (( now - at >= 0 && now - at < REGISTRY_CACHE_SECS )); then
+    printf '%s\n' "$detail"
+    return "$stored_rc"
+  fi
   bun_dir=$(/bin/bash "$(dirname "${BASH_SOURCE[0]}")/lib/bun-bin.sh" 2>/dev/null) || { echo "registry: bun not found, not checked"; return 2; }
   out=$("$bun_dir/bun" "${MINI_REGISTRY_TS:-$(dirname "${BASH_SOURCE[0]}")/mini-registry.ts}" check 2>&1) || rc=$?
   case "$rc" in
-    0|1|2) printf '%s\n' "$out" | tr '\n' ';' | sed 's/;$//; s/;/; /g'; return "$rc" ;;
+    0|1|2)
+      line=$(printf '%s\n' "$out" | tr '\n' ';' | sed 's/;$//; s/;/; /g')
+      printf '%s\n' "$line"
+      if (( rc != 1 )) && [[ "$line" != *"probes failed:"* && "$line" != *"not graded"* && "$line" != *"not checked"* ]]; then
+        _factory_put "$REGISTRY_VERDICT_FILE" "$now $rc $line" || true
+      fi
+      return "$rc" ;;
     *)     echo "registry: check did not finish (rc=$rc), not graded"; return 2 ;;
   esac
 }
@@ -1330,7 +1349,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/factory-watchdog.sh"
 _factory_slow_runs() {
   local now n=0 at=0 age
   now=$("$DATE_BIN" +%s)
-  read -r n at < "$FACTORY_ROUTE_SLOW_FILE" 2>/dev/null || true
+  read -r n at 2>/dev/null < "$FACTORY_ROUTE_SLOW_FILE" || true
   [[ "$n" =~ ^[0-9]+$ && "$at" =~ ^[0-9]+$ ]] || { n=0; at=0; }
   age=$(( now - at ))
   if (( n > 0 && age >= 0 && age < FACTORY_SILENT_MIN_SECS )); then

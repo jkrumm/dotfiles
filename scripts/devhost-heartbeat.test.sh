@@ -97,7 +97,7 @@ run_script() {
     DEVHOST_DIAGNOSTIC_REPORTS_DIR="$TMP/diag" DEVHOST_SNAPSHOT_LOG="$TMP/snapshots.jsonl" DEVHOST_SWAP_DIR="$TMP/vm" \
     NTFY_URL="http://ntfy.invalid" NTFY_CONFIG="$TMP/none-ntfy.yml" SECRETS_RUN_BIN="$TMP/secrets-run-default" \
     OBSIDIAN_BIN="$TMP/obsidian" TAILSCALE_BIN=/usr/bin/false \
-    DEVHOST_TRANSIENT_FAILS=1 DEVHOST_BOOT_GRACE_SECONDS=0 DEVHOST_BOOT_RECORD=0 \
+    DEVHOST_SNAPSHOT_START_LIMIT=0 DEVHOST_TRANSIENT_FAILS=1 DEVHOST_BOOT_GRACE_SECONDS=0 DEVHOST_BOOT_RECORD=0 \
     "$@" /bin/bash "$HERE/devhost-health-check.sh" >"$TMP/out.log" 2>&1
   RC=$?
   ELAPSED=$(( SECONDS - t0 ))
@@ -418,6 +418,9 @@ assert_contains "slow but 19 samples: up" "status=up" "$factory_push"
 factory_run FACTORY_ROUTE_SLOW_RUNS=1 STUB_FACTORY_ROUTES=',"routeP95Ms":3000,"routeSamples":20'
 assert_contains "p95 over the line with exactly 20: down" "status=down" "$factory_push"
 rm -f "$TMP/state/factory-routes-slow"
+factory_run DEVHOST_FACTORY_SILENT_MIN_SECS=0 STUB_FACTORY_ROUTES=',"routeP95Ms":5000,"routeSamples":900'
+assert_eq "a slow run with no streak file reads it without a message" 0 "$(/usr/bin/grep -c 'No such file' "$TMP/out.log")"
+rm -f "$TMP/state/factory-routes-slow"
 
 echo "factory monitor: slow routes page only after three runs in a row"
 slow_run() { factory_run DEVHOST_FACTORY_SILENT_MIN_SECS=0 STUB_FACTORY_ROUTES=',"routeP95Ms":5000,"routeSamples":900'; }
@@ -513,7 +516,7 @@ assert_contains "...and says why" "tailscaled not Running" "$(/usr/bin/grep 'api
 
 echo "snapshot: one compact JSON line per run, appended, with the fields a hang needs"
 rm -f "$TMP/snapshots.jsonl" "$TMP/vm"/*; : > "$TMP/vm/swapfile0"; : > "$TMP/vm/swapfile1"
-run_script DEVHOST_COMPONENTS="check_obsidian" DEVHOST_TEST_UPTIME_S=7200
+run_script DEVHOST_SNAPSHOT_START_LIMIT=100 DEVHOST_COMPONENTS="check_obsidian" DEVHOST_TEST_UPTIME_S=7200
 assert_eq "one line after one run" 1 "$(wc -l < "$TMP/snapshots.jsonl" | tr -d ' ')"
 snap=$(/usr/bin/head -1 "$TMP/snapshots.jsonl")
 shape=$(/usr/bin/jq -c '{ts: (.ts|test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$")), up_s, load: (.load|length), pressure: (.pressure|type), swap: (.swap_used_mb|type),
@@ -521,7 +524,7 @@ shape=$(/usr/bin/jq -c '{ts: (.ts|test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$"
   rss: (.top_rss|length), cpu: (.top_cpu|length), rss0: (.top_rss[0]|keys), cpu0: (.top_cpu[0]|keys)}' <<<"$snap")
 assert_eq "line shape" '{"ts":true,"up_s":7200,"load":3,"pressure":"number","swap":"number","swapfiles":2,"free":"number","disk":"number","procs":true,"claude":"number","node":"number","virt":"number","rss":8,"cpu":8,"rss0":["cmd","pid","rss_mb"],"cpu0":["cmd","cpu","pid"]}' "$shape"
 assert_eq "valid single-line JSON" 1 "$(printf '%s\n' "$snap" | /usr/bin/jq -c . | wc -l | tr -d ' ')"
-run_script DEVHOST_COMPONENTS="check_obsidian"
+run_script DEVHOST_SNAPSHOT_START_LIMIT=100 DEVHOST_COMPONENTS="check_obsidian"
 assert_eq "second run appends" 2 "$(wc -l < "$TMP/snapshots.jsonl" | tr -d ' ')"
 # Stub ps: counts by command name, ranking by rss and by cpu, a path with a space, a hung ps costs only its own fields.
 cat > "$TMP/ps" <<'STUB'
@@ -538,13 +541,13 @@ EOT
 STUB
 chmod +x "$TMP/ps"
 rm -f "$TMP/snapshots.jsonl"
-run_script DEVHOST_COMPONENTS="check_obsidian" PS_BIN="$TMP/ps"
+run_script DEVHOST_SNAPSHOT_START_LIMIT=100 DEVHOST_COMPONENTS="check_obsidian" PS_BIN="$TMP/ps"
 snap=$(/usr/bin/head -1 "$TMP/snapshots.jsonl")
 assert_eq "counts by command" '{"procs":6,"claude":2,"node":1,"virt":1}' "$(/usr/bin/jq -c '{procs, claude, node, virt: .virtualization}' <<<"$snap")"
 assert_eq "top by rss, command names only" '["claude","claude","com.apple.Virtualization.VirtualMachine","Some App"]' "$(/usr/bin/jq -c '[.top_rss[:4][] | .cmd]' <<<"$snap")"
 assert_eq "top by cpu leads with node" "node" "$(/usr/bin/jq -r '.top_cpu[0].cmd' <<<"$snap")"
 rm -f "$TMP/snapshots.jsonl"
-run_script DEVHOST_COMPONENTS="check_obsidian" PS_BIN="$TMP/ps" STUB_PS_HANG=1 DEVHOST_SNAPSHOT_TOOL_TIMEOUT=1
+run_script DEVHOST_SNAPSHOT_START_LIMIT=100 DEVHOST_COMPONENTS="check_obsidian" PS_BIN="$TMP/ps" STUB_PS_HANG=1 DEVHOST_SNAPSHOT_TOOL_TIMEOUT=1
 assert_eq "a hung ps still yields a line, no process data" '{"procs":0,"rss":0}' "$(/usr/bin/jq -c '{procs, rss: (.top_rss|length)}' "$TMP/snapshots.jsonl")"
 assert_eq "...and the heartbeat still exits 0" 0 "$RC"
 
@@ -565,10 +568,10 @@ touch "$TMP/sock-boot"
 boot_env=(DEVHOST_BOOT_RECORD=1 PS_BIN="$TMP/ps-boot" SYSCTL_BIN="$TMP/sysctl-boot" STUB_UID="$(id -u)" HC_SOCKET="$TMP/sock-boot")
 boot_lines() { /usr/bin/jq -c 'select(.boot)' "$TMP/snapshots.jsonl" 2>/dev/null | wc -l | tr -d ' '; }
 rm -f "$TMP/snapshots.jsonl" "$TMP/state/boot-record"
-run_script DEVHOST_COMPONENTS="check_obsidian" DEVHOST_TEST_UPTIME_S=400 STUB_LOAD=180.5 "${boot_env[@]}"
+run_script DEVHOST_SNAPSHOT_START_LIMIT=100 DEVHOST_COMPONENTS="check_obsidian" DEVHOST_TEST_UPTIME_S=400 STUB_LOAD=180.5 "${boot_env[@]}"
 assert_eq "load 180 after boot: no record yet" 0 "$(boot_lines)"
 assert_contains "...the first sighting is remembered, pending" "pending" "$(cat "$TMP/state/boot-record")"
-run_script DEVHOST_COMPONENTS="check_obsidian" DEVHOST_TEST_UPTIME_S=400 STUB_LOAD=3.25 "${boot_env[@]}"
+run_script DEVHOST_SNAPSHOT_START_LIMIT=100 DEVHOST_COMPONENTS="check_obsidian" DEVHOST_TEST_UPTIME_S=400 STUB_LOAD=3.25 "${boot_env[@]}"
 assert_eq "load under 20: one boot record" 1 "$(boot_lines)"
 rec=$(/usr/bin/jq -c 'select(.boot) | .boot' "$TMP/snapshots.jsonl")
 assert_eq "the two halves, measured separately" '{"b2u":50,"u2s":350}' "$(/usr/bin/jq -c '{b2u: .boot_to_userspace_s, u2s: .userspace_to_settled_s}' <<<"$rec")"
@@ -576,24 +579,24 @@ assert_eq "userspace is the earliest non-kernel, non-launchd process" "logd" "$(
 assert_eq "the session is the user's earliest process after loginwindow (a name with a space survives later rows)" "cfprefsd" "$(/usr/bin/jq -r '.session_proc' <<<"$rec")"
 assert_eq "all five timestamps are ISO UTC" "5" "$(/usr/bin/jq -r '[.boot_at, .userspace_at, .session_at, .core_ready_at, .settled_at] | map(select(. != null and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$"))) | length' <<<"$rec")"
 assert_eq "settled load and the bound before it" '{"load":3.25,"prev":true,"first":400}' "$(/usr/bin/jq -c '{load: .settled_load, prev: (.settled_prev_at != null), first: .first_seen_up_s}' <<<"$rec")"
-run_script DEVHOST_COMPONENTS="check_obsidian" DEVHOST_TEST_UPTIME_S=400 STUB_LOAD=2 "${boot_env[@]}"
+run_script DEVHOST_SNAPSHOT_START_LIMIT=100 DEVHOST_COMPONENTS="check_obsidian" DEVHOST_TEST_UPTIME_S=400 STUB_LOAD=2 "${boot_env[@]}"
 assert_eq "once per boot: a later run adds none" 1 "$(boot_lines)"
 rm -f "$TMP/snapshots.jsonl" "$TMP/state/boot-record"
-run_script DEVHOST_COMPONENTS="check_obsidian" DEVHOST_TEST_UPTIME_S=1000 STUB_LOAD=3 "${boot_env[@]}"
+run_script DEVHOST_SNAPSHOT_START_LIMIT=100 DEVHOST_COMPONENTS="check_obsidian" DEVHOST_TEST_UPTIME_S=1000 STUB_LOAD=3 "${boot_env[@]}"
 assert_eq "first sighting 1000 s after boot (a mid-uptime deploy): no record, nothing guessed" 0 "$(boot_lines)"
-run_script DEVHOST_COMPONENTS="check_obsidian" DEVHOST_TEST_UPTIME_S=1000 STUB_LOAD=3 "${boot_env[@]}"
+run_script DEVHOST_SNAPSHOT_START_LIMIT=100 DEVHOST_COMPONENTS="check_obsidian" DEVHOST_TEST_UPTIME_S=1000 STUB_LOAD=3 "${boot_env[@]}"
 assert_eq "...and it is not retried" 0 "$(boot_lines)"
 rm -f "$TMP/snapshots.jsonl" "$TMP/state/boot-record"
-run_script DEVHOST_COMPONENTS="check_obsidian" DEVHOST_TEST_UPTIME_S=7200 STUB_LOAD=3 "${boot_env[@]}"
+run_script DEVHOST_SNAPSHOT_START_LIMIT=100 DEVHOST_COMPONENTS="check_obsidian" DEVHOST_TEST_UPTIME_S=7200 STUB_LOAD=3 "${boot_env[@]}"
 assert_eq "an old boot: no record and no state" "0 0" "$(boot_lines) $([[ -f "$TMP/state/boot-record" ]] && echo 1 || echo 0)"
 echo "$(( $(date +%s) - 2750 )) 330 $(( $(date +%s) - 300 )) pending" > "$TMP/state/boot-record"
-run_script DEVHOST_COMPONENTS="check_obsidian" DEVHOST_TEST_UPTIME_S=2750 STUB_LOAD=95 "${boot_env[@]}"
+run_script DEVHOST_SNAPSHOT_START_LIMIT=100 DEVHOST_COMPONENTS="check_obsidian" DEVHOST_TEST_UPTIME_S=2750 STUB_LOAD=95 "${boot_env[@]}"
 assert_eq "never settled by the end of the window: a record with settled_at null" '{"n":1,"settled":null,"b2u":2400}' "$(/usr/bin/jq -sc '[.[] | select(.boot)] | {n: length, settled: .[0].boot.settled_at, b2u: .[0].boot.boot_to_userspace_s}' "$TMP/snapshots.jsonl")"
 rm -f "$TMP/snapshots.jsonl" "$TMP/state/boot-record"
-run_script DEVHOST_COMPONENTS="check_obsidian" DEVHOST_TEST_UPTIME_S=400 STUB_LOAD=3 DEVHOST_BOOT_RECORD=0 "${boot_env[@]:1}"
+run_script DEVHOST_SNAPSHOT_START_LIMIT=100 DEVHOST_COMPONENTS="check_obsidian" DEVHOST_TEST_UPTIME_S=400 STUB_LOAD=3 DEVHOST_BOOT_RECORD=0 "${boot_env[@]:1}"
 assert_eq "DEVHOST_BOOT_RECORD=0: nothing written" 0 "$(boot_lines)"
 rm -f "$TMP/snapshots.jsonl" "$TMP/state/boot-record"
-run_script DEVHOST_COMPONENTS="check_obsidian" DEVHOST_TEST_UPTIME_S=400 STUB_LOAD=3 "${boot_env[@]}" PS_BIN="$TMP/none-ps"
+run_script DEVHOST_SNAPSHOT_START_LIMIT=100 DEVHOST_COMPONENTS="check_obsidian" DEVHOST_TEST_UPTIME_S=400 STUB_LOAD=3 "${boot_env[@]}" PS_BIN="$TMP/none-ps"
 assert_eq "no ps: still a record, the process fields null, heartbeat exit 0" '{"n":1,"us":null,"ss":null,"rc":0}' "$(/usr/bin/jq -sc '[.[] | select(.boot)] | {n: length, us: .[0].boot.userspace_at, ss: .[0].boot.session_at, rc: 0}' "$TMP/snapshots.jsonl" | /usr/bin/sed "s/\"rc\":0/\"rc\":$RC/")"
 rm -f "$TMP/snapshots.jsonl" "$TMP/state/boot-record"
 
@@ -806,6 +809,44 @@ echo "docker VM failed to start (1 times): disk image is dirty" > "$TMP/ondemand
 echo 1 > "$TMP/ondemand-rc"
 colima_probe
 assert_contains "a failed start fails the probe" "docker VM failed to start" "$(/usr/bin/grep 'push/detail' "$TMP/curl.log")"
+
+echo "registry: an OK or WARN verdict is replayed for an hour; a FAIL or an unfinished grade is checked again"
+REG_RUNS="$TMP/registry.runs"
+cat > "$TMP/registry-stub.ts" <<STUB
+import { appendFileSync, readFileSync } from "node:fs";
+appendFileSync("$TMP/registry.runs", "run\n");
+process.stdout.write(readFileSync("$TMP/registry-out", "utf8"));
+process.exit(Number(readFileSync("$TMP/registry-rc", "utf8").trim()));
+STUB
+regs() { if [[ -f "$REG_RUNS" ]]; then /usr/bin/wc -l < "$REG_RUNS" | /usr/bin/tr -d ' '; else echo 0; fi; }
+reg_run() { # $1 the stub output, $2 its exit code
+  printf '%s' "$1" > "$TMP/registry-out"; printf '%s' "$2" > "$TMP/registry-rc"
+  run_script DEVHOST_COMPONENTS="check_obsidian check_registry" MINI_REGISTRY_TS="$TMP/registry-stub.ts"
+  reg_detail=$(/usr/bin/grep 'push/detail' "$TMP/curl.log")
+}
+rm -f "$REG_RUNS" "$TMP/state/registry-verdict"
+reg_run "" 0; reg_run "" 0
+assert_eq "OK: a second heartbeat within the hour starts no registry process" 1 "$(regs)"
+assert_contains "OK: the composite stays up" "status=up" "$reg_detail"
+rm -f "$REG_RUNS" "$TMP/state/registry-verdict"
+reg_run "WARN over budget: x 60 MiB of 50" 2; reg_run "WARN over budget: y 61 MiB of 50" 2
+assert_eq "WARN: checked once, then repeated" 1 "$(regs)"
+assert_contains "WARN: the stored finding is repeated" "over budget: x" "$reg_detail"
+rm -f "$REG_RUNS" "$TMP/state/registry-verdict"
+reg_run "FAIL loaded job not in the registry: com.x" 1; reg_run "FAIL loaded job not in the registry: com.x" 1
+assert_eq "FAIL: never stored, the next heartbeat checks again" 2 "$(regs)"
+assert_contains "FAIL: the composite is down" "status=down" "$reg_detail"
+rm -f "$REG_RUNS" "$TMP/state/registry-verdict"
+reg_run "WARN registry: probes failed: caddy-registry (what depends on them is not graded)" 2; reg_run "WARN registry: probes failed: caddy-registry (what depends on them is not graded)" 2
+assert_eq "a named failed probe: never stored" 2 "$(regs)"
+rm -f "$REG_RUNS" "$TMP/state/registry-verdict"
+reg_run "registry: probes did not finish in 40 s, not graded" 2; reg_run "registry: probes did not finish in 40 s, not graded" 2
+assert_eq "not graded: never stored" 2 "$(regs)"
+rm -f "$REG_RUNS" "$TMP/state/registry-verdict"
+echo "$(( $(date +%s) - 3700 )) 2 WARN over budget: x 60 MiB of 50" > "$TMP/state/registry-verdict"
+reg_run "WARN over budget: y 61 MiB of 50" 2
+assert_eq "a stored verdict older than an hour is checked again" 1 "$(regs)"
+assert_contains "...and its new answer is reported" "over budget: y" "$reg_detail"
 
 echo "passed: $pass, failed: $fail"
 (( fail == 0 ))
