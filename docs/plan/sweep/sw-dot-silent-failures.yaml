@@ -11,9 +11,11 @@ facts:
   change: |-
     1. Read the JSON answer of factory signal file (stdout, ignored today). Only "dropped" with detail work_repo or no_project is lost: file once on dotfiles, naming the owner repo, and spool it when that fails. Any other "dropped" (settled, repeat, replayed) is a duplicate the factory answered: count it as filed. For work_repo the dotfiles signal carries job or check name, grade and rc only, no output lines. The same for doctor-signals.
     2. findings() prints a FAIL for a core launchd service that is installed and not loaded, unless it is disabled or has a job's retired marker (readRetired in jobs-grade.ts, not the registry's retired: list of repo directories); none when the launchctl probe failed. In scripts/doctor.sh (575 to 582) --verify counts the line as a warning for another repo's service: make verify holds this repo's deploys.
+    4. renderTable in scripts/mini-registry.ts (after 1183) gets a section "plists that cannot be read" from drift.unreadable_plists: with only such a plist, make mini-ps prints an empty DRIFT heading today and never names the file (since 693c987).
     3. A job is "failing" (return it: these timeouts never raise consecutive_fail, so falling through reads "ok") once its last success is older than the window (two windows for a daily job) and its last runs all ended rc 124 (three for an interval job, two for a daily one). One boot-grace timeout after a downtime stays "overloaded". A storm stays one message (jobs-grade.ts 41 to 43): two or more such rows in one grade file one group signal, not one each. Say so in that comment and in the overload sentence of docs/background-jobs.md.
   acceptance: |-
     - Tests: a dropped answer is filed on dotfiles once and not twice; an unloaded core service fails and a retired one does not; the third timeout with an old last success is failing, one with a fresh success is overloaded; two such jobs file one signal.
+    - Test: renderTable with a drift of one unreadable plist prints its label (red today).
     - make mini-ps and the job table on the mini show no new red for a healthy service. make check passes.
   decided: |-
     The report goes to dotfiles because the work repo hears only the owner: the factory's rule stays: the sweep's.
