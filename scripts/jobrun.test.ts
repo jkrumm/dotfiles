@@ -280,8 +280,11 @@ describe("jobrun end to end", () => {
     writeFileSync(fake, "#!/bin/sh\nexit 1\n")
     chmodSync(fake, 0o755)
     const r = jobrun(["knoref", "--owner", "o", "--kuma", "op://v/i/f", "--", "true"], { JOBRUN_SECRETS_RUN: fake })
-    expect(r.rc).toBe(75) // undelivered push, recorded as a run that passed
-    expect(state("knoref").rc).toBe(0)
+    expect(r.rc).toBe(75)
+    const s = state("knoref")
+    expect([s.rc, s.runs.at(-1).rc]).toEqual([75, 75]) // what jobs-grade grades undelivered
+    expect([s.consecutive_fail, s.last_ok]).toEqual([0, s.finished]) // the command itself succeeded
+    expect(gradeAll(dir, { now: Date.now(), loaded: () => true }).find((x) => x.label === "knoref")?.grade).toBe("undelivered")
   })
   test("jobrun state is graded by jobs-grade (producer/consumer contract)", () => {
     jobrun(["contract", "--owner", "o", "--every", "300", "--", "true"])

@@ -254,6 +254,14 @@ function readPrev(path: string): JobState | null {
   }
 }
 
+/** Records rc 75 on the run just written, which jobs-grade grades `undelivered`. A newer run of the label supersedes it. */
+function markUndelivered(path: string, run_id: string): void {
+  const state = readPrev(path)
+  if (state?.run_id !== run_id) return
+  const runs = (state.runs ?? []).map((r) => (r.run_id === run_id ? { ...r, rc: PUSH_UNDELIVERED_RC } : r))
+  writeAtomic(path, `${JSON.stringify({ ...state, rc: PUSH_UNDELIVERED_RC, runs }, null, 2)}\n`)
+}
+
 const stamp = () => new Date().toISOString()
 
 /** Runs the command in its own process group; resolves with the exit code (124 timeout, 128+n signal). */
@@ -412,7 +420,8 @@ export async function main(argv: string[]): Promise<number> {
       await pushKuma(a.kuma, a.label)
     } catch (e) {
       log(`jobrun: ${(e as Error).message}`)
-      rc = PUSH_UNDELIVERED_RC // the run is recorded ok; the undelivered push is the monitor's problem and graded as such
+      rc = PUSH_UNDELIVERED_RC // the run stays a success (last_ok, consecutive_fail); only its rc says the push was lost
+      markUndelivered(statePath, run_id)
     }
   }
   await sendTelemetry(a, recorded, rc) // after the lock and the state file: it changes neither them nor rc

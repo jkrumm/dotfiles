@@ -29,6 +29,8 @@ cat "$PS_TABLE"   # ppid command, as core-up.sh asks
 S
 cat > "$T/bin/resp" <<'S'
 #!/bin/bash
+if [ -n "${RESP_CRASH:-}" ]; then echo "Traceback (most recent call last):"; exit 1; fi
+if [ -n "${RESP_HANG:-}" ]; then kill -ALRM $$; fi   # how the bounded call ends a wedged one
 if [ -n "${RESP_TAINT:-}" ]; then echo "agent environment inherited by 100: every terminal gets it"; exit 1; fi
 if [ -n "${RESP_OFFENDERS:-}" ]; then echo "   300 holder responsible=300 (/opt/homebrew/Cellar/herdr-core/0.1.17/bin/herdr-core) NOT Herdr Core.app"; echo "offenders: $RESP_OFFENDERS of 4 not attributed to Herdr Core.app"; exit 1; fi
 echo "   100 core   responsible=100 (/x/Herdr Core.app/Contents/MacOS/herdr-core) ok"
@@ -74,6 +76,13 @@ case "$msg" in *"offenders: 2 of 4"*) ;; *) fail "offender message: $msg" ;; esa
 born > "$T/table"; RESP_TAINT=1 check
 [ "$rc" = 2 ] || fail "inherited agent env must WARN: rc=$rc $msg"
 case "$msg" in *"agent environment inherited"*) ;; *) fail "taint message: $msg" ;; esac
+
+# 5c. a responsibility check that crashes or times out is a warning of its own, never health
+born > "$T/table"; RESP_CRASH=1 check
+[ "$rc" = 2 ] || fail "crashed responsibility check must WARN: rc=$rc $msg"
+case "$msg" in *"cannot tell who macOS holds responsible"*) ;; *) fail "crash message: $msg" ;; esac
+born > "$T/table"; RESP_HANG=1 check
+[ "$rc" = 2 ] || fail "timed-out responsibility check must WARN: rc=$rc $msg"
 
 # 6. the other machine runs another version -> WARN; the same version is quiet
 born > "$T/table"; PEER=0.1.17 check

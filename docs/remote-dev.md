@@ -488,7 +488,7 @@ agent-note <machine>:<terminal> "<text>" # or `-` to read the text from stdin; <
 agent-note accept [--off]                # this terminal takes notes (default) / takes none until the next session start
 ```
 
-Exit 0 delivered, 75 queued (the receiver is working: the note is spooled and one detached `hc wait` types it once the terminal is idle or done; a note older than 30 min is dropped), 64 refused (reason on stderr), 69 the other machine is unreachable.
+Exit 0 delivered, 75 queued (the receiver is working: the note is spooled and one detached `hc wait` types it once the terminal is idle or done; a note older than 30 min is dropped), 64 refused (reason on stderr), 69 the other machine is unreachable or this one has no core up (`ls` also when a terminal list cannot be read: never an empty list instead).
 
 | Direction | Path |
 |-|-|

@@ -3836,8 +3836,9 @@ tcc-check-test: ## Hermetic test for tcc-check
 	@bash $(DOTFILES_DIR)/scripts/herdr-core-launcher-build.test.sh
 
 herdr-core-test: ## Hermetic tests: the core-up definition, core-health (stray, responsibility, version parity) and hc-responsible
-	@shellcheck -S warning $(DOTFILES_DIR)/scripts/herdr-core-preflight.sh $(DOTFILES_DIR)/scripts/herdr-changelog.sh $(DOTFILES_DIR)/scripts/lib/core-up.sh $(DOTFILES_DIR)/scripts/lib/core-health.sh $(DOTFILES_DIR)/scripts/core-health.test.sh
+	@shellcheck -S warning $(DOTFILES_DIR)/scripts/herdr-core-preflight.sh $(DOTFILES_DIR)/scripts/herdr-changelog.sh $(DOTFILES_DIR)/scripts/lib/core-up.sh $(DOTFILES_DIR)/scripts/lib/core-health.sh $(DOTFILES_DIR)/scripts/core-health.test.sh $(DOTFILES_DIR)/scripts/herdr-core-preflight.test.sh
 	@bash $(DOTFILES_DIR)/scripts/core-health.test.sh
+	@bash $(DOTFILES_DIR)/scripts/herdr-core-preflight.test.sh
 	@python3 -W ignore $(DOTFILES_DIR)/scripts/hc-responsible.test.py
 
 # The herdr-core event record: `events.subscribe` over `hc connect`, appended raw to

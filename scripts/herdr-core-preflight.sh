@@ -62,7 +62,10 @@ fi
 
 # 3. Turns in flight, on this machine only: `hc ls` also lists linked machines' terminals (`mini/t14n`), which
 #    live under their own core and holder, so this core's update cannot end them.
-working=$("$HC_BIN" ls 2>/dev/null | jq -r '.terminals[] | select(.status == "working" and (.address | contains("/") | not)) | "    " + .address + "  " + (.name // .where // "-")')
+# A read that failed is not "nobody is working": refuse, FORCE or not.
+listing=$("$HC_BIN" ls 2>/dev/null) || fail "\`hc ls\` failed: cannot tell whether an agent is mid-turn"
+working=$(printf '%s' "$listing" | jq -er 'if (.terminals | type) == "array" then [.terminals[] | select(.status == "working" and (.address | contains("/") | not)) | "    " + .address + "  " + (.name // .where // "-")] | join("\n") else error("no terminals list") end' 2>/dev/null) \
+  || fail "\`hc ls\` answered no readable terminal list: cannot tell whether an agent is mid-turn"
 if [ -n "$working" ]; then
   echo "  working agents (an update may end the program in a terminal, upstream herdr-core #133):"
   echo "$working"

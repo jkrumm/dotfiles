@@ -8,7 +8,7 @@
 #       exists). A core that answers without being launchd-born is a stray (attributed to sshd, no keychain), so
 #       core_up's second clause is the stray check; its message carries the fix. Also: `hc server status` does not answer.
 # WARN: scripts/hc-responsible.py finds the core or a holder not attributed to Herdr Core.app (during the migration
-#       old Cellar holders stay until their terminals end), or the other machine runs a different core version.
+#       old Cellar holders stay until their terminals end), or it crashes or times out, or the other machine runs a different core version.
 #
 # NEVER start anything. An `hc` client call AUTO-STARTS a core when none runs, and a core born outside launchd is
 # exactly the broken state this check exists to catch. So core_up (bare socket connect + ps) comes first and `hc` is
@@ -89,8 +89,14 @@ d=json.load(sys.stdin)
 print(d.get("version") or "?", int((d.get("uptime_ms") or 0)/1000))' <<<"$status" 2>/dev/null) \
     || { echo "hc server status is not JSON"; return 1; }
 
-  resp=$(_core_bounded 20 "$responsible" 2>/dev/null) && resp="" || resp=$(printf '%s\n' "$resp" | /usr/bin/grep -E '^(offenders:|agent environment inherited)' | head -1)
-  if [[ -n "$resp" ]]; then
+  local resp_rc=0
+  resp=$(_core_bounded 20 "$responsible" 2>/dev/null) || resp_rc=$?
+  if (( resp_rc != 0 )); then
+    resp=$(printf '%s\n' "$resp" | /usr/bin/grep -E '^(offenders:|agent environment inherited)' | head -1)
+    if [[ -z "$resp" ]]; then
+      echo "core $version: cannot tell who macOS holds responsible, scripts/hc-responsible.py failed or timed out (rc=$resp_rc; run it by hand)"
+      return 2
+    fi
     echo "core $version: $resp (docs/herdr-core.md §How the core runs now: an inherited environment needs make herdr-core-clean-restart, old holders end with their terminals; list them with scripts/hc-responsible.py)"
     return 2
   fi

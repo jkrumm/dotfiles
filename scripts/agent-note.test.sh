@@ -35,7 +35,7 @@ case "$1" in
     f="$FIX/${2//\//_}.json"
     if [ -f "$f" ]; then cat "$f"; else echo '{"error":{"kind":"not_found"}}'; exit 1; fi ;;
   send) printf 'send|%s|%s\n' "$2" "$3" >>"$REC/calls"; exit "${SEND_RC:-0}" ;;
-  ls) cat "$FIX/ls.json" ;;
+  ls) cat "$FIX/ls.json"; exit "${LS_RC:-0}" ;;
   label) shift; printf 'label|%s\n' "$*" >>"$REC/calls" ;;
   wait) exit 0 ;;
 esac
@@ -217,6 +217,25 @@ run macbook ls-local
 assert_eq "ls-local: only this machine's terminals" "1" "$(printf '%s' "$OUT" | jq 'length')"
 assert_eq "ls-local: fields" '["id","machine","name","program","state","where"]' "$(printf '%s' "$OUT" | jq -c '.[0] | keys')"
 assert_not_contains "ls-local: no screen text" "SECRET" "$OUT"
+
+echo "== ls: a failed read is not an empty list"
+for verb in "ls-local" "ls macbook" "ls mini"; do
+  reset
+  SESSION='' NC=false run macbook $verb
+  assert_eq "$verb, no core: rc 69" "69" "$RC"
+  assert_eq "$verb, no core: no hc call" "" "$(calls)"
+  LS_RC=1 run macbook $verb
+  assert_eq "$verb, hc ls fails: rc 69" "69" "$RC"
+done
+mv "$FIX/ls.json" "$FIX/ls.good"
+echo '{"error":{"kind":"x"}}' >"$FIX/ls.json"
+run macbook ls-local
+assert_eq "ls-local, unreadable answer: rc 69" "69" "$RC"
+mv "$FIX/ls.good" "$FIX/ls.json"
+: >"$FIX/ssh.out"
+run mini ls macbook
+assert_eq "ls macbook from the mini, empty ssh answer: rc 69" "69" "$RC"
+rm -f "$FIX/ssh.out"
 
 echo "== agent-note <machine>:<terminal>"
 reset

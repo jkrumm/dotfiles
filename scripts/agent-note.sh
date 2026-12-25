@@ -7,7 +7,8 @@
 #
 # <machine> is `mini` or `macbook`; <terminal> is an hc terminal id (t7). Exit: 0 delivered, 75 queued (the
 # receiver is working: spooled, sent once it is idle), 64 refused (not accepting, rate limit, too long, bad
-# address), 69 the other machine is unreachable or this one has no core up (nothing is sent: a call would start a stray).
+# address), 69 the other machine is unreachable or this one has no core up (nothing is sent: a call would start a stray);
+# `ls` also exits 69 when a terminal list cannot be read, rather than printing an empty one.
 #
 # Paths (docs/remote-dev.md §Agent notes):
 #   mini -> MacBook  `ssh iumac term-note` (gate verb, payload on stdin); the MacBook side runs `deliver` below
@@ -203,26 +204,35 @@ cmd_deliver() {
   deliver_local "$target" "$sender" "$name" "$body"
 }
 
+# Terminals that take notes, through a jq filter over `hc ls`. No core or no readable answer exits 69, never `[]`.
+ls_notes() { # <jq filter> [jq args...]
+  local raw
+  require_core
+  raw="$(hc ls --label jk.notes=accept --json 2>/dev/null)" || { RC=69; die "hc ls failed on this machine"; }
+  printf '%s' "$raw" | jq -ce "$@" 2>/dev/null || { RC=69; die "hc ls gave no readable terminal list"; }
+}
+
 cmd_ls_local() { # terminals of this machine that take notes; no screen text
-  hc ls --label jk.notes=accept --json 2>/dev/null |
-    jq -c --arg m "$SELF" '[.terminals[] | select(.address | test("/") | not)
-      | {machine: $m, id: .address, name: (.name // ""), program: .agent, state: (.status // ""), where: (.where // "")}]'
+  ls_notes --arg m "$SELF" '[.terminals[] | select(.address | test("/") | not)
+    | {machine: $m, id: .address, name: (.name // ""), program: .agent, state: (.status // ""), where: (.where // "")}]'
 }
 
 # --- the sender's side ---------------------------------------------------------------------------------
 cmd_ls() { # [machine] [--json]
   local want="" json=0 a mine="[]" theirs="[]" remote
   for a in "$@"; do case "$a" in --json) json=1 ;; mini | macbook) want="$a" ;; *) die "usage: agent-note ls [mini|macbook] [--json]" ;; esac; done
-  if [ -z "$want" ] || [ "$want" = "$SELF" ]; then mine="$(cmd_ls_local)"; fi
+  if [ -z "$want" ] || [ "$want" = "$SELF" ]; then mine="$(cmd_ls_local)" || exit $?; fi
   if [ -z "$want" ] || [ "$want" != "$SELF" ]; then
     if [ "$SELF" = mini ]; then
-      remote="$("$SSH_BIN" -o BatchMode=yes -o ConnectTimeout=8 iumac term-ls 2>/dev/null)" || { RC=69; die "macbook unreachable (ssh iumac term-ls failed)"; }
+      remote="$("$SSH_BIN" -o BatchMode=yes -o ConnectTimeout=8 iumac term-ls 2>/dev/null)" &&
+        printf '%s' "$remote" | jq -e 'type == "array"' >/dev/null 2>&1 ||
+        { RC=69; die "no terminal list from the macbook (ssh iumac term-ls failed: unreachable, or no core up there)"; }
     else
       # the MacBook core lists the mini's terminals as mini/<id>
-      remote="$(hc ls --label jk.notes=accept --json 2>/dev/null | jq -c '[.terminals[] | select(.address | startswith("mini/"))
-        | {machine: "mini", id: (.address | sub("^mini/"; "")), name: (.name // ""), program: .agent, state: (.status // ""), where: (.where // "")}]')" || true
+      remote="$(ls_notes '[.terminals[] | select(.address | startswith("mini/"))
+        | {machine: "mini", id: (.address | sub("^mini/"; "")), name: (.name // ""), program: .agent, state: (.status // ""), where: (.where // "")}]')" || exit $?
     fi
-    theirs="${remote:-[]}"
+    theirs="$remote"
   fi
   local out
   out="$(printf '%s\n%s\n' "${mine:-[]}" "$theirs" | jq -sc 'add')"
