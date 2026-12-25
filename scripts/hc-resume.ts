@@ -36,7 +36,7 @@
 // (issue 7107: they sat at a shell after a boot), so they are resumed like any other terminal.
 // Runs under launchd KeepAlive: com.jkrumm.hc-resume.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
-import { dirname, join } from "node:path"
+import { dirname, join, resolve } from "node:path"
 import { splitLines } from "./hc-events"
 
 type Json = Record<string, unknown>
@@ -123,7 +123,6 @@ export function modelFlags(argv: string[] = []): string[] {
   return out
 }
 
-/** The line typed into the shell; null when the labels carry no usable session id. */
 /**
  * A live agent has reported itself through its own hook (`status.app`). Only a `restarted` record, which proves the
  * program ended, may type regardless: a snapshot's or terminal.get's `foreground` can still name the login shell while a
@@ -151,14 +150,39 @@ export function mcpConfigFlags(value = ""): string[] | null {
   return out
 }
 
+const ACCOUNTS = join(import.meta.dir, "..", "config", "claude-accounts.json")
+
+/** The registry id whose dir (~ expanded) is this config dir; undefined when none is, or the registry cannot be read. */
+function accountOf(dir: string): string | undefined {
+  try {
+    const { accounts } = JSON.parse(readFileSync(ACCOUNTS, "utf8")) as { accounts: Record<string, { dir: string | null }> }
+    const home = process.env.HOME ?? ""
+    return Object.entries(accounts).find(([id, a]) => /^[\w-]+$/.test(id) && a.dir && resolve(a.dir.replace(/^~(?=\/|$)/, home)) === resolve(dir))?.[0]
+  } catch (e) {
+    console.error(`hc-resume: cannot read ${ACCOUNTS}: ${(e as Error).message}`)
+    return undefined
+  }
+}
+
+/**
+ * How the line starts. It calls the shell's `claude` function (config/zsh/claude-auth.zsh), which gives an interactive
+ * session its factory principal; the marker CLAUDE_ACCOUNT_PICKED keeps the session's account without a new pick. A dir
+ * no account names gets no marker the function would accept, so it runs the binary through `env`.
+ */
+function launch(dir: string | undefined): string {
+  if (!dir) return "unset CLAUDE_CONFIG_DIR; CLAUDE_ACCOUNT_PICKED=iu claude"
+  const id = accountOf(dir)
+  if (!id) return `env CLAUDE_CONFIG_DIR=${quote(dir)} claude`
+  return `CLAUDE_CONFIG_DIR=${quote(dir)} CLAUDE_ACCOUNT_PICKED=${id} claude`
+}
+
+/** The line typed into the shell; null when the labels carry no usable session id or MCP name. */
 export function resumeLine(labels: Record<string, string>, argv?: string[]): string | null {
   const id = labels[SESSION]
   if (!id || !/^[0-9a-f-]{8,64}$/i.test(id)) return null
   const mcp = mcpConfigFlags(labels[MCP])
   if (mcp === null) return null
-  const dir = labels[CONFIG]
-  const env = dir ? `env CLAUDE_CONFIG_DIR=${quote(dir)}` : "env -u CLAUDE_CONFIG_DIR"
-  return [env, "claude", "--dangerously-skip-permissions", ...MCP_FLAGS, ...mcp, ...modelFlags(argv), "--resume", id].join(" ")
+  return [launch(labels[CONFIG]), "--dangerously-skip-permissions", ...MCP_FLAGS, ...mcp, ...modelFlags(argv), "--resume", id].join(" ")
 }
 
 /** The opt-in command as a line to type; null when it is empty, too long or carries a control character (a second command). */

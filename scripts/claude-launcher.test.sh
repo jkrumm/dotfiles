@@ -333,6 +333,27 @@ echo "not-cache" > "$TMP/xdg/secrets/backend"
 reset; out=$(zrun interactive 'claude --foo')
 assert_contains "off the dev host (MacBook): nothing resolved" "ftok=unset" "$out"
 
+echo "the line hc-resume types keeps the session's account and principal (backend=cache)"
+echo cache > "$TMP/xdg/secrets/backend"
+RESUME_ID=1234abcd-0000-0000-0000-000000000000
+resume_line() { # $1 = the jk.claude.config label, empty = none
+  HOME="$TMP/home" bun -e 'const [mod, id, dir] = process.argv.slice(1); const { resumeLine } = await import(mod); console.log(resumeLine({ "jk.claude.session": id, "jk.claude.config": dir }))' \
+    "$HERE/hc-resume.ts" "$RESUME_ID" "$1"
+}
+for case_ in ":unset:iu" "$ME:$ME:me"; do
+  IFS=: read -r label cfg id <<<"$case_"
+  line=$(resume_line "$label")
+  # a shell that already carries another account's dir: the line must still land on the session's
+  reset; out=$(CLAUDE_CONFIG_DIR="$TMP/home/.claude-me2" zrun interactive "$line")
+  assert_contains "resume ($id): account and marker" "cfg=$cfg picked=$id" "$out"
+  assert_contains "resume ($id): orchestrator token" "ftok=orch-token" "$out"
+  assert_contains "resume ($id): resumes the session" "--resume $RESUME_ID" "$out"
+  assert_eq "resume ($id): no pick" 0 "$(picks)"
+done
+reset; out=$(zrun interactive "env -u CLAUDE_CONFIG_DIR claude --resume $RESUME_ID")
+assert_contains "the env line passes the function by: no token" "ftok=unset" "$out"
+echo "not-cache" > "$TMP/xdg/secrets/backend"
+
 echo "oc telemetry resource attributes, per machine"
 mkdir -p "$TMP/home/.agent-workflows/data"
 echo "oc=oc-door-token" > "$TMP/home/.agent-workflows/data/door-tokens"

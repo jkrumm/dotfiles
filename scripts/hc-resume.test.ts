@@ -61,10 +61,16 @@ test("a restarted record without a foreground fact still resumes (its replacemen
   expect(sent).toHaveLength(1)
 })
 
-test("resume line: account dir quoted, iu uses env -u", () => {
-  expect(resumeLine(term().labels!)).toBe(`env CLAUDE_CONFIG_DIR='/h/.claude-me' claude --dangerously-skip-permissions --strict-mcp-config --resume ${ID}`)
-  expect(resumeLine({ "jk.claude.session": ID })).toBe(`env -u CLAUDE_CONFIG_DIR claude --dangerously-skip-permissions --strict-mcp-config --resume ${ID}`)
+test("resume line: calls the claude function with the session's account marked; a dir no account names uses env", () => {
+  const tail = `--dangerously-skip-permissions --strict-mcp-config --resume ${ID}`
+  const me = join(process.env.HOME!, ".claude-me")
+  expect(resumeLine({ "jk.claude.session": ID })).toBe(`unset CLAUDE_CONFIG_DIR; CLAUDE_ACCOUNT_PICKED=iu claude ${tail}`)
+  expect(resumeLine({ "jk.claude.session": ID, "jk.claude.config": me })).toBe(`CLAUDE_CONFIG_DIR='${me}' CLAUDE_ACCOUNT_PICKED=me claude ${tail}`)
+  expect(resumeLine({ "jk.claude.session": ID, "jk.claude.config": me + "/" })).toBe(`CLAUDE_CONFIG_DIR='${me}/' CLAUDE_ACCOUNT_PICKED=me claude ${tail}`)
+  expect(resumeLine(term().labels!)).toBe(`env CLAUDE_CONFIG_DIR='/h/.claude-me' claude ${tail}`)
   expect(resumeLine({ "jk.claude.session": "x; rm -rf ~" })).toBeNull()
+  expect(resumeLine({ "jk.claude.session": "x; rm -rf ~", "jk.claude.config": me })).toBeNull()
+  expect(resumeLine({ "jk.claude.session": ID, "jk.claude.config": me, "jk.claude.mcp": "nope" })).toBeNull()
 })
 
 test("a named MCP server comes back as --mcp-config after --strict-mcp-config; an unknown name types nothing", () => {
@@ -101,7 +107,7 @@ test("an account change on a reused terminal uses the new labels (me -> iu)", as
   await r.settled()
   expect(sent.map((s) => s[1])).toEqual([
     `env CLAUDE_CONFIG_DIR='/h/.claude-me' claude --dangerously-skip-permissions --strict-mcp-config --resume ${ID}`,
-    `env -u CLAUDE_CONFIG_DIR claude --dangerously-skip-permissions --strict-mcp-config --resume ${ID2}`,
+    `unset CLAUDE_CONFIG_DIR; CLAUDE_ACCOUNT_PICKED=iu claude --dangerously-skip-permissions --strict-mcp-config --resume ${ID2}`,
   ])
 })
 
@@ -693,7 +699,7 @@ test("jk.resume.cmd: typed once at a login shell, never into a running program, 
   const both = harness()
   both.r.handle(snap(term({ labels: { "jk.claude.session": ID, "jk.resume.cmd": "make dev" } })))
   await both.r.settled()
-  expect(both.sent[0][1]).toStartWith("env ")
+  expect(both.sent[0][1]).toEndWith(`--resume ${ID}`)
 })
 
 test("sendHc accepts a jk.resume.cmd terminal and refuses one whose label changed", async () => {

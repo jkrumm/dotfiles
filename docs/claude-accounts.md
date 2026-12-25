@@ -169,8 +169,9 @@ default says true (false or unknown paths are left alone; entries that are not J
 
 Known gaps:
 
-- **Core restart or reboot:** `hc-resume` types `env CLAUDE_CONFIG_DIR=… claude --resume <id>` (`env -u …` for `iu`) from the
-  terminal's `jk.claude.config` label, so a `me` session resumes on `me`. Model and effort come back from the terminal's argv; the `c` launcher's env is not restored.
+- **Core restart or reboot:** `hc-resume` calls the `claude` function with the account of the
+  terminal's `jk.claude.config` label and its `CLAUDE_ACCOUNT_PICKED` marker (no new pick), so a `me` session resumes on `me` with the
+  orchestrator principal an interactive start gets. A dir no account names is typed as `env CLAUDE_CONFIG_DIR=… claude`. Model and effort come back from the terminal's argv; the `c` launcher's env is not restored.
 - **`claude --bg` / `claude agents`:** the background supervisor is a long-lived
   daemon bound to one identity. caam defaults `CLAUDE_CODE_DISABLE_AGENT_VIEW=1`
   for non-default profiles for this reason. Keep `--bg` on `iu`
