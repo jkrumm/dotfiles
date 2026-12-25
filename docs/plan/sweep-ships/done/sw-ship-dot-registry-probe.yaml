@@ -1,12 +1,14 @@
 title: "make doctor names a failed probe, and one broken plist hides only its own service"
 kind: bug
 prio: 35
-after: [sw-ship-dot-red-record]
+after: [ sw-ship-dot-red-record ]
 paths:
   - scripts/mini-registry.ts
   - scripts/mini-registry.test.ts
   - scripts/doctor.sh
   - docs/mini-registry.md
+issue: 10931
+outcome: done
 facts:
   why: |-
     Two faults of the ship of sw-dot-registry-git (1da214b, 7e3fc36). (1) mini-registry.ts check names a failed probe only in its last line; section_registry of scripts/doctor.sh (565 to 593) cuts that line whenever a WARN line stands above it, and a budget WARN always does. So make doctor and make verify do not say that a probe was unread and its findings left out, though docs/mini-registry.md:222 says they do. (2) The plutil probe counts exit 1 as failed (mini-registry.ts:998), under one name for about 100 plists. One plist that cannot be converted drops the FAIL "plist has no ProcessType" for every service (:796). A second reader ran both with stubs; re-check each line before acting.
