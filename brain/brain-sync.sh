@@ -294,8 +294,9 @@ fi
 git rev-parse --abbrev-ref --symbolic-full-name '@{u}' >/dev/null 2>&1 \
   || fail "no upstream branch configured for $(git rev-parse --abbrev-ref HEAD) — this clone cannot sync"
 
-# An autostash that could not be re-applied stays in the stash list, and only the
-# run that made it sees unmerged paths. Every tick therefore reads the list; only
+# An autostash that could not be re-applied stays in the stash list. The unmerged
+# check below keeps failing while the conflict is open, but once the tree is clean
+# again nothing else mentions the entry. Every tick therefore reads the list; only
 # a person drops an entry, this script never pops or drops one.
 autostashes() { git stash list --format='%H %gs' | awk 'NF == 2 && $2 == "autostash" { print $1 }'; }
 stashes_before="$(autostashes)"

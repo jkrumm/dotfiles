@@ -2990,14 +2990,15 @@ opbackup-seed-test:
 	@chmod +x $(DOTFILES_DIR)/scripts/opbackup-seed-auto.test.sh
 	@$(DOTFILES_DIR)/scripts/opbackup-seed-auto.test.sh
 
-# brain-backup.sh's heartbeat and lock wait. Hermetic: a scratch vault over a local bare repo as origin and a push
-# URL that refuses connections, so nothing leaves the machine.
+# brain-sync.sh's report of edits left in the stash. Hermetic: two scratch clones of a local bare origin.
 CHECK_SERIAL += brain-sync-test
 .PHONY: brain-sync-test
 brain-sync-test:
 	@shellcheck -S warning $(DOTFILES_DIR)/brain/brain-sync.sh $(DOTFILES_DIR)/brain/brain-sync.test.sh
 	@$(DOTFILES_DIR)/brain/brain-sync.test.sh
 
+# brain-backup.sh's heartbeat and lock wait. Hermetic: a scratch vault over a local bare repo as origin and a push
+# URL that refuses connections, so nothing leaves the machine.
 .PHONY: brain-backup-test
 brain-backup-test:
 	@shellcheck -S warning $(DOTFILES_DIR)/brain/brain-backup.sh $(DOTFILES_DIR)/brain/brain-backup.test.sh
