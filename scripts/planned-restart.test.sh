@@ -49,7 +49,9 @@ case "$last" in
   *"queue get"*) [ -f "$ST/queue_forbidden" ] && exit 3; printf '{"global":"%s"}\n' "$(cat "$ST/queue_global" 2>/dev/null || echo run)" ;;
   *"queue set drain"*) [ -f "$ST/drain_fail" ] && exit 1 ;;
   *"queue set run"*) [ -f "$ST/run_fail" ] && exit 1 ;;
-  *"read sessions"*) printf 'lead-1-1\nlead-2-1\n' ;;
+  *"read sessions"*) [ -f "$ST/sessions_fail" ] && exit 1
+    [ -f "$ST/no_leads" ] && { echo '{"sessions":[]}'; exit 0; }
+    echo '{"sessions":[{"id":"lead-1-1","role":"lead","state":"working"},{"id":"lead-2-1","role":"lead","state":"blocked"},{"id":"lead-3-1","role":"lead","state":"idle"},{"id":"w-1","role":"worker","state":"working"}]}' ;;
   *"capacity get"*) [ -f "$ST/nocapacity" ] && exit 1; printf 'alpha\nbeta\n' ;;
   *"merge-lock --project beta"*) [ -f "$ST/lock_fail" ] && exit 1 ;;
   *"recovery-check"*)
@@ -170,12 +172,43 @@ assert_contains "done line" "$OUT" "planned restart done"
 assert_contains "recovery line printed" "$OUT" "9 resumable, 9 running claude, 0 waiting, 0 skipped"
 assert_contains "both non-idle leads get the note" "$(log)" "factory session note lead-1-1"
 assert_contains "second lead too" "$(log)" "factory session note lead-2-1"
+assert_not_contains "an idle lead gets none" "$(log)" "session note lead-3-1"
+assert_not_contains "a worker gets none" "$(log)" "session note w-1"
 assert_contains "every project's merge lock" "$(log)" "factory merge-lock --project alpha -- true"
 assert_contains "every project's deploy lock" "$(log)" "factory deploy-lock --project beta -- true"
 assert_contains "the applier runs with YES=1" "$(log)" "updater YES=1"
 d=$(line_of "queue set drain"); n=$(line_of "session note"); l=$(line_of "merge-lock --project alpha"); u=$(line_of "updater"); r=$(line_of "recovery-check"); q=$(line_of "queue set run")
 if [ -n "$d" ] && [ "$d" -lt "$n" ] && [ "$n" -lt "$l" ] && [ "$l" -lt "$u" ] && [ "$u" -lt "$r" ] && [ "$r" -lt "$q" ]; then
   ok "order: drain, notes, locks, restart, recover, run"; else bad "order wrong: $d $n $l $u $r $q"; fi
+
+echo "session list"
+reset; touch "$ST/sessions_fail"; run
+assert_eq "unreadable session list: exit 1" "$RC" 1
+assert_contains "says why" "$OUT" "could not read the session list"
+assert_not_contains "no restart" "$(log)" "updater"
+assert_contains "the queue goes back" "$(log)" "queue set run"
+reset; touch "$ST/no_leads"; run
+assert_eq "an empty list is valid: exit 0" "$RC" 0
+assert_contains "says none told" "$OUT" "0 lead(s) told"
+
+echo "signals in the grace time"
+# signalled <signal>: run in an own process group, signal the whole group once the leads are told.
+signalled() {
+  PLANNED_RESTART_GRACE=60 /usr/bin/perl -e 'setpgrp(0, 0); $SIG{$_} = "DEFAULT" for qw(HUP INT TERM); exec @ARGV' \
+    /bin/bash "$SRC" >"$ST/out" 2>&1 </dev/null &
+  local pid=$! i=0
+  while ! grep -q "session note lead-2-1" "$ST/ssh.log" && [ "$i" -lt 200 ]; do sleep 0.1; i=$((i + 1)); done
+  sleep 0.5
+  kill "-$1" -- "-$pid"
+  RC=0; wait "$pid" || RC=$?
+  OUT=$(cat "$ST/out")
+}
+for sig in HUP INT TERM; do
+  reset; signalled "$sig"
+  assert_eq "$sig: exit 143" "$RC" 143
+  assert_contains "$sig: the queue goes back" "$(log)" "queue set run"
+  assert_not_contains "$sig: no restart" "$(log)" "updater"
+done
 
 echo "REASON=maintenance"
 reset; DRY_RUN=1 REASON=maintenance run

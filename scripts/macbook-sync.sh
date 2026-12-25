@@ -9,6 +9,10 @@
 # No arguments. Exit 0 when the checkout is level and every target that ran passed; 1 on a refusal or a failed
 # target (a failed target does not stop the later ones).
 #
+# The last commit whose targets all passed is kept in ~/.local/state/macbook-sync/applied. While it trails HEAD the
+# next call runs the targets from there, also with nothing to pull, so a failed or interrupted run is picked up again.
+# A stored commit git no longer has runs every target.
+#
 # Test seams (tests only; sshd never sets them): MACBOOK_SYNC_REMOTE replaces the https remote, MACBOOK_SYNC_LOG the
 # log file. The checkout is the one this script sits in.
 #
@@ -19,6 +23,7 @@ DOT="$(cd "$(dirname "$0")/.." && pwd)"
 REMOTE="${MACBOOK_SYNC_REMOTE:-https://github.com/jkrumm/dotfiles.git}"
 LOG="${MACBOOK_SYNC_LOG:-$HOME/Library/Logs/macbook-sync.log}"
 TABLE="$DOT/config/macbook-sync.tsv"
+STATE="$HOME/.local/state/macbook-sync/applied"
 
 die() {
   printf 'macbook-sync: refused: %s\n' "$*" >&2
@@ -32,6 +37,10 @@ log() { # best effort, never fails the sync
   } >/dev/null 2>&1 || true
 }
 
+save_applied() {
+  mkdir -p "$(dirname "$STATE")" && printf '%s\n' "$1" >"$STATE.$$" && mv "$STATE.$$" "$STATE"
+}
+
 # --- phase 2: converge what the range touched --------------------------------
 if [ "${1:-}" = "--run" ]; then
   old="${2:-}"
@@ -41,7 +50,14 @@ if [ "${1:-}" = "--run" ]; then
 
   export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 
-  changed="$(git -C "$DOT" diff --name-only "$old" "$new")"
+  # Also here: the copy that pulled this one may predate the state file.
+  [ -f "$STATE" ] || save_applied "$old" || die "cannot write $STATE"
+
+  if git -C "$DOT" cat-file -e "$old^{commit}" 2>/dev/null; then
+    changed="$(git -C "$DOT" diff --name-only "$old" "$new")"
+  else
+    changed="$(git -C "$DOT" ls-files)"
+  fi
   printf 'dotfiles %s..%s\n' "${old:0:7}" "${new:0:7}"
   log "pull ${old:0:7}..${new:0:7}"
 
@@ -75,6 +91,10 @@ if [ "${1:-}" = "--run" ]; then
   done <"$TABLE"
 
   [ "$seen" != " " ] || printf '  no target for this range\n'
+  if [ "$rc" -eq 0 ] && ! save_applied "$new"; then
+    printf '  ! cannot write %s\n' "$STATE"
+    rc=1
+  fi
   exit "$rc"
 fi
 
@@ -90,12 +110,21 @@ old="$(git rev-parse HEAD)"
 git fetch --quiet "$REMOTE" master || die "fetch failed"
 new="$(git rev-parse FETCH_HEAD)"
 
-if [ "$old" = "$new" ] || git merge-base --is-ancestor "$new" "$old"; then
-  printf 'dotfiles %s up to date\n' "${old:0:7}"
+[ -f "$STATE" ] || save_applied "$old" || die "cannot write $STATE"
+applied="$(cat "$STATE")"
+[[ "$applied" =~ ^[0-9a-f]{40}$ ]] || applied=0000000000000000000000000000000000000000 # unreadable: run every target
+
+head="$old"
+if [ "$old" != "$new" ] && ! git merge-base --is-ancestor "$new" "$old"; then
+  git merge-base --is-ancestor "$old" "$new" || die "local master has commits origin/master lacks (diverged)"
+  git merge --ff-only --quiet "$new" || die "fast-forward failed"
+  head="$new"
+fi
+
+if [ "$applied" = "$head" ]; then
+  printf 'dotfiles %s up to date\n' "${head:0:7}"
   exit 0
 fi
-git merge-base --is-ancestor "$old" "$new" || die "local master has commits origin/master lacks (diverged)"
-git merge --ff-only --quiet "$new" || die "fast-forward failed"
 
 # The pulled copy of this script does the rest: it may be newer than the one running.
-exec bash "$DOT/scripts/macbook-sync.sh" --run "$old" "$new"
+exec bash "$DOT/scripts/macbook-sync.sh" --run "$applied" "$head"

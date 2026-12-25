@@ -133,10 +133,15 @@ git -C "$MAC" reset -q --hard "HEAD~1"
 
 echo "== local ahead of origin is level"
 git -C "$MAC" fetch -q origin && git -C "$MAC" reset -q --hard origin/master
+rm -f "$RAN"
+sync_run
+assert_eq "pulled by hand: its target still runs" "herdr-app-setup" "$(ran)"
 echo ahead >"$MAC/docs/ahead" && git -C "$MAC" add -A && git -C "$MAC" commit -q -m ahead
 sync_run
 assert_eq "ahead: rc" "0" "$RC"
-assert_contains "ahead: up to date" "up to date" "$OUT"
+assert_contains "ahead: docs only, no target" "no target for this range" "$OUT"
+sync_run
+assert_contains "ahead: then up to date" "up to date" "$OUT"
 git -C "$MAC" reset -q --hard origin/master
 
 echo "== a failing target does not stop the later ones, and the exit is 1"
@@ -160,6 +165,60 @@ sync_run
 assert_eq "bad row: rc 1" "1" "$RC"
 assert_contains "bad row: reported" "bad row in config/macbook-sync.tsv" "$OUT"
 assert_eq "bad row: the good row still ran" "other-target" "$(ran)"
+
+STATE="$HOME/.local/state/macbook-sync/applied"
+applied() { cat "$STATE" 2>/dev/null; }
+
+echo "== a failed target runs again until it passes"
+printf 'docs/\tbroken-target\nconfig/herdr-app/\tother-target\n' >"$SEED/config/macbook-sync.tsv"
+git -C "$SEED" add -A && git -C "$SEED" commit -q -m "table3" && git -C "$SEED" push -q origin master
+sync_run
+rm -f "$STATE" # the first run ever
+before="$(head_of)"
+origin_commit docs/retry
+rm -f "$RAN"
+sync_run
+assert_eq "first failure: rc" "1" "$RC"
+assert_eq "first failure: the state holds the HEAD from before the pull" "$before" "$(applied)"
+rm -f "$RAN"
+sync_run
+assert_eq "nothing to pull: still rc 1" "1" "$RC"
+assert_eq "nothing to pull: the target runs again" "broken-target" "$(ran)"
+assert_eq "still not applied" "$before" "$(applied)"
+sed -i.bak 's/; echo "boom" >&2; exit 2$//' "$MAC/Makefile" && rm "$MAC/Makefile.bak"
+git -C "$MAC" update-index --assume-unchanged Makefile
+rm -f "$RAN"
+sync_run
+assert_eq "it passes: rc" "0" "$RC"
+assert_eq "it passes: ran" "broken-target" "$(ran)"
+assert_eq "it passes: applied is HEAD" "$(head_of)" "$(applied)"
+sync_run
+assert_contains "then up to date" "up to date" "$OUT"
+git -C "$MAC" update-index --no-assume-unchanged Makefile
+git -C "$MAC" checkout -q -- Makefile
+
+echo "== a copy that pulled without a state file seeds it"
+rm -f "$STATE"
+bash "$MAC/scripts/macbook-sync.sh" --run "$before" "$(head_of)" >/dev/null 2>&1
+assert_eq "seeded with the old HEAD after a failure" "$before" "$(applied)"
+
+echo "== a stored commit that is no ancestor any more"
+side="$(git -C "$MAC" commit-tree -p "$before" -m side "$before^{tree}")"
+echo "$side" >"$STATE"
+printf 'config/herdr-app/\tother-target\n' >"$SEED/config/macbook-sync.tsv"
+git -C "$SEED" add -A && git -C "$SEED" commit -q -m "table4" && git -C "$SEED" push -q origin master
+origin_commit config/herdr-app/g
+rm -f "$RAN"
+sync_run
+assert_eq "no ancestor: rc" "0" "$RC"
+assert_eq "no ancestor: the differing paths run" "other-target" "$(ran)"
+assert_eq "no ancestor: applied is HEAD" "$(head_of)" "$(applied)"
+echo 1111111111111111111111111111111111111111 >"$STATE"
+rm -f "$RAN"
+sync_run
+assert_eq "a commit git no longer has: rc" "0" "$RC"
+assert_eq "a commit git no longer has: every target runs" "other-target" "$(ran)"
+assert_eq "a commit git no longer has: applied is HEAD" "$(head_of)" "$(applied)"
 
 echo "== log"
 assert_contains "log records the pulls" "pull " "$(cat "$MACBOOK_SYNC_LOG")"

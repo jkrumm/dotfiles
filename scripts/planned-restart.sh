@@ -86,7 +86,7 @@ mini() { "$SSH_BIN" -o ConnectTimeout=6 -o BatchMode=yes "$HOST" "$MINI_PATH; $*
 NOTE_TEXT="Planned restart of the mini ($WHAT) in about $((GRACE / 60)) min. The queue is draining: start no merge window and no deploy. Commit and push your branch and report or ship what is done; whatever is not done waits. Your terminal is resumed by hc-resume afterwards: re-read git, the pull request and production before you repeat anything."
 
 STEP_DRAIN='factory queue set drain'
-STEP_LIST='factory read sessions --live --format json | jq -r ".sessions[] | select(.role == \"lead\" and .state != \"idle\") | .id"'
+STEP_LIST='factory read sessions --live --format json    (told: every lead not idle)'
 STEP_NOTE='factory session note <lead> "<restart notice>"   (each non-idle lead)'
 STEP_LOCKS='factory merge-lock --project <p> -- true ; factory deploy-lock --project <p> -- true   (every project of the queue)'
 STEP_RESTART="YES=1 $APPLIER"
@@ -139,9 +139,9 @@ undrain() {
 LOCK="" # on the mini: held from preflight to exit, so two runs never share a drain
 on_exit() {
   local rc=$?
-  # A closed terminal must not end the trap before the queue is restored: its writes fail, and that is fine.
+  # A closed terminal or a second signal must not end the trap before the queue is restored.
   set +e
-  trap '' PIPE
+  trap '' PIPE HUP INT TERM
   if [ "$rc" -eq 0 ]; then
     :
   elif [ "$DRAINED" = 1 ] && [ "$RESTARTING" = 0 ]; then
@@ -155,11 +155,11 @@ on_exit() {
   [ -z "$LOCK" ] || rm -f "$LOCK"
 }
 trap on_exit EXIT
+# A killed run (a tool call's timeout, a closed terminal) must read as a failure, so on_exit puts the queue back.
+trap 'exit 143' HUP INT TERM
 
 # --- 0 preflight -------------------------------------------------------------
 if [ "$ON_MINI" = 1 ]; then
-  # A killed run (a tool call's timeout, a closed terminal) must read as a failure, so on_exit puts the queue back.
-  trap 'exit 143' HUP INT TERM
   sudo_listed /sbin/shutdown -r +0 || die "the passwordless root list is missing: sudo does not run '/sbin/shutdown -r +0' without a password here (the owner installs it: make sudoers-install). Nothing changed"
   mkdir -p "$(dirname "$RESTART_MARKER")" || die "cannot create $(dirname "$RESTART_MARKER"). Nothing changed"
   # Named after the boot: a run killed by a power loss leaves its file, and its pid may be somebody else's after the boot.
@@ -206,7 +206,11 @@ DRAINED=1
 
 # --- 2 tell the leads --------------------------------------------------------
 say "2 tell the leads"
-leads="$(mini "factory read sessions --live --format json | jq -r '.sessions[] | select(.role == \"lead\" and .state != \"idle\") | .id'" 2>/dev/null || true)"
+# No remote pipe into jq: it would exit 0 after a failed factory call.
+sessions="$(mini "factory read sessions --live --format json" 2>/dev/null)" \
+  || die "could not read the session list from the factory: no lead could be told"
+leads="$(printf '%s' "$sessions" | jq -r '.sessions[] | select(.role == "lead" and .state != "idle") | .id')" \
+  || die "the factory's session list is not readable: no lead could be told"
 n=0
 for lead in $leads; do
   if mini "factory session note $lead $(printf '%q' "$NOTE_TEXT")" >/dev/null 2>&1; then n=$((n + 1)); else say "· note to $lead failed"; fi
