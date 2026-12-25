@@ -84,9 +84,9 @@ describe("failed probes", () => {
   })
 
   test("a plutil that exits non-zero unkilled is named, not read as a plist without the key", async () => {
-    // the runner answers every plist the machine has; on a machine with none there is nothing to name
+    // readPlists lists the machine's own LaunchAgents (a Mac always has some of our families); the runner answers for each
     const f = await check(probes({ plutil: { out: "", rc: 1 } }))
-    expect(f.failed.filter((p) => p !== "plutil")).toEqual([])
+    expect(f.failed).toEqual(["plutil"])
     expect(f.lines.filter((l) => l.includes("plist has no ProcessType"))).toEqual([])
   })
 
