@@ -1,0 +1,32 @@
+title: "TickTick commands show every open task and file a new one where it was meant"
+kind: bug
+prio: 20
+repo: tinycast-extensions
+after: ["sw-tc-agents-md"]
+paths:
+  - "extension/src/ticktick"
+  - "extension/src/my-tasks.tsx"
+  - "extension/src/ticktick-menu-bar.tsx"
+  - "extension/src/quick-add.tsx"
+  - "extension/src/lib/argo.ts"
+facts:
+  why: |-
+    Open Inbox tasks appear nowhere, closed lists are offered as targets (4 of 8 lists were closed on 2026-12-25), "Book flights" lands in the list Work as "flights", and saving a title makes a timed task all-day.
+  what: |-
+    Read at 995ff93. A second reader tried to refute each point (sweep, 2026-12-25). Re-check each line before acting and leave out what no longer holds.
+    - ticktick/load.ts:16-25: only listed projects; argo's dashboard lists.ts:21-22 records that the list leaves the inbox out.
+    - ticktick/client.ts:10, create-task.tsx:27-39 (a second fetch through useAuthHeaders, lib/argo.ts:36-55): no filter on closed or kind NOTE.
+    - ticktick/create-task.tsx:76-86: always sends a day-only dueDate; argo's normalizeDueDate then sets all-day and start = due.
+    - ticktick/parse.ts:51-77: accepts a similarity above 0.4 (book/work 0.5, fork/work 0.75). :79 and :116-181: "1.2.3" is read as 1 February.
+    - ticktick-menu-bar.tsx:63-89 and :139-148, my-tasks.tsx:564 and :665-681: a failed first load says All clear or Keine Aufgaben.
+    - my-tasks.tsx:515-548: an older load overwrites an edit (shouldRevalidateAfter: false).
+  change: |-
+    Load /ticktick/projects/inbox/data too, under an Inbox project keyed by the projectId of its tasks. One getProjects that drops closed and NOTE lists, used by the form as well; delete useAuthHeaders. On edit send dueDate only when the picked day changed. For the guess at the start of the text take an exact name or a prefix of 4 or more letters; #name stays fuzzy. Reject D.M followed by a dot and a digit. On an error without data show that TickTick was not reachable. Let a write be followed by a fresh read.
+  acceptance: |-
+    - New unit cases, red before: an inbox task is loaded; a closed list is not offered; "Book flights" and "Fork repo" keep their words with a list Work; "update to 1.2.3" has no date and its full title; a title-only edit sends no dueDate.
+    - An e2e case with a rejecting first load shows the error text and not All clear.
+    - make check passes.
+  decided: |-
+    A bare D.M in a sentence stays a date (deliberate in 893bb32): the sweep's.
+  not: |-
+    argo. The menu bar's missing interval and the Wochenende filter: the owner's.

@@ -1,0 +1,38 @@
+title: "Delete chart primitives, a finished migration and flows no command uses"
+kind: chore
+prio: 0
+repo: tinycast-extensions
+seat: {tier: opus, effort: medium, why: "Seat: opus because the deletion crosses about 30 files and every production chart must stay byte-identical"}
+after: ["sw-tc-netgear-pin", "sw-tc-old-readings", "sw-tc-check-gate", "sw-tc-ticktick"]
+paths:
+  - "extension/src/lib/chart"
+  - "extension/src/lib/svg.ts"
+  - "extension/src/lib/svg.test.ts"
+  - "extension/src/van"
+  - "extension/src/van-power.tsx"
+  - "extension/src/netgear"
+  - "extension/src/spotify"
+  - "extension/scripts/chart-previews.ts"
+  - "extension/scripts/coresvg-render.swift"
+  - "scripts/van-sampler-handoff.sh"
+facts:
+  why: |-
+    About 1,800 lines (the readers' estimate) are reached by tests, previews and a bench only. Each chart change has to carry them.
+  what: |-
+    Read at 995ff93. A second reader tried to refute each point (sweep, 2026-12-25). Re-check each line before acting and leave out what no longer holds.
+    - lib/chart/gauges.ts:49-134, :189-307, :392-413; series.ts:770-780, :36-56, :128-236 (second y axis); bars.ts:36-69, :203-226, :380-432; cards.ts:36-54, :188-300 (standard size): no command calls them.
+    - van/legacy.ts and van-power.tsx:200-276: the LocalStorage migration; on 2026-12-25 the only installation held no van-* key and the state files exist.
+    - scripts/van-sampler-handoff.sh: its branch is merged.
+    - van/run.ts:130-157, van/history.ts:27-29, van/soc-estimate.ts:151, van/victron-history.ts:12: no caller.
+    - netgear/flows.ts:59-77, :157-177, :187-214 (rejoin), :575-701: only live-actions.ts and tests. netgear/types.ts:139-171: status fields nothing reads.
+    - spotify/parse.ts:43-55, ticktick/format.ts:22-25, home/parse.ts and types.ts: actionCount, total, serialize wrappers. chart-previews.ts:44-82 and coresvg-render.swift:17-45 hold the same palette.
+  change: |-
+    Delete them with their tests, previews and doc lines. live-actions.ts keeps its gate and a bare client.reboot(). Keep ringMarkup, sparklineMarkup, splitSvgDocument, heroRows, menuBarRing, tile, pollUntilReachable, POST_REBOOT_CONNECT_*, migrateSamplerState and the Swift helper flags.
+  acceptance: |-
+    - Before the first deletion write the SVG of every productionHeroes(NOW) entry to a temporary folder, after the last one compare: no byte differs.
+    - git grep of each deleted name finds nothing; make check passes. The ship names the lines removed.
+    - The ship asks for one look at Van Power after the next make deploy on the MacBook.
+  decided: |-
+    Git history keeps the primitives: the sweep's.
+  not: |-
+    extension/src/usage and the unused commands (owner). No run of live-actions.ts.

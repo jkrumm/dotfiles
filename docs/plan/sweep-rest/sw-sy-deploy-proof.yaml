@@ -1,0 +1,37 @@
+title: "A deploy of the site is red when the form or the admin page does not answer"
+kind: chore
+prio: 20
+repo: sy-serendipity
+after: ["sw-sy-request"]
+paths:
+  - ".github/workflows/deploy.yml"
+  - "astro.config.ts"
+  - "src/admin/auth.ts"
+  - "src/admin/umami.ts"
+  - "src/pages/admin/index.astro"
+  - "src/components/Analytics.astro"
+  - "src/components/VideoLoop.astro"
+  - "README.md"
+  - "AGENTS.md"
+  - ".env.example"
+facts:
+  why: |-
+    The run ends at the upload. A missing function or secret ships green and only a guest finds out; no monitor watches the site.
+  what: |-
+    Read at e9f20de. A second reader tried to refute each point (sweep, 2026-12-25). Re-check each line before acting and leave out what no longer holds.
+    - .github/workflows/deploy.yml:30-35: nothing follows the upload; :21: a checkout of depth 1, so astro.config.ts:19-34 gives every sitemap entry the date of the last commit.
+    - src/admin/auth.ts:11-14: Netlify applies public/_headers to files only, so the admin answers lack nosniff, X-Frame-Options, Referrer-Policy and Permissions-Policy.
+    - astro.config.ts:84-93, src/admin/umami.ts:1, :67, src/pages/admin/index.astro:5-6, :348: UMAMI_URL and UMAMI_WEBSITE_ID are fixed at build time, README.md:41 and AGENTS.md:116-117 call them site settings.
+    - src/components/Analytics.astro:7-14: a deferred tracker that does not answer holds back the menu and every module script.
+    - src/components/VideoLoop.astro:70-73, :100: an AbortError counts as blocked autoplay; play() on click has no catch.
+  change: |-
+    After the upload, on push only, probe with retries: / gives 200, POST {} to /api/request gives 422, /admin/login/ does not say "not set up yet". fetch-depth: 0. The four headers in ADMIN_HEADERS. Delete the two Umami fields and use ANALYTICS from src/util/analytics.ts; say that EMAIL_GATEWAY_URL is read at build time. async instead of defer. Ignore AbortError, catch the click.
+  acceptance: |-
+    - The deploy run after the merge shows the probe green; the same step against a path that answers 404 is red (shown once in a branch run or a local run of its script).
+    - curl -sI of /admin/login/ carries the four headers.
+    - dist/sitemap-0.xml has more than one date.
+    - make check and bun run build pass.
+  decided: |-
+    The probe never posts a valid address, so no mail leaves CI: the sweep's.
+  not: |-
+    Cookies, session length, cache rules, netlify-cli's own dependency tree.

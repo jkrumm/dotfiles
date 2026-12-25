@@ -1,0 +1,32 @@
+title: "A failed or slow deploy step says what happened to the job"
+kind: bug
+prio: 10
+repo: rollhook-action
+paths:
+  - "src/index.ts"
+  - "src/cloudflare.ts"
+  - "src/cloudflare.test.ts"
+  - "src/poll.ts"
+  - "src/poll.test.ts"
+  - "dist"
+  - "AGENTS.md"
+facts:
+  why: |-
+    basalt-ui, free-planning-poker, email-gateway, basalt-ui-draw and others deploy through this action. A build plus push over 15 minutes fails at the push, because the registry token was made before the build. On a timeout the run says only "Timed out after 600s" while the server job may still succeed.
+  what: |-
+    Read at 01882f4. A second reader tried to refute each point (sweep, 2026-12-25). Re-check each line before acting and leave out what no longer holds.
+    - src/index.ts:440-496: tokens are taken before docker build; rollhook internal/token/token.go:48 gives the registry token 15 minutes, internal/middleware/auth.go:48 answers 403 for an expired deploy token.
+    - src/index.ts:325-363: each failed poll is a warning, the timeout names neither job nor last status nor last error; a poll request has no time limit of its own.
+    - src/cloudflare.ts:166-175, :304-356 and src/index.ts:556: a network error to Cloudflare throws out of the purge, so the other hosts are not tried and purged_hosts stays empty.
+    - src/index.ts:544-553: a failing summary write fails a good deploy; :98 and :183 catch theirs.
+    - AGENTS.md:3, :64-65: calls the action composite and says that the README lacks two inputs it lists.
+  change: |-
+    After a build ask for a new OIDC token and /auth/token again, mask both, and use them for login, deploy and polls; keep the first call as the early check. Move the poll loop into src/poll.ts. Its timeout names the job id, last status and last error and says that the job may still finish and nothing was purged. End at once only on RollHook's own answer for an expired deploy token. Record a Cloudflare network error as a failed host. Catch the summary write. Correct AGENTS.md. Rebuild dist/.
+  acceptance: |-
+    - node:test cases for the poll loop (done, failed, 404 then done, expired token, timeout text) and for a throwing Cloudflare fetch: the second host is still purged.
+    - npm run build leaves dist/ equal to the committed one; make check passes.
+    - After the release one deploy of a repo that uses @v1 is green and its log shows the second token request.
+  decided: |-
+    Inputs, outputs and their defaults stay, they are a public API; a 404 poll is retried, because the proxy answers so during a restart: the sweep's.
+  not: |-
+    The timeout input's lenient parsing, .github/workflows, rollhook.

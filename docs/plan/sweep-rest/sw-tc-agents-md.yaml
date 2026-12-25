@@ -1,0 +1,28 @@
+title: "The extension's AGENTS.md fits into one screen of context and says nothing false"
+kind: docs
+prio: 30
+repo: tinycast-extensions
+seat: {tier: opus, effort: medium, why: "Seat: opus because 90 KB of rules must be sorted into keep, move and delete without losing a hardware safety rule"}
+paths:
+  - "AGENTS.md"
+  - "docs"
+  - ".claude/skills/tinycast/SKILL.md"
+  - "README.md"
+facts:
+  why: |-
+    Every session here loads 90,081 bytes of AGENTS.md, 7.5 times the root budget of 12,000 in dotfiles docs/writing-for-agents.md. About three quarters are the file tree and per-feature data sources. Several sentences are false since the watchdog moved to launchd.
+  what: |-
+    Read at 995ff93. A second reader tried to refute each point (sweep, 2026-12-25). Re-check each line before acting and leave out what no longer holds.
+    AGENTS.md:20-138 (Layout, 14.5 KB), :324-992 (Data sources, 53 KB: van 25.7 KB, netgear 12.1 KB); docs/architecture.md, docs/netgear-m2.md, docs/van-sampler-tcc.md, .claude/skills/tinycast/SKILL.md.
+    False today: an action lock and its TTL (AGENTS.md:192, :434; docs/architecture.md:16-17; docs/netgear-m2.md:200, :710); netgear-watchdog.tsx, startViewTicker and launcher subtitles (AGENTS.md:521-542; SKILL.md:416-418, :478-495); "Victron history not wired in" (AGENTS.md:89-92, :757-792; architecture.md:108-114: runVictronAll reads it); the fake-router host preference redirects the watchdog (AGENTS.md:256-262, netgear-m2.md:671-672: the launchd job reads only NETGEAR_HOST); architecture.md:23 lacks home device-map; van-sampler-tcc.md:6-7 says not proven.
+  change: |-
+    Cut first, then move: drop what the code or a feature doc already says; move the rest of van, netgear, usage and charts into docs/<feature>.md or a nested AGENTS.md beside the code; replace Layout by a map of about 20 lines. Correct the false sentences above. Say that click-testing against the fake router overwrites the saved router Wi-Fi credentials, so open the view against the real router afterwards.
+  acceptance: |-
+    - wc -c AGENTS.md is at most 12,000 (90,081 before).
+    - Every rule about reboot, PIN attempts, Bluetooth writes, live-actions and the MacBook-only install stands in the root file or in one the root names with the condition for reading it.
+    - grep -rn "startViewTicker\|netgear-watchdog.tsx" over the docs and the skill finds only dated history.
+    - No file under extension/ changes.
+  decided: |-
+    Runs before the code rows, because each of them pays for this file: the sweep's.
+  not: |-
+    Code comments (the netgear and dead-code rows). The dated incident reports in docs/netgear-m2.md stay.

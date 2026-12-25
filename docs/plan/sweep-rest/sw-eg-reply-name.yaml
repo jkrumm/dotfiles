@@ -1,0 +1,23 @@
+title: "A guest named José does not cost the broker the mail"
+kind: bug
+prio: 20
+repo: email-gateway
+paths:
+  - "src/utils/reply-to.ts"
+  - "src/utils/reply-to.test.ts"
+facts:
+  why: |-
+    The name from a public form goes into Reply-To as raw UTF-8. Amazon SES asks for an encoded name there. If it refuses, the mail to the receiver fails after the guest was told that it was sent. Whether SES refuses was not measured.
+  what: |-
+    Read at 0208124. A second reader tried to refute each point (sweep, 2026-12-25). Re-check each line before acting and leave out what no longer holds.
+    src/utils/reply-to.ts:4-7 (drops line breaks, <>, quotes, comma and semicolon only), src/providers/ses/send.ts:38, callers src/routes/sy-serendipity.ts, fpp.ts, jkrumm-contact.ts. src/routes/jkrumm-contact.test.ts:151 covers header breaks only.
+  change: |-
+    Measure first: two sends to the SES mailbox simulator (success@simulator.amazonses.com) with the reply names "José" and "A (B)". Then encode a name outside plain ASCII as an RFC 2047 word and put one with special characters into quotes, in replyToFor. When SES takes both raw, close the row dropped with the two message ids.
+  acceptance: |-
+    - The answers of the two sends stand in the ship.
+    - Unit cases: plain name unchanged, José encoded and decoded back, "A (B)" quoted, a name of 200 letters split into legal words, line breaks still dropped.
+    - After the deploy the simulator send with José is accepted. No mail goes to a real person.
+  decided: |-
+    Measured before it is built: the sweep's.
+  not: |-
+    Templates, limits, the retry rule of the queue.

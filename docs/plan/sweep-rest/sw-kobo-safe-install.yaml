@@ -1,0 +1,34 @@
+title: "An interrupted Kobo install or update leaves the reader as it was"
+kind: bug
+prio: 20
+repo: kobo-mods
+paths:
+  - "install.sh"
+  - "test"
+  - "Makefile"
+  - "README.md"
+  - "AGENTS.md"
+  - ".claude/skills/koreader-config/SKILL.md"
+facts:
+  why: |-
+    A plugin update deletes the installed plugin before the copy, reports success when the copy fails and ejects the reader. A download that stopped halfway counts as present on the next run. Nothing tests the script.
+  what: |-
+    Read at c5529b2, all in install.sh. A second reader tried to refute each point (sweep, 2026-12-25). Re-check each line before acting and leave out what no longer holds.
+    - :165-189: rm -rf before an unchecked ditto; all six calls stand left of ||, so set -e is off inside.
+    - :295-412, :649: curl writes to the final name, every check is -f; the KoInsight folder counts as whole when main.lua exists (:361-381).
+    - :133-137, :436-443: any directory passes as a Kobo; an unreadable version counts as 4.x.
+    - :1471-1500: restore ignores a failed safety copy and overwrites patches/ and styletweaks/ without one. :554, :726, :827: a rerun replaces the good .bak by the damaged file.
+    - :809-810, :1241-1243: an entry for a table written as {}, lands beside it, with [OK].
+    - :1012-1016: configure ends without a word when const.lua is missing.
+    - :1393-1424: backup writes into the tracked folder, then looks for secrets.
+    - :862-872: the proxy is switched on without an address. :8-18, :1547-1548 and README 165-195: help says files are never overwritten, names v2026.03 and settings.reader.lua for OPDS.
+  change: |-
+    Copy to <plugin>.new and swap after success. Download to .part, test the archive, then move; KoInsight as a whole folder. Require .kobo/version. End restore when an existing file cannot be copied, and copy the two folders too. Write settings through a temporary file; keep the last .bak that parses. Insert directly after the brace. Scan a temporary copy in backup, kosync userkey included, before anything reaches device-config/. Correct help and README. Add a Makefile with check: bash -n, shellcheck, the tests.
+  acceptance: |-
+    - test/ runs install.sh with KOBO_VOL at a folder in the temp directory that looks like a Kobo, no device and no network: a failing copy keeps the old plugin and is reported; a .part is fetched again; a folder without .kobo is refused; {}, gets its entry inside; restore without a safety copy changes nothing. Each is red on c5529b2.
+    - make check passes under bash 3.2.
+    - The ship says that no real reader was touched.
+  decided: |-
+    Text and structure of install.sh stay in one file: the sweep's.
+  not: |-
+    The Tailscale key on the reader (the owner's), stats-pull, versions, device-config/ contents.

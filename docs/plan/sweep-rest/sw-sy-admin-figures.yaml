@@ -1,0 +1,27 @@
+title: "The request figures of the admin page compare equal periods"
+kind: bug
+prio: 10
+repo: sy-serendipity
+after: ["sw-sy-deploy-proof"]
+paths:
+  - "src/admin/range.ts"
+  - "src/admin/requests.ts"
+  - "src/pages/admin/index.astro"
+facts:
+  why: |-
+    The 12-month tab sets at most 6 months of requests against 12 months of visitors, because the gateway deletes requests after 180 days, and each comparison sets a running period against a full one.
+  what: |-
+    Read at e9f20de. A second reader tried to refute each point (sweep, 2026-12-25). Re-check each line before acting and leave out what no longer holds.
+    - src/admin/range.ts:151, :174: previousStartAt covers full days or months; Umami's own comparison uses the elapsed time (src/admin/umami.ts:84).
+    - src/admin/requests.ts:37-54: with more than 200 stored requests the oldest are cut, so the previous count reads low.
+    - src/pages/admin/index.astro:78-82, :186-199. email-gateway src/jobs/prune-send-bodies.ts:22, :64 holds the 180 days.
+  change: |-
+    previousStartAt = startAt - (now - startAt + 1). Where the start of a period lies before now minus 180 days, or the list is cut, give the two request tiles no comparison and no rate: the existing dash.
+  acceptance: |-
+    - A small test of resolveRange (bun test, no new dependency) for 7d, 30d, 90d and 12m at a fixed time: both periods have equal length.
+    - With the demo data of src/admin/demo.ts the 12m tab shows the dash for rate and comparison, 30d as before.
+    - make check passes.
+  decided: |-
+    The existing dash, no new text: the sweep's.
+  not: |-
+    The 180 days: they are a privacy decision. Visitor and page view figures.

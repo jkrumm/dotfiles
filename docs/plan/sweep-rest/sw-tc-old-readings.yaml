@@ -1,0 +1,35 @@
+title: "An old reading says how old it is"
+kind: bug
+prio: 10
+repo: tinycast-extensions
+after: ["sw-tc-agents-md"]
+paths:
+  - "extension/src/home-climate.tsx"
+  - "extension/src/home/climate-view.ts"
+  - "extension/src/home.tsx"
+  - "extension/src/hub.tsx"
+  - "extension/src/van/format.ts"
+  - "extension/src/van-power.tsx"
+  - "extension/src/walkingpad.tsx"
+  - "extension/src/battery.tsx"
+facts:
+  why: |-
+    Six views paint a cached or failed reading as the present state: a days-old battery charge in the hub, a walking belt that stopped yesterday, "Updated just now" over last week's climate.
+  what: |-
+    Read at 995ff93. A second reader tried to refute each point (sweep, 2026-12-25). Re-check each line before acting and leave out what no longer holds.
+    - home-climate.tsx:24-48, home/climate-view.ts:44: the age is taken against the fetch itself. home/climate.ts:129-153: an outdoor value up to the whole range old counts as now.
+    - hub.tsx:211-217, van/format.ts:25-32: the last sample without its age.
+    - walkingpad.tsx:63-66, :102-107: a cached reading of any age. walkingpad.tsx:21, :44-68: an answer slower than the 3 s poll is dropped, so a slow host shows neither result nor error.
+    - van-power.tsx:111-119: victron.error is hidden as soon as a chart exists; AGENTS.md:853-855 intends one muted line.
+    - home.tsx:332-335, :101-114: a failed light write stays shown when the refresh fails too; :439-443: a scene does not refresh the lamps.
+    - battery.tsx:107, :139-143: "Loading…" for ever when the first read fails.
+  change: |-
+    Use lib/freshness.ts where the other views do. Climate: age against the clock, and no "now" value older than an hour. Hub: mark an old van sample. WalkingPad: ignore a cached reading older than 5 minutes, and skip a poll while one is pending. Van: one muted line with the error and the age of the data. Home: put the row back when a write fails, refresh after a scene. Battery: show the error and make batt-setup.
+  acceptance: |-
+    - One case per view, red before: old data is marked, a rejecting source shows its error. WalkingPad with a 4 s answer shows it.
+    - A fresh reading renders as before (existing tests unchanged).
+    - make check passes.
+  decided: |-
+    Instant paint of a recent reading stays: the sweep's.
+  not: |-
+    The usage views and the sampler's status line: the owner's. No Bluetooth read from the hub.

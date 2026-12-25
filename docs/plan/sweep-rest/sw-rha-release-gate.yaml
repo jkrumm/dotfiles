@@ -1,0 +1,23 @@
+title: "The action is released only from a tested commit, and v1 is never missing"
+kind: chore
+prio: 20
+repo: rollhook-action
+after: ["dotfiles-private:sw-sec-rha-release"]
+paths:
+  - ".github/workflows/release.yml"
+facts:
+  why: |-
+    A push to main publishes and moves v1 without typecheck or tests, and the ruleset names no required check. Moving v1 deletes the tag first: when the next call fails, every deploy job that uses @v1 fails.
+  what: |-
+    Read at 01882f4. A second reader tried to refute each point (sweep, 2026-12-25). Re-check each line before acting and leave out what no longer holds.
+    .github/workflows/release.yml:36-56 (release), :58-78 (DELETE, then POST of the ref; a rerun finds no version tag at its commit and skips), .github/workflows/ci.yml:3-21.
+  change: |-
+    Run npm run typecheck and npm test in the release job before semantic-release, on a Node version that strips types. Move the tag with PATCH and force, POST only when it does not exist. Take the version from the highest vX.Y.Z of the major, so that a rerun repairs the tag.
+  acceptance: |-
+    - Shown once on a branch or in the log: a failing test stops the job before the release step.
+    - After the merge v1 and the newest v1.x.y point at the same commit (git ls-remote).
+    - grep -c DELETE .github/workflows/release.yml is 0.
+  decided: |-
+    A step in the job, no ruleset change: the sweep's.
+  not: |-
+    Pins and the lockfile: dotfiles-private sw-sec-rha-release.

@@ -1,0 +1,32 @@
+title: "A SIM PIN is never lost, spent twice or reported wrongly"
+kind: bug
+prio: 20
+repo: tinycast-extensions
+after: ["sw-tc-netgear-truth"]
+paths:
+  - "extension/src/netgear/flows.ts"
+  - "extension/src/netgear/flows.test.ts"
+  - "extension/src/netgear/sim-forms.tsx"
+  - "extension/src/netgear/pin-store.ts"
+  - "extension/src/netgear/watchdog.ts"
+  - "extension/src/netgear/watchdog.test.ts"
+facts:
+  why: |-
+    Three wrong PIN entries lock the SIM of the van's only internet line. Today a stale saved PIN survives a PIN change, a failing read deletes the good one, and a wrong PIN is reported only after 60 s with the form still open.
+  what: |-
+    Read at 995ff93. A second reader tried to refute each point (sweep, 2026-12-25). Re-check each line before acting and leave out what no longer holds.
+    - netgear/flows.ts:265-277 and :122-155: unlockSim polls only for Ready, although simPinRetry drops earlier.
+    - netgear/flows.ts:332 and :251: take() deletes the saved PIN, then getStatus() may throw before any PIN was sent.
+    - netgear/sim-forms.tsx:14-23: after a good unlock a failing ensureConnected is titled "Unlock SIM failed" and the form stays; a second submit on a Ready SIM saves whatever was typed (flows.ts:249-286).
+    - netgear/sim-forms.tsx:64-72, :122-129: with Remember off the old PIN stays saved; after a PUK the ICCID is read once and may be empty.
+    - netgear/watchdog.ts:628-648, :731-762: a tick cut at the 50 s deadline while rebooting records no reboot, so no cooldown follows.
+  change: |-
+    End the poll when the retry counter drops. Ignore a submit while one runs. Put the PIN back when nothing was sent, under the same ICCID, and rethrow. After an unlock close the form and report a failed connect as such; store nothing when the SIM was Ready already. With Remember off delete the entry of that ICCID; after a PUK poll until Ready, bounded, before reading it. In cutShortResult record the reboot time, its marker and the no-service count.
+  acceptance: |-
+    - One test for each of the five points, red before, against the fake router or the stub client; the two form paths may be tested on a helper taken out of the form.
+    - No test and no step of this row talks to a real router.
+    - make check passes.
+  decided: |-
+    Never save or delete a PIN under a guessed ICCID; one attempt per saved PIN stays: the sweep's.
+  not: |-
+    The one-attempt rule, timeouts, APN forms, the keychain call.
