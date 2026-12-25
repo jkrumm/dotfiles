@@ -54,7 +54,7 @@ set -euo pipefail
 # run quietly by ask/list/status) writes expired ones off as denied/expired and
 # logs them to events.log; an answered request's files are deleted after 14 days (HUMAN_QUEUE_PRUNE_DAYS). A request enqueued under FACTORY_SESSION is reported
 # back to that lead once, via `factory session note`, when its result lands; any other session asking from an
-# hc terminal gets the line there (agent-note), for a queue file as for an Errand (a <errand>*.watch file).
+# hc terminal gets the line there (agent-note), for a queue file as for an Errand (one <errand>.<asker>.watch file each).
 
 QUEUE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/human-queue"
 ID_RE='^[0-9]{8}T[0-9]{6}-[0-9]+$'
@@ -1158,12 +1158,13 @@ cmd_reap() {
 }
 
 # Records who asked for <errand>, for notify_sweep to report its end: a session (a lead, told by
-# `factory session note`, one file each so two askers of one Errand both hear) or else a terminal.
+# `factory session note`) or else a terminal. One file per asker, so two askers of one Errand both hear.
 watch_errand() { # <errand> <terminal> <text> [session]
-  local session="${4:-}" stem="$1"
+  local session="${4:-}" stem
   [[ "$1" =~ $ERRAND_ID_RE ]] || return 0
   [[ -n "$session" || "$2" =~ $TERM_ID_RE ]] || return 0
-  [[ -z "$session" ]] || stem="$1.${session//\//_}"
+  stem="$1.${session:-$2}"
+  stem="${stem//\//_}"
   ensure_queue_dir
   ( umask 077; printf '{"terminal":%s,"session":%s,"text":%s}\n' \
     "$(json_escape "$2")" "$(json_escape "$session")" "$(json_escape "$3")" > "$QUEUE_DIR/$stem.watch" )

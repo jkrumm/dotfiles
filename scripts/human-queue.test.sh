@@ -1136,6 +1136,11 @@ assert_eq "errand: open, nothing sent" "0" "$(grep -c . "$SENT")"
 ahw reap >/dev/null; ahw reap >/dev/null
 assert_eq "errand: closed, one line" "1" "$(grep -c . "$SENT")"
 assert_contains "errand: carries the closing note" '(errand_watch-1) closed as done: exit 0: 1.2.3' "$(cat "$SENT")"
+# A replaced queued request's terminal and the newer asker's are two watches on one Errand.
+rm -f "$TMP/watch-done"; : >"$SENT"
+HC_TERMINAL_ID=t9ab HUMAN_QUEUE_FACTORY=false HUMAN_QUEUE_ERRANDS=0 aht ask "first" --key two >/dev/null 2>&1
+HC_TERMINAL_ID=t9cd ahw ask "second" --need hands --key two >/dev/null 2>&1
+assert_eq "errand: two askers, two watch files" "2" "$(ls "$TQ"/errand_watch-1.*.watch 2>/dev/null | wc -l | tr -d ' ')"
 
 echo "ask-human.sh — a lead's request reaches the factory with its Issue"
 if command -v jq >/dev/null 2>&1; then
