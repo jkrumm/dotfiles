@@ -222,7 +222,7 @@ echo "a cut drain"
 reset; touch "$ST/drain_sleep"; signalled TERM "queue set drain"
 assert_eq "signal during the drain: exit 143" "$RC" 143
 assert_contains "signal during the drain: the queue goes back" "$(log)" "queue set run"
-for code in 7 255; do
+for code in 7 137 255; do
   reset; echo "$code" > "$ST/drain_rc"; run
   assert_eq "drain rc $code: exit 1" "$RC" 1
   assert_contains "drain rc $code: says the drain may be applied" "$OUT" "drain may have been applied"

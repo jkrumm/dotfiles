@@ -205,14 +205,14 @@ say "1 drain the queue"
 DRAINED=1
 rc=0
 mini "$STEP_DRAIN" >/dev/null 2>&1 || rc=$?
-case "$rc" in
-  0) ;;
-  7 | 255) die "the connection was lost during '$STEP_DRAIN' (rc=$rc): the drain may have been applied" ;; # 255: ssh, 7: no answer to the factory CLI
-  *)
-    DRAINED=0
-    die "the factory refused '$STEP_DRAIN': an unannounced restart is the incident this exists to prevent"
-    ;;
-esac
+if [ "$rc" -ne 0 ]; then
+  # 7: no answer to the factory CLI. Above 128: the call was killed by a signal. 255: ssh lost the connection.
+  if [ "$rc" -eq 7 ] || [ "$rc" -gt 128 ]; then
+    die "the connection was lost during '$STEP_DRAIN' (rc=$rc): the drain may have been applied"
+  fi
+  DRAINED=0
+  die "the factory refused '$STEP_DRAIN': an unannounced restart is the incident this exists to prevent"
+fi
 
 # --- 2 tell the leads --------------------------------------------------------
 say "2 tell the leads"
