@@ -7,13 +7,13 @@ facts:
   what: |-
     scripts/statusline.sh 48 to 63, 178 to 183, 260 to 276, 309 to 334, 413 to 419, 452, 465 to 473; scripts/statusline.test.sh; docs/statusline.md.
   change: |-
-    1. One ledger file per session id, so a render reads only its own, and remove files and leftovers older than a day.
+    1. One ledger file per session id, so a render reads only its own, and remove files and leftovers older than a day. Take the id from stdin with a shell match before the one jq, so a render still starts two processes.
     2. The feed uses the cached account id and asks again only when it is missing, a placeholder or older than an hour.
     3. Count each model call once: skip an assistant line whose message.id equals the previous usage line's. Keep the last counted id per transcript in the ledger, since one call can straddle two renders; accept only [A-Za-z0-9_-] in it. A line without an id always counts.
     4. Correct docs/statusline.md: a call counts once, a ledger file goes after a day (not 30 days), the number of lines, the worktree prefix. Drop the test cases for the removed uv path.
   acceptance: |-
     - Bytes parsed per render, before and after, in the ship note.
-    - The ledger cases stay green: a corrupt entry is never evaluated, a shrunk transcript is summed again; a changed badge shows within the hour.
+    - The ledger cases write the new per-session file (one still writing token_ledger.json passes and proves nothing) and stay green: a corrupt entry is never evaluated, a shrunk transcript is summed again; a changed badge shows within the hour.
     - Three lines with one id, a render, a fourth line with that id, a render: the call counts once both times. The figure of one large transcript against a sum by id, before and after, in the ship note.
     - make check passes.
   decided: |-

@@ -5,9 +5,16 @@ facts:
   why: |-
     An agent acts on each of these: rust.md and dockerfile.md name files that no longer exist, release.md a replaced one, the plan skill a plan.yaml no repo uses. The amend rule says never add a fix commit while the commit skill refuses an amend on master, where this owner's repos ship. REVIEW.md sends brain/ to no review though it holds LaunchAgent scripts. Page dumps in .playwright-cli/ are not ignored in this public repo. Read at commit 9b86a41, lines opened again on 25 December; a second reader confirmed it. Re-check each line before acting.
   what: |-
-    AGENTS.md 9, 47, 48; rules/commit-conventions.md 16 to 27; rules/rust.md 27; rules/dockerfile.md 28 to 31; rules/frontend-routing.md 43 to 45; skills/otel (SKILL.md 101 to 170, reference/dashboard-review.md 3 and 22); skills/plan/reference/page.md 4 and 42 to 45; skills/repo-standards/release.md 81; skills/browse/SKILL.md 20 to 52; REVIEW.md 2; both gitignore files.
+    AGENTS.md 9, 47, 48; rules/commit-conventions.md 16 to 27; rules/rust.md 27; rules/dockerfile.md 28 to 31; rules/frontend-routing.md 35 to 37; skills/otel (SKILL.md 101 to 170, reference/dashboard-review.md 3, 20 and 30); skills/plan/reference/page.md 4 and 42 to 45; skills/maturation-cycle/SKILL.md 89; skills/repo-standards/release.md 81; skills/browse/SKILL.md 20 to 52; REVIEW.md 2; both gitignore files.
   change: |-
-    Correct each line. Scope the amend rule to unmerged feature branches. Bring otel (10,990 bytes) under 8,000 by moving rare parts out; its pointer says to read the moved part before any query on production. In browse drop what agents/browser.md already says. Take brain/** out of "none" in REVIEW.md. Add .playwright-cli/ to both gitignore files. Drop Docker from what the mini hosts in AGENTS.md.
+    Correct these:
+    - AGENTS.md 47 and 48 repeat the global file: keep only what stands nowhere else (the drop folders, ssh -t iumac).
+    - rust.md: drop the "(origin: ...)" clause. dockerfile.md: drop the free-planning-poker example, keep that one repo can need several.
+    - frontend-routing.md: modelpick has no visx dependency.
+    - dashboard-review.md: the screenshot is step 4 of SKILL.md, not /browse; durations use the duration number format, no "(ms)". In SKILL.md delete the HYPERDX_PROD_BASE_URL bullet: the script reads the ref itself.
+    - page.md and maturation-cycle: rows are drafted and checked in docs/plan/<slug>/, not docs/plan.yaml.
+    - release.md: basalt-ui docs/release.md and its release-notes skill, not releases/next.md; the file stays under 8,000 bytes.
+    Scope the amend rule to unmerged feature branches. Bring otel (10,990 bytes) under 8,000 by moving rare parts out; its pointer says to read the moved part before any query on production. In browse drop what agents/browser.md already says. Take brain/** out of "none" in REVIEW.md. Add .playwright-cli/ to both gitignore files. Drop Docker from what the mini hosts in AGENTS.md.
   acceptance: |-
     - wc -c before and after per file; otel under 8,000.
     - Every path and command named in the changed lines exists: list them.

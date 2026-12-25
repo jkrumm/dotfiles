@@ -11,7 +11,7 @@ facts:
     1. Guard both hooks in the settings line: [ "$RD_STARTED_BY" != hermes ] || ~/.claude/hooks/hermes-notify.ts and [ -z "$ANTHROPIC_BASE_URL" ] || ~/.claude/hooks/iu-model-guard.ts (both entries).
     2. The appearance hook matches startup|resume.
     3. Resolve the brew path when the alias is used; skip the export with shell builtins when the template has no line but comments.
-    4. Remove the commented-out exports, the help line for rebuild-vps and what else is dead in these zsh files.
+    4. Remove lines 2, 4, 15 and 16 of secrets.zsh (commented-out exports; the reason on line 14 stays) and the help line for rebuild-vps. Nothing else goes: an alias, function or path that finds nothing on the mini can be in use on the MacBook.
   acceptance: |-
     - scripts/factory-hooks.test.sh stays green: it matches the ends of these commands.
     - With a base URL set the model guard still blocks; with RD_STARTED_BY=hermes a stop still posts: both shown.
