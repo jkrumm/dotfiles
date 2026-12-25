@@ -1,0 +1,22 @@
+title: "A suite that stays red at night is not skipped after an edit to a file it began to read"
+kind: bug
+prio: 35
+paths:
+  - scripts/check-select.py
+  - scripts/check-select.test.py
+  - docs/check-selection.md
+facts:
+  why: |-
+    Since 2488c93 a red nightly run keeps the suite's old record of inputs. A file the suite began to read after that record is then in no digest until a green night, for up to 14 days: a check stamps the suite green once, a later edit to that file alone changes no digest, and make check skips the suite. Before, a red night removed the record and the suite ran in every check. The replacement test also deletes the record first, so nothing holds any more that an ordinary red with a record present is not reported as a selection fault. A second reader walked both; re-check each line before acting.
+  what: |-
+    scripts/check-select.py:237-260 (record, the red branch), scripts/check-select.test.py:120-128, docs/check-selection.md:35-36.
+  change: |-
+    In the red branch, after the selection fault is judged and when an old record exists, write the old record back with files and dirs as the sorted union of old and new, its date unchanged. Correct the doc: a new input enters the record at the next nightly run that reads it, red or green.
+  acceptance: |-
+    - New case, red on today's code: a suite with a record begins to read a new file, a red record run follows, a check passes and stamps it, then an edit to that new file alone selects the suite.
+    - New case: with the record left in place, the suite's own file is changed so that it fails; record ends with 1, the record file is still there and the output has no "selection fault (". It turns red when the fresh() check at line 255 is taken out (shown once, then reverted).
+    - make check passes.
+  decided: |-
+    The union and not the red run's own list, because a red run may stop early and read less: the sweep's.
+  not: |-
+    A suite with no record keeps running in every check; the 14 days; the selection rule itself.
