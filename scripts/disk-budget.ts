@@ -266,7 +266,11 @@ function writeAtomic(p: string, text: string) {
 }
 
 // The factory's filer answers through the grader's (jobs-grade.ts): a signal it keeps for nobody (dropped, no_project, work_repo) lands on dotfiles.
-const fileSignal = (factory: string, repo: string, title: string, text: string): Promise<boolean> => gradeFileSignal({ repo, title, text }, factory)
+const fileSignal = (factory: string, repo: string, title: string, text: string): Promise<boolean> =>
+  gradeFileSignal({ repo, title, text }, factory).catch((e: Error) => {
+    console.error(`signal to ${repo} failed to start the factory: ${e.message}`)
+    return false
+  })
 
 // A repo the factory refuses still gets the finding, on dotfiles, with the owner named in the title.
 async function fileForOwner(factory: string, owner: string, title: string, text: string): Promise<boolean> {
@@ -386,7 +390,7 @@ async function check(file: string): Promise<number> {
           vol ? `The Data volume is ${vol.pct} % used.` : "",
           "Bring the path under its cap, or, if it needs more, say so in a signal on dotfiles: a cap changes by editing its row, and the caps plus the system share must stay under the volume limit.",
         ].filter(Boolean).join("\n\n")
-        // A repo the factory does not know still gets the finding, on dotfiles, with the owner named in the title.
+        // A signal the factory will not take for its owner lands on dotfiles, naming the owner (fileForOwner).
         if (await fileForOwner(factory, row.owner, title, text)) {
           filed[row.path] = { at: now.toISOString(), measured_gib: measured, cap_gib: row.cap_gib }
           signal = "filed"

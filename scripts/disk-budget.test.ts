@@ -310,3 +310,14 @@ describe("the owner's signal", () => {
     expect(status().rows[0].signal).toBe("filed")
   })
 })
+
+describe("a factory that cannot be started", () => {
+  test("is a counted failure, and the run still writes its state", () => {
+    resetState()
+    bytes(join(home, "nofactory", "blob"), 2 * 1024 * 1024)
+    const { rc } = run(yaml(row("~/nofactory", "ownerrepo", 0.001)), { DISK_BUDGET_FACTORY: join(tmp, "no-such-factory") })
+    expect(rc).toBe(1)
+    expect(status().failures).toBeGreaterThan(0)
+    expect(status().rows[0]).toMatchObject({ over: true, signal: null })
+  })
+})
