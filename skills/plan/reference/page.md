@@ -20,7 +20,8 @@ One factory Report per sitting, in the collection `plans`, written for reading, 
    - **Exhibits:** each look he chose, lettered, a picture as a `data:` URL.
    - **Appetite and bounds:** what the Queue Manager may re-cut without him.
 3. File it:
-   `factory artifact new --repo <home> --title "Plan: <name>: <outcome>" --content @plan-page.html --content-format html`
+   `factory artifact new --repo <home> --title "Plan: <name>: <outcome>" --content @plan-page.html --content-format html --comments-within 72`
+   (without that flag the page is on no list of his; it holds nothing).
 4. Put it in the collection. `factory artifact collection-list --format json` lists them. No `plans` yet (the first
    sitting): `factory artifact collection-new --title plans --add <artifact> --key plans`. Else
    `factory artifact collection-edit <collection> --add <artifact>`.
