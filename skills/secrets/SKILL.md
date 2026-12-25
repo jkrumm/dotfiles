@@ -33,6 +33,7 @@ secrets-run put op://vault/item/field --generate --length 32                    
 ```
 
 - The value comes from stdin or `--generate`, never argv. A field that already holds a value is left alone: `put` exits 3 unless `--replace`.
+- A rotation reaches the mini only through its cache. `put --replace` that exits 1 with "serves the old one", and any replace made on the MacBook, need the owner's `make secrets-seed` on the MacBook: `secrets-seed-new` and `secrets-reseal-request` read only refs the cache lacks.
 - `put` refuses the work account, a vault outside `headless.refs`, and the built-in vaults (Private, Personal, Employee, Shared). The message names the case and that it is an Errand for the owner. There is no delete verb.
 - A personal ref the cache lacks, in a `headless.refs` vault, is fetched once through the service account and kept: nothing to do.
 - A work-account ref, or one the service account cannot read: `make secrets-reseal-request`. It is the only route for a missing ref: do not hand-write an `ask-human` for a reseal. `make secrets-reseal-status` lists the open set.

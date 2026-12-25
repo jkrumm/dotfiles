@@ -1030,18 +1030,51 @@ sarun read op://mini/put-miss/x >/dev/null 2>&1
 printf '%s\n' 'after-miss-value-abc' | putrun put op://mini/put-miss/x >/dev/null 2>&1
 assert_eq "put: a put clears a remembered miss for the ref" "after-miss-value-abc" "$(sarun read op://mini/put-miss/x 2>/dev/null)"
 
+# a cache that cannot be written: a ref it holds would stay a hit on the old value, so that put fails; one it lacks is a note
+: > "$PUT_OP_LOG"
+printf '%s\n' 'stale-old-value-0123' | putrun put op://mini/put-stale/token >/dev/null 2>&1
+chmod 555 "$SAREPO/cache"
+out=$(printf '%s\n' 'stale-new-value-4567' | putrun put op://mini/put-stale/token --replace 2>&1); rc=$?
+out2=$(printf '%s\n' 'first-put-value-8901' | putrun put op://mini/put-unkept/token 2>&1); rc2=$?
+# the field is gone in 1Password but the cache still holds the ref: no --replace, the same stale hit
+printf '%s' '{"title":"put-stale-gone","fields":[]}' > "$PUTDIR/mini/put-stale.json"
+out3=$(printf '%s\n' 'stale-third-value-22' | putrun put op://mini/put-stale/token 2>&1); rc3=$?
+chmod 755 "$SAREPO/cache"
+assert_eq "put: --replace fails when the cache keeps the old value" "1" "$rc"
+assert_contains "put: … says 1Password has the new one" "1Password has the new value, this machine serves the old one" "$out"
+assert_contains "put: … and names the act" "until the owner runs make secrets-seed on the MacBook" "$out"
+assert_not_contains "put: … not the incremental seed" "secrets-seed-new" "$out"
+assert_not_contains "put: … nor the reseal request" "secrets-reseal-request" "$out"
+assert_not_contains "put: … and prints no success line" "✓" "$out"
+assert_eq "put: … the old value stays readable" "stale-old-value-0123" "$(sarun read op://mini/put-stale/token 2>/dev/null)"
+assert_eq "put: a first put still succeeds when the cache cannot be written" "0" "$rc2"
+assert_contains "put: … with the note" "the next read fetches it through the service account" "$out2"
+assert_eq "put: … the item holds the value" "first-put-value-8901" "$(putfield mini put-unkept token)"
+if sa_has op://mini/put-unkept/token; then bad "put: … and the cache does not"; else ok "put: … and the cache does not"; fi
+assert_eq "put: a held ref fails without --replace too (the cache decides, not the flag)" "1" "$rc3"
+for v in stale-old-value-0123 stale-new-value-4567 first-put-value-8901 stale-third-value-22; do
+  assert_not_contains "put: an unwritable cache leaks no value to a message ($v)" "$v" "$out$out2$out3"
+  assert_not_contains "put: … nor to an op argv ($v)" "$v" "$(cat "$PUT_OP_LOG")"
+done
+
 # the MacBook backend: op as the signed-in user, the account passed, no cache touched
 MACHOME="$TESTREPO/machome"; mkdir -p "$MACHOME/.config/secrets"; printf 'op\n' > "$MACHOME/.config/secrets/backend"
 machrun() { HOME="$MACHOME" PATH="$PUTBIN:$PATH" PUT_OP_LOG="$PUT_OP_LOG" PUTDIR="$PUTDIR" "$SHIM" "$@"; }
 : > "$PUT_OP_LOG"
-printf '%s\n' 'mac-value-0123456789' | machrun put op://laptop/put-mac/token >/dev/null 2>&1; rc=$?
+out=$(printf '%s\n' 'mac-value-0123456789' | machrun put op://laptop/put-mac/token 2>&1); rc=$?
 assert_eq "put: the op backend writes any vault of the personal account" "0" "$rc"
 assert_eq "put: … the value is in the item" "mac-value-0123456789" "$(putfield laptop put-mac token)"
+assert_not_contains "put: … a first put has no word about an old value" "old value" "$out"
 assert_contains "put: … op ran with the personal account" "--account tkrumm item" "$(cat "$PUT_OP_LOG")"
 assert_not_contains "put: … and no token" "token=ops_" "$(cat "$PUT_OP_LOG")"
 assert_not_contains "put: … nor the value on any argv" "mac-value-0123456789" "$(cat "$PUT_OP_LOG")"
 printf '%s\n' 'other-value-0123456789' | machrun put op://laptop/put-mac/token >/dev/null 2>&1; rc=$?
 assert_eq "put: the op backend leaves a held value alone too" "3" "$rc"
+out=$(printf '%s\n' 'mac-replaced-0123456789' | machrun put op://laptop/put-mac/token --replace 2>&1); rc=$?
+assert_eq "put: a replace on the op backend exits 0" "0" "$rc"
+assert_eq "put: … says in one line that the mini serves the old value" "1" "$(printf '%s\n' "$out" | grep -c 'serves the old value until make secrets-seed')"
+assert_not_contains "put: … without the value" "mac-replaced-0123456789" "$out"
+assert_not_contains "put: … nor on any argv" "mac-replaced-0123456789" "$(cat "$PUT_OP_LOG")"
 : > "$PUT_OP_LOG"
 err=$(printf 'x-value-abcdef\n' | OP_ACCOUNT=careerpartner machrun put op://laptop/put-mac/work 2>&1); rc=$?
 assert_eq "put: the op backend refuses the work account" "1" "$rc"
