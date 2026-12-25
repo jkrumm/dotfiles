@@ -46,10 +46,11 @@ const URL_PASSWORD = /(:\/\/[^\s:/@"'\\]*:)(?!\[SECRET\])[^\s@"'\\/]+@/g
 const AUTH_HEADER = /\b(bearer|basic)(\s+)([A-Za-z0-9._~+/=-]{12,})/gi
 const PLAIN_WORDS = /^[A-Za-z]?[a-z]+(?:[-./][a-z]+)*\.?$/
 
-// A key, then `=`, `:` or `=>` (or a --flag and a space), then the value, quoted (with any depth of JSON escaping) or bare.
+// A key, then an assignment or comparison (a type annotation may stand before the `=`) or a --flag and a space, then
+// the value: quoted (with any depth of JSON escaping) or bare, up to the next space or quote.
 const keyValue = (key: string, flags: string) =>
   new RegExp(
-    String.raw`(${key}(?:\\*["'])?\]?(?:[ \t]*(?:=>|=|:)[ \t]*|(?<=--[A-Za-z-]{0,40})[ \t]+))(?:(\\*)(["'])((?:(?!\2\3)(?:\\.|[^\n\\]))+)(\2\3)|([^\s"'\\,;&<>(){}\[\]\x60|]+))`,
+    String.raw`(${key}(?:\\*["'])?\]?(?:[ \t]*(?:\??:[ \t]*[A-Za-z_][\w.<>\[\]]*(?:[ \t]*\|[ \t]*[\w.<>\[\]]+)*[ \t]*=(?![=>])|===|==|!==|!=|=>|:=|=|:)[ \t]*|(?<=--[A-Za-z-]{0,40})[ \t]+))(?:(\\*)(["'\x60])((?:(?!\2\3)(?:\\.|[^\n\\]))+)(\2\3)|([^\s"'\x60]+))`,
     flags,
   )
 // Any case: a key ending in password, passwd, secret, token or an api/access/secret/private/auth key. Upper case only:
@@ -59,12 +60,17 @@ const KEY_VALUES = [keyValue("(?:password|passwd|secret|token|(?:api|access|secr
 // Not a secret: a variable reference or config path, a placeholder, an op:// ref, a type name, a number, an already
 // masked value.
 const NOT_A_VALUE =
-  /^(?:\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|\$|<[^>]*>|(?:env|process|this|deps|config|opts)\.[A-Za-z0-9_.]+|op:\/\/.*|\[SECRET\].*|string|number|boolean|null|undefined|true|false|-?\d+(?:\.\d+)?)$/
+  /^(?:\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|\$|<[^>]*>|(?:env|process|this|deps|config|opts)\.[A-Za-z0-9_.]+|op:\/\/.*|\[SECRET\].*|await|new|string|number|boolean|null|undefined|true|false|-?\d+(?:\.\d+)?)$/
 
-const maskValue = (m: string, head: string, esc: string, quote: string | undefined, quoted: string, close: string, bare: string, offset: number, all: string) => {
+// `token = getToken(` is code, not a value: a dotted name without digits, then "(".
+const CALL = /^[A-Za-z_$][A-Za-z_$.?]*\(/
+// Punctuation that closes the statement around a bare value, not part of it when judging what it is.
+const TRAILING = /[),;.\]}]+$/
+const notAValue = (v: string) => NOT_A_VALUE.test(v) || NOT_A_VALUE.test(v.replace(TRAILING, "")) || /^[([{]*$/.test(v.replace(TRAILING, ""))
+
+const maskValue = (m: string, head: string, esc: string, quote: string | undefined, quoted: string, close: string, bare: string) => {
   if (quote !== undefined) return NOT_A_VALUE.test(quoted) ? m : `${head}${esc}${quote}${SECRET}${close}`
-  // `token = getToken(` is code, not a value.
-  if (NOT_A_VALUE.test(bare) || all[offset + m.length] === "(") return m
+  if (CALL.test(bare) || notAValue(bare)) return m
   return `${head}${SECRET}`
 }
 
@@ -310,6 +316,8 @@ export async function run(now = Date.now()): Promise<number> {
   }
   if (Object.keys(opened).length) {
     const root = join(work, "snapshot", "projects")
+    // No projects/ dir is a layout this run cannot read, never an empty snapshot.
+    if (!existsSync(root)) throw new Error("the one-off copy holds no projects/ directory")
     all.push(...inputs("snapshot", root, ".jsonl").filter((f) => !existsSync(join(projects, f.rel))))
   }
 
