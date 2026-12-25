@@ -2,6 +2,8 @@ title: "The Bash guards read the command forms they miss today"
 kind: bug
 prio: 20
 seat: { tier: opus, effort: medium, why: "Seat: opus because a wrong parse in these fail-closed guards stops every shell of every session." }
+issue: 10676
+outcome: done
 facts:
   why: |-
     Plain spellings an agent uses slip past. Tests outside a slot are the costly case: pnpm --filter web test, bun --cwd apps/api test and npm --prefix web test are not wrapped, and any agw verb in a line switches the slot off for all of it. How often: not measured. Read at commit 9b86a41; a second reader confirmed it. Re-check each line before acting.
