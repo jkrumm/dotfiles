@@ -4,8 +4,8 @@ set -euo pipefail
 umask 077
 ulimit -c 0 2>/dev/null || true  # a core dump would capture the token
 
-# op-service-account — the mini's 1Password service account (read + write on the vaults of
-# headless.refs, no expiry). The token is printed once by 1Password; it goes straight into a
+# op-service-account — the mini's 1Password service account (the vaults of headless.refs, read +
+# write unless service-account.grants says less; no expiry). The token is printed once by 1Password; it goes straight into a
 # 1Password item and from there into the sealed secrets cache, never to argv, a file or output.
 #
 # Usage:
