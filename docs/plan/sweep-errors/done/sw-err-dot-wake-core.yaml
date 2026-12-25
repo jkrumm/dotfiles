@@ -4,6 +4,8 @@ prio: 10
 paths:
   - "mini-apps/app.ts"
   - "mini-apps/app.test.ts"
+issue: 10881
+outcome: done
 facts:
   why: |-
     When a door's service does not answer, mini-apps lists every registered service through a process scan before it knows that this one is a core service it cannot wake: 7,097 answers of 502 took 2.6 s each at the median and up to 25 s, on a host that is already busy then. The log has no times, so nobody can say when.
