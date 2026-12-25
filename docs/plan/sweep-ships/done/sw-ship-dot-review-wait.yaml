@@ -4,6 +4,8 @@ prio: 35
 paths:
   - skills/review/SKILL.md
   - agents/reviewer.md
+issue: 10976
+outcome: done
 facts:
   why: |-
     Since 7072cd2 the review skill starts the reviewer in the prepare script and submits in a second script, and no longer says that the first returns while the reviewer still runs (from the REPL tools.Agent answers status async_launched at once). Three leads in the first hour submitted at once: reply.json was null, submit answered "the reply holds no JSON object", and line 30 then told them to run the agent again. One started a second reviewer, one typed the reply out by hand. In the 30 hours of lead transcripts before the deploy that error stands 0 times beside 20 submits, after it 4 times beside 13. A reviewer that has already said something short would hand that text over instead of null. Second fault of the same commit: reviewer.md says search output comes without the worktree prefix, but Grep on the job tree gives absolute paths; 7 of 8 reviewers got them, about 13 % of what they read. A second reader walked both in the transcripts; re-check each line before acting.
