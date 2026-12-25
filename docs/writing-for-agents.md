@@ -56,7 +56,8 @@ What Anthropic documents, without a published study behind the numbers:
   one ([prompting best practices](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices)).
 - **The skill listing has a budget,** 1 % of the context window by a maintainer's comment, 2 % by older docs. Past it Claude
   Code drops descriptions, least-used skills first
-  ([skills](https://code.claude.com/docs/en/skills)).
+  ([skills](https://code.claude.com/docs/en/skills)). Listings nobody uses are cut in the settings template: rarely used bundled skills
+  are `name-only`, the `web-fetch` and `claude-code-guide` agent types are denied, and `general-purpose` has no Skill tool.
 
 Not measured anywhere we found: the wording of `CLAUDE.md` or `SKILL.md` on the current models, the design of a CLI's help
 text, and emphasis words on the current models.

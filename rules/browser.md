@@ -18,7 +18,7 @@ The first row that fits decides.
 | A test suite: e2e, layout, visual | Playwright's bundled headless shell, inside a test slot | no `channel`, headless; `factory slot run`; installed by `playwright install --only-shell chromium` |
 | A suite the shell cannot serve | installed Chrome, headless, with the reason on the line | `channel: 'chrome', // chrome: <reason>` |
 | A check of a running app: screenshot, console, network, trace | the shared headless Chrome, in a context of your own | `/browse` |
-| A public page to read | agw's chain: direct read, the headed research Chrome, an extract service | `agw web read`, `WebFetch` |
+| A public page to read | agw's chain: direct read, the headed research Chrome, an extract service | `agw web read` |
 | A portal behind the owner's login, with no API | the owner's own signed-in Chrome, attached while he watches and presses every submit | the repo's own skill (finances `chrome-live`); never a copy of his profile |
 
 A reason for installed Chrome is a measured difference: a baseline that fails on the shell, a codec or GPU path the shell lacks,
