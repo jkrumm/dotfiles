@@ -11,7 +11,7 @@ facts:
        Touched: the newer mtime of index and HEAD in its git dir; run git status there with --no-optional-locks, or the audit renews it.
        A factory lead's worktree (branch factory/<n>-<n> or directory factory-<n>-<n>) is always KEEP: the factory removes it itself.
     2. The ACL push stops when the validate answer holds a message or data, and prints the answer of a refused call.
-       Data that holds only warnings (no errors) is printed and the push goes on.
+       Exception: warnings alone come with the message "warning(s) found" and data whose entries hold `warnings` and no `errors`; print that answer and push.
     3. Resolve the label on the mini with scripts/lib/brew-service.sh label tailscale system (the default domain gui finds nothing); stop before touching the daemon when that fails.
     4. A failed brew call is printed as failed.
   acceptance: |-
