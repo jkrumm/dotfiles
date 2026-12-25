@@ -20,3 +20,4 @@ paths: ["**/*.ts", "**/*.tsx", "**/*.js", "**/*.jsx", "**/*.mjs", "**/*.py", "**
 - **Boundary-based testing**: Test through public interfaces/contracts, not internal state. Tests that survive refactors define behavior, not implementation
 - **Reduce mental load**: Limit module interconnection to ~7–8 major chunks. Avoid webs of small modules with unclear relationships
 - **Dependency classification**: Classify each dependency (in-process, owned service, external third-party) and apply the appropriate testing strategy per type
+- **"Could not read" is no empty answer.** Keep a failed or unreadable probe as its own named state up to the screen, log or exit code: no `|| true`, no `2>/dev/null` on it, no `catch` that returns `[]`.
