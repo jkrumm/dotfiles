@@ -1706,7 +1706,8 @@ done
 
 # `${arr[*]}` joins on the FIRST character of IFS only, so build the separator
 # explicitly rather than setting IFS='; ' and silently getting ';'.
-summary=$(printf '%s; ' "${details[@]}"); summary=${summary%; }
+# bash 3.2 under set -u: an empty details array is unbound, so it expands only when it has elements.
+summary=$(printf '%s; ' ${details[@]+"${details[@]}"}); summary=${summary%; }
 
 # SECOND push: the detail. The liveness push above already told Kuma the mini is alive, so a component FAIL is
 # WARN text on that monitor (never DOWN, and a DOWN verdict from the liveness phase is never overwritten by this).

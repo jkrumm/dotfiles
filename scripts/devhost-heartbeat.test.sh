@@ -702,6 +702,10 @@ run_script DEVHOST_COMPONENTS="check_external_volume" VOLUME_GATE_CONFIG="$TMP/e
 assert_contains "attached and absent: a WARN line" "WARN: external volume absent" "$(/usr/bin/grep 'push/detail' "$TMP/curl.log")"
 assert_contains "attached and absent: the monitor stays up" "status=up" "$(/usr/bin/grep 'push/detail' "$TMP/curl.log")"
 assert_eq "attached and absent: exit 0" 0 "$RC"
+echo "every component silent: the composite is still pushed, with an empty summary"
+run_script DEVHOST_COMPONENTS="check_external_volume" VOLUME_GATE_CONFIG="$TMP/ev-off.json" VOLUME_GATE_DISKUTIL=/usr/bin/false
+assert_eq "silent components: exit 0" 0 "$RC"
+assert_contains "silent components: the composite is pushed up" "status=up" "$(/usr/bin/grep 'push/detail' "$TMP/curl.log")"
 
 echo "ext mirror: silent while attached=false, a FAIL (the detail monitor goes down) when a share has not synced clean for 36 h"
 now=$(/bin/date +%s)
@@ -839,7 +843,7 @@ assert_eq "FAIL: never stored, the next heartbeat checks again" 2 "$(regs)"
 assert_contains "FAIL: the composite is down" "status=down" "$reg_detail"
 assert_eq "a FAIL with a finding summary: no verdict file" 0 "$([[ -f "$TMP/state/registry-verdict" ]] && echo 1 || echo 0)"
 rm -f "$REG_RUNS" "$TMP/state/registry-verdict"
-reg_run "WARN registry: probes failed: caddy-registry (what depends on them is not graded)" 2; reg_run "WARN registry: probes failed: caddy-registry (what depends on them is not graded)" 2
+reg_run "registry: 0 finding(s) over 40 services, probes failed: launchctl list (what depends on them is not graded) (make mini-ps)" 2; reg_run "registry: 0 finding(s) over 40 services, probes failed: launchctl list (what depends on them is not graded) (make mini-ps)" 2
 assert_eq "a named failed probe: never stored" 2 "$(regs)"
 rm -f "$REG_RUNS" "$TMP/state/registry-verdict"
 reg_run "registry: probes did not finish in 40 s, not graded" 2; reg_run "registry: probes did not finish in 40 s, not graded" 2
