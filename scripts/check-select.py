@@ -255,8 +255,14 @@ def record(args):
         would = old is not None and fresh(green_path(store, suite, tree.digest(old)), time.time())
         if skips or would:
             faults[suite] = f"skipped {skips} times in 24 h" + (", its record would skip it here" if would else "")
-        # A red run stops early and reads less than a green one, so its record is never stored. The old one stays
-        # and every green stamp goes: the next check of any content runs the suite and can stamp it again.
+        # A red run stops early and reads less than a green one, so its own record is never stored. The old one stays,
+        # widened by what the red run read, so an input the suite began to read is in the digest from now on. The date
+        # stays, so a record that stays red still ages out. Every green stamp goes: the next check of any content runs
+        # the suite and can stamp it again.
+        if old is not None:
+            old["files"] = sorted(set(old["files"]) | set(new["files"]))
+            old["dirs"] = sorted(set(old["dirs"]) | set(new["dirs"]))
+            write_json(path, old)
         shutil.rmtree(os.path.join(store, "green", suite), ignore_errors=True)
     prune(store, time.time())
     if not args.suites:

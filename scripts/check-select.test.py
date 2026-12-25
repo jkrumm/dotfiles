@@ -117,6 +117,29 @@ class CheckSelect(unittest.TestCase):
         self.sh("/bin/bash", "scripts/check-run.sh", "make", "a-test", "", CHECK_STORE=self.store)
         self.assertEqual(self.picked(), [])
 
+    def test_a_red_record_run_keeps_an_input_the_suite_began_to_read(self):
+        # The suite began to read data/new after its record was made, and its record run is red. A check then stamps it
+        # green, and an edit to data/new alone must select the suite.
+        self.write("data/new", "one\n")
+        self.write("scripts/a.sh", "cat data/new > /dev/null || exit 1\ntest ! -e \"$HOME/broken\"\n")
+        self.commit()
+        broken = os.path.join(self.tmp, "broken")
+        open(broken, "w").close()
+        self.assertEqual(self.record("a-test").returncode, 1)
+        os.unlink(broken)
+        self.sh("/bin/bash", "scripts/check-run.sh", "make", "a-test", "", CHECK_STORE=self.store)
+        self.assertEqual(self.picked(), [])
+        self.write("data/new", "two\n")
+        self.assertEqual(self.picked(), ["a-test"])
+
+    def test_a_red_suite_with_a_record_is_no_selection_fault(self):
+        self.write("scripts/a.sh", "exit 1\n")
+        self.commit()
+        out = self.record("a-test")
+        self.assertEqual(out.returncode, 1)
+        self.assertTrue(os.path.exists(os.path.join(self.store, "a-test.json")))
+        self.assertNotIn("selection fault (", out.stdout)
+
     def test_a_red_suite_with_no_record_runs(self):
         os.unlink(os.path.join(self.store, "a-test.json"))
         self.write("scripts/a.sh", "exit 1\n")
