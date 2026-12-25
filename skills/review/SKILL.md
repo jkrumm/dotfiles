@@ -14,13 +14,14 @@ Args: `[scope (default uncommitted; head, <ref>, <a>..<b>) | --pr N | --branch B
    const flags = ['--scope', scope, '--thread', thread];
    const p = JSON.parse(await $`set --; [ -n "$FACTORY_SESSION" ] && set -- --session "$FACTORY_SESSION"; agw review prepare --cwd "$(git rev-parse --show-toplevel)" ${flags} --account "$(claude-account account)" --context "$INTENT" "$@" --commit --format json`.env({INTENT: intent}).text());
    const rep = p.status === 'ready' ? await tools.Agent({subagent_type: 'reviewer', description: 'Review', model: p.seat.model, effort: p.seat.effort, prompt: p.prompt}) : null;
-   ({status: p.status, reason: p.reason, rule: p.rule, jobId: p.jobId, jobDir: p.jobDir, model: rep?.resolvedModel})
+   ({status: p.status, reason: p.reason, rule: p.rule, note: p.note, jobId: p.jobId, jobDir: p.jobDir, model: rep?.resolvedModel})
    ```
 2. **By `status`:**
    - `ready`: the reviewer runs. The Agent call returns when the reviewer has started, not when it is done: end the turn or wait with `Poll` for its completion notification, and only then do step 3. In OpenCode start it with the `subagent` tool, `agent: reviewer` and prepare's `prompt` verbatim; ignore `seat`. No reviewer agent to call: report `needs-human`. A review you write yourself does not count.
    - `skipped`: nothing to review; report the `rule`.
    - `held`: report the `reason` and stop. Never lower the tier.
    - `needs-human`: the fourth round is refused. Rethink the approach, then review the range on the thread `<thread>-redesign`.
+   Report a `note` whatever the status: a REVIEW.md ignored as malformed means its sensitive globs are off, so fix it.
 3. **Submit, in one script.** The reply goes from the reviewer's transcript into a file, never through your own typing.
    ```
    await $`jq -rs '[.[] | select(.type=="assistant") | .message.content[]? | select(.type=="text").text] | last' ${rep.outputFile} > ${p.jobDir}/reply.json`;
