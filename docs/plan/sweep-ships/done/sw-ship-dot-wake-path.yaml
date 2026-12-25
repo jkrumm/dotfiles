@@ -5,6 +5,8 @@ paths:
   - scripts/wakeup.sh
   - scripts/wakeup.test.sh
   - Makefile
+issue: 11147
+outcome: done
 facts:
   why: |-
     9e047bbb0 (row sw-ship-dot-brain-mirror) made a parked brain stash end the MacBook's sync with exit 1, so that jobs-grade shows it on wake. The hook cannot start jobs-grade: sleepwatcher runs with launchd's default PATH (/usr/bin:/bin:/usr/sbin:/sbin), jobs-grade starts with "env bun", and bun lies only in Homebrew's bin. It ends with 127 and its output goes to /dev/null. The hook is the MacBook's only automatic report of a failed job (docs/ops-signals.md), so no MacBook job has reported on wake. Older than that change.
