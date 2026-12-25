@@ -1,0 +1,19 @@
+title: "The pretrust test does not fail on a slow host"
+kind: bug
+prio: 35
+paths:
+  - scripts/claude-pretrust.test.sh
+facts:
+  why: |-
+    The test of c959803bf (row sw-err-dot-pretrust) expects one "write" line in the whole log. Its second run writes too, and when that takes 2 s or longer the script adds its own steps to the same log: two lines, and make check is red with nothing wrong. The record has calls of 4 to 9.9 s on a loaded host.
+  what: |-
+    scripts/claude-pretrust.test.sh:61, scripts/claude-pretrust.sh:51-53 (for reading).
+  change: |-
+    Count the write lines only inside the section of the run that died: from its "== run <id> died" header to the next "== ".
+  acceptance: |-
+    - With the limit in the script set to 0 for a moment the test stays green, and it was red before. The ship quotes both.
+    - It still turns red when the log loses the step the run died in. make check passes.
+  decided: |-
+    The sweep's: the smallest change that closes the fault. A second reader confirmed it by walking the code. Re-check each line before acting; drop a point that no longer holds and say so.
+  not: |-
+    The script itself.
