@@ -1,10 +1,12 @@
 title: "agw no longer hits its database role limit in a burst of requests"
 kind: bug
 prio: 10
-after: [sw-dot-heartbeat-registry]
+after: [ sw-dot-heartbeat-registry ]
 paths:
   - "config/postgres/cluster.yaml"
   - "docs/devhost-health.md"
+issue: 10982
+outcome: done
 facts:
   why: |-
     On 24 December (11:07 and 21:20) and once on the 17th agw was refused "too many connections for role agent_workflows": 39 log lines, 18 runs set back and retried, one caller answered 500. No run and no usage row was lost.
