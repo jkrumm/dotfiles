@@ -1,0 +1,20 @@
+title: "The review skill shows the note that a REVIEW.md is ignored"
+kind: bug
+prio: 35
+seat:
+  role: light
+paths:
+  - skills/review/SKILL.md
+facts:
+  why: |-
+    agent-workflows 98470cce1 (row sw-agw-review-prepare) puts a warning into `note` when the frontmatter of a REVIEW.md is malformed, so that its sensitive paths are not routed deep. The script in the review skill returns only status, reason, rule, jobId, jobDir and model, so no Claude session sees it. A second reader confirmed it by walking the code. Re-check each line before acting.
+  what: |-
+    skills/review/SKILL.md:14-21.
+  change: |-
+    Add `note: p.note` to the returned object, and under step 2: "Report a `note` whatever the status; a REVIEW.md ignored as malformed means its sensitive globs are off: fix it."
+  acceptance: |-
+    - The script of the skill, evaluated on a stored answer with a note, returns it; without a note nothing changes. make check passes.
+  decided: |-
+    The sweep's: the smallest change that closes the fault.
+  not: |-
+    Every other step of the skill.
