@@ -1,6 +1,8 @@
 title: "Host checks stop reading a failed answer as a healthy one"
 kind: bug
 prio: 20
+issue: 10675
+outcome: done
 facts:
   why: |-
     Each of these takes an empty or failed answer for "fine". The costly one: when hc ls fails, the update preflight prints "no agent mid-turn" and FORCE is never asked for. Terminals survive a core update, so this is a wrong statement more than a loss. Read at commit 9b86a41, lines opened again on 25 December; a second reader confirmed it. Re-check each line before acting.
