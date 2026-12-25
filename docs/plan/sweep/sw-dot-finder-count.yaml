@@ -1,0 +1,20 @@
+title: "Count the day after the Finder restart against the three days before"
+kind: chore
+prio: 10
+gates:
+  - date: 2026-12-26T12:00:00Z
+measures: "fseventsd cores at load1 25 to 45 over the 24 h after the Finder restart of 2026-12-25 11:00Z, against the three days before (docs/host-waste.md, Finder and fseventsd)"
+facts:
+  why: |-
+    The measure needs the 24 h after the restart, so the Issue that restarted Finder (issue_10846) ships before its day ends. Its figures are in docs/host-waste.md; the day after is counted here.
+  what: |-
+    docs/host-waste.md §Finder and fseventsd (the table's Day after row). The figures: ~/Library/Logs/host-churn.tsv.
+  change: |-
+    Read the rows from 2026-12-25T11:00:46Z to 2026-12-26T11:00:46Z with load1 25 to 45 and a fseventsd delta: row count, hours (the gap to the previous row, capped at 600 s), mean load1, mean claude processes and mean fseventsd cores. Fill the Day after row. A day with under 3 h of such rows does not count and is named. Saved is 0.219 minus the day-after mean. Under 0.03 cores: close the row with the figures. At or above: name the setting that keeps Finder without windows on the mini and what it would change, as a finding for the owner.
+  acceptance: |-
+    - docs/host-waste.md holds the Day after row with its row count, hours, mean load1, mean claude processes and mean fseventsd cores, and the saving is stated.
+    - At or above 0.03 cores: a finding for the owner names the setting and its effect. Nothing else changes.
+  decided: |-
+    The count is a dated row, because a wait over a day is dated work; the 0.03 threshold is the sweep's.
+  not: |-
+    A second Finder restart, Claude's file watchers, the fseventsd watch, Spotlight.

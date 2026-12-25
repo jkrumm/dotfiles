@@ -138,6 +138,23 @@ tailnet S3 endpoint, so every byte is WireGuard in userspace), and weatherorb's 
 of Issue 1400 that runs VPS to mini to HomeLab). Neither the SMB mounts nor Funnel are the flow. There is no CPU knob on `tailscaled`; the lever is the
 bytes, hence the rclone limit.
 
+## Finder and fseventsd
+
+fseventsd averaged 0.185 cores over the 7 days to 2026-12-25 (8,686 rows with a delta), as the sweep read it. Finder (pid 473, up since 2026-11-01) was the largest client in one 10 s spindump on 2026-12-24 at 11:45. One quiet window shows who, not how much, so the measure is the day-by-day comparison below.
+
+**Restart:** `kill -TERM 473` at 2026-12-25 11:00:46Z; launchd started Finder again as pid 67466 (parent 1). No sudo, no macOS default changed. Not checked: whether Finder had a window open (the AppleScript window count hung and was ended), so any window closed with the restart.
+
+**Figures:** `host-churn.tsv`, rows with load1 25 to 45 and a fseventsd delta; hours are the gap to the previous row, capped at 600 s. Each window is 24 h. Rows at all loads: 1,282, 1,276 and 805.
+
+| Window (UTC) | Rows at load1 25 to 45 | Hours | Mean load1 | Mean claude processes | Mean fseventsd cores |
+|-|-|-|-|-|-|
+| 3 days before, 12-22 11:00 to 12-23 11:00 | 610 | 11.3 | 32.90 | 47.0 | 0.232 |
+| 2 days before, 12-23 11:00 to 12-24 11:00 | 558 | 10.2 | 32.91 | 35.8 | 0.219 |
+| 1 day before, 12-24 11:00 to 12-25 11:00 | 296 | 8.0 | 32.88 | 35.8 | 0.269 |
+| Day after, 12-25 11:00 to 12-26 11:00 | pending: counted by `sw-dot-finder-count` from 12-26 12:00 | | | | |
+
+**Decision rule:** saved = lowest day before (0.219) minus the day after. Under 0.03 cores: this section is the figures and the row closes. Above it: the setting that keeps Finder without windows, and what it would change, goes to the owner as a finding.
+
 ## Rule (moved from the root AGENTS.md)
 
 **Host waste** — `make host-waste-check` (a `make doctor` section, WARN only): orphaned `sleep`s (a watchdog that kills its subshell, not its timer), `tailscaled` CPU (it follows bulk-copy throughput), `mediaanalysisd` (disabled and SIGSTOPped by `make photos-analysis-off`, which `make setup` re-applies and which installs the 5-minute stop job; `make host-cpu` reads the daemons' cores; `launchctl enable gui/$UID/com.apple.mediaanalysisd` undoes it), sshd sessions. Causes, numbers, what stays: `docs/host-waste.md`.
