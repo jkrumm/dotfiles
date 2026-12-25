@@ -16,8 +16,9 @@ SKILL="$ROOT/skills/archify"
 PATCH="$ROOT/config/archify/basalt.patch"
 REPO="https://github.com/tt-a1i/archify"
 MANIFEST="https://tt-a1i.github.io/archify/skill-updates/archify/stable.json"
-# Trimmed on purpose: pre-rendered example HTML (12 MB), the lockfile, OS litter. The CLI reads none of it.
-EXCLUDES=(--exclude '/examples/*.html' --exclude '/package-lock.json' --exclude '.DS_Store' --exclude node_modules)
+# Trimmed on purpose: pre-rendered example HTML (12 MB), the lockfile, OS litter, which the CLI never reads, and the
+# code-analysis module (17 MB, unused), whose two verbs the patch ends in one line.
+EXCLUDES=(--exclude '/modules/' --exclude '/examples/*.html' --exclude '/package-lock.json' --exclude '.DS_Store' --exclude node_modules)
 
 die() { echo "archify-vendor: $*" >&2; exit 1; }
 
@@ -150,6 +151,13 @@ $err"
       || die "basalt compare failed"
     sed -n '/^<style>$/,/^<\/style>/p' "$tmp/delta.html" > "$tmp/delta.css"
     grep -q -- '--basalt-canvas: *#' "$tmp/delta.css" || die "basalt compare: the Delta page does not define the --basalt-* tokens"
+    # the digest leaves out /modules/, so only this sees the directory come back
+    [ ! -e "$SKILL/modules" ] || die "skills/archify/modules is back: it is not vendored, delete it"
+    for verb in start code-analysis; do
+      rc=0; out="$(node "$SKILL/bin/archify.mjs" "$verb" "$tmp" 2>&1)" || rc=$?
+      [ "$rc" = 1 ] && [ "$out" = "archify $verb: the code-analysis module is not shipped in this copy." ] \
+        || die "archify $verb does not end in the one line that says the module is not shipped (exit $rc): $out"
+    done
     # another preset must stay free of the tokens
     jq '.meta.visual_preset = "classic"' "$(ls "$SKILL"/examples/*.architecture.json | head -1)" > "$tmp/c.json"
     node "$SKILL/bin/archify.mjs" deliver architecture "$tmp/c.json" "$tmp/c.html" --json >/dev/null || die "classic render failed"

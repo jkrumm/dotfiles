@@ -1,15 +1,45 @@
 diff --git a/SKILL.md b/SKILL.md
-index 6146763..dbe8354 100644
+index 6146763..df7f7d7 100644
 --- a/SKILL.md
 +++ b/SKILL.md
 @@ -1,6 +1,6 @@
  ---
  name: archify
 -description: "Create validated architecture, workflow, sequence, data-flow, lifecycle/state, ERD, class, tree, timeline, and waterfall diagrams as explorable standalone HTML with dark/light themes, motion and image/SVG/WebM export. Accept requirements or Mermaid and trace repository evidence for code-backed diagrams. Use when visualizing systems, API calls, pipelines, schemas, histories, timings, or everyday steps and relationships. Investigate repository architecture, coupling and refactoring scope with Code Analysis. Add guided stories and video to native diagrams. For page or explainer requests (做成一页, 用页面讲), turn the answer into a one-page Explainer with the conclusion first, structured panels, native diagrams and charts. By default, briefly offer a page for a complex flow, diagnosis, comparison or test/review report and generate only on request. Set [archify explainer: on-demand] to silence offers or [archify explainer: proactive] to generate for eligible answers unasked. Not for dashboards."
-+description: "Create validated architecture, workflow, sequence, data-flow, lifecycle/state, ERD, class, tree, timeline and waterfall diagrams as explorable standalone HTML with image/SVG/WebM export, from requirements, Mermaid or repository evidence. Use when visualizing systems, API calls, pipelines, schemas, histories or timings. Also analyzes repository architecture and coupling, adds guided stories and video, and turns an answer into a one-page explainer when the user asks for a page or explainer, or an [archify explainer: ...] line opts in. Not for dashboards."
++description: "Create validated architecture, workflow, sequence, data-flow, lifecycle/state, ERD, class, tree, timeline and waterfall diagrams as explorable standalone HTML with image/SVG/WebM export, from requirements, Mermaid or repository evidence. Use when visualizing systems, API calls, pipelines, schemas, histories or timings. Also adds guided stories and video, and turns an answer into a one-page explainer when the user asks for a page or explainer, or an [archify explainer: ...] line opts in. Not for dashboards."
  license: Apache-2.0
  metadata:
    version: "3.3"
+@@ -15,8 +15,7 @@ For a native diagram of a real codebase, read [Repository authoring](references/
+ 
+ ## Choose the artifact
+ 
+-- For drawing a system, flow, schema or history, use a native diagram and the Type router. Deliver the requested diagram through `finalize`; code analysis is a separate mode.
+-- For local repository architecture health, module coupling, cycles, layer violations, large files, complexity hotspots or refactoring orientation, use Code Analysis below; the agent handles commands and no architecture JSON is required.
++- For drawing a system, flow, schema or history, use a native diagram and the Type router. Deliver the requested diagram through `finalize`.
+ - For a guided walkthrough, animated/static dual-theme SVG, interactive stage player, or 1080p MP4/WebM video over one or more native diagrams, read [Story authoring](references/story-authoring.md). Use `story draft`/`attach` to add playback to a native Viewer, or `story validate`/`svg`/`stage`/`video` for declarative component choreography.
+ - Only when the user explicitly asks to explain or visualize a pull request, a branch change or a `git diff`, or to attach change diagrams to a PR, or names the companion skill `archify-pr` when installed, read [PR review authoring](references/pr-review.md) first: it covers the three-dot diff, change-marked merged-superset views and the `pr validate` / `pr build` / `pr attach` loop.
+ - Use `explainer` directly when the user asks for a page or explainer (“做成一页”, “用页面讲”, “answer with a page”). Skip the offer. For any Explainer you make, read [Explainer authoring](references/explainer-authoring.md), write the complete draft, and run `finalize explainer` for validation, atomic delivery and artifact checks. Use panel patch for local revisions.
+@@ -49,7 +48,7 @@ Use this path for ordinary generation. Read branch references only when their st
+ 
+    For a repository-backed candidate, include evidence on the first draft and use the complete first command: `node bin/archify.mjs finalize <type> <candidate.json> <output.html> --repo-root <repo-root> --quality showcase --json`. Pass the `--quality` that matches `meta.quality_profile`, such as `standard` for a dense first ERD pass.
+ 
+-   A passing receipt proves the included `validate`, `deliver`, strict `check`, and real-browser `browser-check` gates passed. Use its compact summary; run standalone commands only for a separate request or focused failure diagnosis. After a passing Architecture finalize with `codeAnalysisOffer`, end the delivery summary with the [Architecture Diagnosis section](references/delivery-contract.md#architecture-diagnosis-offer) in the user's language, once per repository in the task. Skip it if the user already asked for or declined analysis. Wait for yes before running the offered command.
++   A passing receipt proves the included `validate`, `deliver`, strict `check`, and real-browser `browser-check` gates passed. Use its compact summary; run standalone commands only for a separate request or focused failure diagnosis.
+ 
+ 5. A non-zero exit is never success. Read compact stdout or `evidence.summaryReceipt`, then [repair the failed gate](references/delivery-contract.md#failed-finalize-and-candidate-repair), including its repair limit. Preserve requested meaning and source evidence. For several tangled Architecture routes, read [Architecture layout repair](references/architecture-layout-repair.md); for measured field or geometry failures, read [Authoring contract](references/authoring-contract.md). Edit the connected neighborhood and rerun the complete `finalize` command from step 4. Once a run has reached `browser-check`, the output path owns that evidence: give every later run its own `--out-dir <folder>/review-<n>`.
+ 
+@@ -110,10 +109,6 @@ For workflow viewport overflow, read [Workflow viewport repair](references/autho
+ 
+ When reporting verification details, distinguish artifact checks, browser evidence, captures, and actual perceptual review. For an explicitly requested immediate preview or active desktop loop, see [Optional opening](references/delivery-contract.md#optional-opening).
+ 
+-## Code Analysis (local repository architecture)
+-
+-For a repository investigation, run `node bin/archify.mjs code-analysis prepare <repo-root> --out <analysis-dir> [--locale zh-CN|en] [--language ts|py|java|go|rust|c|cpp]`. Use `--locale zh-CN` for Chinese conversations. It creates `analysis/repo.analysis.html` with a source-backed workbench, interactive Atlas and captured AI tasks, then exits. No architecture JSON or diagram authoring is needed. Normal diagram requests end with their `finalize` delivery; analysis runs when the user requests investigation. Add `--ir <architecture.json>` only when a relevant diagram already exists or the user also wants authored architecture boundaries aligned with code evidence. This keeps the existing architecture/Atlas views and checked source mapping. Read [Code Analysis entry and investigation](modules/code-analysis/docs/USAGE.md#agent-entry-and-investigation) for adapter prerequisites, headless checks, interactive re-analysis and coverage limits. Deliver the analysis HTML with one or two scoped observations and its task-copy controls, or continue investigating in this conversation. Users need no maintenance objective or CLI knowledge. Analysis describes the working tree, including uncommitted source; keep authored commit evidence separate. Verify source before editing, make a scoped improvement or explain why to retain the structure, then rerun analysis and project tests. Report measured preparation time and tool gaps, preserve any separately delivered diagram on failure, and avoid claims that static or missing findings prove runtime failure or a fix.
+-
+ ## Optional viewer capabilities
+ 
+ Architecture, Workflow, Sequence, Dataflow and Lifecycle nodes may carry optional plain-text `explanation` (1–1200 characters). The focused Semantic Passport offers Explain; prose stays outside canonical SVG and visual exports. Omit the field when the existing label, sublabel and sources are sufficient.
 diff --git a/assets/basalt-tokens.css b/assets/basalt-tokens.css
 new file mode 100644
 index 0000000..9f87580
@@ -319,6 +349,22 @@ index 860ea36..780d93e 100644
            }
          }
  
+diff --git a/bin/archify.mjs b/bin/archify.mjs
+index c41264b..349bc68 100755
+--- a/bin/archify.mjs
++++ b/bin/archify.mjs
+@@ -162,6 +162,11 @@ if (command === 'doctor' && args.length === 0) {
+ }
+ 
+ async function dispatchCommand(command, args) {
++  if (['start', 'code-analysis'].includes(command) && !fs.existsSync(path.join(skillRoot, 'modules/code-analysis'))) {
++    console.error(`archify ${command}: the code-analysis module is not shipped in this copy.`);
++    process.exitCode = 1;
++    return;
++  }
+   let modules;
+   try {
+     modules = await loadCommandModules();
 diff --git a/delta/architecture-delta.mjs b/delta/architecture-delta.mjs
 index d10bac1..386a964 100644
 --- a/delta/architecture-delta.mjs
@@ -335,328 +381,6 @@ index d10bac1..386a964 100644
  }
  
  function changeMap(changes) {
-diff --git a/modules/code-analysis/docs/RUST.md b/modules/code-analysis/docs/RUST.md
-index 472ff87..2279fbb 100644
---- a/modules/code-analysis/docs/RUST.md
-+++ b/modules/code-analysis/docs/RUST.md
-@@ -12,7 +12,7 @@ This is source orientation. Exact function ranges, immutable captured text and h
- 
- ## Tooling and cost
- 
--Cargo/rustc 1.71+ are required; 1.77.1 and 1.89.0 have been exercised locally. ARCHIFY_CARGO and ARCHIFY_RUSTC select installed executables. A missing tool returns structured extract/rust-unavailable with installation guidance, exit 2. The ZIP bundles source and a locked helper, not a platform binary. Its first use compiles Archify's helper and may download its locked MIT/Apache parser dependencies (syn 2.0.119, proc-macro2 1.0.107, quote 1.0.47, serde_json 1.0.154). No rust-analyzer is needed. Set rust.offline=true only after these dependencies are cached. Toolchain installation is separate; no missing-tool installation happens automatically.
-+Cargo/rustc 1.71+ are required; 1.77.1 and 1.89.0 have been exercised locally. ARCHIFY_CARGO and ARCHIFY_RUSTC select installed executables. A missing tool returns structured extract/rust-unavailable with installation guidance, exit 2. The ZIP bundles source and a locked helper, not a platform binary. Its first use compiles Archify's helper and may download its locked MIT/Apache parser dependencies (syn 3.0.10, proc-macro2 1.0.107, quote 1.0.47, serde_json 1.0.154). No rust-analyzer is needed. Set rust.offline=true only after these dependencies are cached. Toolchain installation is separate; no missing-tool installation happens automatically.
- 
- Project manifests and empty source-inventory stubs are captured into a temporary directory for cargo metadata --offline --locked --no-deps. Project source, .cargo config, rust-toolchain files, build scripts and macros are never executed. The syn helper parses the captured source bytes and uses a temporary compiler cache outside the installation. No project dependency source is downloaded or inspected. Absolute/path dependencies outside the captured root are unknown; manifest configurations which require them may fail with extract/rust-metadata-failed instead of inventing a workspace.
- 
-@@ -36,7 +36,7 @@ See the pinned real-project replay and source/ZIP evidence in benchmarks/code-an
- 
- ## Current call model and trait impl candidates
- 
--Current captures use rust-source-direct-v15 / adapter15. Historical v1 collects
-+Current captures use rust-source-direct-v15 / adapter16. Historical v1 collects
- free functions; v2 additionally admits unique monomorphic inherent function
- paths; v3 additionally admits bare generic-struct paths to unique concrete type
- specializations. Historical facts keep their original scope without rebinding.
-@@ -150,6 +150,9 @@ call or async accessor cannot supply that output as a receiver type. An
- unshadowed unit-struct value also supplies its nominal receiver type through
- lexical use/glob resolution. A destructured let/parameter field does not inherit
- the aggregate's type; an untyped shadow clears earlier receiver evidence.
-+
-+Adapter 16 also records a call in a match guard when the scrutinee has no nominal
-+type: the guard sees its arm's pattern bindings, and the arm body resolves as before.
- For a nominal `Type::method()` call, a single captured trait implementation
- can identify the implementation body or, when the implementation omits that
- method, the trait declaration. Competing trait owners keep the target unknown.
-diff --git a/modules/code-analysis/extract/rust/Cargo.lock b/modules/code-analysis/extract/rust/Cargo.lock
-index c06202d..5218841 100644
---- a/modules/code-analysis/extract/rust/Cargo.lock
-+++ b/modules/code-analysis/extract/rust/Cargo.lock
-@@ -9,7 +9,7 @@ dependencies = [
-  "proc-macro2",
-  "quote",
-  "serde_json",
-- "syn 2.0.119",
-+ "syn",
- ]
- 
- [[package]]
-@@ -68,7 +68,7 @@ checksum = "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348"
- dependencies = [
-  "proc-macro2",
-  "quote",
-- "syn 3.0.9",
-+ "syn",
- ]
- 
- [[package]]
-@@ -86,20 +86,9 @@ dependencies = [
- 
- [[package]]
- name = "syn"
--version = "2.0.119"
-+version = "3.0.10"
- source = "registry+https://github.com/rust-lang/crates.io-index"
--checksum = "872831b642d1a07999a962a351ed35b955ea2cfc8f3862091e2a240a84f17297"
--dependencies = [
-- "proc-macro2",
-- "quote",
-- "unicode-ident",
--]
--
--[[package]]
--name = "syn"
--version = "3.0.9"
--source = "registry+https://github.com/rust-lang/crates.io-index"
--checksum = "d78c8dee4c7bf0e14673097256fed6142ce9d3b85a408189d07482442145823b"
-+checksum = "4ae9ccbea3a7b0b09443036490c8f34a8b1b760fd345e5c0dae0aac718faea79"
- dependencies = [
-  "proc-macro2",
-  "quote",
-diff --git a/modules/code-analysis/extract/rust/Cargo.toml b/modules/code-analysis/extract/rust/Cargo.toml
-index f6a4345..88af7a2 100644
---- a/modules/code-analysis/extract/rust/Cargo.toml
-+++ b/modules/code-analysis/extract/rust/Cargo.toml
-@@ -5,7 +5,7 @@ edition = "2021"
- rust-version = "1.71"
- 
- [dependencies]
--syn = { version = "=2.0.119", features = ["full", "visit"] }
-+syn = { version = "=3.0.10", features = ["full", "visit"] }
- proc-macro2 = { version = "=1.0.107", features = ["span-locations"] }
- serde_json = "=1.0.154"
- quote = "=1.0.47"
-diff --git a/modules/code-analysis/extract/rust/index.mjs b/modules/code-analysis/extract/rust/index.mjs
-index 4c3bdbf..b9d62cd 100644
---- a/modules/code-analysis/extract/rust/index.mjs
-+++ b/modules/code-analysis/extract/rust/index.mjs
-@@ -11,7 +11,7 @@ import { fail } from '../shared/diagnostics.mjs';
- 
- export const id = 'rust';
- export const REQUIRED_ROOT_MANIFEST = 'Cargo.toml';
--export const REVISION = 15;
-+export const REVISION = 16;
- export const CALL_MODEL = 'rust-source-direct-v15';
- export const detect = (root, config, files = listFiles(root, config)) => files.some(file => file.endsWith('.rs'));
- export const countSources = (root, config, files = listFiles(root, config)) => files.filter(file => file.endsWith('.rs')).length;
-@@ -140,7 +140,7 @@ export function extract(root, config, { onCapture } = {}) {
-   const unresolved = { external: 0, outside: 0, unknown: imports.filter(edge => !edge.resolved).length, opaque: 0 };
-   onCapture?.({ coverage: 'source-profile', model: CALL_MODEL, options: { toolchain, cargoVersion, helperHost, cfg, tests: Boolean(rust.tests), crates }, reads: metadata.map(input => [path.join(root, input.file), input.sourceText]) });
-   return {
--    schema_version: 1, callModel: CALL_MODEL, repository: { ...describeRepository(root), language: id, adapter: 'rust-syn@2.0.119', adapterRevision: REVISION },
-+    schema_version: 1, callModel: CALL_MODEL, repository: { ...describeRepository(root), language: id, adapter: 'rust-syn@3.0.10', adapterRevision: REVISION },
-     files: [...selected].map(file => ({ path: file, sourceText: sources[file], loc: lineCount(sources[file]), role: /(?:^|\/)(?:tests|benches)\//.test(file) ? 'test' : classifyRole(file, config.roles) })),
-     packageMarkers: metadata.filter(x => x.file.endsWith('Cargo.toml')).map(x => x.file), imports, symbols: [], functions: uniqueFunctions, calls: output.calls, traits, traitImplementations: output.traitImplementations, unresolved,
-     ...(output.parse_errors.length ? { parse_errors: output.parse_errors } : {}),
-diff --git a/modules/code-analysis/extract/rust/src/main.rs b/modules/code-analysis/extract/rust/src/main.rs
-index d3b5f3c..23ba3c3 100644
---- a/modules/code-analysis/extract/rust/src/main.rs
-+++ b/modules/code-analysis/extract/rust/src/main.rs
-@@ -1170,6 +1170,7 @@ impl Analysis {
-                                     attrs: m.attrs.clone(),
-                                     vis: Visibility::Inherited,
-                                     sig: m.sig.clone(),
-+                                    modifiers: Default::default(),
-                                     block: Box::new(m.default.clone().unwrap()),
-                                 };
-                                 let index = self.register_fn(
-@@ -1258,7 +1259,7 @@ impl Analysis {
-                                 param
-                                     .default
-                                     .as_ref()
--                                    .and_then(|ty| type_hint(ty, &struct_generics))
-+                                    .and_then(|(_, ty)| type_hint(ty, &struct_generics))
-                             })
-                             .collect(),
-                     );
-@@ -1340,7 +1341,7 @@ impl Analysis {
-                     let trait_ref = im
-                         .trait_
-                         .as_ref()
--                        .map(|(_, path, _)| (path_parts(path), path.leading_colon.is_some()));
-+                        .map(|(path, _)| (path_parts(path), path.leading_colon.is_some()));
-                     let self_path = match im.self_ty.as_ref() {
-                         Type::Path(p) if p.qself.is_none() => {
-                             Some((path_parts(&p.path), p.path.leading_colon.is_some()))
-@@ -1385,7 +1386,7 @@ impl Analysis {
-                     if let Some((trait_path, absolute)) = &trait_ref {
-                         let mut args = Vec::new();
-                         if let Some(segment) =
--                            im.trait_.as_ref().and_then(|(_, path, _)| path.segments.last())
-+                            im.trait_.as_ref().and_then(|(path, _)| path.segments.last())
-                         {
-                             if let PathArguments::AngleBracketed(list) = &segment.arguments {
-                                 for arg in &list.args {
-@@ -1431,6 +1432,7 @@ impl Analysis {
-                                 attrs: f.attrs.clone(),
-                                 vis: f.vis.clone(),
-                                 sig: f.sig.clone(),
-+                                modifiers: Default::default(),
-                                 block: Box::new(f.block),
-                             };
-                             let cfg = and(item_state, self.attrs(&item.attrs, krate));
-@@ -1697,7 +1699,7 @@ impl Analysis {
-             "implLine": impl_line, "implColumn": impl_column,
-             "selfType": implementation.self_ty.to_token_stream().to_string(),
-         });
--        if let Some((_, path, _)) = &implementation.trait_ {
-+        if let Some((path, _)) = &implementation.trait_ {
-             origin["trait"] = json!(path.to_token_stream().to_string());
-         }
-         let template = json!({
-@@ -2052,7 +2054,7 @@ impl Analysis {
-         arguments
-             .inputs
-             .iter()
--            .map(|input| self.type_shape(input, generics, module))
-+            .map(|input| self.type_shape(&input.ty, generics, module))
-             .collect()
-     }
-     fn closure_inputs(
-@@ -2063,7 +2065,7 @@ impl Analysis {
-         module: usize,
-     ) -> Option<Vec<Shape>> {
-         let inputs: Vec<Shape> = match ty {
--            Type::BareFn(function) => function
-+            Type::FnPtr(function) => function
-                 .inputs
-                 .iter()
-                 .map(|arg| self.type_shape(&arg.ty, generics, module))
-@@ -2258,6 +2260,14 @@ fn item_attrs(i: &Item) -> &[Attribute] {
- fn use_names(tree: &UseTree, out: &mut Vec<String>) {
-     out.extend(flatten_use(tree, false).into_iter().filter_map(|u| u.alias));
- }
-+// syn holds a match guard inside the arm's pattern. Every reader of an arm's
-+// pattern goes through here, or a guarded arm stops looking like its pattern.
-+fn arm_parts(arm: &Arm) -> (&Pat, Option<&Expr>) {
-+    match &arm.pat {
-+        Pat::Guard(guarded) => (&guarded.pat, Some(&guarded.guard)),
-+        pat => (pat, None),
-+    }
-+}
- fn pattern_names(p: &Pat, out: &mut Vec<String>) {
-     struct Names<'a>(&'a mut Vec<String>);
-     impl<'ast> Visit<'ast> for Names<'_> {
-@@ -3263,7 +3273,7 @@ impl Scanner<'_> {
-             };
-             let (start, _) = self
-                 .a
--                .bytes(&self.function.file, closure.or1_token.span);
-+                .bytes(&self.function.file, closure.inputs_begin.span);
-             self.closure_types.insert(start, shapes);
-         }
-     }
-@@ -3985,13 +3995,14 @@ impl<'ast> Visit<'ast> for Scanner<'_> {
-         };
-         let Some(TypeHint::Nominal(parts, absolute)) = scrutinee else {
-             for arm in &node.arms {
--                self.visit_expr(&arm.body);
-+                self.visit_arm(arm);
-             }
-             return;
-         };
-         for arm in &node.arms {
-             let mut scope = Scope::default();
--            if let Pat::TupleStruct(tuple) = &arm.pat {
-+            let (pat, guard) = arm_parts(arm);
-+            if let Pat::TupleStruct(tuple) = pat {
-                 let Some(variant) =
-                     tuple.path.segments.last().map(|s| s.ident.to_string())
-                 else {
-@@ -4037,7 +4048,7 @@ impl<'ast> Visit<'ast> for Scanner<'_> {
-                 }
-             }
-             self.scopes.push(scope);
--            if let Some((_, guard)) = &arm.guard {
-+            if let Some(guard) = guard {
-                 self.visit_expr(guard);
-             }
-             self.visit_expr(&arm.body);
-@@ -4046,7 +4057,7 @@ impl<'ast> Visit<'ast> for Scanner<'_> {
-     }
-     fn visit_expr_closure(&mut self, closure: &'ast ExprClosure) {
-         let mut scope = Scope::default();
--        let (start, _) = self.a.bytes(&self.function.file, closure.or1_token.span);
-+        let (start, _) = self.a.bytes(&self.function.file, closure.inputs_begin.span);
-         let bindings = self.closure_types.remove(&start);
-         let generics: BTreeSet<String> = self
-             .scopes
-@@ -4128,10 +4139,11 @@ impl<'ast> Visit<'ast> for Scanner<'_> {
-     fn visit_arm(&mut self, arm: &'ast Arm) {
-         let mut scope = Scope::default();
-         let mut names = Vec::new();
--        pattern_names(&arm.pat, &mut names);
-+        let (pat, guard) = arm_parts(arm);
-+        pattern_names(pat, &mut names);
-         scope.values.extend(names);
-         self.scopes.push(scope);
--        if let Some((_, guard)) = &arm.guard {
-+        if let Some(guard) = guard {
-             self.visit_expr(guard)
-         }
-         self.visit_expr(&arm.body);
-@@ -4207,7 +4219,7 @@ impl<'ast> Visit<'ast> for Metrics {
-         }
-     }
-     fn visit_arm(&mut self, a: &'ast Arm) {
--        if !matches!(a.pat, Pat::Wild(_)) {
-+        if !matches!(arm_parts(a).0, Pat::Wild(_)) {
-             self.complexity += 1
-         }
-         visit::visit_arm(self, a)
-diff --git a/modules/code-analysis/test/rust-calls.test.mjs b/modules/code-analysis/test/rust-calls.test.mjs
-index a824d68..b4550e5 100644
---- a/modules/code-analysis/test/rust-calls.test.mjs
-+++ b/modules/code-analysis/test/rust-calls.test.mjs
-@@ -57,6 +57,49 @@ fn anonymous_block(worker: &Worker) {
-  assert.equal(site(26).target.line, 11);
- });
- 
-+test('Rust match guards on an untyped scrutinee record their calls', t => {
-+ const root = fixture(t, {'src/main.rs': `fn check(_: i32) -> bool { true }
-+fn run(_: i32) {}
-+fn unknown_value() -> i32 { 0 }
-+fn guarded() {
-+    match unknown_value() {
-+        x if check(x) => run(x),
-+        _ => {}
-+    }
-+}
-+`});
-+ const facts = capture(root);
-+ assert.ok(calls(facts, 'src/main.rs').some(call => call.line === 6 && call.target?.line === 1), 'the guard call must be recorded');
-+});
-+
-+test('Rust untyped match arm bindings shadow module functions only inside their arm', t => {
-+ const root = fixture(t, {'src/main.rs': `fn log(_: i32) {}
-+fn check(_: fn(i32)) -> bool { true }
-+fn unknown_value() -> Option<fn(i32)> { None }
-+fn body() {
-+    match unknown_value() {
-+        Some(log) if check(log) => log(1),
-+        _ => log(2),
-+    }
-+    match unknown_value() {
-+        Some(log) => log(4),
-+        _ => {},
-+    }
-+    log(3);
-+}
-+`});
-+ const facts = capture(root);
-+ const site = line => calls(facts, 'src/main.rs').filter(call => call.line === line);
-+ assert.equal(site(6).find(call => call.target?.name === 'check')?.target.line, 2);
-+ const bodyCall = site(6).find(call => call.resolution === 'unresolved');
-+ assert.ok(bodyCall, 'the call to the pattern binding is recorded as unresolved');
-+ assert.equal(bodyCall.target, undefined);
-+ assert.equal(site(7)[0]?.target?.line, 1, 'the binding does not leak into another arm');
-+ assert.equal(site(10)[0]?.resolution, 'unresolved', 'unguarded arms also shadow the module function');
-+ assert.equal(site(10)[0]?.target, undefined);
-+ assert.equal(site(13)[0]?.target?.line, 1, 'the binding does not leak past the match');
-+});
-+
- test('Rust native LF ranges preserve bare CR inside block comments', t => {
-  const source = '/* a\rb */ pub fn work()->i32 {/* c\rd */ 1}\npub fn caller()->i32 {work()}\n';
-  const root = fixture(t, {'src/lib.rs': source});
 diff --git a/references/authoring-contract.md b/references/authoring-contract.md
 index 77f7121..beed2d6 100644
 --- a/references/authoring-contract.md
@@ -671,6 +395,81 @@ index 77f7121..beed2d6 100644
  
  ## Engineering profile default
  
+diff --git a/references/delivery-contract.md b/references/delivery-contract.md
+index d4a329e..ca56a3c 100644
+--- a/references/delivery-contract.md
++++ b/references/delivery-contract.md
+@@ -421,57 +421,6 @@ The delivery interface exposes four separate claims:
+ 
+ Passing one claim never implies the others. Never claim that the deterministic receipt includes browser or perceptual review evidence.
+ 
+-## Architecture Diagnosis offer
+-
+-After a passing `finalize architecture` with `--repo-root`, the full receipt
+-and compact summary include `codeAnalysisOffer` if a bounded scan finds
+-sources eligible for the default analysis. The offer includes the effective
+-finalize `quality`, passes it in `start.argv`, and records a `dependencies`
+-status of `installed` or `missing`. Finalize performs these checks without
+-starting analysis or installing anything.
+-
+-End the delivery summary with the capability section below, in the user's
+-language, once per repository in the task. It is part of the summary, not a
+-separate question, so users learn what Diagnosis does even if they never
+-reply. Skip it if the user already asked for or declined analysis in this
+-task. Keep the bullets; adapt only wording, not the claims. If `dependencies`
+-is `missing`, the installed Skill copy is incomplete: replace the closing line
+-with the reinstall line, because analysis cannot start. If the offer includes
+-`linkedDiagrams: true`, add that sibling-diagram links work from the original
+-delivered diagram, not from the Diagnosis server. Mention the diagram button
+-only when `codeAnalysisOffer.diagramButton` is `true`; otherwise drop that
+-sentence. Start only after the user agrees.
+-
+-**中文**
+-
+-**还可以：架构诊断**（Archify 自带，在本机运行）
+-- **环形星图**：几千个文件、几万个函数之间的依赖一眼看全
+-- **可旋转的 3D 模型**：换个角度看模块怎么连在一起
+-- **组件问题数**：直接标在这张架构图上，哪里最拥挤、哪里有循环依赖、哪些依赖图里没画
+-- 每条发现都能点开看源码，也能一键交给 AI 修
+-
+-回复「好」我就启动。图右上角的「架构诊断」按钮也随时能看到这个功能。
+-（依赖缺失时，最后一句改为：分析组件缺失，需要先重新安装 Archify 才能使用。）
+-
+-**English**
+-
+-**Also available: Architecture Diagnosis** (built into Archify, runs locally)
+-- **Radial star map**: dependencies across thousands of files and functions at a glance
+-- **Rotatable 3D model**: see how modules connect from any angle
+-- **Issue counts per component**, right on this diagram: where things are most crowded, where dependencies cycle, and which dependencies the diagram doesn't show
+-- Every finding opens its source and can be handed to an AI as a fix task
+-
+-Reply "yes" and I'll start it. The **Code Analysis** button at the top right of the diagram shows this anytime.
+-(If dependencies are missing, the closing line becomes: The analysis components are missing; reinstall Archify to use it.)
+-
+-After consent, run `start.argv`. Add `--locale zh-CN` for Chinese or
+-`--locale en` for English if needed. For a repository with several supported
+-languages, select the adapter with `--language` as described in the
+-[Code Analysis guide](../modules/code-analysis/docs/USAGE.md#agent-entry-and-investigation).
+-Share the printed local URL. The original architecture diagram appears first.
+-Click **Code Analysis** (**架构诊断** in Chinese) to run analysis and open the
+-component findings, radial star map, and Atlas 3D views.
+-
+ ## Comparison presentation changes
+ 
+ Architecture comparisons include authored `meta.translations` in presentation changes. Adding, removing or editing translations changes `summary.presentationChanged`; reordering translation keys does not. An empty translation object is equivalent to an omitted catalog for presentation classification; the canonical source digest still records the authored representation. Component, relationship, boundary and repository-provenance classifications remain independent.
+diff --git a/renderers/shared/cli.mjs b/renderers/shared/cli.mjs
+index 5050ed8..8137b92 100644
+--- a/renderers/shared/cli.mjs
++++ b/renderers/shared/cli.mjs
+@@ -242,7 +242,7 @@ export function renderDiagramHtml({ template, diagramType, meta, svg, cards, sou
+     cards: renderCards(cards),
+     locale: meta.locale,
+     visualPreset: meta.visual_preset || 'classic',
+-    diagramButton: diagramType === 'architecture' && Boolean(meta.repository),
++    diagramButton: false, // it opens code analysis, which this copy does not ship
+     feedbackLinks: meta.feedback_links !== false,
+     sourceEvidence,
+     explanations: diagram ? collectExplanations(diagramType, diagram) : null,
 diff --git a/renderers/shared/node-card-style.mjs b/renderers/shared/node-card-style.mjs
 index f3446ad..10af0d3 100644
 --- a/renderers/shared/node-card-style.mjs

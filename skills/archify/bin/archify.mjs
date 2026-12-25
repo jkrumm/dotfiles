@@ -162,6 +162,11 @@ if (command === 'doctor' && args.length === 0) {
 }
 
 async function dispatchCommand(command, args) {
+  if (['start', 'code-analysis'].includes(command) && !fs.existsSync(path.join(skillRoot, 'modules/code-analysis'))) {
+    console.error(`archify ${command}: the code-analysis module is not shipped in this copy.`);
+    process.exitCode = 1;
+    return;
+  }
   let modules;
   try {
     modules = await loadCommandModules();
