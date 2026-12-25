@@ -3,18 +3,20 @@ kind: chore
 prio: 10
 facts:
   why: |-
-    token_ledger.json keeps every session for 30 days and every render parses all of it: 399 KB and 545 sessions after one day. Killed renders left 115 temp files, 21.5 MB. Once a minute per account the feed also starts claude-account twice for an id and a badge that are already cached. Read at commit 9b86a41, lines opened again on 25 December; a second reader confirmed it. Re-check each line before acting.
+    token_ledger.json keeps every session for 30 days and every render parses all of it: 399 KB and 545 sessions after one day. Killed renders left 115 temp files, 21.5 MB. Once a minute per account the feed also starts claude-account twice for an id and a badge that are already cached. The session's token figure is about three times too high: Claude Code writes one line for each content block and repeats the call's usage on each, and every line is added (413 to 419). Measured on five transcripts: 13.06M against 4.37M, 32.57M against 9.85M. Read at commit 9b86a41, lines opened again on 25 December; a second reader confirmed it. Re-check each line before acting.
   what: |-
-    scripts/statusline.sh 48 to 63, 178 to 183, 260 to 276, 309 to 334, 465 to 473; scripts/statusline.test.sh; docs/statusline.md.
+    scripts/statusline.sh 48 to 63, 178 to 183, 260 to 276, 309 to 334, 413 to 419, 452, 465 to 473; scripts/statusline.test.sh; docs/statusline.md.
   change: |-
     1. One ledger file per session id, so a render reads only its own, and remove files and leftovers older than a day.
     2. The feed uses the cached account id and asks again only when it is missing, a placeholder or older than an hour.
-    3. Correct docs/statusline.md: 30 days, the number of lines, the worktree prefix. Drop the test cases for the removed uv path.
+    3. Count each model call once: skip an assistant line whose message.id equals the previous usage line's. Keep the last counted id per transcript in the ledger, since one call can straddle two renders; accept only [A-Za-z0-9_-] in it. A line without an id always counts.
+    4. Correct docs/statusline.md: a call counts once, 30 days, the number of lines, the worktree prefix. Drop the test cases for the removed uv path.
   acceptance: |-
     - Bytes parsed per render, before and after, in the ship note.
     - The ledger cases stay green: a corrupt entry is never evaluated, a shrunk transcript is summed again; a changed badge shows within the hour.
+    - Three lines with one id, a render, a fourth line with that id, a render: the call counts once both times. The figure of one large transcript against a sum by id, before and after, in the ship note.
     - make check passes.
   decided: |-
     One file per session instead of a shorter window, because it also ends lost updates between renders: the sweep's.
   not: |-
-    What the line shows.
+    What the line shows, but for the token figure, which becomes right.
