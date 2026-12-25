@@ -1,10 +1,12 @@
 title: "A job that fails by itself after an overload files its own signal the same day"
 kind: bug
 prio: 35
-after: [sw-ship-dot-undelivered]
+after: [ sw-ship-dot-undelivered ]
 paths:
   - scripts/lib/jobs-grade.ts
   - scripts/lib/jobs-grade.test.ts
+issue: 11097
+outcome: done
 facts:
   why: |-
     Since c5df0888e (row sw-dot-silent-failures) reportPlan copies the filing time of the overload group to each starved job. The rule "filed within a day" then holds for whatever that job fails with next: a job starved in three grades that later ends with rc 1 files nothing for about 24 hours. A second reader simulated it. The test "also after it shrinks to one" stays green without the copy, because it looks one grade after the shrink and a job needs two; and a storm that shrinks right after the filing grade sends a second signal, against the decision in the commit. Re-check each line before acting.
