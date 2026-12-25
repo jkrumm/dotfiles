@@ -148,6 +148,23 @@ rm -f "$TMP/bin/agent-note"
 out=$(env PATH="/usr/bin:/bin" XDG_CONFIG_HOME="$TMP/cfg" DOCTOR_SECTIONS=agent_notes bash "$HERE/doctor.sh" --local); rc=$?
 assert_eq "agent notes: a missing command fails the run" 1 "$rc"
 
+# registry: a budget WARN must not cut the summary that names an unread probe
+mkdir -p "$TMP/reg/scripts/lib"
+printf '#!/bin/bash\necho "%s"\n' "$TMP/bin" > "$TMP/reg/scripts/lib/bun-bin.sh"
+cat > "$TMP/bin/bun" <<'STUB'
+#!/bin/sh
+[ "$2" = check ] || exit 0
+echo "WARN over budget: pg 2 MiB of 1"
+echo "registry: 1 finding(s) over 3 services, probes failed: docker (what depends on them is not graded) (make mini-ps)"
+exit 2
+STUB
+chmod +x "$TMP/bin/bun"
+printf 'cache' > "$TMP/cfg/secrets/backend"
+out=$(doctor registry DOTFILES_DIR="$TMP/reg")
+assert_eq "registry: the budget warning and the unread probe both warn" "0 passed, 2 warnings, 0 info." "$(last "$out")"
+assert_eq "registry: the unread probe is named" 1 "$(printf '%s\n' "$out" | grep -c '⚠.*probes failed: docker\|registry .*probes failed: docker')"
+rm -f "$TMP/bin/bun"
+
 echo
 if [ "$fail" -ne 0 ]; then echo "$fail failed, $pass passed"; exit 1; fi
 echo "all $pass passed"

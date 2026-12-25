@@ -219,7 +219,8 @@ another repo's plist, not measured to starve).
 | a `debt`/`exception` field whose breach is gone | FAIL | FAIL |
 | the `memory_mib` budgets of a VM's core services add up to more than the VM's budget (a `mem_limit` cap is a ceiling, not counted) | WARN | WARN |
 | a footprint above its budget | WARN | WARN (named in the message) |
-| a probe that was killed or did not answer (`top`, `launchctl`, `lsof`, …) | WARN, named; the findings that rest on it are left out | WARN |
+| a probe that was killed or did not answer (`top`, `launchctl`, `lsof`, …; `plutil` only when killed or missing) | WARN, named; the findings that rest on it are left out | WARN |
+| a plist whose `plutil` output does not parse on two reads | WARN, FAIL when its service declares a `process_type`; only that row skips the `ProcessType` check | the same |
 
 A job installed by hand and never registered is exactly this FAIL: it turns the detail monitor DOWN until its row lands
 (2026-11-14: `kiri-sample`, `orb.corpus-extend`, `orb.corpus-obs`; 2026-11-15: `orb.site-record`). Register at install time, in the same commit as the

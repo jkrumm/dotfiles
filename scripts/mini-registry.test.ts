@@ -1,6 +1,6 @@
 import { describe, expect, test, setDefaultTimeout } from "bun:test"
 setDefaultTimeout(30_000)
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
@@ -63,8 +63,8 @@ describe("failed probes", () => {
     if (argv[0].endsWith("/container") || argv[0].endsWith("/docker")) return { out: "", rc: 127 }
     return { out: "{}", rc: 0 }
   }
-  const check = async (runner: Runner) => {
-    const s = await snapshot(services, { runner })
+  const check = async (runner: Runner, plistDirs?: [string, "gui" | "system"][]) => {
+    const s = await snapshot(services, { runner, plistDirs })
     const { rows, drift } = grade(services, s)
     return { failed: s.failed, ...findings(rows, drift, gradeRules(services, s), s.failed) }
   }
@@ -83,11 +83,41 @@ describe("failed probes", () => {
     expect(f.rc).toBe(2)
   })
 
-  test("a plutil that exits non-zero unkilled is named, not read as a plist without the key", async () => {
-    // readPlists lists the machine's own LaunchAgents (a Mac always has some of our families); the runner answers for each
-    const f = await check(probes({ plutil: { out: "", rc: 1 } }))
-    expect(f.failed).toEqual(["plutil"])
-    expect(f.lines.filter((l) => l.includes("plist has no ProcessType"))).toEqual([])
+  test("a killed or missing plutil is a failed probe, not an unreadable or keyless plist", async () => {
+    for (const lost of [{ out: "", rc: 143, killed: true }, { out: "", rc: 127 }]) {
+      const f = await check(probes({ plutil: lost }))
+      expect(f.failed).toEqual(["plutil"])
+      expect(f.lines.filter((l) => /plist (has no ProcessType|cannot be read)/.test(l))).toEqual([])
+    }
+  })
+
+  test("a rejected plist is read twice, named, and hides only its own row", async () => {
+    const two = parseRegistry(
+      "services:\n  - { name: cache, repo: dotfiles, kind: launchd, tier: core, label: com.jkrumm.cache, process_type: interactive, memory_mib: 1 }\n  - { name: web, repo: dotfiles, kind: launchd, tier: core, label: com.jkrumm.web, process_type: interactive, memory_mib: 1 }",
+      "test", undefined, HOME,
+    ).services
+    const dir = mkdtempSync(join(tmpdir(), "plists-"))
+    for (const l of ["com.jkrumm.cache", "com.jkrumm.web", "com.jkrumm.other", "com.jkrumm.flaky"]) writeFileSync(join(dir, `${l}.plist`), "")
+    const reads: string[] = []
+    const runner: Runner = async (argv, env) => {
+      const path = argv[argv.length - 1]
+      if (!argv[0].endsWith("/plutil")) return probes()(argv, env)
+      reads.push(path)
+      const first = reads.filter((p) => p === path).length === 1
+      if (path.includes("cache") || path.includes("other") || (path.includes("flaky") && first)) return { out: "", rc: 1 }
+      return { out: "{}", rc: 0 }
+    }
+    const s = await snapshot(two, { runner, plistDirs: [[dir, "gui"]] })
+    rmSync(dir, { recursive: true, force: true })
+    const { rows, drift } = grade(two, s)
+    const f = findings(rows, drift, gradeRules(two, s), s.failed)
+    expect(s.failed).toEqual([])
+    expect(reads.filter((p) => p.includes("cache")).length).toBe(2)
+    expect(f.lines.filter((l) => l.includes("plist"))).toEqual([
+      "FAIL plist cannot be read: com.jkrumm.cache",
+      "WARN plist cannot be read: com.jkrumm.other",
+      "FAIL plist has no ProcessType interactive: web (key missing; the next start loses the band)",
+    ])
   })
 
   test("a silent lsof and a killed container ls are named", async () => {
@@ -736,7 +766,7 @@ describe("run rules", () => {
       "{ name: wt, repo: d, kind: launchd, tier: core, label: com.jkrumm.wt, memory_mib: 50 }")
     const rules = gradeRules(services, snap({ loaded: [{ pid: 1, status: 0, label: "com.jkrumm.wt" }], plists: [plist("com.jkrumm.wt", "/r/.claude/worktrees/x/run.sh")] }))
     expect(rules.failures.map((b) => `${b.service}:${b.rule}`).sort()).toEqual(["colima-x:second-vm", "nobudget:no-budget", "wt:worktree-program"])
-    const f = findings([], { unknown_jobs: [], temp_jobs: [], worktree_jobs: ["com.jkrumm.wt (/r/.claude/worktrees/x/run.sh)"], unknown_installed: [], missing: [], unknown_containers: [], unclaimed_doors: [], disabled: [] }, rules)
+    const f = findings([], { unknown_jobs: [], temp_jobs: [], worktree_jobs: ["com.jkrumm.wt (/r/.claude/worktrees/x/run.sh)"], unknown_installed: [], missing: [], unknown_containers: [], unclaimed_doors: [], disabled: [], unreadable_plists: [] }, rules)
     expect(f.lines.filter((l) => l.includes("worktree")).length).toBe(1)
   })
 

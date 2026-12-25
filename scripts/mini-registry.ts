@@ -541,6 +541,7 @@ export type Row = {
   // pids listening on the service's ports outside its launchd job's tree (a server a build started)
   holders?: number[]
   plist_process_type?: string | null // the plist file's ProcessType, for a declared service
+  unreadable_plist?: string // the label of that file when plutil's output does not parse
   // what the apps page may offer: a verb the registry can run for this service
   can_start: boolean
   can_stop: boolean
@@ -633,6 +634,7 @@ export type Drift = {
   unknown_containers: string[]
   unclaimed_doors: string[]
   disabled: string[]
+  unreadable_plists: string[]
 }
 
 export function grade(services: Service[], snap: Snapshot): { rows: Row[]; drift: Drift } {
@@ -647,7 +649,8 @@ export function grade(services: Service[], snap: Snapshot): { rows: Row[]; drift
       name: s.name, tier: s.tier, kind: s.kind, profile: s.profile, state, footprint_mib: mib === null ? null : Math.round(mib),
       budget_mib: s.memory_mib, over: mib !== null && s.memory_mib > 0 && mib > s.memory_mib, doors: s.doors, note: s.note,
       pri, process_type: s.process_type, fix: s.fix, holders, below_band: s.process_type === "interactive" && pri !== null && pri < INTERACTIVE_PRI,
-      plist_process_type: s.process_type && plistFile ? plistFile.processType ?? null : undefined,
+      plist_process_type: s.process_type && plistFile && !plistFile.unreadable ? plistFile.processType ?? null : undefined,
+      unreadable_plist: plistFile?.unreadable ? plistFile.label : undefined,
       can_start: canVerb(s, "start"), can_stop: canVerb(s, "stop"), repo: s.repo,
       idle_minutes: s.kind === "dev-server" ? s.idle_minutes ?? IDLE_MINUTES : undefined,
     }
@@ -665,6 +668,7 @@ export function grade(services: Service[], snap: Snapshot): { rows: Row[]; drift
     unknown_containers: [],
     unclaimed_doors: snap.doors.filter((d) => !services.some((s) => s.doors.includes(d))).sort(),
     disabled: rows.filter((r) => r.state === "disabled").map((r) => r.name),
+    unreadable_plists: snap.plists.filter((p) => p.unreadable).map((p) => p.label).sort(),
   }
   // A container is known by its name: one that runs in another VM than its row declares is the second-vm rule's finding (the VM-merge
   // Issues track it), not an unknown container.
@@ -763,6 +767,7 @@ export function gradeRules(services: Service[], snap: Snapshot, listed: ListedDe
 
 // Whether the probes could have seen the breach: a container rule needs the container inspected.
 function judgeable(s: Service, rule: Rule, snap: Snapshot): boolean {
+  if (rule === "worktree-program" && plistFileOf(s, snap)?.unreadable) return false
   if (["restart-policy", "no-memory-limit", "port-binding"].includes(rule)) return containerFor(s, snap)?.restart !== undefined
   if (rule === "shared-infrastructure" && (s.kind === "compose" || s.kind === "apple-container")) return containerFor(s, snap)?.image !== undefined
   return true
@@ -792,6 +797,8 @@ export function findings(rows: Row[], drift: Drift, rules?: RuleReport, failed: 
   // without the job's process tree every listener looks foreign
   for (const r of rows.filter((r) => r.holders?.length && !lost("top", "launchctl list"))) lines.push(`FAIL ${r.name} listens on its port from pid ${r.holders!.join(", ")}, not from its launchd job: ${r.fix ?? "stop that process, the job then starts"}`)
   for (const r of rows.filter((r) => r.below_band)) lines.push(`FAIL runs below its declared process type: ${r.name} at priority ${r.pri}, ${r.process_type} is ${INTERACTIVE_PRI} (${r.fix ?? "reload the job"}; docs/mini-registry.md §Process type)`)
+  // a plist launchd reads at the next boot: without its content the band it declares cannot be checked
+  for (const l of drift.unreadable_plists) lines.push(`${rows.some((r) => r.unreadable_plist === l) ? "FAIL" : "WARN"} plist cannot be read: ${l}`)
   // the running process can still be fine while the file launchd reads at the next boot is not: brew rewrites its plists on a restart
   for (const r of rows.filter((r) => !lost("plutil") && r.process_type && r.plist_process_type !== undefined && r.plist_process_type?.toLowerCase() !== r.process_type)) {
     lines.push(`FAIL plist has no ProcessType ${r.process_type}: ${r.name} (${r.plist_process_type ?? "key missing"}; the next start loses the band)`)
@@ -926,28 +933,46 @@ const silent = (r: Ran) => r.rc !== 0 || !r.out.trim()
 // lsof and `docker inspect` exit 1 when one of the things asked about is gone by now; what they did print still counts
 const nothingUsable = (r: Ran) => r.rc !== 0 && !(r.rc === 1 && r.out.trim())
 
-const PLIST_DIRS: [string, "gui" | "system"][] = [
+type PlistDir = [string, "gui" | "system"]
+
+const PLIST_DIRS: PlistDir[] = [
   [join(HOME, "Library", "LaunchAgents"), "gui"],
   ["/Library/LaunchAgents", "gui"],
   ["/Library/LaunchDaemons", "system"],
 ]
 
-async function readPlists(run: Runner): Promise<Plist[]> {
+// killed, or no plutil to run: the probe did not answer, which says nothing about the file
+const plutilLost = (r: Ran) => r.killed === true || r.rc === 127
+
+function parsePlistJson(out: string) {
+  try {
+    const j = JSON.parse(out)
+    return {
+      program: [j.Program, ...(j.ProgramArguments ?? []), j.WorkingDirectory].filter(Boolean).join(" "),
+      processType: typeof j.ProcessType === "string" ? j.ProcessType as string : undefined,
+    }
+  } catch {
+    return undefined
+  }
+}
+
+async function readPlists(run: Runner, dirs: PlistDir[]): Promise<Plist[]> {
   const files: { path: string; domain: "gui" | "system" }[] = []
-  for (const [dir, domain] of PLIST_DIRS) {
+  for (const [dir, domain] of dirs) {
     if (!existsSync(dir)) continue
     for (const f of readdirSync(dir)) if (f.endsWith(".plist") && FAMILY.test(f)) files.push({ path: join(dir, f), domain })
   }
   return Promise.all(files.map(async ({ path, domain }) => {
-    const { out } = await run(["/usr/bin/plutil", "-convert", "json", "-o", "-", path])
-    let program = ""
-    let processType: string | undefined
-    try {
-      const j = JSON.parse(out)
-      program = [j.Program, ...(j.ProgramArguments ?? []), j.WorkingDirectory].filter(Boolean).join(" ")
-      processType = typeof j.ProcessType === "string" ? j.ProcessType : undefined
-    } catch { /* an unreadable plist has no program to grade */ }
-    return { label: path.split("/").pop()!.replace(/\.plist$/, ""), path, program, domain, processType }
+    const read = () => run(["/usr/bin/plutil", "-convert", "json", "-o", "-", path])
+    let r = await read()
+    let j = parsePlistJson(r.out)
+    // read once more: brew rewrites its plists during an upgrade
+    if (!j && !plutilLost(r)) {
+      r = await read()
+      j = parsePlistJson(r.out)
+    }
+    const unreadable = !j && !plutilLost(r)
+    return { label: path.split("/").pop()!.replace(/\.plist$/, ""), path, program: j?.program ?? "", domain, processType: j?.processType, ...(unreadable && { unreadable }) }
   }))
 }
 
@@ -977,7 +1002,7 @@ function readVms(procs: Proc[], files: Map<number, string[]>, vmNames: string[])
   return out
 }
 
-export async function snapshot(services: Service[], { withDoors = false, runner = run }: { withDoors?: boolean; runner?: Runner } = {}): Promise<Snapshot> {
+export async function snapshot(services: Service[], { withDoors = false, runner = run, plistDirs = PLIST_DIRS }: { withDoors?: boolean; runner?: Runner; plistDirs?: PlistDir[] } = {}): Promise<Snapshot> {
   const failed = new Set<Probe>()
   // a killed probe always failed; `bad` says which exits of a finished one do too
   const probe = async (name: Probe, argv: string[], bad: (r: Ran) => boolean = () => false, env?: Record<string, string>, timeoutMs?: number) => {
@@ -995,7 +1020,7 @@ export async function snapshot(services: Service[], { withDoors = false, runner 
     probe("ps", ["/bin/ps", "-axo", "pid=,pri="], silent),
     probe("launchctl list", ["/bin/launchctl", "list"], silent),
     probe("launchctl print-disabled", ["/bin/launchctl", "print-disabled", `gui/${uid}`], exitedBadly),
-    readPlists((argv) => probe("plutil", argv, silent)),
+    readPlists((argv) => probe("plutil", argv, plutilLost), plistDirs),
     needDoors
       ? probe("caddy-registry", ["/usr/bin/python3", "-I", join(DOTFILES, "scripts", "lib", "caddy-registry.py"), "--caddyfile", join(DOTFILES, "config", "Caddyfile"), "--caddy-bin", process.env.CADDY_BIN ?? "/opt/homebrew/bin/caddy", "--quiet"], exitedBadly)
       : Promise.resolve({ out: "", rc: 0 }),

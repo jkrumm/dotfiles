@@ -588,7 +588,8 @@ section_registry() {
         [ -n "$wl" ] || continue
         warn "registry" "${wl#WARN }"; n=$((n + 1))
       done < <(printf '%s\n' "$out" | grep '^WARN ')
-      [ "$n" -gt 0 ] || warn "registry" "$summary" ;;
+      # an unread probe is named in the last line alone
+      if [ "$n" -eq 0 ] || [[ "$summary" == *"probes failed"* ]]; then warn "registry" "$summary"; fi ;;
     *) bad "registry" "$summary" ;;
   esac
 }
