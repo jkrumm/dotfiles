@@ -1,0 +1,51 @@
+title: "The docs agents act on match the code (pages other rows change first)"
+kind: docs
+prio: 0
+seat: {role: lead, moveUp: true}
+after: ["sw-dot-agent-text", "sw-dot-docs-cut", "sw-dot-brain-stash", "sw-dot-make-slice", "sw-dot-dead-make", "sw-dot-heartbeat-registry", "sw-dot-disk-caps", "sw-dot-session-start", "sw-dot-hook-timeout", "sw-dot-finder-events", "sw-dot-idle-probe", "sw-dot-statusline", "agent-workflows:sw-hist-archive", "sw-dot-archify-core", "agent-workflows:sw-hist-listing"]
+paths:
+  - "docs/agent-platform.md"
+  - "AGENTS.md"
+  - "docs/architecture.md"
+  - "docs/background-jobs.md"
+  - "docs/brain-access.md"
+  - "docs/browser.md"
+  - "docs/check-selection.md"
+  - "docs/claude-accounts.md"
+  - "docs/devhost-health.md"
+  - "docs/disk.md"
+  - "docs/external-ssd.md"
+  - "docs/herdr-core.md"
+  - "docs/homebrew.md"
+  - "docs/hooks.md"
+  - "docs/host-agent.md"
+  - "docs/host-waste.md"
+  - "docs/kiri-trial.md"
+  - "docs/macbook.md"
+  - "docs/opbackup.md"
+  - "docs/mini-registry.md"
+  - "docs/ops-signals.md"
+  - "docs/postgres.md"
+  - "docs/remote-dev.md"
+  - "docs/statusline.md"
+  - "docs/storage.md"
+  - "hooks/AGENTS.md"
+  - "skills/AGENTS.md"
+  - "docs/writing-for-agents.md"
+facts:
+  why: |-
+    Agents take these pages for the truth. 166 passages are wrong, repeated or needless; 14 of them make an agent act wrongly. docs/remote-dev.md:289-290 and :763-766 describe port rules and a log list that work otherwise; docs/architecture.md:55-83 leaves four repos out of the map that says it lists all, and calls two published libraries unpublished.
+  what: |-
+    Read at 918a3da. One reader checked every checkable statement against the code, a second one tried to prove each page right; what is here is what it confirmed (25 December 2026).
+    The corrections, each with file, lines, the text that stands, what holds, the proof and the new text: ~/.local/state/plan/sweep/out/rest/corrections/sw-dot-docs-true-held.json on the mini. Passages per page: docs/remote-dev.md 24, docs/architecture.md 18, docs/devhost-health.md 12, docs/herdr-core.md 9, docs/macbook.md 9, docs/agent-platform.md 8, docs/claude-accounts.md 7, docs/external-ssd.md 7, docs/browser.md 6, docs/postgres.md 6, docs/storage.md 6, docs/disk.md 5, docs/hooks.md 5, docs/host-agent.md 5, docs/host-waste.md 5, docs/opbackup.md 5, docs/mini-registry.md 5, docs/ops-signals.md 5, docs/brain-access.md 4, docs/writing-for-agents.md 4, docs/background-jobs.md 2, docs/check-selection.md 2, and 6 more with fewer.
+  change: |-
+    In the root of the worktree run bun ~/.local/state/plan/sweep/out/rest/apply.ts sw-dot-docs-true-held. It puts in the plain replacements (85 when it was written) and prints the others with their proof; those are yours to work in. Read the whole diff against the sentence before and after each change. Where the code has moved since, write what holds now. A generated page is corrected in its source and then generated again, never by hand. When a page is deleted, change every pointer the correction names.
+  acceptance: |-
+    - The ship names how many corrections went in, and each one left out with its reason in a few words.
+    - Every path, command and make target in a changed line exists: checked by looking, not from the correction.
+    - make check passes, and with it the link, size and drift checks of the docs.
+    - Outside documentation only comments, generated pages and their sources change.
+  decided: |-
+    Corrections and deletions only, no new page and no new wording where a sentence is right: the sweep's.
+  not: |-
+    The words of a dated decision of the owner: the correction stands behind it, the decision keeps its text. Code behaviour: where the page is right and the code is wrong, file it. What the rows before this one change.

@@ -1,0 +1,41 @@
+title: "The docs agents act on match the code"
+kind: docs
+prio: 10
+seat: {role: lead, moveUp: true}
+paths:
+  - "docs/apple-signing.md"
+  - "docs/agents-md.md"
+  - "config/zsh/AGENTS.md"
+  - "config/AGENTS.md"
+  - "config/mini/AGENTS.md"
+  - "docs/cargo-target-seed.md"
+  - "docs/global-reference.md"
+  - "docs/make-targets.md"
+  - "docs/opencode.md"
+  - "docs/mail-secrets.md"
+  - "docs/recovery-drill.md"
+  - "docs/spotlight.md"
+  - "docs/tailnet.md"
+  - "kuma-door/AGENTS.md"
+  - "scripts/AGENTS.md"
+  - "docs/tcc.md"
+  - "docs/symlink-map.md"
+  - "docs/theme.md"
+  - "docs/incident-2026-11-13-mini-panic.md"
+facts:
+  why: |-
+    Agents take these pages for the truth. 63 passages are wrong, repeated or needless; 17 of them make an agent act wrongly. docs/tailnet.md:3-17 promises a port range for dev servers that the access rules do not hold and names the wrong machine for one of two tools; kuma-door/AGENTS.md:9-12 gives a bare sync command that fails on the server; scripts/AGENTS.md:17-20 claims a check for production secrets that does not exist; docs/recovery-drill.md:207 expects no second start where one comes.
+  what: |-
+    Read at 918a3da. One reader checked every checkable statement against the code, a second one tried to prove each page right; what is here is what it confirmed (25 December 2026).
+    The corrections, each with file, lines, the text that stands, what holds, the proof and the new text: ~/.local/state/plan/sweep/out/rest/corrections/sw-dot-docs-true.json on the mini. Passages per page: docs/recovery-drill.md 8, docs/apple-signing.md 6, docs/global-reference.md 6, docs/opencode.md 6, docs/symlink-map.md 5, docs/make-targets.md 4, docs/incident-2026-11-13-mini-panic.md 4, docs/agents-md.md 3, docs/tcc.md 3, docs/theme.md 3, config/zsh/AGENTS.md 2, docs/cargo-target-seed.md 2, docs/mail-secrets.md 2, docs/spotlight.md 2, docs/tailnet.md 2, scripts/AGENTS.md 2, config/AGENTS.md 1, config/mini/AGENTS.md 1, kuma-door/AGENTS.md 1.
+  change: |-
+    In the root of the worktree run bun ~/.local/state/plan/sweep/out/rest/apply.ts sw-dot-docs-true. It puts in the plain replacements (21 when it was written) and prints the others with their proof; those are yours to work in. Read the whole diff against the sentence before and after each change. Where the code has moved since, write what holds now. A generated page is corrected in its source and then generated again, never by hand. When a page is deleted, change every pointer the correction names.
+  acceptance: |-
+    - The ship names how many corrections went in, and each one left out with its reason in a few words.
+    - Every path, command and make target in a changed line exists: checked by looking, not from the correction.
+    - make check passes, and with it the link, size and drift checks of the docs.
+    - Outside documentation only comments, generated pages and their sources change.
+  decided: |-
+    Corrections and deletions only, no new page and no new wording where a sentence is right: the sweep's.
+  not: |-
+    The words of a dated decision of the owner: the correction stands behind it, the decision keeps its text. Code behaviour: where the page is right and the code is wrong, file it.
