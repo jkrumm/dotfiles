@@ -6,8 +6,8 @@
 #         | accounts: <id> <5h>/<wk> per enabled account (own = bold, live), ∑<pool>% (more than one account)
 # Line 2: CWD · Git branch & dirty flag
 #
-# What a render costs (docs/statusline.md, Cost): one jq reads stdin, settings.json, usage_accounts.json and the token
-# ledger; a transcript is read only from the byte it had reached; git is asked once per worktree every 5 s; the rest is
+# What a render costs (docs/statusline.md, Cost): one jq reads stdin, settings.json, usage_accounts.json and this
+# session's token ledger; a transcript is read only from the byte it had reached; git is asked once per worktree every 5 s; the rest is
 # shell builtins. A render with nothing new starts two processes: that jq and the transcript size check.
 
 shopt -s extglob
@@ -27,24 +27,25 @@ fi
 
 # ── Render caches and the claude-account record (docs/claude-accounts.md) ─────
 # `claude-account` is the one resolver, but it is a Bun process: a render only READS the small file it leaves
-# per CLAUDE_CONFIG_DIR ("<id> <badge>"); it is rewritten in the background (missing file, and inside the 60 s
-# usage throttle below). The badge is empty unless more than one account is enabled.
+# per CLAUDE_CONFIG_DIR ("<id> <badge>", then the epoch it was asked); it is rewritten in the background (missing file,
+# and by the 60 s quota feed below once it is over an hour old). The badge is empty unless more than one account is enabled.
 _SL_DIR="${CLAUDE_SL_DIR:-/tmp/claude_sl}"   # render caches; CLAUDE_SL_DIR is the test seam (scripts/statusline.test.sh)
 _USAGE_ACCOUNTS="$_SL_DIR/usage_accounts.json"   # every account, rewritten below from claude-account
-_TOKEN_LEDGER="$_SL_DIR/token_ledger.json"       # per transcript file: size seen, bytes summed, tokens (all sessions)
 _CA_PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH"
 _ca_key="${CLAUDE_CONFIG_DIR:-default}"
 _ca_file="$_SL_DIR/account_v2_${_ca_key//\//_}"
 account_id=""
 account_badge=""
-[ -s "$_ca_file" ] && IFS=' ' read -r account_id account_badge < "$_ca_file"
+_ca_at=""
+[ -s "$_ca_file" ] && { IFS=' ' read -r account_id account_badge; read -r _ca_at; } < "$_ca_file"
 # Both reach `echo -e` and the jq filter: anything off-pattern is dropped, never rendered.
 [[ "$account_id" =~ ^([a-z][a-z0-9-]{0,15}|\?)$ ]] || account_id=""
 [[ "$account_badge" =~ ^[A-Z][A-Z0-9-]{0,15}$ ]] || account_badge=""
+[[ "$_ca_at" =~ ^[1-9][0-9]*$ ]] || _ca_at=0
 _own_id=""
 [[ "$account_id" =~ ^[a-z][a-z0-9-]{0,15}$ ]] && _own_id="$account_id"
 
-# Resolve id + badge into $_ca_file; with "record" also feeds the quota cache (args: the rate_limits flags).
+# Resolve id + badge into $_ca_file.
 _ca_resolve() {
   local id badge tmp
   id=$(PATH="$_CA_PATH" claude-account account 2>/dev/null)
@@ -53,12 +54,19 @@ _ca_resolve() {
     return 0
   fi
   badge=$(PATH="$_CA_PATH" claude-account account --badge 2>/dev/null)
+  account_id="$id"
   tmp=$(mktemp "${_ca_file}.XXXXXX") || return 0
-  printf '%s %s\n' "$id" "$badge" > "$tmp" && mv "$tmp" "$_ca_file" || rm -f "$tmp"
-  if [ "$1" = "record" ] && [ "$id" != "?" ]; then
-    shift
-    PATH="$_CA_PATH" claude-account record --account "$id" "$@" >/dev/null 2>&1
+  printf '%s %s\n%s\n' "$id" "$badge" "$(date +%s)" > "$tmp" && mv "$tmp" "$_ca_file" || rm -f "$tmp"
+}
+# The quota sample (args: the rate_limits flags). The cached id is used; claude-account is asked again only without one
+# (no file, the empty placeholder) or once it is over an hour old.
+_ca_record() {
+  if [ -z "$account_id" ] || [ $(( _now_s - _ca_at )) -gt 3600 ]; then
+    account_id=""
+    _ca_resolve
   fi
+  [[ "$account_id" =~ ^[a-z][a-z0-9-]{0,15}$ ]] || return 0
+  PATH="$_CA_PATH" claude-account record --account "$account_id" "$@" >/dev/null 2>&1
 }
 if [ ! -e "$_ca_file" ]; then
   mkdir -p "$_SL_DIR"
@@ -167,7 +175,7 @@ _refresh_accounts() {
   fi
 }
 
-# ── One jq: stdin, settings.json, usage_accounts.json, the token ledger ─────────
+# ── One jq: stdin, settings.json, usage_accounts.json, this session's ledger ────
 # --rawfile reads a file whole and fromjson? turns a missing or corrupt one into nothing, so a bad file drops only its
 # own segment. Output, one record per line (fields joined by unit separators): S (scalars, usage fallback resolved),
 # then P (pool) and A (account) rows, then this session's ledger entry as T and F rows.
@@ -175,7 +183,12 @@ _set_in="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
 [ -f "$_set_in" ] || _set_in=/dev/null
 _usage_in="$_USAGE_ACCOUNTS"
 [ -f "$_usage_in" ] || _usage_in=/dev/null
-_ledger_in="$_TOKEN_LEDGER"
+# One token ledger per session, so a render reads only its own and no other render overwrites it. The id is matched in
+# the shell (the file is needed before jq runs); only a plain id names a file.
+_ledger=""
+_sid_re='"session_id"[[:space:]]*:[[:space:]]*"([A-Za-z0-9_-]{1,64})"'
+[[ "$input" =~ $_sid_re ]] && _ledger="$_SL_DIR/tokens_${BASH_REMATCH[1]}.json"
+_ledger_in="$_ledger"
 [ -f "$_ledger_in" ] || _ledger_in=/dev/null
 # The program lives in a variable, not inside $( ): bash 3.2 mis-parses a long single-quoted program there.
 _SL_JQ='
@@ -246,11 +259,11 @@ def live($v; $rs; $n): if $v == null then null elif ($rs != null and $rs <= $n) 
          (if .stale then "1" else "0" end), (if .bad then "1" else "0" end), .mark,
          (if .five_old then "1" else "0" end), (if .wk_old then "1" else "0" end)]))
    else [] end) as $rows
-| (if $sid != "" and ($led | type) == "object" and (($led[$sid]) | type) == "object" then
-     $led[$sid] as $e
+| (if ($led | type) == "object" then
+     $led as $e
      | [["T", ($e.total | tostring), ($e.fmt // "" | tostring)]]
-       + [(($e.files // {}) | objects | to_entries[]) | select(.value | type == "array" and length == 3)
-          | ["F", (.value[0] | tostring), (.value[1] | tostring), (.value[2] | tostring), .key]]
+       + [(($e.files // {}) | objects | to_entries[]) | select(.value | type == "array" and length == 4)
+          | ["F", (.value[0] | tostring), (.value[1] | tostring), (.value[2] | tostring), (.value[3] | tostring), .key]]
    else [] end) as $tok
 | ([$S] + $rows + $tok)[] | join("\u001f")
 '
@@ -263,7 +276,7 @@ accounts_part=""
 pool_part=""
 _own_live=0
 _own_done=0
-L_size=(); L_off=(); L_sum=(); L_path=()
+L_size=(); L_off=(); L_sum=(); L_last=(); L_path=()
 _tot_stored=""
 _fmt_stored=""
 {
@@ -281,7 +294,8 @@ _fmt_stored=""
       # the ledger is a file other processes write: only numbers reach the arithmetic, only a count-like fmt is rendered
       T) [[ "$_f1" =~ ^(0|[1-9][0-9]*)$ ]] && _tot_stored="$_f1"; [[ "$_f2" =~ ^[0-9.kM]*$ ]] && _fmt_stored="$_f2" ;;
       F) if [[ "$_f1" =~ ^(0|[1-9][0-9]*)$ && "$_f2" =~ ^(0|[1-9][0-9]*)$ && "$_f3" =~ ^(0|[1-9][0-9]*)$ ]]; then
-           L_size+=("$_f1"); L_off+=("$_f2"); L_sum+=("$_f3"); L_path+=("$_f4")
+           [[ "$_f4" =~ ^[A-Za-z0-9_-]*$ ]] || _f4=""
+           L_size+=("$_f1"); L_off+=("$_f2"); L_sum+=("$_f3"); L_last+=("$_f4"); L_path+=("$_f5")
          fi ;;
     esac
   done
@@ -331,7 +345,7 @@ if [ -n "$rl_5h" ] || [ -n "$rl_wk" ]; then
     [ -n "$session_id" ] && _rec+=(--session "$session_id")
     [ -n "$feed_model" ] && _rec+=(--model "$feed_model")
     [ -n "$feed_cwd" ] && _rec+=(--cwd "$feed_cwd")
-    ( _ca_resolve record "${_rec[@]}" ) >/dev/null 2>&1 &
+    ( _ca_record "${_rec[@]}" ) >/dev/null 2>&1 &
     disown 2>/dev/null
   fi
 fi
@@ -345,6 +359,17 @@ if [ "$auth_mode" = "MAX" ]; then
     ( _refresh_accounts ) >/dev/null 2>&1 &
     disown 2>/dev/null
   fi
+fi
+
+# Ledgers and leftover temp files of killed renders go after a day: a background step, at most once an hour.
+# usage_accounts.json stays, its old figures still render (grey).
+_pruned_at=""
+[ -s "$_SL_DIR/prune.stamp" ] && read -r _pruned_at < "$_SL_DIR/prune.stamp"
+[[ "$_pruned_at" =~ ^[1-9][0-9]*$ ]] || _pruned_at=0
+if [ $(( _now_s - _pruned_at )) -gt 3600 ]; then
+  mkdir -p "$_SL_DIR" && echo "$_now_s" > "$_SL_DIR/prune.stamp"
+  ( find "$_SL_DIR/" -maxdepth 1 -type f -mmin +1440 ! -name usage_accounts.json -delete ) >/dev/null 2>&1 &
+  disown 2>/dev/null
 fi
 
 # Minutes until the own 5h window resets (epoch seconds; anything else is skipped). Rendered after the own
@@ -406,17 +431,24 @@ printf -v pct_colored "${color}%d%%${reset}" "$usable_pct"
 # usage across all of them for a true per-session total.
 # cache_read_input_tokens is the FULL accumulated prior context re-read from
 # cache on every turn, so it is left out: only input + output + cache_creation are new per turn.
-# The ledger (token_ledger.json, read by the jq above) keeps per file the size seen and the bytes
-# summed so far, whole lines only: a line still being written waits for its newline. A render stats
+# A model call counts once: Claude Code writes one line per content block and repeats the call's usage on each, so an
+# assistant line with the message.id of the last counted one is skipped. A line that sums to 0 (REPL tool calls, each
+# with its own id, between the lines of one call) is left out first. A line without an id always counts.
+# The ledger (tokens_<session>.json, read by the jq above) keeps per file the size seen, the bytes summed so far, their
+# tokens and the last counted id (a call can straddle two renders), whole lines only: a line still being written waits for its newline. A render stats
 # the files in one process and reads only what each one gained; a file that shrank is read from byte 0.
-# jq over a transcript from its offset: "<bytes of whole lines> <tokens summed>"
+# jq over a transcript from its offset: "<bytes of whole lines> <tokens summed> <last counted id>"
 _TOKEN_DELTA='
   split("\n") as $lines
   | ($lines[:-1]) as $full
   | ($full | map(utf8bytelength + 1) | add // 0) as $consumed
-  | ([$full[] | fromjson? | (try (select(.type == "assistant") | .message.usage | select(. != null)
-       | (.input_tokens // 0) + (.output_tokens // 0) + (.cache_creation_input_tokens // 0)) catch empty)] | add // 0) as $sum
-  | "\($consumed) \($sum)"'
+  | (reduce ($full[] | fromjson? | (try (select(.type == "assistant") | .message | select(.usage != null)
+       | {id: (.id // "" | tostring),
+          n: (.usage | (.input_tokens // 0) + (.output_tokens // 0) + (.cache_creation_input_tokens // 0))}
+       | select(.n > 0)) catch empty)) as $m
+       ({sum: 0, last: $last};
+        if $m.id != "" and $m.id == .last then . else {sum: (.sum + $m.n), last: $m.id} end)) as $r
+  | "\($consumed) \($r.sum) \(if ($r.last | test("^[A-Za-z0-9_-]+$")) then $r.last else "" end)"'
 tokens_fmt=""
 if [ -n "$session_id" ] && [ -n "$transcript_path" ] && [ -f "$transcript_path" ]; then
   _tdir="${transcript_path%/*}"
@@ -438,39 +470,38 @@ if [ -n "$session_id" ] && [ -n "$transcript_path" ] && [ -f "$transcript_path" 
     for _i in "${!tok_files[@]}"; do
       _f="${tok_files[$_i]}"
       _sz="${sizes[$_i]}"
-      _st_sz=-1; _st_off=0; _st_sum=0
+      _st_sz=-1; _st_off=0; _st_sum=0; _st_last=""
       for _k in "${!L_path[@]}"; do
         if [ "${L_path[$_k]}" = "$_f" ]; then
-          _st_sz="${L_size[$_k]}"; _st_off="${L_off[$_k]}"; _st_sum="${L_sum[$_k]}"
+          _st_sz="${L_size[$_k]}"; _st_off="${L_off[$_k]}"; _st_sum="${L_sum[$_k]}"; _st_last="${L_last[$_k]}"
           break
         fi
       done
       if [ "$_sz" != "$_st_sz" ]; then
         changed=1
-        [ "$_sz" -lt "$_st_sz" ] && { _st_off=0; _st_sum=0; }
-        _consumed=0; _dsum=0
-        read -r _consumed _dsum <<< "$(tail -c +$(( _st_off + 1 )) "$_f" 2>/dev/null | jq -Rrs "$_TOKEN_DELTA")"
+        [ "$_sz" -lt "$_st_sz" ] && { _st_off=0; _st_sum=0; _st_last=""; }
+        _consumed=0; _dsum=0; _dlast="$_st_last"
+        read -r _consumed _dsum _dlast <<< "$(tail -c +$(( _st_off + 1 )) "$_f" 2>/dev/null | jq -Rrs --arg last "$_st_last" "$_TOKEN_DELTA")"
+        _st_last="$_dlast"
         _st_off=$(( _st_off + ${_consumed:-0} ))
         _st_sum=$(( _st_sum + ${_dsum:-0} ))
         _st_sz="$_sz"
       fi
       total_tokens=$(( total_tokens + _st_sum ))
-      _rows+=("$_sz"$'\x1f'"$_st_off"$'\x1f'"$_st_sum"$'\x1f'"$_f")
+      _rows+=("$_sz"$'\x1f'"$_st_off"$'\x1f'"$_st_sum"$'\x1f'"$_st_last"$'\x1f'"$_f")
     done
     if [ "$changed" = "0" ] && [ -n "$_fmt_stored" ] && [ "$total_tokens" = "$_tot_stored" ]; then
       tokens_fmt="$_fmt_stored"
     else
       _fmt_tokens "$total_tokens"
     fi
-    if [ "$changed" = "1" ]; then
-      printf '%s\n' "${_rows[@]}" | jq -Rnc --rawfile ledger "$_ledger_in" --arg sid "$session_id" \
-        --argjson now "$_now_s" --argjson total "$total_tokens" --arg fmt "$tokens_fmt" '
-        ((($ledger | fromjson?) // {}) | if type == "object" then . else {} end) as $old
-        | ([inputs | split("\u001f") | {key: .[3], value: [(.[0] | tonumber), (.[1] | tonumber), (.[2] | tonumber)]}]
-           | from_entries) as $files
-        | $old + {($sid): {at: $now, total: $total, fmt: $fmt, files: $files}}
-        | with_entries(select((.value | type) == "object" and (.value.at // 0) >= $now - 2592000))
-        ' > "$_TOKEN_LEDGER.$$" && mv "$_TOKEN_LEDGER.$$" "$_TOKEN_LEDGER" || rm -f "$_TOKEN_LEDGER.$$"
+    if [ "$changed" = "1" ] && [ -n "$_ledger" ]; then
+      mkdir -p "$_SL_DIR"
+      printf '%s\n' "${_rows[@]}" | jq -Rnc --argjson total "$total_tokens" --arg fmt "$tokens_fmt" '
+        {total: $total, fmt: $fmt,
+         files: ([inputs | split("\u001f")
+                  | {key: .[4], value: [(.[0] | tonumber), (.[1] | tonumber), (.[2] | tonumber), .[3]]}] | from_entries)}
+        ' > "$_ledger.$$" && mv "$_ledger.$$" "$_ledger" || rm -f "$_ledger.$$"
     fi
   else
     # a transcript went away between stat and read: keep the ledger's figure, write nothing

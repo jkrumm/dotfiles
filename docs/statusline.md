@@ -2,7 +2,7 @@
 
 ## Overview
 
-A 2–3 line custom statusline rendered by `~/.claude/statusline.sh`, configured
+A 2-line custom statusline rendered by `~/.claude/statusline.sh`, configured
 in `~/.claude/settings.json` as:
 
 ```json
@@ -10,7 +10,7 @@ in `~/.claude/settings.json` as:
 ```
 
 The script receives a JSON payload on stdin with session context and prints
-1–3 lines to stdout. Each line becomes a separate statusline row.
+2 lines to stdout. Each line becomes a separate statusline row.
 
 ## Output Format
 
@@ -24,7 +24,7 @@ dotfiles | * master
   since 2.1.251, so `settings.json`'s `effortLevel` is not what runs); `·no-think`
   when `.thinking.enabled` is false
 - Context: `{used}k/{usable}k {color-coded %}` — usable = the auto-compact point (`autoCompactWindow`, 600k) or, unset, total minus a 30k buffer
-- Total tokens (main loop + subagents, cache reads excluded), formatted as `308k` or `1.2M`
+- Total tokens (main loop + subagents, cache reads excluded, each model call once), formatted as `308k` or `1.2M`
 - Prompt cache: `⚡{hit ratio}` from stdin `.prompt_cache`, `cold` once the TTL lapsed
 - Session duration
 - Accounts, one final segment (Max only): `iu 2/90 · me 41/22 ↺90m · ∑76%` — every enabled
@@ -40,7 +40,7 @@ dotfiles | * master
   A mode mark follows the id (`me2↓ 4/0`): drain ↓, reserve ◆, paused ‖; normal shows none. The routing reason (`CLAUDE_ACCOUNT_REASON`) and any pace hint are not rendered.
 
 **Line 2** — Location:
-- CWD (home-shortened, worktree-aware: `WT·SE proj/path` for student-enrolment worktrees)
+- CWD: the last path segment (`~` at home), no worktree prefix
 - Git branch + status: `✓` clean, `*` dirty, `!!` merge conflicts
 
 ### Accounts segment (files only)
@@ -80,9 +80,9 @@ more than one account is enabled.
 
 A render with nothing new starts two processes: the `jq` pass and one `stat` of the transcripts. The rest is shell builtins.
 
-- Token totals: `token_ledger.json` in the render cache dir keeps, per transcript file, the size seen and the bytes summed so far. A render reads only what a file gained, and only whole lines: a line still being written waits for its newline. A file that shrank is read from byte 0. Entries untouched for 30 days are dropped on write.
+- Token totals: `tokens_<session>.json` in the render cache dir, one per session, keeps per transcript file the size seen, the bytes summed, their tokens and the last counted `message.id`. Claude Code writes one line per content block and repeats the call's usage on each, so a call counts once; a line that sums to 0 is left out first, and a line without an id always counts. A render reads only what a file gained, and only whole lines: a line still being written waits for its newline. A file that shrank is read from byte 0. A ledger untouched for a day is removed, with the temp files of killed renders (hourly background `find`; `usage_accounts.json` stays).
 - Git: one `git status --porcelain=v2 --branch` per worktree, reused for 5 s (`git_<cwd>` in the cache dir), with `GIT_OPTIONAL_LOCKS=0`, so a render never takes the index lock.
-- The accounts refresh and the quota feed stay throttled to once a minute and run in the background.
+- The accounts refresh and the quota feed stay throttled to once a minute and run in the background. The feed uses the cached account id and asks `claude-account` again only without one or once it is over an hour old.
 
 ## Known Gotchas
 
@@ -90,7 +90,7 @@ A render with nothing new starts two processes: the `jq` pass and one `stat` of 
   arithmetic via `|| echo 0` producing double output. Fixed with `${var:-0}` fallback.
 - Script must end with `exit 0` — otherwise the last command's exit code
   leaks out and Claude Code may suppress the statusline display.
-- stdin, settings.json, usage_accounts.json and the token ledger go through **one** `jq` pass,
+- stdin, settings.json, usage_accounts.json and the session's token ledger go through **one** `jq` pass,
   joined on `\x1f`, not tab: tab is IFS whitespace, so `read` would collapse an empty field and
   shift the rest. And never `.field // default` on a boolean — jq's `//` treats `false` as missing.
 - Detached HEAD shows `HEAD`, and an unborn branch shows `HEAD` too, as the old `rev-parse` did.

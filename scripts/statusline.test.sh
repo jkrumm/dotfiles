@@ -3,8 +3,7 @@
 # (the final accounts segment: <id> <5h>/<wk> per enabled account, own bold, ∑ pool; docs/statusline.md).
 #
 # Hermetic: the render caches live in a scratch CLAUDE_SL_DIR, the environment is scrubbed (env -i), and the
-# fixtures pre-create the account file and both throttle stamps, so a render spawns neither claude-account,
-# uv nor curl. Asserts on the colour-stripped line, plus the raw line where grey vs coloured matters.
+# fixtures pre-create the account file and the throttle stamps, so a render spawns no claude-account. Asserts on the colour-stripped line, plus the raw line where grey vs coloured matters.
 #
 # Usage: scripts/statusline.test.sh   (exit 0 = all pass)
 
@@ -47,8 +46,9 @@ accounts_file() {
 # render [env VAR=val …] — own account iu/IU (or $OWN), stdin figures $FIVE %/5h (default 43), $WK %/wk (default 17)
 render() {
   local own=${OWN:-iu} badge=${BADGE-IU}
-  printf '%s %s\n' "$own" "$badge" > "$SLD/account_v2_default"
+  printf '%s %s\n%s\n' "$own" "$badge" "$NOW" > "$SLD/account_v2_default"
   echo "$NOW" > "$SLD/usage_push_default.stamp"
+  echo "$NOW" > "$SLD/prune.stamp"
   echo "${ACC_STAMP:-$NOW}" > "$SLD/usage_accounts.stamp"
   jq -nc --arg model "${MODEL:-Opus 5.5}" --argjson wk "${WK:-17}" --argjson f "${FIVE:-43}" --argjson wr "$((NOW + 302400))" --arg cwd "${CWD:-/tmp}" --arg tx "${TX:-}" --arg sid "${SID:-}" --argjson now "$NOW" '
     {model: {display_name: $model}, workspace: {current_dir: $cwd},
@@ -180,8 +180,8 @@ assert_lacks "malformed badge: not rendered" "033" "$out"
 out=$(OWN='bad id' line1 | plain)
 assert_lacks "malformed own id: not rendered" "bad id" "$out"
 
-echo "expired stamp: the background step runs claude-account (never uv) and rewrites usage_accounts.json"
-mkdir -p "$TMP/home/.local/bin" "$TMP/stub"
+echo "expired stamp: the background step runs claude-account and rewrites usage_accounts.json"
+mkdir -p "$TMP/home/.local/bin"
 jq -nc --argjson now "$NOW" '{default_account: "iu", accounts: [
   {id: "iu", plan: "max", enabled: true, five_hour: 43, seven_day: 17, five_hour_resets_at: ($now + 5430), seven_day_resets_at: ($now + 302400), age_s: 30, five_hour_age_s: 30, seven_day_age_s: 30, source: "statusline", auth_ok: true, exhausted_until: null},
   {id: "me", plan: "max", enabled: true, five_hour: 33, seven_day: 19, five_hour_resets_at: ($now + 3600), seven_day_resets_at: ($now + 302400), age_s: 30, five_hour_age_s: 30, seven_day_age_s: 30, source: "statusline", auth_ok: true, exhausted_until: null}]}' > "$TMP/home/.local/bin/usage.json"
@@ -195,16 +195,14 @@ case "$1 $2" in
 esac
 STUB
 chmod +x "$TMP/home/.local/bin/claude-account"
-printf '#!/bin/sh\n: > "%s"\n' "$TMP/uv.ran" > "$TMP/stub/uv"; chmod +x "$TMP/stub/uv"
 accounts_file "$FRESH_IU" "$FRESH_ME"
-ACC_STAMP=0 render "PATH=$TMP/stub:$PATH" >/dev/null
+ACC_STAMP=0 render >/dev/null
 for _ in $(seq 1 50); do jq -e '.accounts.me.five_hour.value == 33' "$SLD/usage_accounts.json" >/dev/null 2>&1 && break; sleep 0.1; done
 jq -e '.accounts.me.five_hour.utilization == 33 and .accounts.me.freshness == "fresh" and .accounts.me.mode.kind == "drain" and .accounts.iu.five_hour.utilization == 43' "$SLD/usage_accounts.json" >/dev/null 2>&1 \
   && ok "expired stamp: usage_accounts.json rewritten (fresh rows, mode merged from status)" || bad "refresh did not rewrite usage_accounts.json" "$(cat "$SLD/usage_accounts.json" 2>/dev/null)"
-[[ ! -e "$TMP/uv.ran" ]] && ok "no uv invoked" || bad "uv was invoked by the render"
 
 render_bare() { # the pre-first-response stdin: no rate_limits
-  printf '%s %s\n' "${OWN:-iu}" "${BADGE-IU}" > "$SLD/account_v2_default"
+  printf '%s %s\n%s\n' "${OWN:-iu}" "${BADGE-IU}" "$NOW" > "$SLD/account_v2_default"
   echo "$NOW" > "$SLD/usage_push_default.stamp"
   echo "$NOW" > "$SLD/usage_accounts.stamp"
   jq -nc '{model: {display_name: "Opus 5.5"}, workspace: {current_dir: "/tmp"}}' |
@@ -231,7 +229,7 @@ BIN="$TMP/home/.local/bin"; mkdir -p "$BIN"; REC="$TMP/record.log"
 cat > "$BIN/claude-account" <<STUB
 #!/bin/sh
 case "\$1" in
-  account) [ "\$2" = "--badge" ] && echo IU || echo iu ;;
+  account) echo "\$*" >> "$REC.asked"; [ "\$2" = "--badge" ] && echo NEW || echo iu ;;
   record) jq -cn --args '\$ARGS.positional' -- "\$@" > "$REC.args"; echo "\$*" >> "$REC" ;;
 esac
 STUB
@@ -240,7 +238,7 @@ feed() { # feed <rate_limits json> [metadata json]: render with the push stamp r
   local metadata=${2:-}
   [ -n "$metadata" ] || metadata='{}'
   rm -f "$REC" "$REC.args" "$SLD/usage_push_default.stamp"
-  printf '%s %s\n' iu IU > "$SLD/account_v2_default"
+  printf '%s %s\n%s\n' iu IU "$NOW" > "$SLD/account_v2_default"
   echo "$NOW" > "$SLD/usage_accounts.stamp"
   jq -nc --argjson rl "$1" --argjson metadata "$metadata" '$metadata + {rate_limits: $rl}' |
     env -i HOME="$TMP/home" PATH="$PATH" CLAUDE_SL_DIR="$SLD" /bin/bash "$SL" >/dev/null
@@ -268,6 +266,30 @@ jq -nc '{model: {display_name: "Opus 5.5"}, workspace: {current_dir: "/tmp"}, ra
   env -i HOME="$TMP/home" PATH="$PATH" CLAUDE_SL_DIR="$SLD" /bin/bash "$SL" >/dev/null; sleep 0.5
 [[ ! -s "$REC" ]] && ok "60 s throttle holds for a weekly-only feed" || bad "throttle ignored" "$(cat "$REC")"
 
+echo "the feed asks claude-account again only without a cached id or once it is over an hour old"
+asked() { # asked <account file content>: feed with that cache; prints how often claude-account was asked
+  rm -f "$REC" "$REC.asked" "$SLD/usage_push_default.stamp"
+  printf '%b' "$1" > "$SLD/account_v2_default"
+  jq -nc '{rate_limits: {seven_day: {used_percentage: 5}}}' |
+    env -i HOME="$TMP/home" PATH="$PATH" CLAUDE_SL_DIR="$SLD" /bin/bash "$SL" >/dev/null
+  for _ in 1 2 3 4 5 6 7 8 9 10; do [[ -s "$REC" ]] && break; sleep 0.2; done
+  cat "$REC.asked" 2>/dev/null | wc -l | tr -d ' '
+}
+assert_contains "a fresh cached id is not asked for" "0" "$(asked "iu IU\n$NOW\n")"
+assert_contains "and is recorded" "record --account iu --w 5" "$(cat "$REC")"
+assert_contains "over an hour old: id and badge asked" "2" "$(asked "iu IU\n$((NOW - 3700))\n")"
+assert_contains "a changed badge then shows" "MAX NEW" "$(line=$(jq -nc '{}' | env -i HOME="$TMP/home" PATH="$PATH" CLAUDE_SL_DIR="$SLD" /bin/bash "$SL" | head -1 | plain); echo "$line")"
+assert_contains "the empty placeholder: asked" "2" "$(asked "")"
+
+echo "ledgers and leftovers older than a day are removed, the accounts file stays"
+touch -t 202001010000 "$SLD/tokens_old.json" "$SLD/token_ledger.json.123" "$SLD/usage_accounts.json"
+: > "$SLD/tokens_new.json"
+rm -f "$SLD/prune.stamp"
+jq -nc '{}' | env -i HOME="$TMP/home" PATH="$PATH" CLAUDE_SL_DIR="$SLD" /bin/bash "$SL" >/dev/null
+for _ in $(seq 1 30); do [[ ! -e "$SLD/tokens_old.json" && ! -e "$SLD/token_ledger.json.123" ]] && break; sleep 0.1; done
+[[ ! -e "$SLD/tokens_old.json" && ! -e "$SLD/token_ledger.json.123" ]] && ok "old ledger and temp file removed" || bad "old files kept" "$(ls "$SLD")"
+[[ -e "$SLD/tokens_new.json" && -e "$SLD/usage_accounts.json" ]] && ok "new ledger and accounts file kept" || bad "kept files removed" "$(ls "$SLD")"
+
 echo "session tokens: a grown transcript adds its new whole lines, a partial line waits, a shrunk file is read whole"
 TOKTX="$TMP/proj/tok-1.jsonl"; mkdir -p "$TMP/proj/tok-1/subagents"
 tx_line() { jq -nc --argjson i "$1" --argjson o "$2" --argjson c "$3" '{type: "assistant", message: {usage: {input_tokens: $i, output_tokens: $o, cache_creation_input_tokens: $c, cache_read_input_tokens: 99999}}}'; }
@@ -285,17 +307,37 @@ tx_line 1 2 3 > "$TMP/proj/tok-1/subagents/agent-a.jsonl"
 assert_contains "subagent transcripts are summed too: +6" "Σ216" "$(sigma)"
 tx_line 1 2 3 > "$TOKTX"; rm -f "$TMP/proj/tok-1/subagents/agent-a.jsonl"
 assert_contains "a shrunken transcript is read from byte 0: 6" "Σ6" "$(sigma)"
+echo "a model call counts once, whatever its lines and renders"
+call_line() { jq -nc --arg id "$1" --argjson n "$2" '{type: "assistant", message: {id: $id, usage: {input_tokens: $n, output_tokens: 0}}}'; }
+rm -f "$SLD/tokens_tok-1.json"; : > "$TOKTX"; call_line msg_a 40 >> "$TOKTX"; call_line msg_a 40 >> "$TOKTX"; call_line toolu_repl 0 >> "$TOKTX"; call_line msg_a 40 >> "$TOKTX"
+assert_contains "three lines of one id around a zero-usage line: 40" "Σ40" "$(sigma)"
+call_line msg_a 40 >> "$TOKTX"
+assert_contains "a fourth line after a render: still 40" "Σ40" "$(sigma)"
+call_line msg_b 2 >> "$TOKTX"
+assert_contains "the next call counts: 42" "Σ42" "$(sigma)"
+tx_line 1 0 0 >> "$TOKTX"; tx_line 1 0 0 >> "$TOKTX"
+assert_contains "lines without an id always count: 44" "Σ44" "$(sigma)"
+[[ -s "$SLD/tokens_tok-1.json" && ! -e "$SLD/token_ledger.json" ]] && ok "one ledger file per session" || bad "ledger file" "$(ls "$SLD")"
+call_line msg_b 2 > "$TOKTX"
+assert_contains "a shrunken transcript forgets the last id: 2" "Σ2" "$(sigma)"
+
 echo "a corrupt ledger entry is ignored, never evaluated"
-printf '{"tok-1":{"at":%s,"total":6,"fmt":"6","files":{"%s":["1","a[$(touch '"'"'%s/pwned'"'"')]","3"]}}}\n' "$NOW" "$TOKTX" "$TMP" > "$SLD/token_ledger.json"
+tx_line 1 2 3 > "$TOKTX"
+LEDGER="$SLD/tokens_tok-1.json"
+ledger_row() { printf '{"total":6,"fmt":"6","files":{"%s":%s}}\n' "$TOKTX" "$1" > "$LEDGER"; }
+ledger_row "[\"1\",\"a[\$(touch '$TMP/pwned')]\",\"3\",\"\"]"
 assert_contains "a non-numeric offset is dropped and the file read whole: 6" "Σ6" "$(sigma)"
-printf '{"tok-1":{"at":%s,"total":6,"fmt":"6","files":{"%s":"x"}}}\n' "$NOW" "$TOKTX" > "$SLD/token_ledger.json"
+ledger_row "[0,0,0,\"a[\$(touch '$TMP/pwned')]\"]"
+assert_contains "an off-pattern last id is dropped: 6" "Σ6" "$(sigma)"
+ledger_row '"x"'
 assert_contains "a wrong-typed file row does not blank the render: 6" "Σ6" "$(sigma)"
+ledger_row '"x"'
 assert_contains "a wrong-typed file row keeps the account segment" "MAX IU" "$(TX="$TOKTX" SID=tok-1 line1 | plain)"
-printf '{"tok-1":{"at":%s,"total":6,"fmt":"6","files":{"%s":["1","010","3"]}}}\n' "$NOW" "$TOKTX" > "$SLD/token_ledger.json"
+ledger_row '["1","010","3",""]'
 assert_contains "a leading-zero offset is not octal: re-read whole, 6" "Σ6" "$(sigma)"
-printf '[]\n' > "$SLD/token_ledger.json"
+printf '[]\n' > "$LEDGER"
 assert_contains "a ledger that is not an object: figure kept, 6" "Σ6" "$(sigma)"
-jq -e 'type == "object"' "$SLD/token_ledger.json" >/dev/null 2>&1 && ok "and rewritten as an object" || bad "the ledger was not rewritten as an object"
+jq -e 'type == "object"' "$LEDGER" >/dev/null 2>&1 && ok "and rewritten as an object" || bad "the ledger was not rewritten as an object"
 [[ ! -e "$TMP/pwned" ]] && ok "the ledger value was not evaluated" || bad "the ledger value was evaluated" "$TMP/pwned"
 
 echo "git: branch and dirty flag, a status reused for 5 s, unborn, detached, unmerged, not a repo"
