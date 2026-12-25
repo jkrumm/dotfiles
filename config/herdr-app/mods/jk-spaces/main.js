@@ -112,7 +112,7 @@ export default class Spaces extends View {
     for (const s of sp) at[s.id] = where(s, ps);
     const keys = new Set(Object.values(at).filter((k) => JSON.parse(k)[1]));
     const open = (k) => keys.has(k) && (!this.git[k] || this.unsure.has(k));
-    const due = new Set([...keys].filter((k) => !(k in this.git)));
+    const due = new Set([...keys].filter((k) => !(k in this.git) && k !== this.asking));
     for (const [id, k] of Object.entries(at)) if (this.at[id] && this.at[id] !== k && open(k)) due.add(k);
     this.at = at;
     const spaceOf = {};
@@ -215,11 +215,13 @@ export default class Spaces extends View {
     if (this.refreshing) return;
     this.refreshing = true;
     cx.spawn(async (cx) => {
-      while (this.pending.size) {
-        const keys = [...this.pending];
-        this.pending.clear();
-        for (const key of keys) await this.check(key, cx);
+      // A Set's iteration also visits what is added while it runs.
+      for (const key of this.pending) {
+        this.pending.delete(key);
+        this.asking = key; // due() does not count it as new while git is slow
+        await this.check(key, cx);
       }
+      this.asking = null;
       this.refreshing = false;
       cx.notify();
     });

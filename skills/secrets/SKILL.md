@@ -36,7 +36,7 @@ secrets-run put op://vault/item/field --generate --length 32                    
 - A rotation reaches the mini only through its cache. `put --replace` that exits 1 with "serves the old one", and any replace made on the MacBook, need the owner's `make secrets-seed` on the MacBook: `secrets-seed-new` and `secrets-reseal-request` read only refs the cache lacks.
 - `put` refuses the work account, a vault outside `headless.refs`, and the built-in vaults (Private, Personal, Employee, Shared). The message names the case and that it is an Errand for the owner. There is no delete verb.
 - A personal ref the cache lacks, in a `headless.refs` vault, is fetched once through the service account and kept: nothing to do.
-- A work-account ref, or one the service account cannot read: `make secrets-reseal-request`. It is the only route for a missing ref: do not hand-write an `ask-human` for a reseal. `make secrets-reseal-status` lists the open set.
+- A work-account ref, or one the service account cannot read: add it to `headless.iu.refs` (work) or `headless.refs` in `dotfiles-private`, commit and push, then `make secrets-reseal-request`. It is the only route for a missing ref: do not hand-write an `ask-human` for a reseal. `make secrets-reseal-status` lists the open set.
 - Exit codes: 0 ok (`run`: the command's own rc), 1 error, 2 unknown verb, 3 `put` left an existing value.
 
 ## Templates
@@ -54,7 +54,7 @@ op item edit <item> --vault <vault> --account <acct> 'username[delete]' 'credent
 ```
 
 - `API Credential` adds template junk fields: delete them on create (the third line).
-- Then add the ref to `.env.tpl` and commit it. A rotated value needs no file change.
+- Then add the ref to `.env.tpl` and commit it. A rotated value needs no file change, but the mini serves the old value until a full `make secrets-seed` on the MacBook with the owner there (`make secrets-reseal-request` does nothing here); on the mini `put --replace` updates both for a personal ref. Restart what holds the old value.
 
 ## Vaults
 

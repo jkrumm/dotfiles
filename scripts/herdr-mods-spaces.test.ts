@@ -10,12 +10,14 @@ let sp: Record<string, unknown>[] = []
 let ps: Record<string, unknown>[] = []
 let repos: Record<string, [top: string, common: string]> = {}
 let away = new Set<string>()
+let slow: Promise<unknown> | undefined
 
 const stubClass = class {}
 const stub = (): unknown => new Proxy(() => stub(), { get: () => stub() })
 const exec = async (cmd: string, args: string[], opts: { cwd?: string } = {}) => {
   calls.push({ cmd, args, cwd: opts.cwd })
   if (cmd !== "git") return { code: 1, stdout: "", stderr: "" }
+  await slow
   if (away.has(opts.cwd ?? "")) throw new Error("machine away")
   const repo = repos[opts.cwd ?? ""]
   if (!repo) return { code: 128, stdout: "", stderr: "fatal: not a git repository" }
@@ -76,6 +78,7 @@ beforeEach(() => {
   spawned = []
   timers = []
   away = new Set()
+  slow = undefined
   clock = 1_800_000_000_000
   setSystemTime(new Date(clock))
   sp = [space("app", "/src/app"), space("plain", "/src/plain"), space("wt", "/src/app-wt"), space("far", "/src/far", "mini")]
@@ -96,6 +99,18 @@ test("one rev-parse per new place, nothing else about git or agents, and no fold
     ["/src/app", "/src/plain", "/src/app-wt", "/src/far"].map((cwd) => ["rev-parse", cwd]),
   )
   expect(watched).toEqual([])
+})
+
+test("a git call that answers after the second tick asks each place once", async () => {
+  let answer = () => {}
+  slow = new Promise<void>((r) => (answer = r))
+  const view = new Spaces() as unknown as { init(p: unknown, c: unknown): void }
+  view.init({}, cx)
+  for (let i = 0; i < 2; i++) for (const fn of timers) fn(cx)
+  answer()
+  await settle()
+  await tick()
+  expect(git().map((c) => c.cwd)).toEqual(["/src/app", "/src/plain", "/src/app-wt", "/src/far"])
 })
 
 test("a place that was no repo is asked again when a command ends, a repo is not", async () => {

@@ -117,6 +117,29 @@ check "node-cache cap: the oldest written goes, the newest stays" sh -c '[ "$1" 
 check "node-cache cap: summary counts it" sh -c 'printf "%s" "$1" | grep -q "1 file(s) over the cap removed"' _ "$out_ncc"
 out_nc2=$(DISK_SWEEP_TMPDIR="$TMP/no-such-tmp" bash "$HERE/disk-sweep.sh" node-cache 2>&1); rc_nc2=$?
 check "node-cache: no cache dir: skipped, exit 0" sh -c '[ "$1" -eq 0 ] && printf "%s" "$2" | grep -q "node-cache: skipped"' _ "$rc_nc2" "$out_nc2"
+# bun-transpiler-cache: an entry bun rewrote after the listing is regenerated, not a failure; one that stays stale is.
+# Two go, so counting the gone (count_gone) in place of the stale cannot give the same number.
+BC="$TMP/bun-rewrite"; RB="$TMP/rewrite-bin"; mkdir -p "$BC" "$RB"
+for f in rewritten stuck gone gone2; do echo x > "$BC/$f.pile"; done
+old 2 "$BC/rewritten.pile" "$BC/stuck.pile" "$BC/gone.pile" "$BC/gone2.pile"
+# Stands in for rm: "stuck" is never removed; "rewritten" is removed and comes back as a fresh write.
+cat > "$RB/rm" <<'RM'
+#!/bin/sh
+for a in "$@"; do
+  case $a in
+    -f|--) ;;
+    *stuck*) ;;
+    *) /bin/rm -f -- "$a"; case $a in *rewritten*) echo x > "$a" ;; esac ;;
+  esac
+done
+exit 0
+RM
+chmod +x "$RB/rm"
+out_rw=$(PATH="$RB:$PATH" DISK_SWEEP_BUN_CACHE="$BC" bash "$HERE/disk-sweep.sh" bun-transpiler-cache 2>&1); rc_rw=$?
+check "bun-transpiler-cache: a stale entry that stays fails the step" sh -c '[ "$1" -ne 0 ] && printf "%s" "$2" | grep -q "bun-transpiler-cache: FAILED"' _ "$rc_rw" "$out_rw"
+check "bun-transpiler-cache: only the stale survivor is counted, not the rewritten entry" sh -c 'printf "%s" "$1" | grep -q "(1 could not be)"' _ "$out_rw"
+check "bun-transpiler-cache: the rewritten entry is left in place" test -f "$BC/rewritten.pile"
+
 # drop_unterminated: a list cut short mid-entry (a full disk) loses only the cut fragment; rm never sees a cut path.
 DL="$TMP/cut-list"; printf '%s\0%s\0%s' "$T/alpha" "$T/beta" "$T/gam" > "$DL"
 printf '%s\0%s\0' "$T/alpha" "$T/beta" > "$DL.want"
