@@ -31,7 +31,9 @@ resolves every ref through 1Password in one biometric pass, and reseals.
   request per missing-ref set (key `secrets-reseal-<hash of the set>`, so asking
   again is a no-op and a changed set replaces the old request), names the exact refs
   and the accounts to sign in, and carries a `--check` (`needed`) that closes the
-  request once the cache has them. `make secrets-reseal-status` lists the set.
+  request once the cache has them. `make secrets-reseal-status` lists the set. A ref the pushed
+  copy of its list lacks is refused (push first), and a failed ask that left no open request exits 1:
+  only a printed "requested" or "already requested" means the owner was asked.
 - **The mini's 1Password service account** (`scripts/op-service-account.sh`): `make secrets-service-account`
   on the MacBook, owner present, creates it with read + write on every vault of `headless.refs` (it
   reaches every item there, cached or not; never the work account), saves the token as a

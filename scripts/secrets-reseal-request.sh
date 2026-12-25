@@ -23,6 +23,11 @@ set -euo pipefail
 #   - its Errand carries a `--check` (`needed`) that stays true only while a ref is
 #     still missing, so the request closes itself once the cache has the ref — however
 #     that happened.
+#   - a missing ref that the pushed copy (@{u}) of its list lacks is refused before the ask:
+#     the MacBook seals from its own checkout and cannot see it. With no pushed copy to read
+#     it says so and asks; the MacBook command still asserts each ref.
+#   - "requested" means raised: ask-human exit 0, 69, 75 or 76, or else the key is in
+#     `ask-human list`. Otherwise it exits 1 and keeps no key.
 #   - a personal (tkrumm) ref needs nobody: `request` reads it with `secrets-run read`,
 #     which fetches a ref its cache lacks through the mini's service account and keeps it.
 #     Only what that could not fetch (the work account, a vault not served, the rate
@@ -135,6 +140,24 @@ fetch_personal() {
   MISSING_ACCT=(${keep_acct[@]+"${keep_acct[@]}"})
 }
 
+# Prints the missing refs that the pushed copy of their list lacks. An unreadable pushed
+# copy (no upstream) is its own state: said on stderr, nothing refused.
+unpushed_refs() {
+  local i listfile pushed
+  if ! git -C "$SECRETS_PRIVATE_REPO" rev-parse --verify -q '@{u}' >/dev/null; then
+    echo "! could not read the pushed copy of $SECRETS_PRIVATE_REPO (no upstream) — unpushed refs not checked" >&2
+    return 0
+  fi
+  for ((i = 0; i < ${#MISSING[@]}; i++)); do
+    listfile=headless.refs
+    [[ "${MISSING_ACCT[$i]}" == "$IU_ACCOUNT" ]] && listfile=headless.iu.refs
+    # A list the pushed copy does not have at all lacks every ref in it.
+    pushed="$(git -C "$SECRETS_PRIVATE_REPO" show "@{u}:$listfile" 2>/dev/null)" || pushed=""
+    grep -qxF -- "${MISSING[$i]}" < <(sed 's/^[[:space:]]*//;s/[[:space:]]*$//' <<<"$pushed") \
+      || printf '  %s  (%s)\n' "${MISSING[$i]}" "$listfile"
+  done
+}
+
 # --- subcommands -------------------------------------------------------------
 cmd_status() {
   if ((${#MISSING[@]} == 0)); then
@@ -167,6 +190,14 @@ cmd_request() {
     return 0
   fi
 
+  local unpushed
+  unpushed="$(unpushed_refs)"
+  if [[ -n "$unpushed" ]]; then
+    echo "✗ not raised: the pushed copy of the list lacks these, so the MacBook cannot seal them. Commit and push $SECRETS_PRIVATE_REPO, then run this again:" >&2
+    printf '%s\n' "$unpushed" >&2
+    return 1
+  fi
+
   local key
   key="secrets-reseal-$(missing_set_id)"
 
@@ -179,12 +210,6 @@ cmd_request() {
   # A different set replaces the old request rather than sitting beside it.
   if [[ -n "$last" && "$last" != "$key" ]]; then
     "$ASK_HUMAN" clear "$last" --as superseded --note "the missing-ref set changed" >/dev/null 2>&1 || true
-  fi
-
-  # A ref committed on the mini and not pushed is invisible to the MacBook's seed.
-  if [[ -d "$SECRETS_PRIVATE_REPO/.git" ]] \
-     && [[ "$(git -C "$SECRETS_PRIVATE_REPO" rev-list --count '@{u}..HEAD' 2>/dev/null || echo 0)" != 0 ]]; then
-    echo "! $SECRETS_PRIVATE_REPO has unpushed commits — the MacBook seals from its own checkout; push first" >&2
   fi
 
   local n="${#MISSING[@]}" what text i accts="" a
@@ -217,7 +242,23 @@ cmd_request() {
   done
   cmd+="$guard"
   cmd+="cd ~/SourceRoot/dotfiles && hc run --timeout 900 'make secrets-seed-new'"
-  "$ASK_HUMAN" ask "$text" --cmd "$cmd" --key "$key" --check "bash \"$CHECK_SCRIPT\" needed" || true
+  local rc=0 open
+  "$ASK_HUMAN" ask "$text" --cmd "$cmd" --key "$key" --check "bash \"$CHECK_SCRIPT\" needed" || rc=$?
+  case "$rc" in
+    0 | 69 | 75 | 76) ;;   # done, unreachable, unanswered or still running: the request exists
+    *)
+      if ! open="$("$ASK_HUMAN" list --json)"; then
+        rm -f "$LAST_KEY_FILE"
+        echo "✗ ask-human ask exited $rc and could not read ask-human list: not known to be raised (key $key) — run this again" >&2
+        return 1
+      fi
+      if ! grep -q "\"key\":\"$key\"" <<<"$open"; then
+        rm -f "$LAST_KEY_FILE"
+        echo "✗ not raised: ask-human ask exited $rc and no open request has key $key" >&2
+        return 1
+      fi
+      ;;
+  esac
   printf '%s\n' "$key" > "$LAST_KEY_FILE"
   echo "requested $what (key $key)"
 }
@@ -226,6 +267,6 @@ case "${1:-request}" in
   request) cmd_request ;;
   status) cmd_status ;;
   needed) cmd_needed ;;
-  -h|--help|help) sed -n '3,36p' "${BASH_SOURCE[0]}" ;;
+  -h|--help|help) awk '/^#!/ { next } /^#/ { seen = 1; sub(/^# ?/, ""); print; next } seen { exit }' "${BASH_SOURCE[0]}" ;;
   *) echo "usage: secrets-reseal-request.sh [request|status|needed]" >&2; exit 2 ;;
 esac

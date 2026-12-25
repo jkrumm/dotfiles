@@ -74,7 +74,7 @@ die_verify_failed() {
 die_post_reseed() {
   echo "✗ $*" >&2
   echo "  Reseed + decrypt-check SUCCEEDED — the new key and new cache are consistent. Finish forward:" >&2
-  echo "    git -C $PRIVATE_REPO add .sops.yaml && git -C $PRIVATE_REPO commit -m 'chore(secrets): rotate mini age recipient'" >&2
+  echo "    git -C $PRIVATE_REPO add .sops.yaml && git -C $PRIVATE_REPO commit -m 'chore(secrets): rotate mini age recipient' -- .sops.yaml" >&2
   echo "  Keep the backup $AGE_KEY_FILE.rotated-$stamp until 'secrets-run read op://common/api/SECRET' is confirmed working." >&2
   exit 1
 }
@@ -180,7 +180,7 @@ echo "    ✓ new cache decrypts with the rotated key"
 
 # --- 7. commit the recipient change + drop the old-key backup -----------------
 if ! ( git -C "$PRIVATE_REPO" add .sops.yaml \
-       && git -C "$PRIVATE_REPO" commit -q -m "chore(secrets): rotate mini age recipient ($stamp)" ); then
+       && git -C "$PRIVATE_REPO" commit -q -m "chore(secrets): rotate mini age recipient ($stamp)" -- .sops.yaml ); then
   die_post_reseed "git commit of .sops.yaml failed"
 fi
 rm -f "$AGE_KEY_FILE.rotated-$stamp"

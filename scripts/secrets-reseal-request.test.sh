@@ -33,10 +33,12 @@ case "$sub" in
     key=""; args=("$@")
     for ((i = 0; i < ${#args[@]}; i++)); do [[ "${args[$i]}" == --key ]] && key="${args[$((i+1))]}"; done
     printf 'ask\t%s\n' "$(printf '%s' "$*" | tr '\n' '|')" >> "$T/calls.log"
-    printf '%s\n' "$key" >> "$T/open.keys"
+    [[ -f "$T/ask.noraise" ]] || printf '%s\n' "$key" >> "$T/open.keys"
     for ((i = 0; i < ${#args[@]}; i++)); do [[ "${args[$i]}" == --cmd ]] && printf '%s' "${args[$((i+1))]}" > "$T/last-cmd"; done
-    echo errand_stub ;;
+    echo errand_stub
+    exit "$(cat "$T/ask.rc" 2>/dev/null || echo 0)" ;;
   list)
+    [[ -f "$T/list.fail" ]] && exit 1
     printf '['; sep=""
     while IFS= read -r k; do [[ -n "$k" ]] && { printf '%s{"key":"%s"}' "$sep" "$k"; sep=","; }; done < "$T/open.keys" 2>/dev/null
     printf ']\n' ;;
@@ -69,12 +71,19 @@ req() {  # runs the script under test against the fake repo; sets OUT / RC
   RC=$?
 }
 asks()  { local n; n=$(grep -c "^ask" "$T/calls.log" 2>/dev/null || true); echo "${n:-0}"; }
-reset() { rm -f "$T/calls.log" "$T/open.keys" "$T/state/last-key" "$T/sr.log" "$T/fetchable.refs"; : > "$T/open.keys"; }
+reset() { rm -f "$T/calls.log" "$T/open.keys" "$T/state/last-key" "$T/sr.log" "$T/fetchable.refs" "$T/ask.rc" "$T/ask.noraise" "$T/list.fail"; : > "$T/open.keys"; }
 cache_with() {  # keys of the sealed cache (values are irrelevant: only keys are read)
   printf '%s\n' "$@" | jq -R . | jq -s 'map({(.): "ENC[x]"}) | add + {"_seeded_at":"x","sops":{}}' > "$T/repo/cache/secrets.enc.json"
 }
-refs()    { printf '%s\n' "# header" "" "$@" > "$T/repo/headless.refs"; }
-iu_refs() { printf '%s\n' "$@" > "$T/repo/headless.iu.refs"; }
+# The private repo has a pushed copy (a local bare remote): refs and iu_refs publish their list.
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+git init -q --bare -b main "$T/remote.git"
+git -C "$T/repo" init -q -b main
+git -C "$T/repo" remote add origin "$T/remote.git"
+publish() { git -C "$T/repo" add "$1" && git -C "$T/repo" commit -q --allow-empty -m "$1" && git -C "$T/repo" push -q -u origin main; }
+refs()    { printf '%s\n' "# header" "" "$@" > "$T/repo/headless.refs"; publish headless.refs; }
+iu_refs() { printf '%s\n' "$@" > "$T/repo/headless.iu.refs"; publish headless.iu.refs; }
 
 # --- 1. nothing missing: nothing raised, status clean ------------------------
 reset; refs "op://mini/a/one" "op://mini/a/two"; iu_refs "op://Athena/x/y"
@@ -216,6 +225,46 @@ printf '%s\n' "op://mini/new/personal" > "$T/fetchable.refs"
 echo op > "$T/backend"; req; echo cache > "$T/backend"
 assert_eq "14. op backend: secrets-run is not called" "" "$(cat "$T/sr.log" 2>/dev/null)"
 assert_eq "14. op backend: the request is raised as before" "1" "$(asks)"
+
+# --- 15. an ask that raised nothing is a failure: non-zero, no key kept, no "requested" -------
+reset; refs "op://mini/a/one" "op://mini/a/two"; rm -f "$T/repo/headless.iu.refs"; cache_with "op://mini/a/one"
+touch "$T/ask.noraise"; echo 1 > "$T/ask.rc"
+req
+assert_eq "15. a failed ask exits non-zero" "1" "$RC"
+case "$OUT" in *"requested "*) bad "15. says no 'requested'" "$OUT" ;; *) ok "15. says no 'requested'" ;; esac
+assert_contains "15. and says nothing was raised" "not raised" "$OUT"
+assert_eq "15. keeps no key" "no" "$([[ -e "$T/state/last-key" ]] && echo yes || echo no)"
+touch "$T/list.fail"; req
+assert_eq "15. an unreadable list after a failed ask exits non-zero" "1" "$RC"
+assert_contains "15. and says it could not read the list" "could not read" "$OUT"
+
+# --- 16. the raised codes, and any other code that did leave the key open ---------------------
+for code in 0 69 75 76; do
+  reset; touch "$T/ask.noraise"; echo "$code" > "$T/ask.rc"; req
+  assert_eq "16. ask exit $code is a raised request" "0" "$RC"
+  assert_contains "16. ask exit $code says requested" "requested 1 new ref" "$OUT"
+done
+reset; echo 1 > "$T/ask.rc"; req
+assert_eq "16. another code with the key in the list is raised" "0" "$RC"
+assert_contains "16. and says requested" "requested 1 new ref" "$OUT"
+
+# --- 17. a ref the pushed copy of its list lacks is refused before the ask --------------------
+reset; printf '%s\n' "op://mini/a/one" "op://mini/a/unpushed" > "$T/repo/headless.refs"
+req
+assert_eq "17. an unpushed ref exits non-zero" "1" "$RC"
+assert_eq "17. nothing is asked" "0" "$(asks)"
+assert_contains "17. names the ref" "op://mini/a/unpushed" "$OUT"
+assert_contains "17. says to push" "push" "$OUT"
+reset; refs "op://mini/a/one"; printf '%s\n' "op://Athena/unpushed/ref" > "$T/repo/headless.iu.refs"
+req
+assert_eq "17. the work list is held to its own pushed copy" "0" "$(asks)"
+assert_contains "17. naming that ref" "op://Athena/unpushed/ref" "$OUT"
+rm -f "$T/repo/headless.iu.refs"
+
+# --- 18. --help prints the whole header -------------------------------------------------------
+req --help
+assert_contains "18. help starts at the header's first line" "secrets-reseal-request — " "$OUT"
+assert_contains "18. help reaches its last line" "are never read here." "$OUT"
 
 echo; echo "  $pass passed, $fail failed"
 [[ $fail -eq 0 ]]

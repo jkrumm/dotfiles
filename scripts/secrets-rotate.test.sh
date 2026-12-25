@@ -124,6 +124,11 @@ assert_eq ".sops.yaml points at the new recipient" "$(sops_recipient)" age1newke
 assert_eq "recipient change is committed" "$(commits)" 2
 assert_contains "commit message" "$(git -C "$REPO" log -1 --format=%s)" "chore(secrets): rotate mini age recipient"
 assert_eq "worktree is clean after commit" "$(dirty)" ""
+reset; echo other > "$REPO/unrelated"; git -C "$REPO" add unrelated; run
+assert_eq "staged bystander: exit 0" "$RC" 0
+assert_eq "staged bystander: the rotate commit names .sops.yaml alone" "$(git -C "$REPO" show --name-only --format= HEAD)" ".sops.yaml"
+assert_eq "staged bystander: it stays staged" "$(git -C "$REPO" diff --cached --name-only)" "unrelated"
+reset; run
 assert_eq "old-key backup dropped only after the commit" "$(backups)" 0
 assert_eq "seeded against the private repo" "$(cat "$ST/seed.log")" "seed repo=$REPO"
 assert_contains "decrypt check used the live key file" "$(cat "$ST/sops.log")" "--decrypt"
@@ -210,7 +215,7 @@ printf '#!/bin/sh\nexit 1\n' > "$REPO/.git/hooks/pre-commit"; chmod +x "$REPO/.g
 run
 assert_eq "commit fails: exit 1" "$RC" 1
 assert_contains "commit fails: reseed and verify are reported as good" "$OUT" "Reseed + decrypt-check SUCCEEDED"
-assert_contains "commit fails: names the forward fix" "$OUT" "commit -m 'chore(secrets): rotate mini age recipient'"
+assert_contains "commit fails: names the forward fix" "$OUT" "commit -m 'chore(secrets): rotate mini age recipient' -- .sops.yaml"
 assert_contains "commit fails: the reason" "$OUT" "git commit of .sops.yaml failed"
 assert_not_contains "commit fails: no rollback offered" "$OUT" "ROLL BACK"
 assert_eq "commit fails: new key live" "$(cat "$KEY")" newkey

@@ -123,7 +123,7 @@ cross_account_advice() {  # $1=account holding the refs → prints the advice se
 
 # Likewise the reseed remediation, for the genuinely-absent case.
 reseed_advice() {
-  printf 'add to %s and reseed: make secrets-seed' "$(refs_file_hint)"
+  printf 'add to %s and reseed: make secrets-reseal-request' "$(refs_file_hint)"
 }
 
 # The remediation clause for a set of missing refs. Kept as a trailing clause for the

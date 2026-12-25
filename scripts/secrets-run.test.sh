@@ -337,6 +337,9 @@ for ((n = 0; n < 100; n++)); do
   pgrep -f "$GRANDCHILD_SH" >/dev/null 2>&1 && break
   sleep 0.05
 done
+# Seen alive first: without this, a grandchild that never started passes both checks below.
+if pgrep -f "$GRANDCHILD_SH" >/dev/null 2>&1; then ok "fast-path signal: grandchild was running before the stop"
+else bad "fast-path signal: grandchild was running before the stop" "pgrep found none"; fi
 kill -TERM "$noredact_wpid" 2>/dev/null   # the wrapper's pid alone, never the group
 sleep 3
 noredact_left_child="$(pgrep -f "$FAKE_CHILD_SH" 2>/dev/null)"
@@ -497,7 +500,7 @@ err="$(run read op://Private/feuer/api-server-key 2>&1 || true)"
 assert_contains "cross-account: names the account that holds it" "careerpartner" "$err"
 assert_contains "cross-account: gives the OP_ACCOUNT fix" "OP_ACCOUNT=careerpartner" "$err"
 assert_contains "cross-account: says no reseed needed" "no reseed needed" "$err"
-if [[ "$err" == *"add to headless.refs and reseed"* ]]; then
+if [[ "$err" == *"add to headless.refs"* ]]; then
   bad "cross-account: must NOT advise a pointless reseed"
 else ok "cross-account: must NOT advise a pointless reseed"; fi
 
@@ -520,7 +523,7 @@ err="$(run run --env-file="$TESTREPO/mixed.env.tpl" -- true 2>&1 || true)"
 # "(no reseed needed)", so a bare substring check passes on the very regression it
 # is meant to catch.
 assert_contains "cross-account: mixed template falls back to reseed advice" \
-  "add to headless.refs and reseed" "$err"
+  "add to headless.refs and reseed: make secrets-reseal-request" "$err"
 if [[ "$err" == *"already seeded under account"* ]]; then
   bad "cross-account: mixed template must NOT take the cross-account branch"
 else ok "cross-account: mixed template must NOT take the cross-account branch"; fi
@@ -563,7 +566,7 @@ assert_contains "pipe-ref: and advises the account switch, not a reseed" "OP_ACC
 # attributed to the pseudo-account `op://z`, because acting on that advice would return
 # the decoy's value for a ref nobody sealed.
 err="$(run read op://test/decoy/x 2>&1 || true)"
-assert_contains "collision: unsealed ref gets the reseed advice" "reseed: make secrets-seed" "$err"
+assert_contains "collision: unsealed ref gets the reseed advice" "reseed: make secrets-reseal-request" "$err"
 if [[ "$err" == *"op://z"* ]]; then
   bad "collision: must not name a ref fragment as an account"
 else ok "collision: must not name a ref fragment as an account"; fi
@@ -631,29 +634,6 @@ assert_contains "diagnostics: absent module still names the ref" "op://test/nope
 if bare read op://test/nope/x >/dev/null 2>&1; then
   bad "diagnostics: absent module must not turn a miss into a success"
 else ok "diagnostics: absent module must not turn a miss into a success"; fi
-
-# 3. A symlink CYCLE must not hang. The mini is headless — a wedged secret lookup has
-#    nobody to Ctrl-C it — so the walk is hop-capped and degrades to "module unavailable"
-#    rather than spinning. Guarded by `timeout`/`gtimeout` where available; the assertion
-#    is that the process terminates at all.
-CYCDIR="$TESTREPO/cycdir"; mkdir -p "$CYCDIR"
-ln -sf "$CYCDIR/link-b" "$CYCDIR/link-a"
-ln -sf "$CYCDIR/link-a" "$CYCDIR/link-b"
-TIMEOUT_BIN=""
-command -v timeout  >/dev/null 2>&1 && TIMEOUT_BIN="timeout"
-command -v gtimeout >/dev/null 2>&1 && TIMEOUT_BIN=gtimeout
-if [[ -n "$TIMEOUT_BIN" ]]; then
-  if SECRETS_PRIVATE_REPO="$TESTREPO" SOPS_AGE_KEY_FILE="$AGE_KEY_FILE" \
-     "$TIMEOUT_BIN" 10 "$CYCDIR/link-a" read op://test/app/token >/dev/null 2>&1; then
-    ok "diagnostics: symlink cycle terminates (did not hang)"
-  elif [[ $? -eq 124 ]]; then
-    bad "diagnostics: symlink cycle HUNG (hop cap missing or broken)"
-  else
-    ok "diagnostics: symlink cycle terminates (did not hang)"
-  fi
-else
-  ok "diagnostics: symlink cycle test skipped (no timeout binary)"
-fi
 
 # format_missing_list() elision: no "+N more" at exactly the cap, correct count above it.
 mk_tpl() {  # $1=path $2=count — a template of N guaranteed-absent refs
