@@ -464,6 +464,7 @@ cat > "$TMP/liveness-lib.sh" <<'STUB'
 liveness_stub_ok() { echo "stub alive"; }
 liveness_stub_dead() { echo "stub dead"; return 1; }
 liveness_stub_slow() { /bin/sleep 30; }
+liveness_stub_err() { echo "stub alive"; echo "stub-stderr-line" >&2; }
 STUB
 run_script DEVHOST_LIVENESS="liveness_stub_ok" DEVHOST_TEST_LIB="$TMP/liveness-lib.sh" DEVHOST_COMPONENTS="check_obsidian check_agents_md_flag" \
   DEVHOST_COMPONENT_TIMEOUT=1 STUB_OBSIDIAN_HANG=1
@@ -829,7 +830,7 @@ reg_run "" 0; reg_run "" 0
 assert_eq "OK: a second heartbeat within the hour starts no registry process" 1 "$(regs)"
 assert_contains "OK: the composite stays up" "status=up" "$reg_detail"
 rm -f "$REG_RUNS" "$TMP/state/registry-verdict"
-reg_run "WARN over budget: x 60 MiB of 50" 2; reg_run "WARN over budget: y 61 MiB of 50" 2
+reg_run $'WARN over budget: x 60 MiB of 50\nregistry: 1 finding(s) over 40 services (make mini-ps)' 2; reg_run $'WARN over budget: y 61 MiB of 50\nregistry: 1 finding(s) over 40 services (make mini-ps)' 2
 assert_eq "WARN: checked once, then repeated" 1 "$(regs)"
 assert_contains "WARN: the stored finding is repeated" "over budget: x" "$reg_detail"
 rm -f "$REG_RUNS" "$TMP/state/registry-verdict"
@@ -843,10 +844,16 @@ rm -f "$REG_RUNS" "$TMP/state/registry-verdict"
 reg_run "registry: probes did not finish in 40 s, not graded" 2; reg_run "registry: probes did not finish in 40 s, not graded" 2
 assert_eq "not graded: never stored" 2 "$(regs)"
 rm -f "$REG_RUNS" "$TMP/state/registry-verdict"
+reg_run "registry: the registry describes the Mac mini (secrets backend 'cache'); this machine reports 'unset'. Run it on the mini" 2; reg_run "registry: the registry describes the Mac mini (secrets backend 'cache'); this machine reports 'unset'. Run it on the mini" 2
+assert_eq "a refusal (exit 2, no finding line): never stored" 2 "$(regs)"
+rm -f "$REG_RUNS" "$TMP/state/registry-verdict"
 echo "$(( $(date +%s) - 3700 )) 2 WARN over budget: x 60 MiB of 50" > "$TMP/state/registry-verdict"
 reg_run "WARN over budget: y 61 MiB of 50" 2
 assert_eq "a stored verdict older than an hour is checked again" 1 "$(regs)"
 assert_contains "...and its new answer is reported" "over budget: y" "$reg_detail"
+echo "run_bounded: a component's own stderr still reaches the log"
+run_script DEVHOST_LIVENESS="liveness_stub_err" DEVHOST_TEST_LIB="$TMP/liveness-lib.sh" DEVHOST_COMPONENTS="check_obsidian"
+assert_contains "a bounded run keeps its stderr on the log" "stub-stderr-line" "$(/bin/cat "$TMP/out.log")"
 
 echo "passed: $pass, failed: $fail"
 (( fail == 0 ))

@@ -1290,7 +1290,7 @@ check_spotlight() {
 # budget breach is a WARN. `make doctor` runs the same check on demand; this is what makes it reach the factory on its own.
 # An OK or WARN answer that graded every probe is replayed for an hour (DEVHOST_REGISTRY_CACHE_SECS): the check costs
 # 5 CPU s and up to 58 s wall at load 270, and com.jkrumm.doctor runs it daily and files the same findings. A FAIL, a run
-# with a probe that failed ("probes failed:"), a "not graded" answer or a timeout is never stored: the next heartbeat runs it.
+# with a probe that failed ("probes failed:"), a "not graded" answer, a refusal or a timeout is never stored: the next heartbeat runs it.
 REGISTRY_CACHE_SECS="${DEVHOST_REGISTRY_CACHE_SECS:-3600}"
 REGISTRY_VERDICT_FILE="$STATE_DIR/registry-verdict"
 
@@ -1308,7 +1308,7 @@ check_registry() {
     0|1|2)
       line=$(printf '%s\n' "$out" | tr '\n' ';' | sed 's/;$//; s/;/; /g')
       printf '%s\n' "$line"
-      if (( rc != 1 )) && [[ "$line" != *"probes failed:"* && "$line" != *"not graded"* && "$line" != *"not checked"* ]]; then
+      if [[ "$line" != *"probes failed:"* && "$line" != *"not graded"* ]] && { (( rc == 0 )) || [[ "$line" == *"finding(s) over "* ]]; }; then
         _factory_put "$REGISTRY_VERDICT_FILE" "$now $rc $line" || true
       fi
       return "$rc" ;;
