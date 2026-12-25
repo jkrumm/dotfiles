@@ -1,0 +1,25 @@
+title: "The phone field of the request form sends the number the guest typed"
+kind: bug
+prio: 35
+repo: sy-serendipity
+paths:
+  - src/islands/RequestForm.tsx
+facts:
+  why: |-
+    The acceptance of b86541ecb (row sw-sy-request) says a typed number arrives whole. It does only with the caret behind the prefilled country code and without the national 0. After Tab, which selects the field, 7911123456 is sent as +7911123456, another country's number. With the caret at the end, 07911123456 loses its last digit to the mask, and so does the French 0612345678. The broker cannot reach the guest and nobody sees an error. Older than that change.
+  what: |-
+    src/islands/RequestForm.tsx:53-98 (InternationalPhoneField) and 392-394; react-international-phone 4.8.0 as installed; src/admin/RequestRow.astro:19 (a tel: link from the value).
+  change: |-
+    In InternationalPhoneField only:
+    1. On focus the caret goes to the end, in a requestAnimationFrame, so that it runs after the browser's selection on Tab.
+    2. allowMaskOverflow: true, so that no digit is cut.
+    3. When a new value holds a "+" behind its first character, only what follows from that "+" counts.
+    4. The value that is sent drops one 0 straight after the selected country's dial code, except for countries that keep it (Italy, San Marino, Vatican).
+    Not forceDialCode (it swallows the first digit typed over a selection) and not disableDialCodeAndPrefix (it changes what the guest sees).
+  acceptance: |-
+    In a browser against a stub, the ship quotes the posted value of each: a click, then 07911123456; Tab, then 7911123456; France with 0612345678; a pasted +49 number; an Italian number with a leading 0; the untouched field stays empty. No request goes to the real address.
+    The repo's check passes.
+  decided: |-
+    The sweep's: the smallest change that closes the fault. A second reader confirmed it by walking the code. Re-check each line before acting; drop a point that no longer holds and say so.
+  not: |-
+    Look and texts of the form, the gateway, the other fields.

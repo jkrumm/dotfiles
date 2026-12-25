@@ -1,0 +1,21 @@
+title: "A long sender name never costs the mail"
+kind: bug
+prio: 35
+repo: email-gateway
+paths:
+  - src/utils/reply-to.ts
+  - src/utils/reply-to.test.ts
+facts:
+  why: |-
+    SES refuses an address longer than 320 characters, counted with the encoded name. f32cfd611 (row sw-eg-reply-name) encodes the Reply-To name and never caps it: 89 accented letters, 61 Chinese ones or 181 letters with one bracket are too long. The visitor gets a 202, each send attempt is refused and the mail never arrives. The new test even expects an entry of 696 characters.
+  what: |-
+    src/utils/reply-to.ts:11-30, src/utils/reply-to.test.ts:36-45. The routes allow names of 200 characters, two of them on /sy-serendipity, and no limit on /fpp.
+  change: |-
+    Cut the name by code points until the finished entry, plain or encoded, name and address together, has at most 320 characters. If nothing fits, the bare address.
+  acceptance: |-
+    - Red before: 200 accented letters, 200 Chinese ones, a bracket and 199 letters, 400 plain letters, and an address that leaves no room: each entry is at most 320 long and decodes to the start of the name.
+    - Short names give the same bytes as before. The repo's check passes. No mail is sent.
+  decided: |-
+    The sweep's: the smallest change that closes the fault. A second reader confirmed it by walking the code. Re-check each line before acting; drop a point that no longer holds and say so.
+  not: |-
+    Routes, schemas, limits of the forms.

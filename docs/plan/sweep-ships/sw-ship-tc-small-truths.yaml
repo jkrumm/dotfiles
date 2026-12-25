@@ -1,0 +1,30 @@
+title: "A version is no date, two logins do not refuse each other, and the Spotify view is rendered by a test"
+kind: bug
+prio: 35
+repo: tinycast-extensions
+paths:
+  - extension/src/ticktick/parse.ts
+  - extension/src/ticktick/parse.test.ts
+  - extension/src/netgear/client.ts
+  - extension/src/netgear.tsx
+  - extension/src/e2e/spotify.e2e.test.tsx
+facts:
+  why: |-
+    Three rests of the sweep's rows for this repo.
+    1. "bun 1.3.12 bump" in Quick Add still becomes a task due on 1 March 2012 with the version cut from its title (fea8f5d78 covers a last part of one digit only).
+    2. ad9bbd451 keeps a refused router login for the open view. The password POST is a toggle, so two logins at once with the right password log out again, and both read as refused: the view asks to check a correct password until it is opened again.
+    3. AGENTS.md and docs/architecture.md say that every view command has a render suite; Spotify has none.
+  what: |-
+    extension/src/ticktick/parse.ts:75-76 and 127-144; extension/src/netgear/client.ts:184-198 (login), extension/src/netgear.tsx:82-100; extension/src/spotify.tsx, extension/src/e2e/ (the pattern).
+  change: |-
+    1. The date literal D.M.YY is skipped when its year lies before today's, and parseChronoDate refuses a hit whose text is only a dotted number.
+    2. login() runs one after another through one promise chain of the module; a failed one does not block the next. readStatus looks at the stored refusal again after it has read the password.
+    3. One suite for Spotify with a playing state and an empty cache.
+  acceptance: |-
+    - Red before: "bun 1.3.12 bump" and "update to 10.11.12" have no date and keep their words; two clients on one cookie jar that log in at once with the right password both end as admin after one POST.
+    - The new suite runs in make check, which passes. No request goes to the real router.
+  decided: |-
+    The sweep's: the smallest change that closes the fault. A second reader confirmed it by walking the code. Re-check each line before acting; drop a point that no longer holds and say so.
+    A version whose last part is this year or later stays a date.
+  not: |-
+    The saved PIN: issue_11152 has it, in the same client.ts; whoever lands second rebases.
