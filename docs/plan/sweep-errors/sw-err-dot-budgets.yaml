@@ -11,9 +11,9 @@ facts:
   what: |-
     Record, second reader's verdict and what must be respected: ~/.local/state/plan/sweep/out/errors/groups/launchd.json (local to the mini). Re-check every line before acting and leave out what no longer holds. Entry 2. config/mini/services.yaml (the budgets), scripts/mini-registry.ts:773 (findings).
   change: |-
-    Set each budget that has been over for the whole window from its measured footprint: the 95th percentile of the last 7 days plus a quarter, with the figure in the note. The factory's stays where its owner set it. A service at more than twice its budget comes first in the line. The version warning in the same line is sw-dot-dead-make: leave it.
+    Set each budget that was over in more than a third of the heartbeat runs of the last 7 days (25 December: modelpick-web, basalt-reference, mactop, argo, walkingpad, iris) to the 95th percentile of those 7 days plus a quarter, with the figure in the note. Source: ~/Library/Logs/devhost-health.log, runs with a "registry:" verdict; it names a footprint only when it is over, so a run without the name counts as within budget. Short peaks (sccache during builds, finances) keep their budget and their warning. The factory's stays where its owner set it. A service at more than twice its budget comes first in the line. The version warning in the same line is sw-dot-dead-make: leave it.
   acceptance: |-
-    The ship lists each budget before and after with its measured value. From one hour after the deploy, heartbeat lines with "over budget" name only what is over a new figure. A test: twice over comes first. make check green.
+    The ship lists each budget before and after with its measured value. From one hour after the deploy, heartbeat lines name a raised service only above its new figure; the factory and short peaks may still stand there. A test: twice over comes first. make check green.
   decided: |-
     The scope and each default here are the sweep's (production record of 10 to 24 December 2026), never the owner's. One revert undoes the row.
   not: |-

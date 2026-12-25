@@ -12,9 +12,9 @@ facts:
   what: |-
     agents/reviewer.md, the table under "The job" and step 3.
   change: |-
-    One table row for clones.txt ("clone groups the change touches; missing when there are none") and half a sentence in step 3: judge each group; a copy this change wrote or extended is a finding, fixtures, generated files and route declarations are not. Cut as many bytes elsewhere in the file: it stands at 8,312 of 8,000. make setup renders it for OpenCode.
+    One table row for clones.txt ("clone groups the change touches; missing when there are none") and half a sentence in step 3: judge each group; a copy this change wrote or extended is a finding, fixtures, generated files and route declarations are not. The tier=light line ("do 1 and 4 only") adds: and judge clones.txt when it is there. Cut as many bytes elsewhere in the file (it stands at 8,312 of 8,000), only from what it says twice, such as the deleted.txt explanation under Reply and the second ban on spawning other agents; no rule goes. make setup renders it for OpenCode.
   acceptance: |-
-    wc -c agents/reviewer.md is no larger than before. One real review of a change that copies a function names the original by file and line; quote it. make check passes.
+    wc -c agents/reviewer.md is no larger than before. After the merge, one real light review of a change that copies a function of under 40 lines: clones.txt lies in its job directory, the reviewer's transcript shows the Read of it, and the finding names the original by file and line; quote all three. make check passes.
   decided: |-
     Nothing else is added to the reviewer's text. Five more questions (a test that cannot fail, the twin of a guard, what a removal orphans, destructive code, old names) were replayed on 11 past changes: known defects found in 6 of 34 reviews with them and 2 of 34 without, too few to prove a gain. The sweep's.
   not: |-

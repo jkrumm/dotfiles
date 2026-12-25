@@ -15,7 +15,7 @@ facts:
     - make pg-plan shows this one setting before and nothing after; SHOW wal_compression answers lz4.
     - From pg_stat_wal, wal_bytes divided by wal_fpi over one hour before and one after (7.1 KB before). Under 4 KB is the aim; the ship note gives both and the CPU time of the postmaster's children over the same hours.
   decided: |-
-    - lz4 for its low CPU cost; if the figure stays above 6 KB, take the setting out again: the sweep's.
+    - lz4 for its low CPU cost; if the figure stays above 6 KB, set it to "off" in the file and apply again (pg-apply never resets a line that was taken out, lz4 would stay on): the sweep's.
     - The gain is an expectation, no page was compressed for this row. Read at the live server on 25 December 2026.
   not: |-
     full_page_writes, checkpoint_timeout and max_wal_size. The tables that write most: software-factory row sw-10x-sf-less-wal.

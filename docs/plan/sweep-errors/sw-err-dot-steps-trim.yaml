@@ -14,7 +14,7 @@ facts:
   what: |-
     Record, second reader's verdict and what must be respected: ~/.local/state/plan/sweep/out/errors/groups/sf-remote.json (local to the mini). Re-check every line before acting and leave out what no longer holds. Entry 0. scripts/vps-steps-trim.sh:30, its test, scripts/com.jkrumm.vps-steps-trim.plist.template, the four Make targets, the setup call and the check entry in the Makefile, the row in config/mini/services.yaml, lines in docs/remote-dev.md, docs/architecture.md, docs/make-targets.md.
   change: |-
-    Run make vps-steps-trim-teardown on the mini first, then delete all of it.
+    Delete all of it in the branch. Right before the push, not earlier, run make vps-steps-trim-teardown in the main checkout on the mini: each deploy of another dotfiles change runs make setup, which installs the job again. If launchctl list still shows it after the deploy, the target is gone: launchctl bootout it and remove its plist in ~/Library/LaunchAgents and its file in ~/.local/state/jobs by hand.
   acceptance: |-
     launchctl list and ~/.local/state/jobs hold no vps-steps-trim after the ship; rg vps-steps-trim finds nothing but history; make mini-ps names no breach. make check green.
   decided: |-
