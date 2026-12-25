@@ -240,6 +240,17 @@ export function validate(services: Service[]): string[] {
   return errors
 }
 
+// The directories that may hold a repo's registry file, in the order their rows are read.
+function* repoDirs(roots: string[], retired: Set<string>): Generator<{ name: string; dir: string }> {
+  for (const root of roots) {
+    if (!existsSync(root)) continue
+    for (const d of readdirSync(root, { withFileTypes: true })) {
+      if (retired.has(d.name) || !d.isDirectory() || d.name.startsWith(".")) continue
+      yield { name: d.name, dir: join(root, d.name) }
+    }
+  }
+}
+
 // `candidate` is a registry file under edit (a worktree's, not the checkout the roots find): it stands in for the host
 // file (no `repo`) or for the file of the repo directory named `repo`, so a change is validated against everyone else's rows.
 // A retired repo's candidate is not read either: the host file holds its rows, so its stale file is no second copy.
@@ -260,13 +271,10 @@ export function loadAll(roots = defaultRoots(), hostFile = HOST_FILE, home = HOM
   }
   const hostPath = candidate && !candidate.repo ? candidate.file : hostFile
   const retired = new Set(add(hostPath, undefined, readText(hostPath))?.retired)
-  for (const root of roots) {
-    if (!existsSync(root)) continue
-    for (const d of readdirSync(root, { withFileTypes: true })) {
-      if (candidate?.repo === d.name || retired.has(d.name) || !d.isDirectory() || d.name.startsWith(".")) continue
-      const repo = repoRegistry(join(root, d.name))
-      if (repo) add(repo.file, d.name, repo.text)
-    }
+  for (const d of repoDirs(roots, retired)) {
+    if (candidate?.repo === d.name) continue
+    const repo = repoRegistry(d.dir)
+    if (repo) add(repo.file, d.name, repo.text)
   }
   if (candidate?.repo && !retired.has(candidate.repo)) add(candidate.file, candidate.repo, readText(candidate.file))
   out.errors.push(...validate(out.services))
@@ -281,13 +289,9 @@ export function serviceOfDoor(door: string, roots = defaultRoots(), hostFile = H
   const host = read(hostFile)
   const services = [...host.services]
   const retired = new Set(host.retired)
-  for (const root of roots) {
-    if (!existsSync(root)) continue
-    for (const d of readdirSync(root, { withFileTypes: true })) {
-      if (retired.has(d.name) || !d.isDirectory() || d.name.startsWith(".")) continue
-      const file = join(root, d.name, REPO_FILE)
-      if (existsSync(file)) services.push(...read(file, d.name).services)
-    }
+  for (const d of repoDirs(roots, retired)) {
+    const file = join(d.dir, REPO_FILE)
+    if (existsSync(file)) services.push(...read(file, d.name).services)
   }
   return services.find((s) => s.doors.includes(door))
 }
