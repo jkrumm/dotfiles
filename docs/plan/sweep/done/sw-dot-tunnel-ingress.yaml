@@ -1,6 +1,8 @@
 title: "The Cloudflare skill can no longer wipe live tunnel hostnames"
 kind: bug
 prio: 20
+issue: 10687
+outcome: done
 facts:
   why: |-
     Two examples in the skill PUT a complete, hardcoded ingress list. PUT replaces the whole list. The VPS one keeps only the wildcard, so every apex and other-zone host would answer 404; the HomeLab one drops what was added since and brings back a retired host. The skill's own safe snippet sits right above them. Read at commit 9b86a41, lines opened again on 25 December; a second reader confirmed it. Re-check each line before acting. The live lists were not read.
