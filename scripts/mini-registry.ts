@@ -273,6 +273,25 @@ export function loadAll(roots = defaultRoots(), hostFile = HOST_FILE, home = HOM
   return out
 }
 
+// The first service serving a door, from the registry files alone: no git and no probe, for a caller that answers inside a
+// request (mini-apps' wake). loadAll's order; a repo whose rows only git could give is skipped, so undefined is no proof
+// that nothing serves the door. A file that cannot be read throws.
+export function serviceOfDoor(door: string, roots = defaultRoots(), hostFile = HOST_FILE, home = HOME): Service | undefined {
+  const read = (file: string, repo?: string) => parseRegistry(readFileSync(file, "utf8"), file, repo, home)
+  const host = read(hostFile)
+  const services = [...host.services]
+  const retired = new Set(host.retired)
+  for (const root of roots) {
+    if (!existsSync(root)) continue
+    for (const d of readdirSync(root, { withFileTypes: true })) {
+      if (retired.has(d.name) || !d.isDirectory() || d.name.startsWith(".")) continue
+      const file = join(root, d.name, REPO_FILE)
+      if (existsSync(file)) services.push(...read(file, d.name).services)
+    }
+  }
+  return services.find((s) => s.doors.includes(door))
+}
+
 function readText(file: string): string | undefined {
   return existsSync(file) ? readFileSync(file, "utf8") : undefined
 }

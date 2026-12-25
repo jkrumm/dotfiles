@@ -1,7 +1,10 @@
-import { describe, expect, test, setDefaultTimeout } from "bun:test"
+import { describe, expect, spyOn, test, setDefaultTimeout } from "bun:test"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 setDefaultTimeout(30_000)
-import type { Row } from "../scripts/mini-registry"
-import { createApp, doorOfHost, sameOrigin, type Verb } from "./app"
+import { type Row, serviceOfDoor } from "../scripts/mini-registry"
+import { createApp, doorOfHost, productionDeps, sameOrigin, type Verb } from "./app"
 
 const row = (over: Partial<Row>): Row => ({
   name: "svc", tier: "on-demand", kind: "dev-server", state: "stopped", footprint_mib: null, budget_mib: 400, over: false, doors: ["svc"],
@@ -202,6 +205,41 @@ describe("the wake", () => {
     expect(res.status).toBe(503)
     expect(res.headers.get("x-wake")).toBeNull()
     expect(calls).toEqual([])
+  })
+})
+
+describe("the wake of a core door", () => {
+  test("is answered from the registry files and starts no process", async () => {
+    const spawns = [spyOn(Bun, "spawn"), spyOn(Bun, "spawnSync")]
+    const lines: string[] = []
+    const app = createApp({ ...productionDeps, log: (l) => lines.push(l), now: () => Date.parse("2026-01-02T03:04:05Z") })
+    const res = await app(wakeReq("brain.mini.example"))
+    expect(res.status).toBe(502)
+    expect(await res.text()).toContain("brain-web is a core service")
+    for (const spawn of spawns) { expect(spawn).not.toHaveBeenCalled(); spawn.mockRestore() }
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toMatch(/^2026-01-02T03:04:05\.000Z brain - GET \/_wake\/ 502 \d+ms$/)
+  })
+
+  test("files that cannot be read are logged and the rows answer", async () => {
+    const lines: string[] = []
+    const app = createApp({ bell: async () => {}, rows: async () => ROWS, run: async () => ({ rc: 0, out: "" }), declared: () => { throw new Error("EACCES") }, log: (l) => lines.push(l) })
+    expect((await app(wakeReq("iris.mini.example"))).status).toBe(502)
+    expect(lines.some((l) => l.includes("iris registry files unreadable: Error: EACCES"))).toBe(true)
+  })
+
+  test("the files are the host file, then each repo's own, without retired repos", () => {
+    const home = mkdtempSync(join(tmpdir(), "mini-apps-"))
+    const entry = (name: string, tier: string) => `  - { name: ${name}, kind: static, tier: ${tier}, door: ${name}, memory_mib: 0 }\n`
+    const host = join(home, "services.yaml")
+    writeFileSync(host, `retired: [old]\nservices:\n${entry("hosted", "core").replace("kind", "repo: dotfiles, kind")}`)
+    for (const repo of ["app", "old"]) {
+      mkdirSync(join(home, "root", repo), { recursive: true })
+      writeFileSync(join(home, "root", repo, "mini-services.yaml"), `services:\n${entry(`${repo}-svc`, "core")}`)
+    }
+    const find = (door: string) => serviceOfDoor(door, [join(home, "root")], host, home)?.name
+    expect([find("hosted"), find("app-svc"), find("old-svc"), find("none")]).toEqual(["hosted", "app-svc", undefined, undefined])
+    rmSync(home, { recursive: true })
   })
 })
 

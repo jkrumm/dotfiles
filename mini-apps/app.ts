@@ -5,6 +5,7 @@
 //   POST /_apps/start/<name>         `mini-registry up <name>`   (same-origin POST only)
 //   POST /_apps/stop/<name>          `mini-registry down <name>` (same-origin POST only; a core service is refused)
 //   GET  /_wake/...                  the wake: Caddy's handle_errors sends a door's 502 here, with the door's Host
+//                                    (a core service's door is answered from the registry files, with no probe)
 //   POST /_wake/start                the Start button of a manual service's wake page
 //   POST /_hooks/macwhisper          MacWhisper's custom webhook: a doorbell for the meeting export (any other method 405)
 //
@@ -20,7 +21,7 @@
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
-import type { Row } from "../scripts/mini-registry"
+import { type Row, serviceOfDoor } from "../scripts/mini-registry"
 
 export type Verb = "up" | "down"
 export type Deps = {
@@ -29,6 +30,8 @@ export type Deps = {
   /** Rings the meeting export: records the time and starts its job. Never receives the webhook's body. */
   bell: () => Promise<void>
   log?: (line: string) => void
+  /** The service of a door as the registry files name it, with no process; undefined when they name none. */
+  declared?: (door: string) => Pick<Row, "name" | "tier"> | undefined
   now?: () => number
 }
 
@@ -122,6 +125,8 @@ tick();
 export function createApp(deps: Deps) {
   const log = deps.log ?? ((line: string) => process.stderr.write(`${line}\n`))
   const now = deps.now ?? Date.now
+  // every line: ISO time, the door the request came in on, then the message
+  const note = (door: string, line: string) => log(`${new Date(now()).toISOString()} ${door} ${line}`)
   let cache: { at: number; rows: Promise<Row[]> } | null = null
   const inflight = new Map<string, Promise<void>>()
   const failedAt = new Map<string, number>()
@@ -142,23 +147,23 @@ export function createApp(deps: Deps) {
     new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } })
 
   // A verb runs one at a time per service: a second wake while the first start is in flight joins it.
-  function begin(row: Row, caller: string): "starting" | "failed" {
+  function begin(row: Row, door: string, caller: string): "starting" | "failed" {
     if (inflight.has(row.name)) return "starting"
     const failed = failedAt.get(row.name)
     if (failed !== undefined && now() - failed < FAILED_RETRY_MS) return "failed"
-    log(`${caller} up ${row.name}`)
+    note(door, `${caller} up ${row.name}`)
     const job = deps.run("up", row.name)
       .then(({ rc, out }) => {
         if (rc === 0) failedAt.delete(row.name)
-        else { failedAt.set(row.name, now()); log(`up ${row.name} exited ${rc}: ${out.trim().slice(-300)}`) }
+        else { failedAt.set(row.name, now()); note(door, `up ${row.name} exited ${rc}: ${out.trim().slice(-300)}`) }
       })
-      .catch((err) => { failedAt.set(row.name, now()); log(`up ${row.name} failed: ${String(err)}`) })
+      .catch((err) => { failedAt.set(row.name, now()); note(door, `up ${row.name} failed: ${String(err)}`) })
       .finally(() => { inflight.delete(row.name); cache = null })
     inflight.set(row.name, job)
     return "starting"
   }
 
-  async function change(req: Request, verb: "start" | "stop", name: string, caller: string): Promise<Response> {
+  async function change(req: Request, verb: "start" | "stop", name: string, door: string, caller: string): Promise<Response> {
     if (!sameOrigin(req)) return text(403, "cross-origin request refused\n")
     const row = (await rows()).find((r) => r.name === name)
     if (!row) return text(404, "unknown service\n")
@@ -166,18 +171,32 @@ export function createApp(deps: Deps) {
     if (!(verb === "start" ? row.can_start : row.can_stop)) return text(409, `${name}: no ${verb} command registered\n`)
     if (verb === "start") {
       if (row.state === "running") return json(200, { name, state: row.state })
-      return json(202, { name, state: begin(row, caller) })
+      return json(202, { name, state: begin(row, door, caller) })
     }
     if (inflight.has(name)) return text(409, `${name} is starting\n`)
-    log(`${caller} down ${name}`)
+    note(door, `${caller} down ${name}`)
     const { rc, out } = await deps.run("down", name)
     cache = null
-    if (rc !== 0) { log(`down ${name} exited ${rc}: ${out.trim().slice(-300)}`); return text(500, `${name}: stop failed\n`) }
+    if (rc !== 0) { note(door, `down ${name} exited ${rc}: ${out.trim().slice(-300)}`); return text(500, `${name}: stop failed\n`) }
     return json(200, { name, state: "stopped" })
   }
 
-  async function wake(req: Request, host: string, caller: string): Promise<Response> {
-    const door = doorOfHost(host)
+  const coreDown = (name: string) => text(502, `${name} is a core service and is not running; it starts from its owner repo\n`)
+
+  // A core door needs no probe: mini-apps cannot start it. Anything else, or files that cannot be read, goes through rows().
+  function declaredCore(door: string): string | undefined {
+    try {
+      const service = deps.declared?.(door)
+      return service?.tier === "core" ? service.name : undefined
+    } catch (err) {
+      note(door, `registry files unreadable: ${String(err)}`)
+      return undefined
+    }
+  }
+
+  async function wake(req: Request, door: string | null, caller: string): Promise<Response> {
+    const core = door ? declaredCore(door) : undefined
+    if (core) return coreDown(core)
     const row = door ? (await rows()).find((r) => r.doors.includes(door)) : undefined
     if (!door || !row) return text(502, `no service of the registry serves ${door ?? "this name"}\n`)
     const logPath = `~/Library/Logs/mini-apps/${row.name}.log`
@@ -186,13 +205,13 @@ export function createApp(deps: Deps) {
         status: 503,
         headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "retry-after": "2", "x-wake": "1", "x-wake-state": state },
       })
-    if (row.tier === "core") return text(502, `${row.name} is a core service and is not running; it starts from its owner repo\n`)
+    if (row.tier === "core") return coreDown(row.name)
     if (req.method === "POST") {
       // a start from the page's button: only a manual service is waiting for one
       if (new URL(req.url).pathname !== "/_wake/start") return text(503, `${row.name} is not running\n`)
       if (!sameOrigin(req)) return text(403, "cross-origin request refused\n")
       if (!row.can_start) return text(409, `${row.name}: no start command registered\n`)
-      return json(202, { name: row.name, state: row.state === "running" ? "running" : begin(row, caller) })
+      return json(202, { name: row.name, state: row.state === "running" ? "running" : begin(row, door, caller) })
     }
     if (row.state === "running") return page("running")
     if (!row.can_start) return page("nostart")
@@ -200,7 +219,7 @@ export function createApp(deps: Deps) {
     if (row.tier === "manual") return inflight.has(row.name) ? page("starting") : page("manual")
     // only a GET starts a service: a HEAD (a prefetch, a probe) gets the page and its state
     if (req.method === "HEAD") return page(failedAt.has(row.name) && !inflight.has(row.name) ? "failed" : "starting")
-    return page(begin(row, caller))
+    return page(begin(row, door, caller))
   }
 
   return async function handle(req: Request): Promise<Response> {
@@ -208,6 +227,8 @@ export function createApp(deps: Deps) {
     const url = new URL(req.url)
     const path = url.pathname
     const caller = req.headers.get("x-forwarded-for")?.split(",")[0].trim() || "-"
+    const door = doorOfHost(req.headers.get("host") ?? "")
+    const tag = door ?? "-"
     const res = await (async () => {
       if (path === "/healthz") return text(200, "ok\n")
       if (path === "/_apps/status") {
@@ -219,7 +240,7 @@ export function createApp(deps: Deps) {
       if (m) {
         if (req.method !== "POST") return text(405, "method not allowed\n", { allow: "POST" })
         if (!NAME.test(m[2])) return text(404, "unknown service\n")
-        return change(req, m[1] as "start" | "stop", m[2], caller)
+        return change(req, m[1] as "start" | "stop", m[2], tag, caller)
       }
       if (path === "/_hooks/macwhisper") {
         if (req.method !== "POST") return text(405, "method not allowed\n", { allow: "POST" })
@@ -228,11 +249,11 @@ export function createApp(deps: Deps) {
       }
       if (path === "/_wake" || path.startsWith("/_wake/")) {
         if (!["GET", "HEAD", "POST"].includes(req.method)) return text(405, "method not allowed\n", { allow: "GET, HEAD, POST" })
-        return wake(req, req.headers.get("host") ?? "", caller)
+        return wake(req, door, caller)
       }
       return text(404, "not found\n")
-    })().catch((err) => { log(`error ${path}: ${String(err)}`); return text(500, "internal error\n") })
-    log(`${caller} ${req.method} ${path.split("/").slice(0, 3).join("/")} ${res.status} ${Math.round(performance.now() - t0)}ms`)
+    })().catch((err) => { note(tag, `error ${path}: ${String(err)}`); return text(500, "internal error\n") })
+    note(tag, `${caller} ${req.method} ${path.split("/").slice(0, 3).join("/")} ${res.status} ${Math.round(performance.now() - t0)}ms`)
     return res
   }
 }
@@ -268,6 +289,7 @@ async function spawnLaunchctl(args: string[]): Promise<{ rc: number; out: string
 
 export const productionDeps: Deps = {
   bell: ringExport,
+  declared: serviceOfDoor,
   rows: async () => {
     const { rc, out } = await spawnRegistry(["ps", "--format", "json"], 60000)
     if (rc !== 0) throw new Error(`mini-registry ps exited ${rc}: ${out.slice(-200)}`)
@@ -280,6 +302,6 @@ export const productionDeps: Deps = {
 if (import.meta.main) {
   const port = Number(process.env.MINI_APPS_PORT) || 7797
   const server = Bun.serve({ hostname: "127.0.0.1", port, fetch: createApp(productionDeps), idleTimeout: 30 })
-  process.stderr.write(`mini-apps listening on 127.0.0.1:${server.port}\n`)
+  process.stderr.write(`${new Date().toISOString()} - mini-apps listening on 127.0.0.1:${server.port}\n`)
   for (const s of ["SIGTERM", "SIGINT"] as const) process.on(s, () => { server.stop(true); process.exit(0) })
 }

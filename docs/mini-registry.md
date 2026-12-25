@@ -142,7 +142,7 @@ wildcard tailnet door is the only way in, as for the page.
 |-|-|
 | `on-demand` with a `start` command | starts it (once, a second request joins the first) and answers a 503 page with `X-Wake: 1` that reloads when the door answers without the header; a failed start shows its log (`~/Library/Logs/mini-apps/<name>.log`) and is not retried for 30 s |
 | `manual` | the same page with a Start button; a manual service is never started by a request |
-| `core` | a plain 502, nothing starts |
+| `core` | a plain 502, nothing starts; answered from the registry files (`serviceOfDoor`), with no probe |
 | no `start` command, or no service for that door | a page saying so, or a 502 |
 
 Only `GET` starts anything. A `GET` that starts a service is by design ("open the door and the app comes up"); the cost of a
