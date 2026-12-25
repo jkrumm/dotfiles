@@ -2974,6 +2974,13 @@ opbackup-seed-test:
 	@chmod +x $(DOTFILES_DIR)/scripts/opbackup-seed-auto.test.sh
 	@$(DOTFILES_DIR)/scripts/opbackup-seed-auto.test.sh
 
+# The wake hook under launchd's default PATH: its `env bun` report programs must start.
+CHECK_SERIAL += wakeup-test
+.PHONY: wakeup-test
+wakeup-test:
+	@shellcheck -S warning $(DOTFILES_DIR)/scripts/wakeup.sh $(DOTFILES_DIR)/scripts/wakeup.test.sh
+	@/bin/bash $(DOTFILES_DIR)/scripts/wakeup.test.sh
+
 # brain-sync.sh's report of edits left in the stash. Hermetic: two scratch clones of a local bare origin.
 CHECK_SERIAL += brain-sync-test
 .PHONY: brain-sync-test

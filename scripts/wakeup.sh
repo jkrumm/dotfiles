@@ -1,6 +1,8 @@
 #!/bin/sh
 # Runs on wake from sleep via sleepwatcher.
 BREW=$( [ -x /opt/homebrew/bin/brew ] && echo /opt/homebrew || echo /usr/local )
+# sleepwatcher hands the hook launchd's default PATH; the report programs below are `env bun` scripts.
+export PATH="${HOME}/.local/bin:${BREW}/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
 # 1) Reload local dev routing (Caddy *.test reverse proxy).
 "${BREW}/bin/caddy" reload --config "${BREW}/etc/Caddyfile" 2>/dev/null || true
@@ -40,11 +42,11 @@ fi
 #    reported once the machine has been awake for the job's whole window (jobs-grade --notify),
 #    so a closed lid is not a stalled job. Backgrounded: the hook must return at once.
 if [ -x "${HOME}/.local/bin/jobs-grade" ]; then
-	( /bin/sleep 120; "${HOME}/.local/bin/jobs-grade" --notify >/dev/null 2>&1 ) >/dev/null 2>&1 &
+	( /bin/sleep 120; "${HOME}/.local/bin/jobs-grade" --notify >/dev/null 2>"${HOME}/Library/Logs/wakeup-jobs-grade.log" ) >/dev/null 2>&1 &
 fi
 
 # 4) Session health: grade the Claude logins on this Mac and the mini, re-push the re-login dialogs the mini could not
 #    deliver while this Mac slept, and notify once when the picture changed. Waits for the network; backgrounded.
 if [ -x "${HOME}/.local/bin/claude-account" ]; then
-	( /bin/sleep 30; "${HOME}/.local/bin/claude-account" health --wake >/dev/null 2>&1 ) >/dev/null 2>&1 &
+	( /bin/sleep 30; "${HOME}/.local/bin/claude-account" health --wake >/dev/null 2>"${HOME}/Library/Logs/wakeup-claude-account.log" ) >/dev/null 2>&1 &
 fi
