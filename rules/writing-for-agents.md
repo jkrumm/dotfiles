@@ -8,8 +8,8 @@ paths: ["**/AGENTS.md", "**/SKILL.md", "**/.claude/rules/**", "**/.claude/skills
 An agent acts on every line it loads, so a line costs twice: its tokens on every turn of every session and subagent, and the
 steps it causes. In the one controlled study, instruction files raised a task's cost by 20 % without raising success; in
 another, the share of answers that kept every rule fell from 9 in 10 at 10 rules to 1 in 4 at 40. The target is the smallest set of facts
-the agent cannot find out itself, loaded only by the work that needs them. Measurements and sources: `docs/writing-for-agents.md`
-in dotfiles. Prose for humans is `brain/voice.md`. A document is judged by running it, not by debate.
+the agent cannot find out itself, loaded only by the work that needs them. Sources: `docs/writing-for-agents.md`
+in dotfiles. Prose for humans is `brain/voice.md`.
 
 ## Where a fact goes
 
@@ -38,7 +38,7 @@ Bytes from `wc -c`; four bytes are about one token.
 | Nested `AGENTS.md`, rule with `paths:`, skill body | 8,000, then split by branch | on reach |
 | Command output a skill injects | 4,000 | on skill load |
 
-A file at its budget takes a new line only by losing one. A lesson learned while working goes where the table above puts it,
+A file at its budget takes a new line only by losing one. A lesson goes where the table above puts it,
 never to the root file by default: that is how one root file reached 128 KB in three weeks.
 
 ## What a line must do
@@ -55,7 +55,7 @@ never to the root file by default: that is how one root file reached 128 KB in t
   record in `docs/` or git, the rule stays without them.
 - **Order by weight.** What must hold comes first; rules early in a file are kept more often.
 - **Say what this project cares about** that a general model would not assume: the stakes, who the users are, the scar behind
-  a rule. Name a recurring failure once, then use the name.
+  a rule. Name a recurring failure once, reuse the name.
 - **Say when the work is bold.** Agents plan on timelines from before agents; one line sets the ambition.
 
 ## A CLI
@@ -67,8 +67,8 @@ An agent opens help only for a capability it knows exists. Three layers, each wi
    list command does not exist, on a CLI without a row, and on an injected command that fails.
 2. **Which verbs it has,** when the skill loads, live from the CLI: a line that starts with `!` and holds the list command in
    backticks, which Claude Code replaces with the command's output. End it with `|| echo "<cli> is not on this machine"`,
-   because a failing command aborts the whole skill. Never a copied list.
-3. **The flags of one verb,** from `--help` or the schema at the moment of use. Never copied.
+   because a failing command aborts the whole skill.
+3. **The flags of one verb,** from `--help` or the schema at the moment of use.
 
 The skill's own text is what a listing cannot say: when to reach for a verb, the order of steps, a trap, an exit code to act on.
 
@@ -97,7 +97,7 @@ coined word costs its definition.
 
 A nested `AGENTS.md` loads by itself when the Read tool opens a file in its directory. On Claude Code an Edit or a Write
 there gets it from the `nested-agents` hook; a shell command or REPL `file()` gets nothing. So the root pointer names the work:
-"Before changing anything under `server/`, Read `server/AGENTS.md`." It reaches a shell or REPL reader too.
+"Before changing anything under `server/`, Read `server/AGENTS.md`."
 
 ## Skills
 
@@ -111,6 +111,7 @@ there gets it from the `nested-agents` hook; a shell command or REPL `file()` ge
 ## Prove it
 
 1. `wc -c` before and after, in the commit message or ship note.
-2. Run the document on one real task of its kind and put back what the shorter text no longer carried.
+2. A change to a text an `evals/habits/` case names is replayed in that session (`evals/habits/score.ts build`),
+   today's text against the new one, three times each; the result stands in the commit. Run other texts on one real task and put back what a cut lost.
 3. For text moved behind a pointer or into a nested file: show it is still reached. Put a unique marker in the moved text, start
    a session, do work that should reach it, ask which markers are in context (`docs/agents-md.md` has the method).
