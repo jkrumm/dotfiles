@@ -1,6 +1,7 @@
 title: "The reviewer reads the list of copies a change adds"
 kind: docs
 prio: 5
+after: [sw-ship-dot-review-wait]
 paths:
   - "agents/reviewer.md"
 needs:

@@ -1,0 +1,24 @@
+title: "A lead waits for its reviewer before it submits the review"
+kind: bug
+prio: 35
+paths:
+  - skills/review/SKILL.md
+  - agents/reviewer.md
+facts:
+  why: |-
+    Since 7072cd2 the review skill starts the reviewer in the prepare script and submits in a second script, and no longer says that the first returns while the reviewer still runs (from the REPL tools.Agent answers status async_launched at once). Three leads in the first hour submitted at once: reply.json was null, submit answered "the reply holds no JSON object", and line 30 then told them to run the agent again. One started a second reviewer, one typed the reply out by hand. In the 30 hours of lead transcripts before the deploy that error stands 0 times beside 20 submits, after it 4 times beside 13. A reviewer that has already said something short would hand that text over instead of null. Second fault of the same commit: reviewer.md says search output comes without the worktree prefix, but Grep on the job tree gives absolute paths; 7 of 8 reviewers got them, about 13 % of what they read. A second reader walked both in the transcripts; re-check each line before acting.
+  what: |-
+    skills/review/SKILL.md:20 (ready), 24 to 30 (step 3); agents/reviewer.md:38-39.
+  change: |-
+    1. Step 2, ready: the Agent call returns when the reviewer has started, not when it is done. End the turn or wait with Poll for its completion notification; only then step 3.
+    2. Step 3, before "Refused": reply.json is null or holds no JSON object while the reviewer still runs: wait and submit again as attempt 1, start no second reviewer.
+    3. reviewer.md: match lines repeat the worktree path; in a script cut it before you return them (.replaceAll(worktree + '/', '')). Read takes the absolute path; a finding's file:line is relative to worktree.
+    4. make setup, so that the installed copies and OpenCode's rendered reviewer follow.
+  acceptance: |-
+    - One real review by a session after make setup: quote the times of the reviewer's start, its completion notification and the submit, in this order, with attempt 1 accepted.
+    - One reviewer transcript after the change whose searches of the job tree return paths without the prefix.
+    - git grep and the installed copies show the new sentences; make context-load stays within its budgets; make check passes.
+  decided: |-
+    The words change, not agw: submit already refuses an empty reply. The tested text in agent-workflows docs/evals/2026-12-25-agent-habits.md stays the record of that evening and is not edited. The sweep's.
+  not: |-
+    The rule that a clean review ends the review, the prepare script, the submit script and the fix loop stay as they are.
