@@ -488,7 +488,9 @@ agent-note <machine>:<terminal> "<text>" # or `-` to read the text from stdin; <
 agent-note accept [--off]                # this terminal takes notes (default) / takes none until the next session start
 ```
 
-Exit 0 delivered, 75 queued (the receiver is working: the note is spooled and one detached `hc wait` types it once the terminal is idle or done; a note older than 30 min is dropped), 64 refused (reason on stderr), 69 the other machine is unreachable or this one has no core up (`ls` also when a terminal list cannot be read: never an empty list instead).
+Exit 0 delivered, 75 queued (below), 64 refused (reason on stderr), 69 the other machine is unreachable or this one has no core up (`ls` also when a terminal list cannot be read: never an empty list instead).
+
+**What happens to a note.** An idle or done terminal, and a working Claude Code (it queues the text as its next input), get it at once. A blocked terminal (never typed into: the text would answer its dialog), one that reports no state and a working program other than Claude Code get it spooled: one detached drainer per target sends it once the terminal can take it. A spooled note older than 30 min, or whose terminal has since withdrawn the label, is dropped and the sending terminal gets one line saying so; a note sent from outside a terminal, and the notice itself, are dropped silently. The notice counts against the rate limit, and one that fails is only logged.
 
 | Direction | Path |
 |-|-|

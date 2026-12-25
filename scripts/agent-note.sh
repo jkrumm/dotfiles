@@ -6,8 +6,8 @@
 #   agent-note accept [--off]                  this terminal takes notes (the session hook labels it already)
 #
 # <machine> is `mini` or `macbook`; <terminal> is an hc terminal id (t7). Exit: 0 delivered, 75 queued (the
-# receiver is working: spooled, sent once it is idle), 64 refused (not accepting, rate limit, too long, bad
-# address), 69 the other machine is unreachable or this one has no core up (nothing is sent: a call would start a stray);
+# receiver is blocked, reports nothing, or is a working program other than Claude Code: spooled), 64 refused (not
+# accepting, rate limit, too long, bad address), 69 the other machine is unreachable or this one has no core up (nothing is sent: a call would start a stray);
 # `ls` also exits 69 when a terminal list cannot be read, rather than printing an empty one.
 #
 # Paths (docs/remote-dev.md §Agent notes):
@@ -17,8 +17,9 @@
 # A note is one marked message: the receiving agent reads it as data from a peer, never as the owner's word. It is
 # typed only into a terminal labelled jk.notes=accept (the Claude SessionStart hook sets it; `accept --off` clears
 # it), is capped, stripped of control bytes and rate limited, and is logged (sender, target, length, outcome; never
-# the body). A terminal that is working gets the note spooled and one detached `hc wait` sends it once idle; a note
-# older than 30 min is dropped.
+# the body). Idle, done and a working Claude Code (it queues the text as its next input) get it at once. Any other
+# terminal gets it spooled, and one detached drainer sends it once the terminal can take it; a note older than
+# 30 min, or one whose terminal withdrew the label, is dropped and its sender gets one line saying so.
 #
 # Internal verbs, run on the receiving machine by the gate or by this script itself: `deliver` (stdin: target id,
 # sender `<machine>:<id> [name]`, body) and `ls-local`. Bash 3.2 (the MacBook's system bash).
@@ -63,11 +64,17 @@ SENDER_RE='^(mini|macbook):(t[0-9a-z]{1,6}|\?)( [A-Za-z0-9._-]{1,40})?$'
 
 # --- terminal state ----------------------------------------------------------
 # `hc send --if idle` refuses a terminal Claude Code reports as `done` (its turn ended), so read the state itself:
-# idle and done take a note now; anything else (working, blocked, no report) is spooled.
+# idle, done and a working Claude Code take a note now; anything else is spooled. Blocked is never typed into.
 term_json() { hc get "$1" --json 2>/dev/null; } # <addr>
-term_state() { term_json "$1" | jq -r '.status.state // ""' 2>/dev/null; }
-term_accepts() { [ "$(term_json "$1" | jq -r '.labels["jk.notes"] // ""' 2>/dev/null)" = accept ]; }
-state_ready() { case "$1" in idle | done) return 0 ;; *) return 1 ;; esac; }
+json_state() { printf '%s' "$1" | jq -r '.status.state // ""' 2>/dev/null; }                  # <term json>
+json_accepts() { [ "$(printf '%s' "$1" | jq -r '.labels["jk.notes"] // ""' 2>/dev/null)" = accept ]; }
+json_ready() {
+  case "$(json_state "$1")" in
+    idle | done) return 0 ;;
+    working) [ "$(printf '%s' "$1" | jq -r '.status.app // ""' 2>/dev/null)" = claude-code ] ;;
+    *) return 1 ;;
+  esac
+}
 
 # --- rate limit: per target and in total, over a sliding window -----------------
 rate_ok() { # <addr>
@@ -99,10 +106,11 @@ clean_body() { LC_ALL=C tr '\t\r\n' '   ' | LC_ALL=C tr -d '\000-\037\177'; }
 # --- delivery on this machine (the target is a local id or `mini/<id>` from the MacBook) -----------------
 send_now() { hc send "$1" "$2" >/dev/null 2>&1; } # <addr> <text>
 
-spool_put() { # <addr> <text>
-  local d="$STATE/spool/${1//\//_}"
+spool_put() { # <addr> <text> <sender>; the file name carries the sender, for the notice if the note is dropped
+  local d="$STATE/spool/${1//\//_}" from=""
+  case "$3" in *:\?) ;; *) from=".${3/:/_}" ;; esac
   mkdir -p "$d" && chmod 700 "$STATE" "$d" 2>/dev/null
-  printf '%s' "$2" >"$d/$(date +%s)-$$-$RANDOM.note" || return 1
+  printf '%s' "$2" >"$d/$(date +%s)-$$-$RANDOM$from.note" || return 1
   start_drainer "$1"
 }
 
@@ -117,28 +125,53 @@ start_drainer() { # <addr>
   fi
 }
 
-cmd_drain() { # <addr>  (detached) send the spool in order once the terminal is idle; drop what outlived the TTL
-  local addr="$1" d lock f age state
+# Drop a spooled note and tell its sender in one line. A notice is sent without a terminal id, so its own sender
+# is unknown and no notice ever follows a notice. A process of its own: a refusal exits the one it runs in.
+drop_note() { # <addr> <file> <age> <log outcome> <why>
+  local addr="$1" f="$2" from to rc=0
+  log "spool" "$addr" "$(wc -c <"$f" | tr -d ' ')" "$4"
+  rm -f "$f"
+  from="${f##*/}"
+  from="${from%.note}"
+  case "$from" in *.mini_t* | *.macbook_t*) from="${from##*.}" ;; *) return 0 ;; esac
+  from="${from/_/:}"
+  case "$addr" in mini/*) to="mini:${addr#mini/}" ;; *) to="$SELF:$addr" ;; esac
+  HC_TERMINAL_ID='' bash "${BASH_SOURCE[0]}" "$from" "not delivered: your note to $to, queued $(($3 / 60)) min ago, was dropped ($5)" </dev/null >/dev/null 2>&1 || rc=$?
+  case "$rc" in 0 | 75) ;; *) log "spool" "$from" 0 "notice-failed-rc$rc" ;; esac
+}
+
+cmd_drain() { # <addr>  (detached) send the spool in order once the terminal can take it; drop what outlived the TTL
+  local addr="$1" d f age json
   d="$STATE/spool/${addr//\//_}"
-  lock="$STATE/spool/lock-${addr//\//_}"
-  printf '%s' "$$" >"$lock/pid" 2>/dev/null
-  trap 'rm -rf "$lock"' EXIT
+  LOCK="$STATE/spool/lock-${addr//\//_}" # global: the EXIT trap runs after the locals are gone
+  printf '%s' "$$" >"$LOCK/pid" 2>/dev/null
+  trap 'rm -rf "$LOCK"' EXIT
   while :; do
     f="$(ls "$d" 2>/dev/null | sort | head -n 1)"
-    [ -n "$f" ] || return 0
+    if [ -z "$f" ]; then
+      trap - EXIT
+      rm -rf "$LOCK"
+      # a note spooled between the look and the release found the lock taken and started no drainer
+      [ -z "$(ls "$d" 2>/dev/null)" ] || start_drainer "$addr"
+      return 0
+    fi
     age=$(($(date +%s) - $(stat -f %m "$d/$f" 2>/dev/null || stat -c %Y "$d/$f")))
     if [ "$age" -gt "$SPOOL_TTL" ]; then
-      log "spool" "$addr" "$(wc -c <"$d/$f" | tr -d ' ')" dropped-expired
-      rm -f "$d/$f"
+      drop_note "$addr" "$d/$f" "$age" dropped-expired "expired after $((SPOOL_TTL / 60)) min"
       continue
     fi
     # No hc call without a core; nothing else would re-arm this drainer, so it waits here until the TTL.
     core_ready || { sleep "${AGENT_NOTE_CORE_WAIT:-10}"; continue; }
-    state="$(term_state "$addr")"
-    if state_ready "$state" && send_now "$addr" "$(cat "$d/$f")"; then
-      rm -f "$d/$f"
-      log "spool" "$addr" 0 delivered-late
-      continue
+    if json="$(term_json "$addr")" && json_ready "$json"; then
+      if ! json_accepts "$json"; then
+        drop_note "$addr" "$d/$f" "$age" dropped-withdrawn "the terminal no longer takes notes"
+        continue
+      fi
+      if send_now "$addr" "$(cat "$d/$f")"; then
+        rm -f "$d/$f"
+        log "spool" "$addr" 0 delivered-late
+        continue
+      fi
     fi
     # `hc wait` returns at once on a terminal that is blocked or reports nothing: the sleep keeps that from spinning.
     hc wait "$addr" --timeout 60 >/dev/null 2>&1
@@ -164,22 +197,23 @@ require_core() {
 
 # deliver_local <addr> <sender> <name> <body>: checks, then send or spool. Prints one JSON line, exits 0/75/64, 69 with no core.
 deliver_local() {
-  local addr="$1" sender="$2" name="$3" body="$4" bytes text state
+  local addr="$1" sender="$2" name="$3" body="$4" bytes text json state
   require_core
   bytes=$(printf '%s' "$body" | wc -c | tr -d ' ')
   if [ "$bytes" -eq 0 ]; then log "$sender" "$addr" 0 refused-empty; refusal "empty note"; fi
   if [ "$bytes" -gt "$MAX_BYTES" ]; then log "$sender" "$addr" "$bytes" refused-length; refusal "too long ($bytes bytes, max $MAX_BYTES)"; fi
-  term_accepts "$addr" || { log "$sender" "$addr" "$bytes" refused-not-accepting; refusal "$addr does not take notes (no jk.notes=accept label, or no such terminal)"; }
+  json="$(term_json "$addr")"
+  json_accepts "$json" || { log "$sender" "$addr" "$bytes" refused-not-accepting; refusal "$addr does not take notes (no jk.notes=accept label, or no such terminal)"; }
   rate_ok "$addr" || { log "$sender" "$addr" "$bytes" refused-rate; refusal "rate limit ($RATE_PER_TARGET per target, $RATE_TOTAL in total per $((RATE_WINDOW / 60)) min)"; }
   rate_note "$addr"
   text="$(frame "$sender" "$name" "$body")"
-  state="$(term_state "$addr")"
-  if state_ready "$state" && send_now "$addr" "$text"; then
+  state="$(json_state "$json")"
+  if json_ready "$json" && send_now "$addr" "$text"; then
     log "$sender" "$addr" "$bytes" delivered
     printf '{"status":"delivered","target":"%s"}\n' "$addr"
     return 0
   fi
-  spool_put "$addr" "$text" || { log "$sender" "$addr" "$bytes" failed-spool; refusal "could not queue"; }
+  spool_put "$addr" "$text" "$sender" || { log "$sender" "$addr" "$bytes" failed-spool; refusal "could not queue"; }
   log "$sender" "$addr" "$bytes" queued
   printf '{"status":"queued","target":"%s","state":"%s"}\n' "$addr" "${state:-unknown}"
   return 75
@@ -285,6 +319,6 @@ case "$cmd" in
   deliver) cmd_deliver ;;
   ls-local) cmd_ls_local ;;
   drain) cmd_drain "${2:?addr}" ;;
-  "" | -h | --help) sed -n '2,24p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; [ -n "$cmd" ] ;;
-  *) [ "$#" -ge 2 ] || die "usage: agent-note <machine>:<terminal> <text|->  (agent-note --help)"; cmd_send "$1" "$2" ;;
+  "" | -h | --help) sed -n '2,26p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; [ -n "$cmd" ] ;;
+  *) [ "$#" -eq 2 ] || die "usage: agent-note <machine>:<terminal> <text|->  (agent-note --help)"; cmd_send "$1" "$2" ;;
 esac

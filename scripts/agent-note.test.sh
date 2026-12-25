@@ -49,11 +49,11 @@ exit "${SSH_RC:-0}"
 STUB
 chmod +x "$BIN/hc" "$BIN/ssh"
 
-# term <addr> <state> <accept|none> [name]
+# term <addr> <state> <accept|none> [name] [app]
 term() {
   local f="$FIX/${1//\//_}.json" labels='{}'
   [ "$3" = accept ] && labels='{"jk.notes":"accept"}'
-  printf '{"address":"%s","name":"%s","status":{"app":"claude-code","state":"%s"},"labels":%s}\n' "$1" "${4:-}" "$2" "$labels" >"$f"
+  printf '{"address":"%s","name":"%s","status":{"app":"%s","state":"%s"},"labels":%s}\n' "$1" "${4:-}" "${5:-claude-code}" "$2" "$labels" >"$f"
 }
 calls() { cat "$REC/calls" 2>/dev/null; }
 reset() { rm -rf "${REC:?}"/* "$H/.local/state" "$H/Library"; }
@@ -77,6 +77,7 @@ term t9 working accept
 term t3 idle accept
 term mini/t5 "done" accept
 term mini/t6 "done" none
+term mini/t7 "done" accept
 
 echo "== no core up: nothing is asked of hc"
 reset
@@ -165,24 +166,106 @@ STDIN=$'t50\nmini:t31z\nping'
 run macbook deliver
 assert_eq "21st note in total is refused" "64" "$RC"
 
-echo "== a working terminal is queued, then sent when idle"
+SPOOL="$H/.local/state/agent-notes/spool"
+wait_for() { # <command...>  up to 12 s
+  for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
+    "$@" && return 0
+    sleep 1
+  done
+  return 1
+}
+sent_to() { calls | grep -q "^send|$1|"; }
+gone() { [ ! -e "$1" ]; }
+
+echo "== a working Claude Code gets the note at once; blocked and other programs queue"
 reset
-STDIN=$'t9\nmini:t31z\nlater'
+STDIN=$'t9\nmini:t31z\nnow'
 run macbook deliver
-assert_eq "queued rc 75" "75" "$RC"
-assert_contains "queued json" '"status":"queued"' "$OUT"
-assert_eq "nothing typed yet" "" "$(calls | grep '^send' || true)"
-SPOOLED="$(ls "$H/.local/state/agent-notes/spool/t9" 2>/dev/null | wc -l | tr -d ' ')"
-assert_eq "one spooled note" "1" "$SPOOLED"
-term t9 idle accept
-for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
-  calls | grep -q '^send|t9|' && break
-  sleep 1
+assert_eq "working: rc 0" "0" "$RC"
+assert_contains "working: typed at once" "] now" "$(calls | sed -n 's/^send|t9|//p')"
+for case_ in "blocked claude-code" "working opencode" "unknown claude-code"; do
+  reset
+  read -r state app <<<"$case_"
+  term t60 "$state" accept "" "$app"
+  mkdir -p "$SPOOL/lock-t60" # a drainer is "running": none starts, so nothing outlives the case
+  STDIN=$'t60\nmini:t31z\nlater'
+  run macbook deliver
+  assert_eq "$case_: rc 75" "75" "$RC"
+  assert_contains "$case_: queued json" '"status":"queued"' "$OUT"
+  assert_eq "$case_: nothing typed" "" "$(calls | grep '^send' || true)"
 done
-assert_contains "the drainer sent it once idle" "] later" "$(calls | sed -n 's/^send|t9|//p')"
-sleep 1
-assert_eq "spool emptied" "0" "$(ls "$H/.local/state/agent-notes/spool/t9" 2>/dev/null | wc -l | tr -d ' ')"
-term t9 working accept
+
+echo "== blocked, then working: the drainer sends, and the lock is gone"
+reset
+term t61 blocked accept
+STDIN=$'t61\nmini:t31z\nlater'
+run macbook deliver
+assert_eq "blocked: rc 75" "75" "$RC"
+assert_eq "one spooled note, named after its sender" "1" "$(ls "$SPOOL"/t61/*.mini_t31z.note | wc -l | tr -d ' ')"
+sleep 3
+assert_eq "blocked is never typed into" "" "$(calls | grep '^send' || true)"
+term t61 working accept
+wait_for sent_to t61
+assert_contains "the drainer sent it once working" "] later" "$(calls | sed -n 's/^send|t61|//p')"
+wait_for gone "$SPOOL/lock-t61"
+assert_eq "lock gone after a drain" "no" "$([ -e "$SPOOL/lock-t61" ] && echo yes || echo no)"
+assert_eq "spool emptied" "0" "$(ls "$SPOOL/t61" | wc -l | tr -d ' ')"
+
+# spooled <addr> <name> <text>: a note on disk with a held lock, for `drain` in the foreground
+spooled() {
+  mkdir -p "$SPOOL/$1" "$SPOOL/lock-$1"
+  printf '%s' "$3" >"$SPOOL/$1/$2.note"
+}
+expire() { touch -t 202001010000 "$SPOOL/$1/$2.note"; }
+
+echo "== an expired note is dropped and its sender told"
+reset
+spooled t9 1-1-1.mini_t7 stale
+expire t9 1-1-1.mini_t7
+run macbook drain t9
+assert_eq "drain returns with an empty spool" "0" "$RC"
+assert_eq "stale note never typed" "" "$(calls | grep '^send|t9' || true)"
+assert_contains "dropped is logged" "dropped-expired" "$(cat "$H/Library/Logs/agent-notes.log")"
+NOTICE="$(calls | grep '^send|mini/t7|' || true)"
+assert_contains "the sender is told" "not delivered: your note to macbook:t9" "$NOTICE"
+assert_contains "…and why" "expired after 30 min" "$NOTICE"
+assert_contains "the notice has no sender terminal" "[note from agent macbook:?" "$NOTICE"
+assert_eq "one notice" "1" "$(calls | grep -c '^send|')"
+
+echo "== no notice about a notice, or without a known sender"
+reset
+spooled t9 1-1-1 "a notice, or a note from before this"
+expire t9 1-1-1
+run macbook drain t9
+assert_eq "nothing sent" "" "$(calls)"
+
+echo "== a refused notice leaves the next queued note to be sent"
+reset
+spooled t3 1-1-1.mini_t6 stale
+expire t3 1-1-1.mini_t6
+spooled t3 2-2-2.mini_t7 fresh
+run macbook drain t3
+assert_eq "the next note is sent" "fresh" "$(calls | sed -n 's/^send|t3|//p')"
+assert_contains "the refusal is logged" "notice-failed-rc64" "$(cat "$H/Library/Logs/agent-notes.log")"
+assert_eq "lock gone" "no" "$([ -e "$SPOOL/lock-t3" ] && echo yes || echo no)"
+
+echo "== a withdrawn label drops a late note; a failed hc get keeps it"
+reset
+spooled t8 1-1-1.mini_t7 late
+run macbook drain t8
+assert_eq "withdrawn: never typed" "" "$(calls | grep '^send|t8' || true)"
+assert_contains "withdrawn: the sender is told" "no longer takes notes" "$(calls | grep '^send|mini/t7|' || true)"
+reset
+spooled t98 1-1-1 kept
+env FIX="$FIX" REC="$REC" PATH="$BIN:$PATH" AGENT_NOTE_HOME="$H" AGENT_NOTE_SELF=macbook HC_SESSION=scratch \
+  bash "$NOTE" drain t98 >/dev/null 2>&1 &
+drain_pid=$!
+sleep 3
+assert_eq "failed hc get: the note stays" "1" "$(ls "$SPOOL/t98" | wc -l | tr -d ' ')"
+term t98 idle accept
+wait "$drain_pid"
+assert_eq "…and is sent once hc get answers" "kept" "$(calls | sed -n 's/^send|t98|//p')"
+rm -f "$FIX/t98.json"
 
 echo "== a drainer waits out a core that is down, then sends"
 reset
@@ -196,16 +279,6 @@ SESSION='' NC="$BIN/nc-late" run macbook drain t3
 unset PS_BIN AGENT_NOTE_CORE_WAIT
 assert_eq "the core was down at the first look" "yes" "$([ -e "$TMP/core-back" ] && echo yes || echo no)"
 assert_eq "sent once the core answered" "after the restart" "$(calls | sed -n 's/^send|t3|//p')"
-
-echo "== an old spooled note is dropped"
-reset
-mkdir -p "$H/.local/state/agent-notes/spool/t9" "$H/.local/state/agent-notes/spool/lock-t9"
-printf 'stale' >"$H/.local/state/agent-notes/spool/t9/1-1-1.note"
-touch -t 202001010000 "$H/.local/state/agent-notes/spool/t9/1-1-1.note"
-run macbook drain t9
-assert_eq "drain returns with an empty spool" "0" "$RC"
-assert_eq "stale note never typed" "" "$(calls | grep '^send' || true)"
-assert_contains "dropped is logged" "dropped-expired" "$(cat "$H/Library/Logs/agent-notes.log")"
 
 echo "== ls-local: no screen text"
 cat >"$FIX/ls.json" <<'JSON'
@@ -283,6 +356,12 @@ assert_eq "bad address: rc 64" "64" "$RC"
 run mini macbook:lead-1 "x"
 assert_eq "terminal name instead of id: rc 64" "64" "$RC"
 assert_eq "…without a call" "" "$(calls)"
+
+reset
+run mini macbook:t7 hello world
+assert_eq "a third word: rc 64" "64" "$RC"
+assert_eq "…without a call" "" "$(calls)"
+rm -f "$FIX/ssh.out"
 
 echo "== accept"
 reset
