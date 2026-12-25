@@ -10,9 +10,20 @@
 # startup. secrets-run's stderr is captured to a temp and surfaced when
 # non-empty — this is the channel where the allowlist prints its "cache
 # contained undeclared key(s) — DROPPED (tampering)" warning, so it must NOT be
-# swallowed. Skips everything immediately when the marker isn't `cache`.
+# swallowed. Skips everything immediately when the marker isn't `cache`, and when
+# the baseline template holds nothing but comments (there is nothing to export).
+# A missing or unreadable template still reaches secrets-run, which reports it.
 
-if [[ "$(cat "$HOME/.config/secrets/backend" 2>/dev/null)" == "cache" ]]; then
+_secrets_baseline_wanted() {
+  local tpl="${SECRETS_PRIVATE_REPO:-$HOME/SourceRoot/dotfiles-private}/baseline.env.tpl" line
+  [[ -r "$tpl" ]] || return 0
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ "$line" =~ '^[[:space:]]*(#|$)' ]] || return 0
+  done < "$tpl"
+  return 1
+}
+
+if [[ "$(cat "$HOME/.config/secrets/backend" 2>/dev/null)" == "cache" ]] && _secrets_baseline_wanted; then
   if command -v secrets-run >/dev/null 2>&1; then
     _secrets_cache_err="$(mktemp "${TMPDIR:-/tmp}/secrets-cache.XXXXXX")"
     _secrets_cache_export="$(secrets-run export 2>"$_secrets_cache_err")"
@@ -31,3 +42,4 @@ if [[ "$(cat "$HOME/.config/secrets/backend" 2>/dev/null)" == "cache" ]]; then
     unset _secrets_cache_export _secrets_cache_err
   fi
 fi
+unfunction _secrets_baseline_wanted

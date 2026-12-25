@@ -67,7 +67,7 @@
           },
           {
             "type": "command",
-            "command": "~/.claude/hooks/iu-model-guard.ts"
+            "command": "[ -z \"$ANTHROPIC_BASE_URL\" ] || ~/.claude/hooks/iu-model-guard.ts"
           }
         ]
       }
@@ -102,7 +102,7 @@
         ]
       },
       {
-        "matcher": "*",
+        "matcher": "startup|resume",
         "hooks": [
           {
             "type": "command",
@@ -117,7 +117,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "~/.claude/hooks/iu-model-guard.ts"
+            "command": "[ -z \"$ANTHROPIC_BASE_URL\" ] || ~/.claude/hooks/iu-model-guard.ts"
           }
         ]
       }
@@ -149,7 +149,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "~/.claude/hooks/hermes-notify.ts",
+            "command": "[ \"$RD_STARTED_BY\" != hermes ] || ~/.claude/hooks/hermes-notify.ts",
             "timeout": 5
           }
         ]
@@ -160,7 +160,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "~/.claude/hooks/hermes-notify.ts",
+            "command": "[ \"$RD_STARTED_BY\" != hermes ] || ~/.claude/hooks/hermes-notify.ts",
             "timeout": 5
           }
         ]

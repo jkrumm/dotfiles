@@ -42,7 +42,6 @@ fi
 # ── SSH / Infra ──────────────────────────────────────────────────────────────
 # homelab            ssh homelab
 # vps                ssh vps
-# rebuild-vps <c>    rebuild docker container on VPS  (e.g. rebuild-vps fpp-server)
 #
 # ── Apps ─────────────────────────────────────────────────────────────────────
 # zed [dir]          open dir (or cwd) in Zed

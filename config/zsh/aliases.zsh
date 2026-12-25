@@ -12,7 +12,7 @@ alias homelab="ssh homelab"
 alias vps="ssh vps"
 
 # Local dev proxy
-alias caddy-reload="caddy reload --config $(brew --prefix)/etc/Caddyfile"
+alias caddy-reload='caddy reload --config "$(brew --prefix)/etc/Caddyfile"'
 
 # Apps
 # Tailscale: the App Store build (MacBook) keeps its CLI inside the app bundle; the

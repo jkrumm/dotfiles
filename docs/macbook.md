@@ -179,7 +179,7 @@ on a change the agent runs `scripts/claude-appearance.sh light|dark` for this ma
 sends the bytes as raw input over `terminal.attach` (`scripts/hc-raw-input.ts`, because `hc send` always adds Enter) to
 every live terminal running `claude` or `opencode`, and records the mode in `~/.local/state/claude-appearance`. The `oc`
 wrapper replays it into a new OpenCode terminal at 0.4 s (early enough to beat opencode's first paint) and Claude's
-SessionStart hook ~3 s after start. Live flip, no redraw, nothing typed into the prompt; editing `~/.claude.json` does
+SessionStart hook (startup and resume) ~3 s after start. Live flip, no redraw, nothing typed into the prompt; editing `~/.claude.json` does
 nothing to a running session.
 
 ## Database access — `make db-tunnel-setup`
