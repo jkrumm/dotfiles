@@ -1,6 +1,8 @@
 title: "Measure whether Finder costs the mini a third of the file event daemon"
 kind: chore
 prio: 10
+issue: 10846
+outcome: done
 facts:
   why: |-
     fseventsd used 0.18 cores on average over the week (host-churn.tsv), about 30 CPU h, with peaks of 2.8. In a spindump of 24 December, 11:45, Finder was its largest single client with 30 %. That was one quiet window of 10 s, so it shows who, not how much. Found by the host sweep; not judged by a second reader.
