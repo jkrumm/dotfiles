@@ -888,7 +888,7 @@ check-slow: ## The CHECK_SLOW suites in parallel (wall time = the longest one), 
 # no record of their reads can say they are unchanged.
 CHECK_ALWAYS := cli-refs-check mini-registry-lint context-load-check
 
-.PHONY: check-suites check-record check-select-test check-record-setup check-record-teardown
+.PHONY: check-suites check-record check-select-test makefile-readers-test check-record-setup check-record-teardown
 check-suites: ## Every suite of `make check`, one line (scripts/check-select.py reads it)
 	@echo $(CHECK_SERIAL) $(CHECK_SLOW) $(CHECK_ALONE) $(LINUX_SUITES)
 
@@ -896,9 +896,12 @@ check-record: ## Every suite one at a time in a private clone of HEAD: record wh
 	@/usr/bin/nice -n 10 python3 -I $(DOTFILES_DIR)/scripts/check-select.py record --root $(DOTFILES_DIR) $(SUITES)
 
 check-select-test: ## Hermetic suite for scripts/check-select.py (a temp repo, fake suites)
-	@python3 $(DOTFILES_DIR)/scripts/check-select.test.py
+	@python3 -B $(DOTFILES_DIR)/scripts/check-select.test.py
 
-CHECK_SERIAL += check-select-test
+makefile-readers-test: ## Every suite that reads this Makefile as data is on check-select.py's whole-file list
+	@python3 -B $(DOTFILES_DIR)/scripts/makefile-readers.test.py
+
+CHECK_SERIAL += check-select-test makefile-readers-test
 
 check-record-setup:
 	@BACKEND=$$(tr -d '[:space:]' < "$(HOME)/.config/secrets/backend" 2>/dev/null || echo ""); \

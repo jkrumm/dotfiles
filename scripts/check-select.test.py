@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """check-select.py and its use by check-run.sh, against a temp repo with fake suites."""
 
+import importlib.util
 import json
 import os
 import shutil
@@ -10,6 +11,9 @@ import time
 import unittest
 
 SCRIPTS = os.path.dirname(os.path.realpath(__file__))
+spec = importlib.util.spec_from_file_location("check_select", os.path.join(SCRIPTS, "check-select.py"))
+check_select = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(check_select)
 MAKEFILE = """
 check-suites:
 	@echo a-test glob-test exists-test
@@ -19,6 +23,45 @@ glob-test:
 	@for f in conf/*.conf; do grep -q ok $$f || exit 1; done
 exists-test:
 	@test -f data/marker
+"""
+SLICED = """
+UNUSED := 1
+# a comment
+CHECK_SERIAL := a-test
+CHECK_SERIAL += glob-test
+PARSED := $(shell echo 1)
+ifeq ($(PARSED),2)
+BRANCH := 1
+endif
+SENT := 1
+export SENT
+define SENT_LINES
+LINES=1
+endef
+DEEP := ok
+FLAGS = $(DEEP)
+.PHONY: check check-suites a-test glob-test exists-test called nested before other
+check:
+	@echo checking $(CHECK_SERIAL)
+check-suites:
+	@echo a-test glob-test exists-test
+a-test: before ## says what it does
+	@# in the recipe
+	@/bin/bash scripts/a.sh
+before:
+	@test -n before
+glob-test:
+	@for f in conf/*.conf; do \\
+		grep -q $(FLAGS) $$f || exit 1; done
+exists-test:
+	@$(MAKE) --no-print-directory called ARG="a b"; test -f data/marker
+called:
+	@test -n called
+	@if true; then $(MAKE) -s nested >/dev/null; fi
+nested:
+	@test -n nested
+other:
+	@echo deploying
 """
 
 
@@ -95,8 +138,71 @@ class CheckSelect(unittest.TestCase):
         self.assertEqual(self.picked(), ["a-test"])
         os.unlink(path)
         self.assertEqual(self.picked(), ["a-test"])
-        self.write("Makefile", MAKEFILE + "# changed\n")
+        os.unlink(os.path.join(self.repo, "Makefile"))
         self.assertEqual(self.picked(), ["a-test", "glob-test", "exists-test"])
+
+    def selected(self, before, *edits):
+        """The suites each edit (old, new) of the Makefile selects, from a green record of `before`."""
+        self.write("Makefile", before)
+        self.commit()
+        self.assertEqual(self.record().returncode, 0)
+        self.assertEqual(self.picked(), [])
+        out = []
+        for old, new in edits:
+            self.assertEqual(before.count(old), 1, old)
+            self.write("Makefile", before.replace(old, new))
+            out.append(self.picked())
+        return out
+
+    def test_a_makefile_edit_selects_the_suites_it_can_reach(self):
+        every = ["a-test", "glob-test", "exists-test"]
+        cases = [
+            # unrelated: another recipe, a variable nobody here uses, a comment, a new target, the list of suites
+            ("@echo deploying", "@echo shipping", []),
+            ("UNUSED := 1", "UNUSED := 2", []),
+            ("# a comment", "# another", []),
+            ("other:\n", "new:\n\t@true\nother:\n", []),
+            ("CHECK_SERIAL := a-test", "CHECK_SERIAL := b-test a-test", []),
+            # the suite's own recipe, a # in it, a variable it uses, one that variable uses
+            ("@/bin/bash scripts/a.sh", "@/bin/bash -u scripts/a.sh", ["a-test"]),
+            ("# in the recipe", "# in a recipe", ["a-test"]),
+            ("FLAGS = $(DEEP)", "FLAGS = $(DEEP) ", ["glob-test"]),
+            ("DEEP := ok", "DEEP := ok#", ["glob-test"]),
+            # a target it calls, one that target calls, a prerequisite
+            ("@test -n called", "@test -n Called", ["exists-test"]),
+            ("@test -n nested", "@test -n Nested", ["exists-test"]),
+            ("@test -n before", "@test -n Before", ["a-test"]),
+            # what make does while it parses, and the rules that start the suites
+            ("PARSED := $(shell echo 1)", "PARSED := $(shell echo 2)", every),
+            ("BRANCH := 1", "BRANCH := 2", every),
+            ("SENT := 1", "SENT := 2", every),
+            ("LINES=1", "LINES=2", every),
+            ("@echo checking", "@echo check", every),
+        ]
+        picked = self.selected(SLICED, *[(old, new) for old, new, _ in cases])
+        for (old, _, want), got in zip(cases, picked):
+            self.assertEqual(got, want, old)
+
+    def reached(self, before, old, new):
+        """The suites whose part of the Makefile the edit changes, asked of the slicer itself."""
+        self.assertEqual(before.count(old), 1, old)
+        one, two = (check_select.Slicer(text) for text in (before, before.replace(old, new)))
+        return [suite for suite in ("a-test", "glob-test", "exists-test") if one.slice(suite) != two.slice(suite)]
+
+    def test_an_unreadable_construct_selects_every_suite(self):
+        self.assertEqual(self.reached(SLICED, "@echo deploying", "@echo shipping"), [])
+        for construct in ("$(eval NEW := 1)", "CALLED = $(call UNUSED,1)", "%.out: %.in\n\t@true", "NAMED = $($(UNUSED))",
+                          "-include other.mk", "twice::\n\t@true", "export"):
+            with self.subTest(construct):
+                self.assertEqual(self.reached(SLICED + construct + "\n", "@echo deploying", "@echo shipping"),
+                                 ["a-test", "glob-test", "exists-test"])
+
+    def test_a_recipe_the_slicer_cannot_follow_selects_its_suite(self):
+        for line in ("$(MAKE) $(DEEP)", "$(MAKE) -C sub all", "true '$(MAKE)'", "make $(DEEP)", "grep -q . Makefile",
+                     "true $(MAKEFILE_LIST)"):
+            with self.subTest(line):
+                before = SLICED.replace("# in the recipe", "# in the recipe\n\t@: || " + line)
+                self.assertEqual(self.reached(before, "@echo deploying", "@echo shipping"), ["a-test"])
 
     def test_a_red_suite_keeps_its_record_and_runs_until_green(self):
         # Red in the record run only, at content that was green: the load-induced red of a nightly run.

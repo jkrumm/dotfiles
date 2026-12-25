@@ -8,9 +8,20 @@ walk it through git's index).
 ## What is compared
 
 A record lists the files a suite read and the directories it listed, taken from access times. The digest of a suite
-covers the content of those files, the Makefile and the two check scripts, and the entry names of every listed
+covers the content of those files, the suite's part of the Makefile and the two check scripts, and the entry names of every listed
 directory and of every input's parent directories: a test for existence leaves no access time, so a file added or
-removed beside an input selects the suite. A change to the Makefile selects every suite.
+removed beside an input selects the suite.
+
+The suite's part of the Makefile (`Slicer`) is its rule, its prerequisites, every target it calls through make, and the
+variables any of these refers to. For every suite it also holds what make acts on while it parses (`$(shell)`
+assignments, conditionals, `define`, `export`) and the rules `check`, `check-linux` and `check-linux-step`. The lists
+`CHECK_SERIAL` and `CHECK_SLOW` and comment lines outside recipes count for nothing. The whole file counts:
+
+- for every suite, when the Makefile holds something the slicer cannot read: `eval`, `call`, `include`, a pattern or
+  double-colon rule, a computed name, a bare `export`;
+- for one suite, when its recipe calls a target the slicer cannot name or reads the Makefile;
+- for the suites in `WHOLE_MAKEFILE`, whose scripts read the real Makefile. Make's own read hides theirs from the access
+  times, so `make makefile-readers-test` fails on a test file that names a Makefile and is not classified there.
 
 The store is `check-record/` in the repo's common git dir, shared by all worktrees: `<suite>.json` (the record),
 `green/<suite>/<digest>` (content that ran green), `skips.log`, `last-full.json`, `logs/`.
@@ -33,6 +44,7 @@ input.
 
 ## What a record cannot see
 
-A file read for the first time because of an edit is in the record only after the next nightly run. A tool outside
+A Makefile variable whose name the caller's environment also holds reaches every recipe's environment; the slicer knows
+only the common names (`PATH`, `HOME`, …). A file read for the first time because of an edit is in the record only after the next nightly run. A tool outside
 the repo that changes (a `brew upgrade`) selects nothing. A test for existence in a directory the suite reads
 nothing from is not covered. The nightly run finds each of these.
