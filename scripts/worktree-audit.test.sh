@@ -26,7 +26,7 @@ add dirty dirty; echo x > "$TMP/wt/dirty/untracked"; age dirty
 add locked locked; git -C "$repo" worktree lock "$TMP/wt/locked"; age locked
 add factory-1-1 lead; age factory-1-1
 add bybranch factory/2-1; age bybranch
-add noindex noindex; rm "$(git -C "$TMP/wt/noindex" rev-parse --absolute-git-dir)/index"
+add noindex noindex; age noindex; rm "$(git -C "$TMP/wt/noindex" rev-parse --absolute-git-dir)/index"
 
 out=$(WORKTREE_ROOTS="$TMP/root" bash "$HERE/worktree-audit.sh")
 # row <dir>: verdict and reason
