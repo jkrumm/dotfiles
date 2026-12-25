@@ -15,18 +15,18 @@ paths:
   - "dist"
 facts:
   why: |-
-    While RollHook restarts it refuses a deploy with 503 and Retry-After: 10. Nothing reads that header: the run is red and the pushed commit is not deployed until somebody starts it again.
+    While RollHook drains it refuses a deploy with 503 and Retry-After: 10; then the proxy answers 404 until the new container is healthy. The action repeats neither: the run is red and the pushed commit is not deployed until somebody starts it again.
   what: |-
-    Read at 01882f4 (rollhook in its checkout of 2026-12-25), by one reader. Re-check each line before acting and leave out what no longer holds. A lost deploy was not observed.
+    Read at 01882f4 (rollhook in its checkout of 2026-12-25), by one reader. Re-check each line before acting and leave out what no longer holds. Seen once: a 404 on /auth/token (basalt-ui .github/workflows/deploy.yml, run 50668061089).
     - src/index.ts:509-517: /deploy is posted once. fetchWithRetry (:101-119) repeats network errors only, so /auth/token (:440-452) ends on a 503 too. rollhook internal/api/deploy.go:202-208 and internal/jobs/executor.go:112-115: refused before a job is recorded, so a repeat starts no second one.
     - src/index.ts:188-200, :241-243, :266-317: written for a log stream that closes at the end of the file. RollHook streams until the job ends and sends [DONE] (rollhook internal/api/jobs.go:297-346), so each run prints "[DONE]" and loads the whole log twice. The run also sleeps out its 3 s poll after the job has ended: 1.8 s a deploy (376 deploys, 18 to 25 December), and the Cloudflare purge waits for it.
     - src/index.ts:565 shows job.error only; the job also carries failure.hint, one sentence that names the fix (rollhook internal/db/failure.go, internal/api/jobs.go:29-32).
   change: |-
-    Repeat /auth/token and /deploy on a 503, after its Retry-After or 5 s, for at most 60 s. End the log stream at [DONE] without printing it, and let it wake the poll loop, which asks for the job's status at once: the status decides success, never the stream, and the 3 s poll stays for a stream that ends without [DONE]; load the log again only when the stream ended without it. Correct the comments. Put failure.hint under the error. Rebuild dist/.
+    Repeat /auth/token and /deploy on a 503 or 404, after its Retry-After or 5 s, for at most 60 s. End the log stream at [DONE] without printing it, and let it wake the poll loop, which asks for the job's status at once: the status decides success, never the stream, and the 3 s poll stays for a stream that ends without [DONE]; load the log again only when the stream ended without it. Correct the comments. Put failure.hint under the error. Rebuild dist/.
   acceptance: |-
-    - node:test cases, red before: 503 then 200 on /deploy gives one job id; 503 for more than 60 s (fake clock) fails with the server's text; a network error on /deploy is not repeated; a stream with [DONE] causes one log request and one more status request without waiting for the next 3 s tick (fake clock), a stream cut before it two; a failed job shows its hint.
+    - node:test cases, red before: 503, 404, then 200 gives one job id on /deploy and a token on /auth/token; 503 for more than 60 s (fake clock) fails with the server's text; a network error on /deploy is not repeated; a stream with [DONE] causes one log request and one more status request without waiting for the next 3 s tick (fake clock), a stream cut before it two; a failed job shows its hint.
     - npm run build leaves dist/ equal to the committed one; make check passes.
   decided: |-
-    Only a 503 is repeated on /deploy, because after a cut connection the job may exist: the sweep's.
+    Only a 503 and a 404 are repeated on /deploy: RollHook's own handler never answers 404, so no job exists. After a cut connection or a 502 one may: the sweep's.
   not: |-
     Inputs, outputs, the 600 s default, docker push, rollhook.
