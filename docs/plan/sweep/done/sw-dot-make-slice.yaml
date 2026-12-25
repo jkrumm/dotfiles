@@ -1,8 +1,10 @@
 title: "A Makefile edit reruns only the suites whose recipe it changes"
 kind: chore
 prio: 30
-after: [sw-dot-red-record]
+after: [ sw-dot-red-record ]
 seat: { tier: opus, effort: medium, why: "Seat: opus because a wrong closure would silently skip a suite that must run." }
+issue: 10916
+outcome: done
 facts:
   why: |-
     The whole Makefile is an input of all 87 suites (check-select.py RUNNER, and every record lists it), so any edit selects a full run of 680 CPU s. 30 of the last 200 commits touch it. A replay of those commits by the sweep changed the slice of at most 3 suites in 29 of them, on average 437 CPU s less per commit. Read at commit 9b86a41; a second reader confirmed it. Re-check each line before acting.
