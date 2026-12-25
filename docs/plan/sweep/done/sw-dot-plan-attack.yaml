@@ -1,6 +1,8 @@
 title: "A planning session attacks the change of a row, not only its finding, before it lands"
 kind: docs
 prio: 10
+issue: 10930
+outcome: done
 facts:
   why: |-
     On 25 December 2026 a fresh reader went through 441 rows of the sweep, most of them already confirmed once by a reader who judged the finding: 260 would have led a small model wrong. Of the rows with a fault that counts, 157 lacked a step or a file, 108 had an acceptance that is green today or can never be met, 19 broke a caller, often in another repo. A second reader still found a fault in 52 of 241 corrected rows. The checklist in the plan skill asks for paths and a command, not for any of this.
