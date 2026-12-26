@@ -9,11 +9,9 @@ Generate conventional commit messages with intelligent analysis of changes and a
 
 **Platform:** GitHub (SourceRoot projects)
 
-Read `~/.claude/rules/commit-conventions.md` first (format, amend rule) — it is path-scoped, so it is not in context until a commit is open.
-
 ## Arguments
 
-- `--amend` - Amend last commit + force push (for follow-up fixes)
+- `--amend` - Amend last commit (follow-up fixes); force-push only a branch already on origin, never as a factory lead
 - `--split` - Force splitting analysis for multiple commits
 - `--no-split` - Force single commit
 - `--dry-run` - Preview only, no execution
@@ -61,7 +59,7 @@ Based on analysis and options, decide:
 - ONLY on feature branches (never on main/master)
 - For small follow-up fixes (review, SonarQube, linting, formatting)
 - Amends the previous commit instead of creating a new one
-- Force pushes to update the PR
+- Force pushes only a branch that is already on origin (see the workflow below)
 
 **Single Commit** (default when):
 - All changes serve one logical purpose
@@ -76,7 +74,7 @@ Based on analysis and options, decide:
 
 ### Amend Workflow (`--amend`)
 
-**Use case:** Small fixes after review or SonarQube feedback on an open PR.
+**Use case:** A follow-up fix of your own unmerged work (review, SonarQube, CI, lint): amend it, do not commit it beside the commit it repairs.
 
 **Requirements:**
 - MUST be on a feature branch (not main/master)
@@ -91,9 +89,11 @@ git add <files>
 # Amend the previous commit (keep message)
 git commit --amend --no-edit
 
-# Force push to update PR
+# Only if the branch is already on origin
 git push --force-with-lease
 ```
+
+A factory lead never pushes here: its push is `factory land`'s.
 
 **When NOT to use amend:**
 - On main/master branch → Error: "Cannot amend on default branch"

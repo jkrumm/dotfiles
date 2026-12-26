@@ -39,7 +39,7 @@ The mini is the dev host; agents run there and outlive the MacBook. Never run `s
 
 ## Working
 
-- `/commit` per logical concern, then `make check`, `/review`, push. Do not start dev servers: he validates running apps. A service, job or door on the mini: skill `mini-service`.
+- `/commit` per logical concern (`type(scope): why`; a fix to your own unmerged branch commit is amended into it, not added), then `make check`, `/review`, push. Do not start dev servers: he validates running apps. A service, job or door on the mini: skill `mini-service`.
 - Do not sleep-poll: run a long command in the background with its exit code in a log (`make -C <dir> check > <dir>/.check.log 2>&1; echo rc=$?`), end the turn, read the log when it completes. Do not pipe a waited command into `tail` or `head`: the pipe's exit code hides a red run. One check per tree.
 - Markdown tables use the separator `|-|-|`, never padded or box-drawn.
 - A repo's agent text is `AGENTS.md` alone, changed in the commit of the code it describes; `rules/writing-for-agents.md` says where a fact goes.

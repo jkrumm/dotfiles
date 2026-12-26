@@ -16,7 +16,7 @@ setDefaultTimeout(30_000);
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { inspectGit, inspectPush, loadRepoConfig, PR_REQUIRED_FALLBACK, repoDirectories, stepsWithCwds } from "./protect-branches";
+import { check, inspectGit, inspectPush, loadRepoConfig, PR_REQUIRED_FALLBACK, repoDirectories, stepsWithCwds } from "./protect-branches";
 
 const HOOK = join(import.meta.dir, process.env.GUARD_ENTRY || "protect-branches.ts");
 const REAL_CONFIG = join(import.meta.dir, "..", "config", "pr-required-repos.json");
@@ -514,6 +514,40 @@ describe("decision path — the hook as a subprocess", () => {
 
   test("a well-formed config is silent", () => {
     expect(run("git push origin master", prRepo).stderr).toBe("");
+  });
+});
+
+describe("git commit may not skip its hooks, in any repo", () => {
+  const reason = (command: string) => check({ tool_name: "Bash", cwd: tmpdir(), tool_input: { command } });
+
+  test.each([
+    ["git commit --no-verify -m x"],
+    ["git commit --no-veri -m x"],
+    ["git commit -n"],
+    ["git commit -nm x"],
+    ["git commit -m x -n"],
+    ["git commit -mform -n"],
+    ["git -C /tmp commit -an"],
+    ["git add . && git commit -m x --no-verify"],
+    ['bash -c "git commit -n -m x"'],
+  ])("denied: %s", async (command) => {
+    expect(await reason(command)).toContain("--no-verify");
+  });
+
+  test.each([
+    ['git commit -m "never --no-verify"'],
+    ['git commit -m "-n is a flag"'],
+    ['git commit -am "-n is a flag"'],
+    ["git commit -F - <<'EOF'\nfix: never pass --no-verify\n-n\nEOF"],
+    ['git commit -m "$(cat <<\'EOF\'\nfix: never pass --no-verify\nEOF\n)"'],
+    ["git commit -am fix"],
+    ["git commit --no-edit"],
+    ["git commit -- -n"],
+    ["git push --no-verify origin feat/x"],
+    ["git push --no-verify"],
+    ["git log -n 3"],
+  ])("passes: %s", async (command) => {
+    expect(await reason(command)).toBeNull();
   });
 });
 

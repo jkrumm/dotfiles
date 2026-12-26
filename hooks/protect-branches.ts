@@ -3,7 +3,11 @@
 /**
  * PreToolUse hook: enforce PR workflow only for repos that actually need it.
  *
- * Default: every repo is direct-to-master — the hook does nothing.
+ * Every repo: `git commit` with `--no-verify` (or `-n`) is denied, so a git hook's finding is fixed
+ * rather than skipped. Scripts and server code that spawn git themselves are no Bash call and keep
+ * working.
+ *
+ * Pushes: every repo is direct-to-master by default.
  * Exception: a small denylist of repos where Claude Code must go through a PR.
  *
  * PR-required repos: `repos` in config/pr-required-repos.json, and any repo under
@@ -563,6 +567,48 @@ function mergeVerdict(verdict: PushKind, push: PushKind): PushKind {
   return verdict;
 }
 
+// ── Skipped commit hooks ─────────────────────────────────────────────────────
+
+/** `git commit` options that take the following token as their value. */
+const COMMIT_VALUE_FLAGS = new Set([
+  "--message",
+  "--file",
+  "--author",
+  "--date",
+  "--template",
+  "--reuse-message",
+  "--reedit-message",
+  "--fixup",
+  "--squash",
+  "--trailer",
+  "--cleanup",
+  "--pathspec-from-file",
+]);
+
+/** A cluster whose last letter takes a value (`-am`); an attached value (`-mform`) consumes nothing more. */
+const VALUE_CLUSTER = /^-[aeinopqsvz]*[mFCct]$/;
+const NO_VERIFY_CLUSTER = /^-[aeiopqsvz]*n/;
+
+/** git accepts any unambiguous prefix of a long option; `--no-veri` is the shortest one. */
+function isNoVerify(arg: string): boolean {
+  return (arg.startsWith("--no-veri") && "--no-verify".startsWith(arg)) || NO_VERIFY_CLUSTER.test(arg);
+}
+
+function hasNoVerify(args: string[]): boolean {
+  for (let i = 0; i < args.length && args[i] !== "--"; i++) {
+    if (isNoVerify(args[i])) return true;
+    if (COMMIT_VALUE_FLAGS.has(args[i]) || VALUE_CLUSTER.test(args[i])) i++;
+  }
+  return false;
+}
+
+export function skipsCommitHooks(command: string): boolean {
+  return splitIntoCommands(command).some((tokens) => {
+    const git = inspectGit(tokens);
+    return git?.subcommand === "commit" && hasNoVerify(git.args);
+  });
+}
+
 // ── Repo identity ────────────────────────────────────────────────────────────
 
 function getRepoName(cwd: string): string | null {
@@ -616,6 +662,15 @@ export async function check(input: HookInput): Promise<string | null> {
   if (input.tool_name !== "Bash") return null;
 
   const command = (input.tool_input?.command ?? "").trim();
+  if (skipsCommitHooks(command)) {
+    return [
+      "git commit --no-verify (-n) is blocked in Claude Code.",
+      "",
+      "Fix what the git hook reports (in a worktree without dependencies, install them),",
+      "then commit without the flag.",
+    ].join("\n");
+  }
+
   const push = inspectPush(command);
   if (push.kind === "none") return null;
 
@@ -699,5 +754,5 @@ if (import.meta.main) {
   if (reason) deny(reason);
 }
 
-// git commit on a protected branch is intentionally allowed — local commits are safe.
+// git commit on a protected branch is intentionally allowed (with its hooks) — local commits are safe.
 // Move to a branch before pushing: git checkout -b feat/your-change

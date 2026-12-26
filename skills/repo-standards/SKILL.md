@@ -58,7 +58,7 @@ Run `factory project check` before pushing a change to the file; it must print n
 
 ## Git
 
-- The default branch is `master`. Commits are conventional (`rules/commit-conventions.md`).
+- The default branch is `master`. Commits are conventional (`/commit`).
 - A push repo: rebase onto `origin/master`, run the gate, push. No branch outlives its change.
 - A pull request repo: one pull request per Issue, merged by the lead once CI is green on its head; the pull request proves the change, it does not wait for a person.
 - Every merge to master goes live: a service or host by `make deploy` or its push pipeline, in the same piece of work. Production never waits for a release; a release is only how a product's version reaches the people who install it.
