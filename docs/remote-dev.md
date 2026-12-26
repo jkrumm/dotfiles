@@ -80,7 +80,8 @@ holds state with no viewer attached. How it runs, updates, grants: `docs/herdr-c
   dialog nobody sees. `make tcc-probe` proves it, including who macOS holds responsible for the core and every holder (`docs/tcc.md`).
 - **A core restart loses no process; a lost program is replaced by a shell.** `hooks/hc-session-label.ts` labels a Claude terminal
   (`jk.claude.session`, `jk.claude.config`) and `com.jkrumm.hc-resume` (`make hc-resume-setup`) types `claude --resume <id>`
-  under that account into the kept shell, with `--model` and `--effort` taken from the terminal's argv. The `c` launcher's env is
+  under that account into the kept shell, with `--model` and `--effort` taken from the terminal's argv. A conversation has also told
+  the core how to start it again, so the core does that first and hc-resume waits 60 s (`docs/herdr-core.md` §Resume pacing). The `c` launcher's env is
   not restored; shells, servers and the in-flight turn are lost. A terminal labelled `factory.key` is never typed into: the factory brings it back. The exception is a `plan:<repo>` key (the planning tabs), which the factory never resumes, so hc-resume does.
 - **Janitor and recorder.** `com.jkrumm.hc-reap` (`make hc-reap-setup`, every 30 min → `rd reap`, log
   `~/Library/Logs/hc-reap.log`) closes terminals of finished agents. `com.jkrumm.hc-events` (`make hc-events-setup`) appends the

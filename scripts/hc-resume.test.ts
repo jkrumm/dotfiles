@@ -789,3 +789,66 @@ test("file store round-trips, tolerates a missing or corrupt file; boot time par
   expect(parseBootTime("{ sec = 1790000000, usec = 123 } Mon Nov 23 2026")).toBe(1790000000_000)
   expect(parseBootTime("")).toBeNull()
 })
+
+const core = (over: Parameters<typeof term>[0] = {}) => term({ ...over, labels: { "jk.claude.session": ID, "jk.claude.resume": "core", ...over.labels } })
+
+function coreHarness(coreHoldMs: number) {
+  const sent: [string, boolean | undefined][] = []
+  const logs: string[] = []
+  const r = createResumer(async (a, _l, _s, fb) => { sent.push([a, fb]) }, (l) => logs.push(l), { staggerMs: 0, coreHoldMs })
+  return { sent, logs, r }
+}
+
+test("a core resume: nothing is typed beside it, after a restart or at a login shell a snapshot shows", async () => {
+  const { sent, logs, r } = coreHarness(60_000)
+  r.handle(restarted(core()))
+  r.handle(snap(core()))
+  await r.settled()
+  expect(sent).toEqual([])
+  expect(logs).toEqual(["skip t1: the core resumes it"])
+  expect(r.outstanding()).toBe(1)
+  r.stop()
+})
+
+test("a core resume that did not come: after the hold the line is queued, never on the terminal's own argv", async () => {
+  const { sent, r } = coreHarness(30)
+  r.handle(restarted(core()))
+  await Bun.sleep(80)
+  await r.settled()
+  expect(sent).toEqual([["t1", false]])
+  r.handle(snap(core()))
+  await r.settled()
+  expect(sent).toHaveLength(1)
+})
+
+test("a core resume that came: claude in the foreground ends the wait, and a new loss starts it again", async () => {
+  const { sent, r } = coreHarness(30)
+  r.handle(restarted(core()))
+  r.handle(snap(core({ foreground: { argv: ["claude", "--resume", ID] } })))
+  await Bun.sleep(80)
+  await r.settled()
+  expect(sent).toEqual([])
+  r.handle(restarted(core()))
+  await Bun.sleep(80)
+  await r.settled()
+  expect(sent).toHaveLength(1)
+})
+
+test("a waiting resume script is no login shell, and a terminal that is gone is forgotten", async () => {
+  expect(isLoginShell(term({ foreground: { argv: ["/bin/bash", "/repo/scripts/hc-core-resume.sh", ID] } }))).toBe(false)
+  expect(isLoginShell(term({ foreground: { argv: ["/bin/zsh", "-lic", '"$1" __resume "$2"; exec "$0" -li'] } }))).toBe(false)
+  const { sent, r } = coreHarness(30)
+  r.handle(restarted(core()))
+  r.handle({ kind: "snapshot", terminals: [] })
+  await Bun.sleep(80)
+  await r.settled()
+  expect(sent).toEqual([])
+})
+
+test("a factory terminal stays the factory's even with a core label", async () => {
+  const { sent, r } = coreHarness(0)
+  r.handle(restarted(core({ labels: { "factory.key": "lead-1" } })))
+  await Bun.sleep(20)
+  await r.settled()
+  expect(sent).toEqual([])
+})

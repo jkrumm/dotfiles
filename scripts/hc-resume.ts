@@ -22,6 +22,9 @@
 // and the first start waits up to HC_RESUME_TAILNET_WAIT_MS (default 120000, 0 = off) for tailscale to be Running so
 // reachability returns first. Pacing changes WHEN, never WHICH terminal or WHICH account.
 //
+// A terminal labelled jk.claude.resume=core told the core how to start its session again (scripts/hc-core-resume.sh): it is
+// left alone for 60 s after its program ended and typed into only if it still sits at a login shell with no live agent.
+//
 // Never starts a core: `hc connect` STARTS one when none runs, so before every connect (with HC_SESSION
 // unset, i.e. the real core) lib/core-up.sh must say a launchd-born core answers; otherwise it counts
 // as "no core" and retries with backoff.
@@ -76,6 +79,10 @@ const SESSION = "jk.claude.session"
 const CONFIG = "jk.claude.config"
 /** The MCP servers the session was admitted (`--mcp`), comma-separated; set by hooks/hc-session-label.ts from CLAUDE_MCP_ALLOW. */
 const MCP = "jk.claude.mcp"
+/** "core": the session told the core how to start it again (hooks/hc-session-label.ts), so the core goes first. */
+export const RESUME_BY = "jk.claude.resume"
+/** How long a core-resumed terminal is left alone after its program ended. */
+export const DEFAULT_CORE_HOLD_MS = 60000
 /** Opt-in label: the command to type into the terminal's shell after its program was lost (a reboot). */
 export const RESUME_CMD = "jk.resume.cmd"
 /** Set by the software factory on the terminals it runs: the factory brings them back and this script never types into them,
@@ -214,6 +221,8 @@ export interface Pacing {
   staggerMs: number
   /** Awaited once before the first start; a rejection is ignored (never blocks the resume for good). */
   gate?: () => Promise<void>
+  /** How long a terminal the core resumes is left alone before it is typed into after all. */
+  coreHoldMs?: number
 }
 
 /** Pacing from the environment; a missing or invalid value falls back to the default. */
@@ -344,6 +353,9 @@ export function createResumer(send: Deps["send"], log: (l: string) => void = () 
   const queue: Job[] = []
   const skipLogged = new Map<string, string>() // address -> the skip reason last logged: a skip is logged once
   const unsettled = new Set<string>() // labelled, foreground unknown: not a deliberate skip, the rescan keeps reading
+  const coreHoldMs = Math.max(0, pacing.coreHoldMs ?? DEFAULT_CORE_HOLD_MS)
+  type Hold = { id: string; until: number; t: Terminal; timer: ReturnType<typeof setTimeout> }
+  const holds = new Map<string, Hold>() // address -> a core resume being waited for
   let pump: Promise<void> | null = null
   let lastStart = 0
   let gated = !pacing.gate
@@ -401,6 +413,10 @@ export function createResumer(send: Deps["send"], log: (l: string) => void = () 
     if (!id) return
     if (factoryResumes(labels)) { noteSkip(t.address, { reason: FACTORY_SKIP, unknown: false }); return }
     if (inflight.has(t.address) || attempted.get(t.address) === id) return
+    if (sessionId && labels[RESUME_BY] === "core") {
+      if (holdForCore(t, id)) return
+      argvFallback = false // the core put its own program there: only a seen login shell counts
+    }
     const skip = skipOf(t, argvFallback, rerun !== undefined)
     if (skip === "running") {
       unsettled.delete(t.address); skipLogged.delete(t.address)
@@ -411,12 +427,50 @@ export function createResumer(send: Deps["send"], log: (l: string) => void = () 
     if (skip) { noteSkip(t.address, skip); return }
     const line = rerun !== undefined ? rerunLine(rerun) : resumeLine(labels, t.argv)
     if (!line) { noteSkip(t.address, { reason: rerun !== undefined ? `unusable ${RESUME_CMD} label` : "unusable session label", unknown: false }); return }
-    unsettled.delete(t.address)
-    skipLogged.delete(t.address)
-    inflight.add(t.address)
-    attempted.set(t.address, id)
-    queue.push({ address: t.address, line, id, shown: rerun !== undefined ? RESUME_CMD : id, account: rerun !== undefined ? "rerun" : labels[CONFIG] || "iu", argvFallback })
+    enqueue(t.address, line, id, rerun !== undefined ? RESUME_CMD : id, rerun !== undefined ? "rerun" : labels[CONFIG] || "iu", argvFallback)
+  }
+
+  function enqueue(address: string, line: string, id: string, shown: string, account: string, argvFallback: boolean): void {
+    unsettled.delete(address)
+    skipLogged.delete(address)
+    inflight.add(address)
+    attempted.set(address, id)
+    queue.push({ address, line, id, shown, account, argvFallback })
     kick()
+  }
+
+  function release(address: string): void {
+    const h = holds.get(address)
+    if (h) clearTimeout(h.timer)
+    holds.delete(address)
+  }
+
+  /**
+   * True while the core's own resume has its time: from the first sight of the loss for coreHoldMs. When that runs out
+   * the line is queued (the send re-reads the terminal and types only at a login shell with no live agent).
+   */
+  function holdForCore(t: Terminal, id: string): boolean {
+    if (skipOf(t, false, false) === "running") {
+      release(t.address)
+      unsettled.delete(t.address); skipLogged.delete(t.address)
+      return true
+    }
+    const h = holds.get(t.address)
+    if (h?.id === id) {
+      h.t = t
+      return Date.now() < h.until
+    }
+    release(t.address)
+    const timer = setTimeout(() => {
+      const now = holds.get(t.address)!.t
+      const labels = now.labels ?? {}
+      const line = resumeLine(labels, now.argv)
+      if (!line) noteSkip(now.address, { reason: "unusable session label", unknown: false })
+      else if (!inflight.has(now.address) && attempted.get(now.address) !== id) enqueue(now.address, line, id, id, labels[CONFIG] || "iu", false)
+    }, coreHoldMs)
+    holds.set(t.address, { id, until: Date.now() + coreHoldMs, t, timer })
+    noteSkip(t.address, { reason: "the core resumes it", unknown: true })
+    return true
   }
 
   function kick(): void {
@@ -430,15 +484,18 @@ export function createResumer(send: Deps["send"], log: (l: string) => void = () 
         for (const a of attempted.keys()) if (gone(a)) attempted.delete(a)
         for (const a of unsettled) if (gone(a)) unsettled.delete(a)
         for (const a of skipLogged.keys()) if (gone(a)) skipLogged.delete(a)
+        for (const a of holds.keys()) if (gone(a)) release(a)
       }
       // A `restarted` event is a new loss: the previous attempt (if any) is history.
       for (const t of m.terminals) {
-        if (m.kind === "restarted") attempted.delete(t.address)
+        if (m.kind === "restarted") { attempted.delete(t.address); release(t.address) }
         consider(t, m.kind === "restarted")
       }
     },
     /** Terminals still to be settled: queued or sending, or labelled with a foreground nobody has seen yet. */
     outstanding(): number { return inflight.size + unsettled.size },
+    /** Drops the waits for core resumes: nothing is typed for them any more. */
+    stop(): void { for (const a of [...holds.keys()]) release(a) },
     /** Resolves when every queued send has started and finished. */
     async settled(): Promise<void> { while (pump || pending.size) await Promise.all([pump, ...pending]) },
   }
@@ -500,6 +557,7 @@ export async function run(deps: Deps): Promise<void> {
     backoff = got ? minB : Math.min(backoff * 2, maxB)
     if (!deps.signal?.aborted) await sleep(backoff)
   }
+  resumer.stop()
   await resumer.settled()
 }
 
