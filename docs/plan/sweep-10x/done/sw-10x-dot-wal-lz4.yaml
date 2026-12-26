@@ -4,6 +4,8 @@ prio: 10
 after:
   - sw-err-dot-agw-connections
   - sw-dot-dead-make
+issue: 11737
+outcome: done
 facts:
   why: |-
     Almost all of the write-ahead log on the mini is whole page images: in one minute on 25 December 6,391 images made 45.7 of 45.7 MB. pg_stat_wal counts 2,557 GB since 23 November (old test clusters caused most of it) and the checkpoint log 6.3 GB in seven quiet hours. wal_compression is off, the default. The server is built with lz4.
