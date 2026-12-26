@@ -151,9 +151,9 @@ fseventsd averaged 0.185 cores over the 7 days to 2026-12-25 (8,686 rows with a 
 | 3 days before, 12-22 11:00 to 12-23 11:00 | 610 | 11.3 | 32.90 | 47.0 | 0.232 |
 | 2 days before, 12-23 11:00 to 12-24 11:00 | 558 | 10.2 | 32.91 | 35.8 | 0.219 |
 | 1 day before, 12-24 11:00 to 12-25 11:00 | 296 | 8.0 | 32.88 | 35.8 | 0.269 |
-| Day after, 12-25 11:00 to 12-26 11:00 | pending: counted by `sw-dot-finder-count` from 12-26 12:00 | | | | |
+| Day after, 12-25 11:00 to 12-26 11:00 | 56 | 9.3 | 32.98 | 40.5 | 0.364 |
 
-**Decision rule:** saved = lowest day before (0.219) minus the day after. Under 0.03 cores: this section is the figures and the row closes. Above it: the setting that keeps Finder without windows, and what it would change, goes to the owner as a finding.
+**Result (2026-12-26):** Restarting Finder saved no fseventsd CPU, so no setting is proposed and the row closes. Usage was 0.219 cores on the lowest day before and 0.364 the day after (saving -0.145, threshold 0.03). One higher day does not show the restart cost CPU. Since 2026-12-25 03:28 CET the sampler runs every 600 s instead of about every minute (commit `092a127a`), so the day after has 141 rows with a delta at all loads against 805 to 1,282 before, with hours counted as rows times the 600 s cap.
 
 ## Rule (moved from the root AGENTS.md)
 
