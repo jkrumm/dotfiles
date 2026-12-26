@@ -169,11 +169,13 @@ function accountOf(dir: string): string | undefined {
  * session its factory principal; the marker CLAUDE_ACCOUNT_PICKED keeps the session's account without a new pick. A dir
  * no account names gets no marker the function would accept, so it runs the binary through `env`.
  */
-function launch(dir: string | undefined): string {
-  if (!dir) return "unset CLAUDE_CONFIG_DIR; CLAUDE_ACCOUNT_PICKED=iu claude"
+function launch(dir: string | undefined, mcp = ""): string {
+  // Already validated by mcpConfigFlags. The session's SessionStart relabels the terminal from this variable.
+  const allow = mcp ? `CLAUDE_MCP_ALLOW=${mcp} ` : ""
+  if (!dir) return `unset CLAUDE_CONFIG_DIR; ${allow}CLAUDE_ACCOUNT_PICKED=iu claude`
   const id = accountOf(dir)
-  if (!id) return `env CLAUDE_CONFIG_DIR=${quote(dir)} claude`
-  return `CLAUDE_CONFIG_DIR=${quote(dir)} CLAUDE_ACCOUNT_PICKED=${id} claude`
+  if (!id) return `env ${allow}CLAUDE_CONFIG_DIR=${quote(dir)} claude`
+  return `${allow}CLAUDE_CONFIG_DIR=${quote(dir)} CLAUDE_ACCOUNT_PICKED=${id} claude`
 }
 
 /** The line typed into the shell; null when the labels carry no usable session id or MCP name. */
@@ -182,7 +184,7 @@ export function resumeLine(labels: Record<string, string>, argv?: string[]): str
   if (!id || !/^[0-9a-f-]{8,64}$/i.test(id)) return null
   const mcp = mcpConfigFlags(labels[MCP])
   if (mcp === null) return null
-  return [launch(labels[CONFIG]), "--dangerously-skip-permissions", ...MCP_FLAGS, ...mcp, ...modelFlags(argv), "--resume", id].join(" ")
+  return [launch(labels[CONFIG], labels[MCP]), "--dangerously-skip-permissions", ...MCP_FLAGS, ...mcp, ...modelFlags(argv), "--resume", id].join(" ")
 }
 
 /** The opt-in command as a line to type; null when it is empty, too long or carries a control character (a second command). */

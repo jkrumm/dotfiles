@@ -336,9 +336,9 @@ assert_contains "off the dev host (MacBook): nothing resolved" "ftok=unset" "$ou
 echo "the line hc-resume types keeps the session's account and principal (backend=cache)"
 echo cache > "$TMP/xdg/secrets/backend"
 RESUME_ID=1234abcd-0000-0000-0000-000000000000
-resume_line() { # $1 = the jk.claude.config label, empty = none
-  HOME="$TMP/home" bun -e 'const [mod, id, dir] = process.argv.slice(1); const { resumeLine } = await import(mod); console.log(resumeLine({ "jk.claude.session": id, "jk.claude.config": dir }))' \
-    "$HERE/hc-resume.ts" "$RESUME_ID" "$1"
+resume_line() { # $1 = the jk.claude.config label, $2 = the jk.claude.mcp label, empty = none
+  HOME="$TMP/home" bun -e 'const [mod, id, dir, mcp] = process.argv.slice(1); const { resumeLine } = await import(mod); console.log(resumeLine({ "jk.claude.session": id, "jk.claude.config": dir, "jk.claude.mcp": mcp }))' \
+    "$HERE/hc-resume.ts" "$RESUME_ID" "$1" "${2-}"
 }
 for case_ in ":unset:iu" "$ME:$ME:me"; do
   IFS=: read -r label cfg id <<<"$case_"
@@ -349,6 +349,12 @@ for case_ in ":unset:iu" "$ME:$ME:me"; do
   assert_contains "resume ($id): orchestrator token" "ftok=orch-token" "$out"
   assert_contains "resume ($id): resumes the session" "--resume $RESUME_ID" "$out"
   assert_eq "resume ($id): no pick" 0 "$(picks)"
+done
+# every launch form hands the MCP names on: the resumed session relabels its terminal from them
+for label in "" "$ME" "$TMP/home/.claude-unregistered"; do
+  line=$(resume_line "$label" onepagelove,paper)
+  reset; out=$(zrun interactive "$line")
+  assert_contains "resume (config [${label##*/}]): claude receives CLAUDE_MCP_ALLOW" "mcpallow=onepagelove,paper" "$out"
 done
 reset; out=$(zrun interactive "env -u CLAUDE_CONFIG_DIR claude --resume $RESUME_ID")
 assert_contains "the env line passes the function by: no token" "ftok=unset" "$out"
