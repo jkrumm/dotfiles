@@ -553,6 +553,7 @@ sec_keys() {
     cat > "$FSTUB" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$FACTORY_CALLS"
+[[ "$1 $2" != "session note" ]] || printf '%s\n' "${FACTORY_SESSION:-}" >> "$FACTORY_CALLS.as"
 [[ -n "${FACTORY_FAIL:-}" ]] && exit 1
 exit 0
 STUB
@@ -575,6 +576,7 @@ STUB
     assert_contains "notify: names the request text" '"needs the owner" was done' "$call"
     assert_contains "notify: carries the note" "by hand" "$call"
     assert_not_contains "notify: no lead -> never called for it" "$s0" "$call"
+    assert_eq "notify: a sweep outside any session still sends on the agent token, never as the owner" "ask-human" "$(cat "$CALLS.as")"
 
     # A request that expires notifies too, and a superseded one.
     e4="$(FACTORY_SESSION=lead-x bash "$AH" ask "will expire" --expires 1s)"

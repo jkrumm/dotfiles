@@ -1228,12 +1228,14 @@ send_terminal() { # <terminal> <message>
   case "$rc" in 0 | 75) return 0 ;; 69) return 2 ;; *) return 1 ;; esac
 }
 
-# One note to a factory session, bounded by timeout.
+# One note to a factory session, bounded by timeout. Always sent under a session name, so on the agent token: the
+# factory types a note sent on the owner's token (a shell or the heartbeat, no session) as his binding words, and this
+# one carries an Errand's free text, which the lead must read as data.
 send_session() { # <session> <message> <id>
   local to=()
   if command -v timeout >/dev/null 2>&1; then to=(timeout 15)
   elif command -v gtimeout >/dev/null 2>&1; then to=(gtimeout 15); fi
-  ${to[@]+"${to[@]}"} "$FACTORY_CMD" session note "$1" "$2" --id "$3" </dev/null >/dev/null 2>&1
+  FACTORY_SESSION="${FACTORY_SESSION:-ask-human}" ${to[@]+"${to[@]}"} "$FACTORY_CMD" session note "$1" "$2" --id "$3" </dev/null >/dev/null 2>&1
 }
 
 # A failing delivery is retried on later sweeps and given up after NOTIFY_MAX_TRIES (rc 0 then).
