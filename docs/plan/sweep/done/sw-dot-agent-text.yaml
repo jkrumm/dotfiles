@@ -1,6 +1,8 @@
 title: "Rules and skills say what is true today, and browser dumps stay out of git"
 kind: docs
-after: [sw-dot-setup-loud]
+after: [ sw-dot-setup-loud ]
+issue: 11078
+outcome: done
 facts:
   why: |-
     An agent acts on each of these: rust.md and dockerfile.md name files that no longer exist, release.md a replaced one, the plan skill a plan.yaml no repo uses. The amend rule says never add a fix commit while the commit skill refuses an amend on master, where this owner's repos ship. REVIEW.md sends brain/ to no review though it holds LaunchAgent scripts. Page dumps in .playwright-cli/ are not ignored in this public repo. Read at commit 9b86a41, lines opened again on 25 December; a second reader confirmed it. Re-check each line before acting.
