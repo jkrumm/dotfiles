@@ -425,7 +425,8 @@ export function createResumer(send: Deps["send"], log: (l: string) => void = () 
       if (rerun !== undefined) attempted.set(t.address, id)
       return
     }
-    if (skip) { noteSkip(t.address, skip); return }
+    // Where the core resumes the session, what runs may be its waiting script: keep reading until its login shell shows.
+    if (skip) { noteSkip(t.address, labels[RESUME_BY] === "core" ? { ...skip, unknown: true } : skip); return }
     const line = rerun !== undefined ? rerunLine(rerun) : resumeLine(labels, t.argv)
     if (!line) { noteSkip(t.address, { reason: rerun !== undefined ? `unusable ${RESUME_CMD} label` : "unusable session label", unknown: false }); return }
     enqueue(t.address, line, id, rerun !== undefined ? RESUME_CMD : id, rerun !== undefined ? "rerun" : labels[CONFIG] || "iu", argvFallback)

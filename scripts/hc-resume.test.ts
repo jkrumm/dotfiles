@@ -863,6 +863,8 @@ test("the hold runs out while the resume script still waits: the attempt is kept
   expect(sent).toEqual([])
   expect(logs.at(-1)).toBe("skip t1: foreground is bash, not a login shell")
   expect(r.outstanding()).toBe(1)
+  r.handle(snap(waiting)) // a read after the hold must not settle it either
+  expect(r.outstanding()).toBe(1)
   r.handle(snap(core()))
   await r.settled()
   expect(sent).toHaveLength(1)
