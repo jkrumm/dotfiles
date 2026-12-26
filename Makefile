@@ -3037,6 +3037,13 @@ drift-check-test:
 	@shellcheck -S warning $(DOTFILES_DIR)/scripts/drift-check.sh $(DOTFILES_DIR)/scripts/drift-check.test.sh
 	@/bin/bash $(DOTFILES_DIR)/scripts/drift-check.test.sh
 
+# The Kuma push helper: the URL (token in its path) reaches curl as a config line, never on argv.
+CHECK_SERIAL += kuma-push-test
+.PHONY: kuma-push-test
+kuma-push-test: ## Hermetic suite for scripts/lib/kuma-push.sh (the push URL stays off curl's argv)
+	@shellcheck -S warning $(DOTFILES_DIR)/scripts/lib/kuma-push.sh $(DOTFILES_DIR)/scripts/kuma-push.test.sh $(DOTFILES_DIR)/scripts/kuma-push-fake-curl.sh
+	@/bin/bash $(DOTFILES_DIR)/scripts/kuma-push.test.sh
+
 github-config-test:
 	@shellcheck -S warning $(DOTFILES_DIR)/scripts/github-config.sh $(DOTFILES_DIR)/scripts/github-config.test.sh
 	@/bin/bash $(DOTFILES_DIR)/scripts/github-config.test.sh

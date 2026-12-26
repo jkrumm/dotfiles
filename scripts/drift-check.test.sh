@@ -107,7 +107,7 @@ case "$*" in
   *) cat "$ST/ts_plain" ;;
 esac
 EOF
-# curl: the release-feed lookup, or the Kuma push (recorded one arg per line).
+# curl: the release-feed lookup, or the Kuma push (recorded one arg per line, then the -K config the push URL now rides in).
 cat > "$BIN/curl" <<'EOF'
 #!/bin/sh
 case "$*" in
@@ -118,7 +118,8 @@ case "$*" in
   *releases.herdr.dev/app/latest.json*) [ -f "$ST/herdr_feed_fail" ] && exit 22; cat "$ST/herdr_app_feed" ;;
   *)
     [ -f "$ST/push_fail" ] && exit 22
-    for a in "$@"; do printf '%s\n' "$a"; done > "$ST/push.log" ;;
+    for a in "$@"; do printf '%s\n' "$a"; done > "$ST/push.log"
+    p=""; for a in "$@"; do [ "$p" = -K ] && cat "$a" >> "$ST/push.log"; p="$a"; done ;;
 esac
 EOF
 # hc --version: the installed core, from $ST/hc_version (absent = no readable version)

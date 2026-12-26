@@ -64,9 +64,15 @@ kuma_push() {
 }
 
 kuma_push_once() {
-  local max_time="$1" url="$2" status="$3" msg="$4"
+  local max_time="$1" url="$2" status="$3" msg="$4" esc
+  # The URL carries the monitor token in its path. On argv it would sit in every
+  # process list (ps) for the length of the request, so curl reads it from a config
+  # line on a descriptor instead: `-K <(...)`. The value is quoted for curl's config
+  # syntax, so a backslash or a double quote in the URL is escaped first.
+  esc=${url//\\/\\\\}
+  esc=${esc//\"/\\\"}
   curl -fsS --max-time "$max_time" -o /dev/null \
     --data-urlencode "status=$status" \
     --data-urlencode "msg=$msg" \
-    -G "$url"
+    -G -K <(printf 'url = "%s"\n' "$esc")
 }

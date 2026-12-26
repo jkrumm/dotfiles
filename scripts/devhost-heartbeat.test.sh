@@ -26,11 +26,13 @@ printf '#!/bin/sh\necho stub-token\n' > "$TMP/secrets-run-default"; chmod +x "$T
 # curl stub: records the full arg list of every call; STUB_CURL_FAIL=1 fails like a refused push.
 cat > "$TMP/bin/curl" <<STUB
 #!/bin/sh
-echo "\$*" >> "$TMP/curl.log"
-case "\$*" in *kuma-door.stub*) echo 200; exit 0 ;; esac
-case "\$*" in *api/push/composite*) date +%s >> "$TMP/liveness.ts" ;; esac
-[ "\${STUB_NTFY_FAIL:-0}" = 1 ] && case "\$*" in *ntfy.invalid*) exit 22 ;; esac
-case "\$*" in *api/push/*) ;; *7793*)
+k=""; p=""; for a in "\$@"; do [ "\$p" = -K ] && k=\$(sed 's/^url = //' "\$a" | tr -d '"'); p="\$a"; done
+args="\$* \$k"
+echo "\$args" >> "$TMP/curl.log"
+case "\$args" in *kuma-door.stub*) echo 200; exit 0 ;; esac
+case "\$args" in *api/push/composite*) date +%s >> "$TMP/liveness.ts" ;; esac
+[ "\${STUB_NTFY_FAIL:-0}" = 1 ] && case "\$args" in *ntfy.invalid*) exit 22 ;; esac
+case "\$args" in *api/push/*) ;; *7793*)
   # STUB_FACTORY_DOWN=1: refused every time; =N>1: refused the first N-1 calls, then answers (a restart gap).
   if [ "\${STUB_FACTORY_DOWN:-0}" != 0 ]; then
     n=\$(cat "$TMP/factory.calls" 2>/dev/null || echo 0); n=\$((n + 1)); echo "\$n" > "$TMP/factory.calls"
@@ -38,12 +40,12 @@ case "\$*" in *api/push/*) ;; *7793*)
   fi
   # STUB_FACTORY_ROUTES: extra heartbeat fields, e.g. ',"routeP95Ms":3000,"routeSamples":25'.
   echo "{\"heartbeat\":{\"ok\":true,\"tickAt\":\"t\",\"queueMovedAt\":\"q\"\${STUB_FACTORY_ROUTES:-}}}"; exit 0 ;; esac
-case "\$*" in *--unix-socket*_ping*) echo OK; exit 0 ;; esac
+case "\$args" in *--unix-socket*_ping*) echo OK; exit 0 ;; esac
 # STUB_CHROME_DOWN=1: the research Chrome's DevTools port refuses (curl -f / connection refused).
-[ "\${STUB_CHROME_DOWN:-0}" = 1 ] && case "\$*" in *:9222/*) exit 7 ;; esac
+[ "\${STUB_CHROME_DOWN:-0}" = 1 ] && case "\$args" in *:9222/*) exit 7 ;; esac
 [ "\${STUB_CURL_FAIL:-0}" = 1 ] && exit 22
 # STUB_CURL_TIMEOUT=once: the first push call times out (rc 28), later ones answer; =always: every push call does.
-case "\$*" in *api/push/*)
+case "\$args" in *api/push/*)
   if [ "\${STUB_CURL_TIMEOUT:-0}" != 0 ]; then
     n=\$(cat "$TMP/timeout.calls" 2>/dev/null || echo 0); n=\$((n + 1)); echo "\$n" > "$TMP/timeout.calls"
     if [ "\${STUB_CURL_TIMEOUT}" = always ] || [ "\$n" = 1 ]; then exit 28; fi
