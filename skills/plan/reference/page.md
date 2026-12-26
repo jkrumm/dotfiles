@@ -5,7 +5,7 @@ the rows are drafted. Draft them in `docs/plan/<slug>/` (`factory plan check doc
 
 ## 9. The plan page
 
-One factory Report per sitting, in the collection `plans`, written for reading, not for code.
+One factory Report per Program or Mechanical sitting, written for reading, not for code. Quick and Feature need none.
 
 1. Copy `~/.software-factory/current/apps/console/templates/plan-page.html` into the sitting's scratch folder. Keep its
    sections and their order, replace every example, keep the style block. The rules are in its head comment.
@@ -20,25 +20,31 @@ One factory Report per sitting, in the collection `plans`, written for reading, 
    - **Exhibits:** each look he chose, lettered, a picture as a `data:` URL.
    - **Appetite and bounds:** what the Queue Manager may re-cut without him.
 3. File it:
-   `factory artifact new --repo <home> --title "Plan: <name>: <outcome>" --content @plan-page.html --content-format html --comments-within 72`
-   (without that flag the page is on no list of his; it holds nothing).
-4. Put it in the collection. `factory artifact collection-list --format json` lists them. No `plans` yet (the first
-   sitting): `factory artifact collection-new --title plans --add <artifact> --key plans`. Else
-   `factory artifact collection-edit <collection> --add <artifact>`.
-5. **Exhibits reach their rows.** A row names its exhibit in `facts` (artifact and letter) and says in words what it
+   `factory artifact new --repo <home> --title "Plan: <name>: <outcome>" --content @plan-page.html --content-format html --plan <project>/<plan> --comments-within 72`
+   (`--plan` files it with its plan, landed or not; without `--comments-within` the page is on no list of his; it holds
+   nothing). Its link, `/artifacts/<id>` on the Console, stands in your answer.
+4. **Exhibits reach their rows.** A row names its exhibit in `facts` (artifact and letter) and says in words what it
    shows. Once a row has an Issue, `factory artifact link <artifact> --issue <n>` lets its lead read it.
 
-**His annotations are the next round.** Read them with `factory artifact show <artifact>`, answer each with
+**His annotations are the next round.** In a chat they arrive as messages; in a tab read the page before each answer to
+him. Read them with `factory artifact show <artifact>`, answer each with
 `factory artifact annotation-reply <artifact> <annotation> --disposition applied|deferred|declined --note "..."`, then
 `factory artifact revise <artifact> --content @plan-page.html --note "what changed"`.
 
-**His marks on a page this sitting built are the same round.** `factory mark hold --repo <r>` makes the factory type them into this terminal as one note instead of filing an Issue; read `factory mark list --repo <r> --state open` and answer each with `factory mark reply` as above; the marker leaves his page at the reply. Report annotations stay as they are.
+**His marks on a page this sitting built are the same round.** In a chat they arrive as messages. In a tab, `factory mark hold --repo <r>` makes the factory type them into this terminal as one note instead of filing an Issue; read `factory mark list --repo <r> --state open` and answer each with `factory mark reply` as above; the marker leaves his page at the reply. Report annotations stay as they are.
 
 ## 10. Read-back and land
 
 Walk the [concerns](concerns.md) first. The read-back in chat starts with the line `Plan: <name> · about <projects> · <outcome>` (a later plan adds `· later <window or when>`), the outcome in his words where he gave them, then one table (key, title, repo, seat, paths, check,
 after), then the decisions, pre-answers, appetite, the count of his questions, the opus count and the width at landing.
 He confirms the outcome line, then answers "land" or corrects.
+
+**In a chat** the read-back is your closing text and any words of agreement are "land". In place of steps 1 to 4 below:
+write `plan.md` (`name`, `about`, `outcome`) and the rows into `$FACTORY_THREAD_DIR/<slug>/`, check them with
+`factory plan put <project>/<plan> --folder <dir> --dry-run`, then land with
+`FACTORY_MESSAGE=<n> factory plan put <project>/<plan> --folder <dir>`, `<n>` the message in which he agreed. It commits,
+pushes, syncs and prints what started. Step 6 is not yours there: `factory gate answer` and `factory artifact verdict` are
+refused to a chat's agent, so give him the link and list the verdict as still open.
 
 1. **Write the plan.** `factory plan new <repo>/<slug> --name "<one to three words>" --outcome "<one sentence: what is true when it is done>" [--about <project> ...] [--later [--window <months>] [--when <words>] [--after <project>/<plan> ...]]` writes docs/plan/<slug>/plan.md with `name`, `about` (each project the plan builds rows in; default the project the plan lives in) and `outcome`; a hand-written plan.md carries the same three keys, and `factory plan check` warns on a plan with open rows that lacks one. Rows are one file each in the folder `docs/plan/<slug>/` (`plan.md` frontmatter, one file per row).
 2. `factory plan check docs/plan` exits 0.

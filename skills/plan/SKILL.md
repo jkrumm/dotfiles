@@ -17,6 +17,16 @@ One sitting, one tab, on Opus medium (`strong`); a Quick sitting may run on the 
 (or run `/plan` in the session you are in). `<slug>` is short, lowercase letters, digits and dashes:
 `<home repo>-plan-<slug>` is at most 32 characters.
 
+**In a chat** (`FACTORY_THREAD` is set) this session is the sitting: no `rd work`, no tab, and he reads only your closing
+text. Where the text below is written for a tab:
+
+- Drafts (`plan.md` and one `<key>.yaml` per row) and subagent memos go to `$FACTORY_THREAD_DIR/<slug>/`, not the
+  scratch folder or the checkout.
+- What a fresh agent needs stands in the chat's notes (`factory thread notes`, `--write`), in place of `ledger.md`. Still
+  read the other sittings' ledgers.
+- A round is your closing text ([steps.md](reference/steps.md#4-rounds)); any words of agreement are "land", and
+  `factory plan put <project>/<plan> --folder <dir>` lands it ([page.md](reference/page.md#10-read-back-and-land)).
+
 - Scratch and subagent memos: `~/.local/state/plan/<slug>/`, never the vault. Log: `~/.local/state/plan/log.md`.
 - **Ledger.** Every sitting keeps `~/.local/state/plan/<slug>/ledger.md` (format in step 4 of the reference). Planning
   sessions and members share one record and talk freely: read the other sittings' ledgers
@@ -54,7 +64,7 @@ Steps 0 to 5 are in [reference/steps.md](reference/steps.md), 6 to 8 in [referen
 6. **Slice** when no owner question is left: spikes first, vertical slices, each row against the light checklist, the risky ones attacked by a fresh subagent, at most about ten files, no row whose output is a plan. [Detail](reference/slicing.md#6-slice).
 7. **Seat** each row by the checklist: light by default when it passes, lead when it fails, opus only for a shape later rows build on; count the opus rows. [Detail](reference/slicing.md#7-seat-each-row).
 8. **Order for throughput:** `after` only where a row uses another's output, width at landing, spread across repos, dated work as a date wait, every row names its repo. [Detail](reference/slicing.md#8-order-for-throughput).
-9. **The plan page:** one factory Report per sitting, the order as a picture; his annotations are the next round. [Detail](reference/page.md#9-the-plan-page).
+9. **The plan page** (Program and Mechanical): one factory Report per sitting, the order as a picture; his annotations are the next round. [Detail](reference/page.md#9-the-plan-page).
 10. **Read-back and land:** walk the [concerns](reference/concerns.md), read the rows back in chat, land on his "land", write plan.md with name, about and outcome, check, push, sync, record the verdicts taken. [Detail](reference/page.md#10-read-back-and-land).
 11. **After:** one log entry, a lesson becomes an edit to this skill, the plan's numbers at 14 days. [Detail](reference/page.md#11-after).
 

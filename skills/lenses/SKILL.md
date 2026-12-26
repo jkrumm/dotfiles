@@ -61,16 +61,15 @@ became a plan of 37 rows, six spikes and nine owner decisions.
 6. **Wait on the file, not on the session.** A session reports done between turns while its explorers run. The memo's
    frontmatter turns `status: done` as its last act: a `Monitor` loop that greps for it emits one line per memo and
    one line for a terminal that left `working`.
-7. **As each memo lands:** read it in full, check two of its cited lines against the code, publish it to the owner
-   if the project has a place for that (a factory Report in one collection), tell him its verdicts in a few lines.
-   The Reports are the record, not his reading: he opened 0 of 67 in three collections in December 2026.
+7. **As each memo lands:** read it in full, check two of its cited lines against the code, tell him its verdicts in a
+   few lines. File no Report per memo: he opened 0 of 67 in three collections in December 2026.
 8. **Two challengers, after the areas.** *Simplicity* counts the proposals by kind, names the smallest set that
    carries the concept, what to cut or shrink, which proposals are one change, and the first week. *Contradictions*
    settles figures that disagree and proposals that collide, lists the concept's sentences to correct, folds every
    "Yours to decide" into one list and marks what is not the owner's, and names at most three angles nobody took.
    Their section lists are in `reference/seam-brief.md`.
 9. **Further lenses:** only the angles *Contradictions* names with a risk that would change the plan, at most three.
-10. **One plan page.** What was found (ten lines), the order (one picture), the owner's decisions as an approval
+10. **One plan page,** the run's one lead page: it links the memos in the vault. What was found (ten lines), the order (one picture), the owner's decisions as an approval
     table (as it is, tendency, what it opens), the rows by stage, spikes with a pass mark and the build each
     authorises, what is deferred and what brings it back, what is left afterwards. Challenge it yourself before he
     sees it (a pre-mortem on the Max seats, never a paid API critique). Then correct the concept in place. File nothing before he has read the plan.
