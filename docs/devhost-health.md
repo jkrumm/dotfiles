@@ -8,7 +8,7 @@ one-line gotchas live in §Heartbeat components below and in `docs/make-targets.
 `scripts/devhost-health-check.sh` runs every 300 s via the
 `com.jkrumm.devhost-health` LaunchAgent, wrapped in `jobrun` (below), and pushes **four** Uptime Kuma
 monitors. `MacMini Dev Host - Push` is the **liveness** monitor: it says the mini is reachable and its core is alive,
-never "healthy" and never "slow" (next section). The **twenty-three** components below (sshd moved to the liveness phase) grade the host's health and ride
+never "healthy" and never "slow" (next section). The **twenty-two** components below (sshd moved to the liveness phase) grade the host's health and ride
 a second push:
 
 | Component | Checks |
@@ -61,7 +61,7 @@ now means *the mini is unreachable or its core is dead*. The run is ordered:
    merely **timed out** is "slow, not proven dead": it stays `up` as WARN text until `DEVHOST_LIVENESS_TIMEOUT_STREAK` (6)
    timeouts in a row. Measured by the test suite: the liveness push lands about 1 s after the start while a component
    hangs for 6 s.
-3. **Side monitors**, then the **slow components** (the twenty-three), unchanged and still bounded and budgeted.
+3. **Side monitors**, then the **slow components** (the twenty-two), unchanged and still bounded and budgeted.
 4. **The detail push.** The main monitor gets a second `up` with the full summary: a component FAIL is WARN text there and
    never turns it DOWN, and a liveness DOWN is never overwritten. The component verdict goes to the optional **detail
    monitor** (`MacMini Dev Host Detail - Push`, URL file `~/.config/uptime-kuma/devhost-detail-push-url`, opt-in:
