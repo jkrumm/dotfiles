@@ -633,9 +633,9 @@ entry → stale, exit 1; point `GIT_BIN` at `/usr/bin/false` → every pin check
 ## Heartbeat components (moved from the root AGENTS.md)
 
 `scripts/devhost-health-check.sh` (`jobrun --timeout 270`) pushes **four** Uptime Kuma monitors.
-`MacMini Dev Host - Push` is **liveness only** (tailnet Running, sshd listening, core socket answering: pushed first, within ~15 s; a slow or hung component is WARN text, never DOWN); the **23 components** below ride a second push (WARN text there, and the optional `MacMini Dev Host Detail - Push` monitor carries their verdict): tailscale,
+`MacMini Dev Host - Push` is **liveness only** (tailnet Running, sshd listening, core socket answering: pushed first, within ~15 s; a slow or hung component is WARN text, never DOWN); the **22 components** below ride a second push (WARN text there, and the optional `MacMini Dev Host Detail - Push` monitor carries their verdict): tailscale,
 core, git push credential, dev vhosts, memory, swapouts, kernel panics (WARN), launchd restarts, boot path,
-services (6), claude auth, claude version, AGENTS.md flag, obsidian, research chrome (WARN-only, gated on its plist), disk, external volume (WARN-only, silent until `config/external-volume.json` says attached), ext mirror (FAIL when a share has not synced clean for 36 h), runaways,
+services (6), claude auth, AGENTS.md flag, obsidian, research chrome (WARN-only, gated on its plist), disk, external volume (WARN-only, silent until `config/external-volume.json` says attached), ext mirror (FAIL when a share has not synced clean for 36 h), runaways,
 jobs (WARN-only, `jobs-grade`), registry (`mini-registry.ts check`: FAIL on an unregistered loaded job or a worktree program, WARN on a budget breach), spotlight (FAIL when Spotlight indexing is on again on any volume; `docs/spotlight.md`), quota (in every msg; WARN never pages). The composite and
 the jobs push (no ACL grant runs `tag:homelab → tag:mac`); service health is pulled
 through the Kuma door (`kuma-door/AGENTS.md`). Every watcher in one table: `docs/architecture.md` §Watchers.

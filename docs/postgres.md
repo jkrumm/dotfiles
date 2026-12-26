@@ -227,7 +227,9 @@ launchctl bootstrap "$uid" ~/Library/LaunchAgents/$pg.plist
 for _ in $(seq 60); do "$bin/pg_isready" -q -h /tmp && break; sleep 1; done
 
 for c in $clients; do launchctl bootstrap "$uid" ~/Library/LaunchAgents/com.jkrumm.$c.plist; done
-factory queue set run
+# The factory needs a while to answer again; an early undrain fails and leaves the queue draining.
+for _ in $(seq 24); do factory read flow >/dev/null 2>&1 && break; sleep 5; done
+factory queue set run || echo "QUEUE STILL DRAINING: run 'factory queue set run' by hand"
 ```
 
 The client list is the launchd jobs that held a connection on 2026-12-26; check it first with
