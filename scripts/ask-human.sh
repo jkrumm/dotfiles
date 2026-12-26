@@ -1252,7 +1252,7 @@ sweep_watches() {
   for f in "$QUEUE_DIR"/*.watch; do [[ -e "$f" ]] && watches+=("$f"); done
   (( ${#watches[@]} > 0 )) || return 0
   find "$QUEUE_DIR" -maxdepth 1 \( -name '*.watch' -o -name 'errand_*.notify-tries' \) -mtime "+$PRUNE_DAYS" -delete 2>/dev/null
-  out="$(factory_call errand list --format json --limit 200)" || return 0
+  out="$(factory_call errand list --format json --limit 200)" || { note "could not read the errands: ${#watches[@]} waiting asker(s) not told yet"; return 0; }
   for f in "${watches[@]}"; do
     [[ -e "$f" ]] || continue
     stem="$(basename "$f" .watch)"
@@ -1415,7 +1415,8 @@ Usage:
   ask-human.sh help           This message.
 
 A session that is no lead and asks from an hc terminal gets a result it did not
-wait for as one line in that terminal (sent by the next ask/list/push/resolve/reap).
+wait for as one line in that terminal (sent by the next ask/list/push/resolve/reap;
+on the mini the devhost-health heartbeat runs reap every 5 minutes).
 The output of a command that ran is printed after the request id.
 
 Queue root: ${XDG_STATE_HOME:-$HOME/.local/state}/human-queue/

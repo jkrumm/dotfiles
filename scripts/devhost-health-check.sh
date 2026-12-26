@@ -1821,6 +1821,25 @@ if (( push_rc != 0 )); then
   echo "✗ push to Uptime Kuma failed (rc=$push_rc) — Kuma will alert on the missed heartbeat" >&2
 fi
 
+# --- Human-queue sweep --------------------------------------------------------
+# `ask-human reap` tells an asker how its Errand ended (a lead's session note, a terminal's line) and posts queued
+# requests; without this it only happens at the next ask-human call, which can be hours away. After the composite push,
+# bounded, and never part of this heartbeat's verdict or exit code. The start limit keeps the run inside jobrun's 270 s
+# (230 + timeout + 3 s grace); drift below has its own earlier limit.
+HUMAN_REAP_TIMEOUT="${DEVHOST_HUMAN_REAP_TIMEOUT:-30}"
+HUMAN_REAP_START_LIMIT=230
+if [[ -x "$ASK_HUMAN_BIN" ]]; then
+  if (( SECONDS > HUMAN_REAP_START_LIMIT )); then
+    echo "human-queue sweep skipped: heartbeat already used ${SECONDS}s, retries next cycle" >&2
+  else
+    reap_rc=0
+    run_bounded "$HUMAN_REAP_TIMEOUT" "$ASK_HUMAN_BIN" reap >&2 || reap_rc=$?
+    (( reap_rc == 0 )) || echo "human-queue sweep failed (rc $reap_rc), retries next cycle" >&2
+  fi
+else
+  echo "human-queue sweep skipped: no executable at $ASK_HUMAN_BIN" >&2
+fi
+
 # --- Daily drift sweep --------------------------------------------------------
 # Rides this scheduler instead of its own LaunchAgent (retired 2026-11-06): every run here is
 # bounded now, so drift's network calls cannot freeze the pusher, and a network failure inside

@@ -193,6 +193,8 @@ one pusher behind three monitors froze and all three went DOWN. Now:
   composite push is always reached. Side monitors: `DEVHOST_SIDE_MONITOR_TIMEOUT` (20 s).
 - **Order:** the liveness push first (above), then the side monitors (factory, secrets freshness), each
   independently, then the component loop, then the detail push. A component hang can starve neither.
+- **After the pushes:** `ask-human reap` (tells a waiting lead or terminal how its Errand ended and posts queued
+  requests, `docs/remote-dev.md` §human-queue), 30 s bound, skipped past 230 s, logged and never graded; then drift.
 - **Under `jobrun`** (`--every 300 --timeout 270`, owner `dotfiles`; state
   `~/.local/state/jobs/com.jkrumm.devhost-health.json`, removed by `make devhost-health-teardown`):
   a non-zero exit is a recorded job failure that `jobs-grade --report` files as a signal on this repo. So the script exits

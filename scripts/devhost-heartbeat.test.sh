@@ -79,6 +79,12 @@ chmod +x "$TMP/bin/curl" "$TMP/obsidian" "$TMP/load-sysctl"
 # curl.log, so a test can see the order against the pushes. STUB_ASK_HANG=1 hangs like a stuck factory call.
 cat > "$TMP/ask-human-stub" <<STUB
 #!/bin/sh
+if [ "\${1:-}" = reap ]; then
+  echo reap >> "$TMP/reap.log"
+  echo "human-queue reaped" >> "$TMP/curl.log"
+  if [ "\${STUB_REAP_HANG:-0}" = 1 ]; then sleep 300; fi
+  exit "\${STUB_REAP_RC:-0}"
+fi
 echo "\$*" >> "$TMP/ask.log"
 echo "ask-human called" >> "$TMP/curl.log"
 if [ "\${STUB_ASK_HANG:-0}" = 1 ]; then sleep 300; fi
@@ -211,6 +217,21 @@ rm -f "$TMP/timeout.calls"
 run_script DEVHOST_COMPONENTS="check_obsidian" STUB_CURL_TIMEOUT=always
 assert_eq "Kuma down: exit 75" 75 "$RC"
 assert_eq "Kuma down: one retry in the whole run, not one per push" $(( base + 1 )) "$(pushes)"
+
+echo "human queue: every run reaps after the composite push; a hung or failing reap never touches the verdict"
+: > "$TMP/reap.log"
+run_script DEVHOST_COMPONENTS="check_obsidian"
+assert_eq "one reap per run" 1 "$(/usr/bin/wc -l < "$TMP/reap.log" | /usr/bin/tr -d ' ')"
+detl=$(/usr/bin/grep -n 'push/detail' "$TMP/curl.log" | /usr/bin/head -1 | /usr/bin/cut -d: -f1)
+reapl=$(/usr/bin/grep -n 'human-queue reaped' "$TMP/curl.log" | /usr/bin/head -1 | /usr/bin/cut -d: -f1)
+(( detl < reapl )) && ok "the pushes go before the reap" || bad "the pushes go before the reap" "push line $detl, reap line $reapl"
+run_script DEVHOST_COMPONENTS="check_obsidian" STUB_REAP_HANG=1 DEVHOST_HUMAN_REAP_TIMEOUT=1
+assert_eq "hung reap: heartbeat exits 0" 0 "$RC"
+assert_contains "hung reap is logged" "human-queue sweep failed (rc 124)" "$(cat "$TMP/out.log")"
+(( ELAPSED < 20 )) && ok "a hung reap is bounded (${ELAPSED}s)" || bad "a hung reap is bounded" "took ${ELAPSED}s"
+run_script DEVHOST_COMPONENTS="check_obsidian" STUB_REAP_RC=1
+assert_eq "failed reap: heartbeat exits 0" 0 "$RC"
+assert_contains "failed reap is logged" "human-queue sweep failed (rc 1)" "$(cat "$TMP/out.log")"
 
 echo "drift: runs once after the composite, the stamp holds it back for 20 h"
 rm -f "$TMP/drift.runs" "$TMP/state/drift-last-run"
