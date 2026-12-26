@@ -1,0 +1,15 @@
+title: "Sweeps and lens runs pick their account as research, and a refused one does not start"
+kind: feature
+facts:
+  why: |-
+    software-factory holds research first in a short week (issue_11949, live since 1b58238): claude-account pick --purpose research answers spill with exit 3 and says why on stderr. No launcher passes the flag, so a sweep or a lens run still counts as the owner or as a lead and is never held. One night of research took 27 percent of a week.
+  what: |-
+    config/zsh/claude.zsh _claude_account_line (near 60 to 110) and its callers in config/zsh/claude-auth.zsh (near 250); scripts/remote-dev.sh (agent_pane_setup near 380, the pick near 594); scripts/claude-launcher.test.sh; skills/sweep (SKILL.md, reference/supervise.md) and skills/lenses (SKILL.md), where they start worker sessions. Read at 26 December; open each again.
+  change: |-
+    A variable USAGE_PURPOSE beside USAGE_LANE: when set, both picks add --purpose "$USAGE_PURPOSE". When it is research and the pick answers spill (exit 3), the launch stops with the picker's stderr line instead of falling back to the default account (today claude.zsh turns a spill into unset CLAUDE_CONFIG_DIR, and it hides the stderr). A research worker must pick for itself: an inherited CLAUDE_ACCOUNT_PICKED skips the pick. The sweep and lenses skills start every worker session with USAGE_PURPOSE=research, and say that a refused start ends the run's wave until the reset the message names.
+  acceptance: |-
+    - scripts/claude-launcher.test.sh with a stub picker: USAGE_PURPOSE=research adds the flag in both launch paths, a spill then starts nothing and prints the reason, and without the variable all is as today. make check passes.
+  decided: |-
+    An environment variable, not a new launcher flag, so hc, rd and a plain shell carry it alike. This row's.
+  not: |-
+    Workflow agents inside a running session (the lenses wide form): they make no pick. Pausing a session that runs.
