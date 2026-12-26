@@ -1,6 +1,6 @@
 # Dashboard Review Checklist
 
-Apply after `save_dashboard`/`patch_dashboard` and a `/browse` screenshot, before
+Apply after `save_dashboard`/`patch_dashboard` and the screenshot of step 4 in `../SKILL.md`, before
 calling the dashboard done. Every question is pass/fail — a "fail" means edit the
 dashboard, not the checklist.
 
@@ -17,8 +17,7 @@ dashboard, not the checklist.
 
 - Rate, error rate, and latency are **p50/p95 per service** — never a bare
   average. Averages hide the tail that actually pages someone.
-- Units are consistent across a tile and labeled on the axis (ms not s, req/s not
-  req/min) — no unit-guessing from the number alone.
+- Units are consistent across a tile and labeled on the axis (req/s not req/min). Durations use the `duration` number format, which prints its own unit. No unit-guessing from the number alone.
 - No tile that is always zero, flat, or empty at the default time range. Delete
   it or fix the query — a dead tile trains people to stop looking.
 - Group-by cardinality is ≤ 8 series per chart. More than that is a legend wall,
@@ -27,7 +26,7 @@ dashboard, not the checklist.
 ## Layout
 
 - ≤ 8 tiles above the fold (roughly the first screen at 1440×900, no scroll).
-- Titles name the **metric**, not the query — "p95 latency (ms)" not
+- Titles name the **metric**, not the query — "p95 latency" not
   "quantile(Duration, 0.95)".
 - No duplicated information — two tiles showing the same series at different
   angles is one tile too many.
