@@ -8,12 +8,13 @@ one-line gotchas live in §Heartbeat components below and in `docs/make-targets.
 `scripts/devhost-health-check.sh` runs every 300 s via the
 `com.jkrumm.devhost-health` LaunchAgent, wrapped in `jobrun` (below), and pushes **four** Uptime Kuma
 monitors. `MacMini Dev Host - Push` is the **liveness** monitor: it says the mini is reachable and its core is alive,
-never "healthy" and never "slow" (next section). The **twenty-two** components below (sshd moved to the liveness phase) grade the host's health and ride
+never "healthy" and never "slow" (next section). The **twenty-three** components below (sshd moved to the liveness phase) grade the host's health and ride
 a second push:
 
 | Component | Checks |
 |-|-|
-| tailscale | daemon state + node-key expiry days |
+| tailscale | daemon state + the mini's own node-key expiry days (the other devices: tailnet keys) |
+| tailnet keys | every peer with a key end (iOS, macOS, android; online or not): its `KeyExpiry` from `tailscale status --json`, read as tailscale reads the mini's own. **WARN** at `DEVHOST_TS_KEY_EXPIRY_DAYS_MIN` (30) days or fewer, named `iOS 1 key ends in 29d` (the OS and a number, never the device's name). Never FAIL. One `ask-human ask --need hands --no-push` Errand per device and end date (`--key tailnet-key-<hash>-<end date>`, `--expires <days>d`); the key is remembered in `$STATE_DIR/tailnet-key-asked`, so a Done without a renewal asks nothing more, and a refused or hung ask is tried again after an hour. A renewed key has a later end date and is silent; no `KeyExpiry` is silent; an unreadable date says so and asks nothing |
 | sshd | listener present (graded in the liveness phase, not repeated here) |
 | core | the herdr-core (`scripts/lib/core-health.sh`, shared with `doctor.sh`): `scripts/lib/core-up.sh` (the default socket answers AND a launchd-born core exists, `herdr-core --hc-launchd` with parent pid 1), then `hc server status` — **FAIL** when `core_up` is false (message = why + fix; a core that answers without being launchd-born is a stray, attributed to sshd with no keychain) or `hc` does not answer, **WARN** when `scripts/hc-responsible.py` finds the core or a holder not attributed to `Herdr Core.app` (old Cellar holders stay until their terminals end), crashes or times out, or the other machine's core version differs (`hc machine ls`, else `ssh <peer-host> hc --version` cached 30 min; an unreachable laptop is not a fault). Never starts anything: `core_up` (bare socket connect + `ps`) comes first, because any `hc` call auto-starts a stray core; `make herdr-core-test` |
 | git push credential | `op://mini/github/token` resolves (no network call while it is cached; a miss is read once through the service account) |
@@ -61,7 +62,7 @@ now means *the mini is unreachable or its core is dead*. The run is ordered:
    merely **timed out** is "slow, not proven dead": it stays `up` as WARN text until `DEVHOST_LIVENESS_TIMEOUT_STREAK` (6)
    timeouts in a row. Measured by the test suite: the liveness push lands about 1 s after the start while a component
    hangs for 6 s.
-3. **Side monitors**, then the **slow components** (the twenty-two), unchanged and still bounded and budgeted.
+3. **Side monitors**, then the **slow components** (the twenty-three), unchanged and still bounded and budgeted.
 4. **The detail push.** The main monitor gets a second `up` with the full summary: a component FAIL is WARN text there and
    never turns it DOWN, and a liveness DOWN is never overwritten. The component verdict goes to the optional **detail
    monitor** (`MacMini Dev Host Detail - Push`, URL file `~/.config/uptime-kuma/devhost-detail-push-url`, opt-in:
@@ -633,7 +634,7 @@ entry → stale, exit 1; point `GIT_BIN` at `/usr/bin/false` → every pin check
 ## Heartbeat components (moved from the root AGENTS.md)
 
 `scripts/devhost-health-check.sh` (`jobrun --timeout 270`) pushes **four** Uptime Kuma monitors.
-`MacMini Dev Host - Push` is **liveness only** (tailnet Running, sshd listening, core socket answering: pushed first, within ~15 s; a slow or hung component is WARN text, never DOWN); the **22 components** below ride a second push (WARN text there, and the optional `MacMini Dev Host Detail - Push` monitor carries their verdict): tailscale,
+`MacMini Dev Host - Push` is **liveness only** (tailnet Running, sshd listening, core socket answering: pushed first, within ~15 s; a slow or hung component is WARN text, never DOWN); the **23 components** below ride a second push (WARN text there, and the optional `MacMini Dev Host Detail - Push` monitor carries their verdict): tailscale, tailnet keys (WARN-only, one renewal Errand per device and end date),
 core, git push credential, dev vhosts, memory, swapouts, kernel panics (WARN), launchd restarts, boot path,
 services (6), claude auth, AGENTS.md flag, obsidian, research chrome (WARN-only, gated on its plist), disk, external volume (WARN-only, silent until `config/external-volume.json` says attached), ext mirror (FAIL when a share has not synced clean for 36 h), runaways,
 jobs (WARN-only, `jobs-grade`), registry (`mini-registry.ts check`: FAIL on an unregistered loaded job or a worktree program, WARN on a budget breach), spotlight (FAIL when Spotlight indexing is on again on any volume; `docs/spotlight.md`), quota (in every msg; WARN never pages). The composite and

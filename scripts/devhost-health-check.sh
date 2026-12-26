@@ -518,6 +518,105 @@ check_tailscale() {
   echo "tailnet up (key ${days}d)"
 }
 
+# --- Peer node keys (check_tailnet_keys) ------------------------------------
+# check_tailscale grades the MINI's own node key. Each phone and laptop has a key of its own: when one lapses, that
+# device drops off the tailnet and nothing on the mini sees it coming, and the owner's route to the mini can go with it.
+# So every peer that has a key end (iOS, macOS, android; online or not) is graded here. It never fails: a WARN in the
+# msg at TS_KEY_EXPIRY_DAYS_MIN days or fewer, and one renewal Errand per device and end date (${ASK_HUMAN_BIN} --no-push:
+# it reaches the factory and opens no dialog on the MacBook). A renewed key has a later end date, so it is silent.
+# Labels name the OS and a number, never the device: the hashed peer id is the only thing that tells peers apart.
+ASK_HUMAN_BIN="${DEVHOST_ASK_HUMAN_BIN:-${HOME}/.local/bin/ask-human}"
+TAILNET_KEY_ASK_TIMEOUT="${DEVHOST_TAILNET_KEY_ASK_TIMEOUT:-15}"
+# A refused or hung ask is tried again after this long, not on every five-minute run.
+TAILNET_KEY_RETRY_SECONDS=3600
+
+# One line per peer that has a key end: <OS>|<n among its OS>|<days left, or ?>|<end date, or ?>|<8 hex of sha256 of its id>.
+# rc 1 when the status cannot be read; check_tailnet_keys names that state.
+_tailnet_peer_keys() {
+  local json
+  json=$(ts_run status --json) || return 1
+  [[ -n "$json" ]] || return 1
+  "$PYTHON_BIN" -c '
+import datetime, hashlib, json, sys
+d = json.load(sys.stdin)
+now = datetime.datetime.now(datetime.timezone.utc)
+peers = d.get("Peer") or {}
+counts = {}
+for pkey, p in sorted(peers.items(), key=lambda kv: str((kv[1] or {}).get("ID") or kv[0])):
+    p = p or {}
+    os_name = p.get("OS") or ""
+    ke = p.get("KeyExpiry")
+    if os_name not in ("iOS", "macOS", "android") or not ke:
+        continue
+    counts[os_name] = counts.get(os_name, 0) + 1
+    short = hashlib.sha256(str(p.get("ID") or pkey).encode()).hexdigest()[:8]
+    days, end = "?", "?"
+    try:
+        # The parse _ts_snapshot uses: sub-second digits trimmed, the Z normalised.
+        head, _, tail = str(ke).partition(".")
+        ke = head + "+00:00" if tail else str(ke).replace("Z", "+00:00")
+        when = datetime.datetime.fromisoformat(ke)
+        days = str((when - now).days)
+        end = when.strftime("%Y-%m-%d")
+    except Exception:
+        pass
+    print("%s|%d|%s|%s|%s" % (os_name, counts[os_name], days, end, short))
+' <<<"$json" || return 1
+}
+
+# Raises the renewal Errand once per device and end date and echoes the words the msg carries. Never fails.
+tailnet_key_errand() {
+  local key="$1" os="$2" n="$3" days="$4" noun expires marker mtime rc=0
+  if [[ -f "${STATE_DIR}/tailnet-key-asked" ]] && /usr/bin/grep -qxF "$key" "${STATE_DIR}/tailnet-key-asked"; then
+    return 0   # asked for this device and end date already: a Done without a renewal asks nothing more
+  fi
+  marker="${STATE_DIR}/tailnet-key-ask-failed-$key"
+  if [[ -f "$marker" ]]; then
+    mtime=$(stat -f %m "$marker" 2>/dev/null || echo 0)
+    if (( $(date +%s) - mtime < TAILNET_KEY_RETRY_SECONDS )); then
+      echo " (renewal Errand not raised: ask-human failed, retry in an hour)"
+      return 0
+    fi
+  fi
+  case "$os" in iOS) noun=iPhone ;; macOS) noun=Mac ;; *) noun=Android ;; esac
+  expires=$days
+  (( expires >= 1 )) || expires=1
+  # </dev/null: the caller is inside a while-read over the peer rows, and ask-human must not eat them.
+  run_bounded "$TAILNET_KEY_ASK_TIMEOUT" "$ASK_HUMAN_BIN" ask "Renew the network key of the $noun ($os $n): Tailscale app, sign in again" \
+    --need hands --no-push --key "$key" --expires "${expires}d" >/dev/null </dev/null || rc=$?
+  if (( rc == 0 )); then
+    printf '%s\n' "$key" >> "${STATE_DIR}/tailnet-key-asked" 2>/dev/null || true
+    rm -f "$marker" 2>/dev/null || true
+    echo " (renewal Errand raised)"
+    return 0
+  fi
+  : > "$marker" 2>/dev/null || true
+  echo " (renewal Errand not raised: ask-human failed, retry in an hour)"
+}
+
+# Grade: 0 silent, or a named unreadable state; 2 WARN (named in the msg); never 1.
+check_tailnet_keys() {
+  local os n days end short label text note warns="" unreadable="" out rows
+  rows=$(_tailnet_peer_keys) || { echo "tailnet peer key expiry not read (tailscale status did not answer)"; return 0; }
+  while IFS='|' read -r os n days end short; do
+    [[ -n "$os" ]] || continue
+    label="${os} ${n}"
+    if [[ "$days" == "?" ]]; then
+      unreadable="${unreadable:+${unreadable}; }$label key expiry unreadable"
+      continue
+    fi
+    if (( days > TS_KEY_EXPIRY_DAYS_MIN )); then continue; fi
+    if (( days < 0 )); then text="$label key has expired"; else text="$label key ends in ${days}d"; fi
+    note=$(tailnet_key_errand "tailnet-key-$short-$end" "$os" "$n" "$days")
+    warns="${warns:+${warns}; }$text$note"
+  done <<<"$rows"
+  out="$warns"
+  if [[ -n "$unreadable" ]]; then out="${out:+${out}; }$unreadable"; fi
+  if [[ -n "$out" ]]; then echo "$out"; fi
+  if [[ -n "$warns" ]]; then return 2; fi
+  return 0
+}
+
 check_sshd() {
   # Inbound auth is always the *connecting* machine's key — the mini has no
   # key for itself and cannot ssh to itself — so liveness here is "is something
@@ -1590,7 +1689,7 @@ failure=""
 
 # DEVHOST_COMPONENTS overrides the list (space-separated function names) so the bounded-run
 # and budget paths can be driven hermetically (scripts/devhost-heartbeat.test.sh).
-components="${DEVHOST_COMPONENTS:-check_tailscale check_core check_git_push check_dev_vhosts \
+components="${DEVHOST_COMPONENTS:-check_tailscale check_tailnet_keys check_core check_git_push check_dev_vhosts \
                  check_memory check_swapouts check_kernel_panics check_launchd_restarts check_boot_path check_services check_claude_auth check_agents_md_flag \
                  check_obsidian check_research_chrome check_disk check_external_volume check_ext_mirror check_runaways \
                  check_jobs check_registry check_spotlight check_quota}"

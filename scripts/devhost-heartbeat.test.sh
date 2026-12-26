@@ -75,6 +75,22 @@ cat > "$TMP/load-sysctl" <<'STUB'
 case "$*" in *hw.ncpu*) echo 8 ;; *vm.loadavg*) echo "{ ${STUB_LOAD:-1.5} 1.0 1.0 }" ;; *) exit 1 ;; esac
 STUB
 chmod +x "$TMP/bin/curl" "$TMP/obsidian" "$TMP/load-sysctl"
+# ask-human stub (every case gets it, so no test can raise a real Errand): logs its argv to ask.log and a marker to
+# curl.log, so a test can see the order against the pushes. STUB_ASK_HANG=1 hangs like a stuck factory call.
+cat > "$TMP/ask-human-stub" <<STUB
+#!/bin/sh
+echo "\$*" >> "$TMP/ask.log"
+echo "ask-human called" >> "$TMP/curl.log"
+if [ "\${STUB_ASK_HANG:-0}" = 1 ]; then sleep 300; fi
+echo errand_test
+exit 0
+STUB
+# tailscale stub: status --json prints ts-status.json (written by ts_status below); any other call fails.
+cat > "$TMP/tailscale-stub" <<STUB
+#!/bin/sh
+case "\$*" in *"status --json"*) cat "$TMP/ts-status.json" ;; *) exit 1 ;; esac
+STUB
+chmod +x "$TMP/ask-human-stub" "$TMP/tailscale-stub"
 printf 'http://kuma.invalid/api/push/composite\n' > "$TMP/composite-url"
 printf 'http://kuma.invalid/api/push/detail\n' > "$TMP/detail-url"
 printf 'http://kuma.invalid/api/push/factory\n' > "$TMP/factory-url"
@@ -96,7 +112,7 @@ run_script() {
     DEVHOST_DELIBERATE_RESTART_DIR="$TMP/restart-marks" \
     DEVHOST_DIAGNOSTIC_REPORTS_DIR="$TMP/diag" DEVHOST_SNAPSHOT_LOG="$TMP/snapshots.jsonl" DEVHOST_SWAP_DIR="$TMP/vm" \
     NTFY_URL="http://ntfy.invalid" NTFY_CONFIG="$TMP/none-ntfy.yml" SECRETS_RUN_BIN="$TMP/secrets-run-default" \
-    OBSIDIAN_BIN="$TMP/obsidian" TAILSCALE_BIN=/usr/bin/false \
+    OBSIDIAN_BIN="$TMP/obsidian" TAILSCALE_BIN=/usr/bin/false DEVHOST_ASK_HUMAN_BIN="$TMP/ask-human-stub" \
     DEVHOST_SNAPSHOT_START_LIMIT=0 DEVHOST_TRANSIENT_FAILS=1 DEVHOST_BOOT_GRACE_SECONDS=0 DEVHOST_BOOT_RECORD=0 \
     "$@" /bin/bash "$HERE/devhost-health-check.sh" >"$TMP/out.log" 2>&1
   RC=$?
@@ -859,6 +875,82 @@ assert_contains "...and its new answer is reported" "over budget: y" "$reg_detai
 echo "run_bounded: a component's own stderr still reaches the log"
 run_script DEVHOST_LIVENESS="liveness_stub_err" DEVHOST_TEST_LIB="$TMP/liveness-lib.sh" DEVHOST_COMPONENTS="check_obsidian"
 assert_contains "a bounded run keeps its stderr on the log" "stub-stderr-line" "$(/bin/cat "$TMP/out.log")"
+
+# tailnet keys: ts_status writes a status --json whose peers are the given 'OS|id|KeyExpiry' specs (no KeyExpiry: no key end).
+ts_status() {
+  local spec os pid ke body="" sep="" k=""
+  for spec in "$@"; do
+    IFS='|' read -r os pid ke <<<"$spec"
+    k=""
+    if [ -n "$ke" ]; then k=", \"KeyExpiry\": \"$ke\""; fi
+    body="$body$sep\"nodekey:$pid\": {\"ID\": \"$pid\", \"OS\": \"$os\"$k}"
+    sep=", "
+  done
+  printf '{"BackendState": "Running", "Self": {"OS": "macOS", "TailscaleIPs": ["100.64.0.1"]}, "Peer": {%s}}\n' "$body" > "$TMP/ts-status.json"
+}
+# future_iso <days>: an RFC 3339 UTC time that many days from now, with nanosecond digits as tailscale prints them.
+future_iso() {
+  /usr/bin/python3 -c 'import datetime, sys; print((datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=float(sys.argv[1]))).strftime("%Y-%m-%dT%H:%M:%S.123456789Z"))' "$1"
+}
+pushed_detail() { /usr/bin/grep 'push/detail' "$TMP/curl.log"; }
+asks() { /usr/bin/wc -l < "$TMP/ask.log" | /usr/bin/tr -d ' '; }
+tailnet_run() { run_script DEVHOST_COMPONENTS="check_tailnet_keys" TAILSCALE_BIN="$TMP/tailscale-stub" "$@"; }
+
+echo "tailnet keys: a peer with 31 days left is silent and asks nothing"
+rm -f "$TMP/state"/tailnet-key-*; : > "$TMP/ask.log"
+ts_status "iOS|n-far|$(future_iso 31.5)"
+tailnet_run
+assert_contains "31 days: the detail push is up" "status=up" "$(pushed_detail)"
+assert_eq "31 days: no WARN" 0 "$(pushed_detail | /usr/bin/grep -c WARN)"
+assert_eq "31 days: no Errand" 0 "$(asks)"
+
+echo "tailnet keys: 29 days is one WARN and one Errand; the next run raises no second one"
+ts_status "iOS|n-soon|$(future_iso 29.5)"
+tailnet_run
+assert_contains "29 days: the WARN names the label and the days" "iOS 1 key ends in 29d" "$(pushed_detail)"
+assert_contains "29 days: the detail push stays up" "status=up" "$(pushed_detail)"
+assert_eq "29 days: one Errand" 1 "$(asks)"
+assert_contains "29 days: the Errand is hands, no push, keyed per device and end date" "--need hands --no-push --key tailnet-key-" "$(/bin/cat "$TMP/ask.log")"
+assert_contains "29 days: --expires is the days left" "--expires 29d" "$(/bin/cat "$TMP/ask.log")"
+tailnet_run
+assert_eq "next run: still one Errand" 1 "$(asks)"
+assert_contains "next run: the WARN is repeated" "iOS 1 key ends in 29d" "$(pushed_detail)"
+
+echo "tailnet keys: labels count each OS; a key renewed past the threshold is silent"
+ts_status "iOS|n-far2|$(future_iso 45.5)" "iOS|n-third|$(future_iso 20.5)"
+tailnet_run
+assert_contains "the second iPhone is iOS 2" "iOS 2 key ends in 20d" "$(pushed_detail)"
+assert_eq "the 45-day key is silent" 0 "$(pushed_detail | /usr/bin/grep -c 'iOS 1 key')"
+assert_eq "only the 20-day key asks" 2 "$(asks)"
+
+echo "tailnet keys: no key end is silent; an unreadable date says so and asks nothing"
+ts_status "iOS|n-bad|not-a-date" "iOS|n-nokey|" "android|n-srv|"
+tailnet_run
+assert_contains "an unreadable date says so" "iOS 1 key expiry unreadable" "$(pushed_detail)"
+assert_eq "no key end: no android line" 0 "$(pushed_detail | /usr/bin/grep -cE 'android|iOS 2')"
+assert_eq "unreadable asks nothing" 2 "$(asks)"
+
+echo "tailnet keys: a hung ask-human fails only its own line, pushes first, and is tried again after an hour"
+rm -f "$TMP/state"/tailnet-key-*; : > "$TMP/ask.log"
+ts_status "iOS|n-hang|$(future_iso 20.5)"
+tailnet_run STUB_ASK_HANG=1 DEVHOST_TAILNET_KEY_ASK_TIMEOUT=1
+assert_contains "a hung ask: the WARN stays and the Errand is named as not raised" "renewal Errand not raised" "$(pushed_detail)"
+assert_contains "a hung ask: the detail push is up" "status=up" "$(pushed_detail)"
+(( ELAPSED < 20 )) && ok "a hung ask is bounded (${ELAPSED}s)" || bad "a hung ask is bounded" "took ${ELAPSED}s"
+live=$(/usr/bin/grep -n 'push/composite' "$TMP/curl.log" | /usr/bin/head -1 | /usr/bin/cut -d: -f1)
+askl=$(/usr/bin/grep -n 'ask-human called' "$TMP/curl.log" | /usr/bin/head -1 | /usr/bin/cut -d: -f1)
+(( live < askl )) && ok "the liveness push goes before the ask" || bad "the liveness push goes before the ask" "push line $live, ask line $askl"
+assert_eq "one attempt" 1 "$(asks)"
+tailnet_run STUB_ASK_HANG=1 DEVHOST_TAILNET_KEY_ASK_TIMEOUT=1
+assert_eq "a failed ask is not tried again within the hour" 1 "$(asks)"
+for m in "$TMP/state"/tailnet-key-ask-failed-*; do
+  /usr/bin/python3 -c 'import os, sys, time; t = time.time() - 7200; os.utime(sys.argv[1], (t, t))' "$m"
+done
+tailnet_run
+assert_eq "after an hour it is tried again" 2 "$(asks)"
+assert_contains "...and the Errand is raised" "renewal Errand raised" "$(pushed_detail)"
+tailnet_run
+assert_eq "a raised Errand is not raised again" 2 "$(asks)"
 
 echo "passed: $pass, failed: $fail"
 (( fail == 0 ))
