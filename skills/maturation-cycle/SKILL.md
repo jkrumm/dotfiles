@@ -86,7 +86,7 @@ Before the first row is filed, check these on the table and the rows:
 - A new surface or a change in what a word means is the user's call: that row carries a Spec with its default.
 - The last row is the review: after the last rows, `after_days: 7`, and its facts name how to find the end commit.
 
-With the software factory, rows go into the target repo's `docs/plan.yaml` (skill `factory`, whose read-back to the user
+With the software factory, rows go into the target repo's `docs/plan/<slug>/` (skill `factory`, whose read-back to the user
 applies; format in software-factory's `docs/plan.md`). Without it, the program is the ordered list of pull requests in
 the plan.
 

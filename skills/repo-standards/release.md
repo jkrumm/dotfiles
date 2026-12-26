@@ -79,7 +79,7 @@ Steps 2 and 6 are for a release that commits back; see `release-reference.md` §
 4. **A release without fragments.** An app that updates itself may release without one (the build still carries fixes);
    its notes are the one line "Maintenance release." A package, image or action does not release without one: the notes step refuses a real release with no fragment, since `changie batch` alone exits 0 with an empty file. Two exceptions: a major may stand on `lead.md` alone when its past commits have no fragments, a rebuild the owner ruled on (free-planning-poker's 9.0.0); and a patch is refused while `lead.md` is pending, because `changie batch` would spend the lead on it. So a release with commits since the last tag and no fragment is not cut; the merges still deploy.
 5. **A major or a first release** has a longer lead: what the version is and how to move to it. basalt-ui's
-   `releases/next.md` and its `release-notes` skill are the pattern.
+   `docs/release.md` and its `release-notes` skill are the pattern.
 6. The release commit carries `[skip ci]`, unless a workflow builds from `CHANGELOG.md` on push (a site's "what's new" page): that push is what publishes the release there, and `[skip ci]` leaves the page stale until the next site change. A product tag is `v<semver>`; an app in a repo with other parts is
    `<app>-v<version>-<build>`.
 

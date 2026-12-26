@@ -1,7 +1,7 @@
 # Plan: steps 9 to 11
 
 Reference for [SKILL.md](../SKILL.md): show the plan on one page, read it back, land it, record the sitting. Read it when
-the rows are drafted. Draft them in `~/.local/state/plan/<slug>/plan.yaml` (`factory plan check` proves it).
+the rows are drafted. Draft them in `docs/plan/<slug>/` (`factory plan check docs/plan` proves it).
 
 ## 9. The plan page
 
@@ -40,10 +40,8 @@ Walk the [concerns](concerns.md) first. The read-back in chat starts with the li
 after), then the decisions, pre-answers, appetite, the count of his questions, the opus count and the width at landing.
 He confirms the outcome line, then answers "land" or corrects.
 
-1. **Write the plan.** `factory plan new <repo>/<slug> --name "<one to three words>" --outcome "<one sentence: what is true when it is done>" [--about <project> ...] [--later [--window <months>] [--when <words>] [--after <project>/<plan> ...]]` writes docs/plan/<slug>/plan.md with `name`, `about` (each project the plan builds rows in; default the project the plan lives in) and `outcome`; a hand-written plan.md carries the same three keys, and `factory plan check` warns on a plan with open rows that lacks one. Rows in `docs/plan.yaml`, with Destination, Decided, Appetite and Bounds as its head comment, or in
-   the folder `docs/plan/<slug>/` (`plan.md` frontmatter, one file per row). The server files both; a key used in both is a
-   plan error.
-2. `factory plan check docs/plan.yaml` exits 0.
+1. **Write the plan.** `factory plan new <repo>/<slug> --name "<one to three words>" --outcome "<one sentence: what is true when it is done>" [--about <project> ...] [--later [--window <months>] [--when <words>] [--after <project>/<plan> ...]]` writes docs/plan/<slug>/plan.md with `name`, `about` (each project the plan builds rows in; default the project the plan lives in) and `outcome`; a hand-written plan.md carries the same three keys, and `factory plan check` warns on a plan with open rows that lacks one. Rows are one file each in the folder `docs/plan/<slug>/` (`plan.md` frontmatter, one file per row).
+2. `factory plan check docs/plan` exits 0.
 3. **Commit and push,** or open the home repo's pull request. A change that is plan files and Markdown only goes straight
    to master after the check, also where the repo requires pull requests (the owner's, 2026-12-06).
 4. `factory project sync --fetch true`, then `factory plan show <repo>` for each repo with rows.
