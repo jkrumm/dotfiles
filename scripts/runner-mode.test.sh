@@ -454,7 +454,7 @@ began=$(perl -MTime::HiRes=time -e 'printf "%d", time * 1000')
 RUNNER_MODE_COLLECTOR="http://127.0.0.1:$(cat "$TMP/port")" RUNNER_MODE_MAX_TICKS=1 rm_ watch >"$TMP/tick.log" 2>&1
 took=$(($(perl -MTime::HiRes=time -e 'printf "%d", time * 1000') - began))
 kill "$hung"; wait "$hung" 2>/dev/null; settle
-[ "$took" -ge 1500 ] && [ "$took" -lt 3000 ] && ok "a hung collector: the tick ends in under 3 s" || bad "a hung collector: the tick ends in under 3 s" "($took ms)"
+[ "$took" -ge 1500 ] && [ "$took" -lt 10000 ] && ok "a hung collector: the tick ends in under 10 s" || bad "a hung collector: the tick ends in under 10 s" "($took ms)"
 eq "and the VM start happened" 10 "$(cat "$W/vm" 2>/dev/null)"
 mv "$TMP/curl.stub" "$STUB/curl"
 

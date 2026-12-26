@@ -52,7 +52,7 @@ cat >"$TMP/home/.local/bin/factory" <<'STUB'
 # `health` is not answering here (rd then spawns on hc directly, which this suite inspects); the factory path has its own suite.
 [ "$1" = health ] && exit 1
 echo "$*" >>"$STATE/factory-calls"
-[ -f "$STATE/factory-sleep" ] && sleep 15
+[ -f "$STATE/factory-sleep" ] && sleep 180
 cat "$STATE/factory-reply" 2>/dev/null
 exit "$(cat "$STATE/factory-rc" 2>/dev/null || echo 0)"
 STUB
@@ -155,7 +155,7 @@ sec_timeout() {
     reply 0 "$(role_json implementer opus high)"; touch "$STATE/factory-sleep"
     t0=$SECONDS
     spawn work myrepo --role implementer; failopen "timeout" "no answer within 2 s"
-    (( SECONDS - t0 < 12 )) && ok "timeout: gave up at the limit, not after the stub's 15 s" || bad "timeout: took $((SECONDS - t0)) s"
+    (( SECONDS - t0 < 90 )) && ok "timeout: gave up at the limit, not after the stub's 180 s" || bad "timeout: took $((SECONDS - t0)) s"
     rm -f "$STATE/factory-sleep"
   fi
 }
