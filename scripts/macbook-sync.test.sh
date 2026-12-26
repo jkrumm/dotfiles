@@ -247,6 +247,22 @@ sync_run
 assert_eq "revert: the passing target runs again" "broken-target
 other-target" "$(ran)"
 
+echo "== a rename out of a target prefix runs the target"
+printf 'config/herdr-app/\tother-target\n' >"$SEED/config/macbook-sync.tsv"
+git -C "$SEED" add -A && git -C "$SEED" commit -q -m "table6" && git -C "$SEED" push -q origin master
+rm -f "$STATE" # seed the state at the HEAD before this pull
+sync_run
+assert_eq "table commit: rc" "0" "$RC"
+origin_commit config/herdr-app/rn
+rm -f "$RAN"
+sync_run
+assert_eq "file added under the prefix: the target runs" "other-target" "$(ran)"
+git -C "$SEED" mv config/herdr-app/rn docs/rn && git -C "$SEED" commit -q -m "rename out" && git -C "$SEED" push -q origin master
+rm -f "$RAN"
+sync_run
+assert_eq "rename out of the prefix: rc" "0" "$RC"
+assert_eq "rename out of the prefix: the target runs" "other-target" "$(ran)"
+
 echo "== log"
 assert_contains "log records the pulls" "pull " "$(cat "$MACBOOK_SYNC_LOG")"
 

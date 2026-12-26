@@ -59,10 +59,11 @@ if [ "${1:-}" = "--run" ]; then
   [ -f "$STATE" ] || save_applied "$old" || die "cannot write $STATE"
 
   if git -C "$DOT" cat-file -e "$old^{commit}" 2>/dev/null; then
-    changed="$(git -C "$DOT" diff --name-only "$old" "$new")" || die "cannot read the range"
+    # --no-renames: a rename names only its new path, so a file moved out of a target prefix would run nothing
+    changed="$(git -C "$DOT" diff --no-renames --name-only "$old" "$new")" || die "cannot read the range"
     # A run may have applied a commit the range later reverts, which the net diff does not show: add each commit's paths.
     if git -C "$DOT" merge-base --is-ancestor "$old" "$new"; then
-      each="$(git -C "$DOT" log -m --format= --name-only "$old..$new")" || die "cannot read the range"
+      each="$(git -C "$DOT" log -m --no-renames --format= --name-only "$old..$new")" || die "cannot read the range"
       changed="$changed
 $each"
     fi
