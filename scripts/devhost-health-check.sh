@@ -1119,22 +1119,6 @@ check_quota() {
 # shellcheck source=lib/claude-auth-check.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/claude-auth-check.sh"
 
-# Claude Code auto-updates can rename the keychain service, the quota field or the config-dir resolution that the
-# account routing relies on. `make claude-accounts-verify` records the version it passed on; any other running version
-# is unverified until it passes again. WARN only: the routing may well still work.
-check_claude_version() {
-  [[ -x "$CLAUDE_BIN" ]] || { echo "claude cli not installed (skipped)"; return 0; }
-  local ver verified
-  ver=$("$CLAUDE_BIN" --version 2>/dev/null | /usr/bin/awk '{print $1}') || ver=""
-  [[ -n "$ver" ]] || { echo "claude --version printed nothing"; return 2; }
-  verified=$(/bin/cat "${CLAUDE_ACCOUNTS_STATE_DIR:-$HOME/.local/state/claude-accounts}/verified-version" 2>/dev/null) || verified=""
-  if [[ "$verified" != "$ver" ]]; then
-    echo "unverified Claude Code version $ver (last verified: ${verified:-never}) — run make claude-accounts-verify"
-    return 2
-  fi
-  echo "claude $ver verified for account routing"
-}
-
 check_obsidian() {
   # The CLI door /brain and Hermes reach the vault through. Two ways it breaks,
   # and this one call covers both — which is why it is `version` and not a
@@ -1607,7 +1591,7 @@ failure=""
 # DEVHOST_COMPONENTS overrides the list (space-separated function names) so the bounded-run
 # and budget paths can be driven hermetically (scripts/devhost-heartbeat.test.sh).
 components="${DEVHOST_COMPONENTS:-check_tailscale check_core check_git_push check_dev_vhosts \
-                 check_memory check_swapouts check_kernel_panics check_launchd_restarts check_boot_path check_services check_claude_auth check_claude_version check_agents_md_flag \
+                 check_memory check_swapouts check_kernel_panics check_launchd_restarts check_boot_path check_services check_claude_auth check_agents_md_flag \
                  check_obsidian check_research_chrome check_disk check_external_volume check_ext_mirror check_runaways \
                  check_jobs check_registry check_spotlight check_quota}"
 # Word-splitting is the point: $components is a list of function names.

@@ -11,7 +11,6 @@ never stop it, so its data never moves there.
 | Declaration | `config/postgres/cluster.yaml`: settings, client auth, roles and their password refs, databases, privileges, provisioned schemas, extensions, default privileges |
 | Converge | `make pg-plan` (what would change, no secrets shown) · `make pg-apply` (idempotent) · `scripts/pg-cluster.ts` |
 | Prove | `make pg-fresh-build`: a scratch cluster built from the declaration plus a restore of every database must equal the live ones |
-| Move | `scripts/pg-cutover.sh` (`make pg-rollback-drill`, `make pg-cutover`), §Cutover |
 | Backup | the nightly dump to the HomeLab (vps `scripts/backup-pg-dev.sh`, `com.jkrumm.vps-pg-backup`); restic on the HomeLab covers its target directory |
 
 ## Who connects, and how
@@ -150,12 +149,12 @@ GRANT SELECT ON ALL SEQUENCES IN SCHEMA <schema> TO <schema>_ro;
 - Settings: `ALTER SYSTEM`, compared against `postgresql.auto.conf`. A restart-only setting is
   reported as pending.
 - Address (`port`, `listen_addresses`, the socket directories) and `pg_hba.conf` / `pg_ident.conf`
-  change only with `--address`, which is the cutover's step: earlier, an unplanned restart would
-  take a port another server still holds. The new files are checked by the server
+  change only with `--address`: without it an unplanned restart could take a port another server
+  still holds. The new files are checked by the server
   (`pg_hba_file_rules`); a rejected file is put back.
 - Undeclared roles and databases are reported, never dropped.
 
-Flags (`PG_ARGS="..." make pg-apply`): `--port N` (5433 before the cutover), `--no-schemas` (roles,
+Flags (`PG_ARGS="..." make pg-apply`): `--port N`, `--no-schemas` (roles,
 databases and their privileges only: the state a restore starts from), `--roles-only`,
 `--socket-dir`/`--data-dir` (a scratch cluster).
 
@@ -184,82 +183,56 @@ from the copy, and any difference fails the copy and is named. The dump file is 
 
 Sequences are not transactional: while the source is written, one can move between pg_dump's read
 and the digest's. A rehearsal (`--live`) therefore accepts a copy's sequence at or below the
-source's; the cutover copies a stopped source and compares them exactly. An extension's own
+source's; a copy of a stopped source compares them exactly. An extension's own
 objects come from its install script and are left out of the relation comparison (a fresh PostGIS
 install has a `simple_detail` type an upgraded one lacks).
 
-## Cutover
+## Proving the declaration
 
-`scripts/pg-cutover.sh` (every run logs and keeps its dumps under `~/.local/state/pg-cutover/<run>/`;
-`--detach` runs it under nohup, because the software factory's own database is what it stops):
+`make pg-fresh-build` (`scripts/pg-cutover.sh fresh-build`) builds a scratch cluster on port 5499, runs `apply
+--no-schemas`, copies every declared database in from the live server, proves each copy, then `plan` must say `in sync`.
+It only reads the live server. Each run keeps its log, dumps and reports under `~/.local/state/pg-cutover/<run>/`.
 
-1. `fresh-build`: a scratch cluster on port 5499, `apply --no-schemas`, every declared database
-   copied in from the live server (before the cutover: also the Docker container and Athena's
-   cluster), each copy proven, then `plan` must say `in sync`. Reads the live server only.
-2. `rollback-drill`: drain the queue (best effort: an agent token is refused `queue set`, and the
-   window then runs unannounced), stop the database clients (`com.jkrumm.software-factory`,
-   `com.jkrumm.argo`, the agent-workflows host, audio and gateway) and Athena's server, stop the
-   Docker container, switch the bare server to 5432, then roll back for real: the saved
-   `postgresql.auto.conf`, `pg_hba.conf` and `pg_ident.conf` back, the bare server on 5433, the
-   container started unchanged, Athena's server started, the clients started and verified (factory
-   health and CLI, `make -C agent-workflows verify`), the queue back to `run`.
-3. `cutover`: the same, with the copies in the middle: the Docker databases made read-only
-   (`default_transaction_read_only`, so a writer outside the stopped jobs, such as a lead's hook
-   event, fails instead of writing after the copy's snapshot), the remaining client sessions on the
-   container ended, `apply --no-schemas`, the four Docker databases and `athena` copied and proven
-   (Athena's server started read-only for its copy), `plan` in sync, the container stopped, `apply
-   --address`, the restart, both sockets answering, `plan` in sync on 5432, the clients started and
-   verified, the queue back to `run`. Any failure runs the rollback above and drops the copies it
-   made (their sources are untouched). It refuses while any client still holds a TCP connection
-   to 5433.
-4. `alias`: `/tmp/.s.PGSQL.5432` as a symlink to the 5433 socket, so a client moved to libpq's
-   default socket (weatherorb) works before and after the switch. `/tmp` is cleared at boot, and a
-   restart of the server on 5432 removes the link on shutdown: after a reboot or a manual restart
-   before the cutover, run it again. The rollback restores it itself.
+An apply converges database grants exactly, so a grant made by hand outside the declaration (an app's own
+`make db-owner`) is revoked by the next apply. Put what an app needs into `cluster.yaml`.
 
-An apply converges database grants exactly, so a grant made by hand outside the declaration (an
-app's own `make db-owner`) is revoked by the next apply, a drill's included. Put what an app needs
-into `cluster.yaml`.
+The server took over from a Docker container and Athena's own cluster on 2026-11-14 (issue 1119). The old copies were
+removed on 2026-11-21 after one restore from the HomeLab copy of the nightly dump was proven (issue 1163), so this
+server is the only copy of what was written since; recovery is the nightly dump (`docs/recovery-drill.md`).
 
-### Status (issue 1119, 2026-11-14)
+## Restarting the server
 
-Done: `fresh-build` passed (all 8 databases, zero differences, declaration in sync after the
-restore); `rollback-drill` passed on the fourth run (switch to 5432 in 2 s, rollback with verified
-clients in 55 s); the first three runs failed on real defects (smart shutdown under `kickstart -k`,
-`unix_socket_directories` written as one element, Athena's smart shutdown holding its socket lock)
-and each rolled back for real with the clients verified. 122 leaked weatherorb test databases are
-dropped. The cutover ran at 13:28-13:31 on 2026-11-14 (fourth attempt; the first three rolled back
-on a leftover schema shell, a sequence moved by a writer outside the stopped jobs, and a read-only
-step that locked itself out): five databases copied with zero differences, the server on
-127.0.0.1:5432 with both sockets, `make verify` of software-factory and agent-workflows green.
-The default Colima VM then went to 4 GiB with the mounts of `colima/mounts.mini.txt`.
+A restart stops every client, the factory's database included. A lead does not run it: it raises a Decision or defers,
+and the owner or the orchestrator runs it, only when the one-minute load is under 24 (`uptime`). Save the script below
+and start it detached (`nohup bash <file> > ~/Library/Logs/pg-restart.log 2>&1 &`), because the session that starts it
+loses the factory for the duration.
 
-Open: vps still has to remove the stopped container from
-`compose.dev.yml` (its `volumes:` still lists `postgres-dev-data`).
+```bash
+set -u
+uid=gui/$(id -u)
+pg=sh.brew.postgresql@18
+bin=/opt/homebrew/opt/postgresql@18/bin
+clients="software-factory agent-workflows-host agent-workflows-audio agent-workflows-gateway mail-core finances basalt-reference argo"
+loaded() { launchctl print "$uid/$1" >/dev/null 2>&1; }
 
-### Restore proof and removal of the old copies (issue 1163, 2026-11-21)
+factory queue set drain
+for c in $clients; do launchctl bootout "$uid/com.jkrumm.$c"; done
+for c in $clients; do for _ in $(seq 30); do loaded "com.jkrumm.$c" || break; sleep 1; done; done
 
-Owner's rule: the cutover's copies go only after 7 days AND one restore from the HomeLab copy of the
-nightly dump is proven. Both held on 2026-11-21.
+"$bin/pg_ctl" -D /opt/homebrew/var/postgresql@18 -m fast -w -t 120 stop
+# A reload, so a changed plist (§Process type) is read; bootout returns before the job is gone.
+launchctl bootout "$uid/$pg"
+for _ in $(seq 30); do loaded "$pg" || break; sleep 1; done
+launchctl bootstrap "$uid" ~/Library/LaunchAgents/$pg.plist
+for _ in $(seq 60); do "$bin/pg_isready" -q -h /tmp && break; sleep 1; done
 
-- **Proof.** Backup `20261121T021505Z` (the newest complete one, `homelab:/mnt/hdd/backups/vps-mini-postgres/`,
-  1.6 GB, nine databases) was pulled, its `SHA256SUMS` verified, and every `<database>.dump` restored
-  with `pg_restore --exit-on-error` into a scratch cluster (initdb on port 5498, `pg-apply
-  --no-schemas` first, run with vps `scripts/restore-drill-pg-dev.sh` and `PG_DEV_PORT`/`PG_DEV_SOCKDIR`
-  pointed at it). Compared with the backup's `counts.tsv` (exact `COUNT(*)` per table and relation-kind
-  counts, taken inside the dump's own snapshot): `DRILL PASS`, zero differences in all nine databases
-  (agent_workflows 44 tables / 96,196 rows, athena 71 / 216,105, postgres 50 / 1,407, shared 161 /
-  4,125,469, spike_s1 36 / 2,380, weatherorb 51 / 38,668,117, weatherorb_dbos 13 / 383,989,
-  weatherorb_accounts_test 15 / 4, one weatherorb test database 1 / 8,500). The scratch cluster is
-  stopped and deleted.
-- **Removed.** The Docker volume `vps_postgres-dev-data` (no container referenced it), Athena's old
-  data directory `~/.local/state/athena/pg18` (its `com.iu.athena-postgres` plist was already gone;
-  `pgsock/` stays, the bare server serves it), and the cutover dumps under
-  `~/.local/state/pg-cutover/*/dumps`. Weatherorb's data and the `colima-athena-poc` disk
-  (the owner's call) were not touched.
-- **No rollback to the old copies any more.** The bare server is the only copy of what was written
-  since the cutover; recovery is the nightly dump (`docs/recovery-drill.md`). `make pg-rollback-drill`
-  and `make pg-cutover` need the old container and Athena's data directory and no longer run.
+for c in $clients; do launchctl bootstrap "$uid" ~/Library/LaunchAgents/com.jkrumm.$c.plist; done
+factory queue set run
+```
+
+The client list is the launchd jobs that held a connection on 2026-12-26; check it first with
+`select datname, application_name from pg_stat_activity`. Never `launchctl kickstart -k` on the server: its SIGTERM is
+Postgres's smart shutdown, which waits for every client while launchd starts a second postmaster beside it.
 
 ## Statement statistics
 
@@ -274,7 +247,7 @@ that apps use: `postgres`, `shared`, `agent_workflows`, `weatherorb`, `weatheror
 | `pg_stat_statements.track` | `top` | a statement inside a function or trigger is timed within its caller, so no time is missed |
 | `pg_stat_statements.track_utility` | off | utility statements (`ALTER ROLE ... PASSWORD`) are stored with their literals; a slow DDL or `VACUUM` is therefore not counted |
 
-**The restart that loaded it:** 2026-12-01 17:55 CET, one-minute load 23.8. The five clients of `CLIENT_LABELS` were
+**The restart that loaded it:** 2026-12-01 17:55 CET, one-minute load 23.8. The five clients of that time were
 stopped, `pg_ctl -m fast stop`, the brew label kickstarted, the clients started: Postgres answered again after 1 s, and the
 whole window with the clients and the factory's `/health` took 5 s. The deploy locks of software-factory, agent-workflows and
 argo were held so that no deploy met a stopped database. The queue was not drained and stayed `run`: a lead's token may not
@@ -319,10 +292,7 @@ and its nine launchd jobs are disabled while V2 is built. Two signals move it ba
   go back to **1 GB** first, not straight to 2 GB.
 
 Either way: edit `shared_buffers` in `config/postgres/cluster.yaml`, `make pg-apply` (reports it
-pending), then one detached restart on the pattern of `scripts/pg-cutover.sh`, run by the owner or the
-orchestrator: they run `factory queue set drain`, stop the clients (`CLIENT_LABELS`), `pg_ctl -m fast stop`,
-kickstart the brew label, start the clients, then `factory queue set run`. A lead does not run it: it raises
-a Decision or defers until the orchestrator has drained the queue. Never `launchctl kickstart -k` (a smart shutdown).
+pending), then restart the server (§Restarting the server).
 
 ## Process type
 
@@ -344,13 +314,7 @@ way `make _colima-supervise` does for colima:
 After a `brew services restart` (or an upgrade) that rewrote the file, run `make pg-process-type`, then reload the job: a
 reload is the only way, `taskpolicy` on the running postmaster did not change its priority.
 
-**The reload is a host-lane step** (it stops the server every client waits on): only when the one-minute load is under 24
-(`uptime`), detached, on the pattern of `scripts/pg-cutover.sh` and of the `shared_buffers` restart in *Revert signal*,
-run by the owner or the orchestrator: `factory queue set drain`; stop the clients (`CLIENT_LABELS` in `scripts/pg-cutover.sh`); `pg_ctl -m fast stop`;
-`launchctl bootout gui/$(id -u)/sh.brew.postgresql@18` and wait until `launchctl print` no longer finds it;
-`launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/sh.brew.postgresql@18.plist`; wait for `pg_isready`; start the clients;
-`factory queue set run`. Never `launchctl kickstart -k` (a smart shutdown). The 2026-11-14 hand run took 77 s. A lead does not run this reload: it raises a Decision or
-defers until the orchestrator has drained the queue.
+**The reload is a restart of the server** (§Restarting the server, a host-lane step). The 2026-11-14 hand run took 77 s.
 
 Check: `ps -o pri= -p $(head -1 /opt/homebrew/var/postgresql@18/postmaster.pid)` and one backend
 (`ps -axo pri=,command= | grep 'postgres: '`) print 31, like `ps -o pri= -p $$` in a terminal.

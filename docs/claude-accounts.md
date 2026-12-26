@@ -202,10 +202,8 @@ exits 1 on any FAIL; `make doctor` runs it on the mini. Over plain ssh the login
 | `launcher/*` | static: `c cs cf` reach `claude-account pick --lane interactive` and set the marker; bare `claude` picks unless the marker is set; `rd` exports the marker; `claude_iu` and the other retired IU launchers (`ca cap cdf cdp`) must stay gone; `rd work` calls `pick_account` | someone rewired a launcher past the picker |
 | `pick/<lane>` | `claude-account pick --dry` (no pick-log line, no refresh) for interactive, bulk, headless: account + reason | the picker errors or stops explaining itself |
 | `attribution/*` | last 24 h: every Claude `session_env` line carries a registered account; no `billing='max'` usage row without an account; `account='me'` rows exist once `me` sessions ran (WARN for the first 2 h: ingest lag). Reads `usage.records` in usage-tracker's Postgres (`USAGE_TRACKER_PG`, default `host=/tmp dbname=shared`), not the retired SQLite archive; an unreachable cluster is a WARN, a failed query a FAIL | the hook or the usage-tracker join lost the account |
-| `version` | compares `claude --version` with the stamp in `~/.local/state/claude-accounts/verified-version` | (never FAIL; WARN when unstamped) |
 
-Verify never writes. `make claude-accounts-stamp` runs it and, only with no FAIL, records the running version in the stamp. The heartbeat (`check_claude_version`) WARNs `unverified Claude Code version` whenever the running version differs from the
-recorded one, until the stamp is renewed. Subagents run inside the parent process and inherit its account (and its
+Verify never writes. Subagents run inside the parent process and inherit its account (and its
 `CLAUDE_CONFIG_DIR`) automatically; nothing picks for them.
 
 **E2E (manual, a few Haiku tokens).** `make claude-accounts-e2e` (`ARGS=--subagent` adds one Haiku run that spawns a
@@ -225,8 +223,7 @@ are never written):
 **Quota poller + login keepalive.** `com.jkrumm.claude-accounts-poll` (**a KeepAlive agent, on both machines**, not under
 jobrun) runs `claude-account poll --daemon`. An account a statusline fed in the last hour is attempted every 10 min, an idle
 one every 30 min, each wait ±20 %, with the 429 backoff, the auth cooldown and the 5 min claim holding; at start and every
-60 min it does what `refresh --all` does. `make claude-accounts-poll-setup` (part of `make setup`) installs it, retires the
-former hourly `claude-accounts-keepalive` job and restarts a poller older than the `claude-account` it runs; it needs
+60 min it does what `refresh --all` does. `make claude-accounts-poll-setup` (part of `make setup`) installs it and restarts a poller older than the `claude-account` it runs; it needs
 `~/.local/bin/claude-account` and fails loudly without it. A new release restarts it too: on the mini the factory's
 post-deploy hook, on the MacBook a `claude-account-sync` that swapped the copy. The mini's heartbeat watches it for a
 restart loop. Each machine keeps its own cache, so each polls its own (the peer import tops up an idle account): the
@@ -248,16 +245,15 @@ the MacBook hands it to the mini over ssh. Its caller is the accounts package (t
 peer-failure alert; a package version that does not read the key ignores it). It fails soft: exit 0 and one line on stderr,
 so a failed push never fails its caller.
 
-**After a Claude Code update.** The heartbeat shows `unverified Claude Code version`. Run `make claude-accounts-verify` (or `make claude-accounts-stamp`, which verifies and then stamps):
+**After a Claude Code update,** if routing looks wrong, run `make claude-accounts-verify`:
 
-1. No FAIL -> `make claude-accounts-stamp` records the version, the WARN clears on the next heartbeat.
-2. `auth/*` FAIL -> the credential naming or config-dir resolution changed. Re-derive the keychain suffix from the new
+1. `auth/*` FAIL -> the credential naming or config-dir resolution changed. Re-derive the keychain suffix from the new
    binary, fix `scripts/claude-accounts-verify.sh` and the table above, and check `claude-auth.zsh` still agrees.
-3. `quota/*` FAIL -> the `cachedUsageUtilization` shape changed: that parser, like the usage-endpoint one and the Keychain
+2. `quota/*` FAIL -> the `cachedUsageUtilization` shape changed: that parser, like the usage-endpoint one and the Keychain
    service name, lives in the accounts package (software-factory `packages/accounts`); fix it there. Until then the picker
    routes on the statusline and OAuth feeds. A refresh that logs `usage endpoint gave no sample` / `no Keychain token` is the
    same repo's job.
-4. Optional: `make claude-accounts-e2e` for the real attribution round trip.
+3. Optional: `make claude-accounts-e2e` for the real attribution round trip.
 
 **Re-login** (dead login, revoked session, or `login/<id>` WARN): `claude-relogin <id>`. Logins are per machine (the
 mini and the MacBook keep separate Keychain items), so it runs on the machine that owns the credential; `--machine

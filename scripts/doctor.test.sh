@@ -55,11 +55,11 @@ assert_eq "an unrecognised backend warns" "0 passed, 1 warnings, 0 info." "$(las
 # a WARN row of claude-accounts-verify is a warning (0 FAIL is not clean), and a failure row still fails the run
 mkdir -p "$TMP/dot/scripts/lib"
 printf 'core_up() { return 1; }\n' > "$TMP/dot/scripts/lib/core-up.sh"
-printf '#!/bin/bash\necho "PASS  auth/iu   fine"\necho "WARN  version   9.9.9 is not stamped"\necho "---"\necho "0 FAIL, 1 WARN"\n' > "$TMP/dot/scripts/claude-accounts-verify.sh"
+printf '#!/bin/bash\necho "PASS  auth/iu   fine"\necho "WARN  quota/me   sample is stale"\necho "---"\necho "0 FAIL, 1 WARN"\n' > "$TMP/dot/scripts/claude-accounts-verify.sh"
 printf 'cache' > "$TMP/cfg/secrets/backend"
 out=$(doctor claude_accounts DOTFILES_DIR="$TMP/dot" HC_TERMINAL_ID=x); rc=$?
 assert_eq "a verify WARN row is counted" "0 passed, 1 warnings, 0 info." "$(last "$out")"
-assert_eq "a verify WARN row is named" 1 "$(printf '%s\n' "$out" | grep -c 'claude accounts .*9.9.9 is not stamped')"
+assert_eq "a verify WARN row is named" 1 "$(printf '%s\n' "$out" | grep -c 'claude accounts .*sample is stale')"
 printf '#!/bin/bash\necho "FAIL  auth/iu   broken"\necho "---"\necho "1 FAIL, 0 WARN"\nexit 1\n' > "$TMP/dot/scripts/claude-accounts-verify.sh"
 out=$(doctor claude_accounts DOTFILES_DIR="$TMP/dot" HC_TERMINAL_ID=x); rc=$?
 assert_eq "a failure row fails the run" 1 "$rc"

@@ -2,8 +2,8 @@
 # claude-accounts-verify — read-only proof that every launcher and spawner lands on the intended Claude
 # account with correct attribution (docs/claude-accounts.md §Operate). One line per check:
 #   PASS|WARN|FAIL  <check>  <detail>
-# Exit 1 on any FAIL, WARN allowed. Spends no tokens and writes nothing: recording the verified Claude Code
-# version is `make claude-accounts-stamp`. `make claude-accounts-verify`, also run by `make doctor`.
+# Exit 1 on any FAIL, WARN allowed. Spends no tokens and writes nothing. `make claude-accounts-verify`, also
+# run by `make doctor`.
 #
 # BASH 3.2 (no associative arrays, no mapfile): doctor.sh and the heartbeat run it under Apple's bash.
 set -u -o pipefail
@@ -11,7 +11,6 @@ set -u -o pipefail
 DOTFILES_DIR="${DOTFILES_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 REGISTRY="${CLAUDE_ACCOUNTS_REGISTRY:-$DOTFILES_DIR/config/claude-accounts.json}"
 CACHE_DIR="${CLAUDE_ACCOUNTS_CACHE_DIR:-$HOME/.cache/claude-accounts}"
-STATE_DIR="${CLAUDE_ACCOUNTS_STATE_DIR:-$HOME/.local/state/claude-accounts}"
 LOG_DIR="${CLAUDE_LOG_DIR:-$HOME/.claude/logs}"
 # usage-tracker's live store is Postgres (database shared, schema usage, unix socket of the mini's cluster); the SQLite file is a retired archive.
 USAGE_PG="${USAGE_TRACKER_PG:-host=/tmp dbname=shared}"
@@ -287,19 +286,6 @@ else
       row FAIL "attribution/$id-rows" "$seen $id session_env line(s) but no usage.records row with account='$id' (ingest, or the join is broken)"
     fi
   done <<<"$IDS"
-fi
-
-# ── f. Claude Code version (read-only: `make claude-accounts-stamp` records it) ─
-ver=$("$CLAUDE_BIN" --version 2>/dev/null | awk '{print $1}') || ver=""
-prev=$(cat "$STATE_DIR/verified-version" 2>/dev/null || true)
-if [[ -z "$ver" ]]; then
-  row FAIL "version" "claude --version printed nothing"
-elif [[ "$prev" == "$ver" ]]; then
-  row PASS "version" "$ver is the stamped version"
-elif (( fails > 0 )); then
-  row WARN "version" "$ver is not stamped (last stamped: ${prev:-never}); fix the FAIL rows, then make claude-accounts-stamp"
-else
-  row WARN "version" "$ver is not stamped (last stamped: ${prev:-never}); run make claude-accounts-stamp"
 fi
 
 echo "---"

@@ -48,20 +48,6 @@ COLIMA_MEMORY ?= 5
 COLIMA_DISK   ?= 60
 endif
 
-# kiri — the container-runtime trial beside Colima (docs/kiri-trial.md). Pinned release, its
-# tarball's sha256 (from the release's SHA256SUMS) and the Developer ID team that signs it.
-KIRI_VERSION    := 0.2.0
-KIRI_SHA256     := f37a497c2c0d6da586bb5f5a74cafd2f320bbe8de9a4dc25b94ff56f961859ba
-KIRI_TEAM       := Z44N5GDT9Q
-KIRI_MEMORY_MIB ?= 2048
-KIRI_IDLE_SECS  ?= 60
-# Apple's container, the trial's second candidate: the signed installer pkg, expanded and never installed.
-CONTAINER_VERSION := 1.7.1
-CONTAINER_SHA256  := b6739caf3d47ca53a78f1a7edf32521420a75c7941838c3cefa75f30b80f5a97
-CONTAINER_TEAM    := UPBK2H6LZM
-CONTAINER_ENV     := CONTAINER_VERSION=$(CONTAINER_VERSION) CONTAINER_SHA256=$(CONTAINER_SHA256) CONTAINER_TEAM=$(CONTAINER_TEAM)
-KIRI_ENV        := KIRI_VERSION=$(KIRI_VERSION) KIRI_SHA256=$(KIRI_SHA256) KIRI_TEAM=$(KIRI_TEAM) KIRI_MEMORY_MIB=$(KIRI_MEMORY_MIB) KIRI_IDLE_SECS=$(KIRI_IDLE_SECS)
-
 # xcaddy + the Cloudflare DNS module, used by `make caddy-dns-build` to bake
 # DNS-01 support into the Homebrew Caddy binary (stock Homebrew Caddy ships
 # zero DNS provider modules). An exact version pin: xcaddy fetches and compiles arbitrary Go modules on every
@@ -863,7 +849,7 @@ _setup-git-headless:
 # runs every selected suite and lists all the failures. A suite joins CHECK_SLOW when it runs past ~30 s; every one is hermetic
 # (its own mktemp dir), which is what makes the parallel lane and the early stop safe. A later section adds its suite
 # with `CHECK_SERIAL += <target>`.
-CHECK_SERIAL := mini-registry-lint cli-refs-check architecture-check-test colima-mounts-test colima-dns-test colima-ondemand-test colima-mounts-check-test secrets-lint opbackup-seed-test brain-backup-test pg-process-type-test agent-refresh-test caddy-tailnet-test tailscale-serve-test rd-test log-rotate-test doctor-test fseventsd-watch-test sudoers-test spotlight-test disk-sweep-test disk-budget-test ui-sdk-watch-test presence-sync-test doctor-signals-test browser-reap-test opencode-agents-test claude-project-mcp-test herdr-glance-sync-test claude-account-sync-test herdr-app-keys-test lenses-test archify-test tcc-check-test bun-bin-test bun-move-test planned-restart-test host-waste-test host-churn-test vps-steps-trim-test steps-host-check-test github-config-test secrets-rotate-test secrets-seed-test secrets-reseal-request-test op-service-account-test opbackup-auto-test agent-note-test rollhook-test paper-link-test macbook-sync-test authorized-keys-sync-test deploy-guard-test colima-socket-test volume-gate-test cargo-target-seed-test check-run-test check-linux-test
+CHECK_SERIAL := mini-registry-lint cli-refs-check architecture-check-test colima-mounts-test colima-dns-test colima-ondemand-test colima-mounts-check-test secrets-lint opbackup-seed-test brain-backup-test pg-process-type-test agent-refresh-test caddy-tailnet-test tailscale-serve-test rd-test log-rotate-test doctor-test fseventsd-watch-test sudoers-test spotlight-test disk-sweep-test disk-budget-test ui-sdk-watch-test presence-sync-test doctor-signals-test browser-reap-test opencode-agents-test herdr-glance-sync-test claude-account-sync-test herdr-app-keys-test lenses-test archify-test tcc-check-test bun-bin-test bun-move-test planned-restart-test host-waste-test host-churn-test vps-steps-trim-test steps-host-check-test github-config-test secrets-rotate-test secrets-seed-test secrets-reseal-request-test op-service-account-test opbackup-auto-test agent-note-test rollhook-test paper-link-test macbook-sync-test authorized-keys-sync-test deploy-guard-test colima-socket-test volume-gate-test cargo-target-seed-test check-run-test check-linux-test
 CHECK_ALONE :=
 CHECK_SLOW := devhost-heartbeat-test claude-launcher-test ext-mirror-test smb-keepalive-test jobs-test iumac-gate-test brew-upgrade-test storage-status-test human-queue-test drift-check-test
 # GNU make's idiom for "was -k given": the single-letter flags are the first word of MAKEFLAGS.
@@ -1561,26 +1547,6 @@ _setup-scripts:
 	@$(MAKE) --no-print-directory _link \
 		SRC="$(DOTFILES_DIR)/scripts/shared-chrome.ts" \
 		DST="$(HOME)/.local/bin/shared-chrome"
-	@# agent-dispatch was deleted; its link is left dangling on machines that
-	@# installed it. -L is true for a dangling link too; a real file is never touched.
-	@if [ -L "$(HOME)/.local/bin/agent-dispatch" ]; then \
-		rm -f "$(HOME)/.local/bin/agent-dispatch"; \
-		echo "    ✓ removed stale agent-dispatch link"; \
-	fi
-	@# warden was switched off 2026-10-27; its exec wrapper is removed where this repo
-	@# once wrote it (a wrapper into SourceRoot/warden only — anything else is left alone).
-	@if [ -f "$(HOME)/.local/bin/warden" ] && grep -q 'SourceRoot/warden/scripts/warden' "$(HOME)/.local/bin/warden" 2>/dev/null; then \
-		rm -f "$(HOME)/.local/bin/warden"; \
-		echo "    ✓ removed retired warden wrapper"; \
-	fi
-	@# Links this repo once wrote and no longer does (config/retired-links, one path per
-	@# line). Only symlinks are removed: a real file at the path, and everything else
-	@# in the same directory, stays.
-	@while IFS= read -r p; do \
-		case "$$p" in ''|'#'*) continue ;; esac; \
-		p="$(HOME)/$$p"; \
-		if [ -L "$$p" ]; then rm -f "$$p"; echo "    ✓ removed retired link $$p"; fi; \
-	done < "$(DOTFILES_DIR)/config/retired-links"
 	@# ask-human.sh's push half: one ntfy message (topic factory) per enqueued request.
 	@# Cache backend only — the queue is written on the mini; on the MacBook the
 	@# human is the one enqueuing and needs no nudge.
@@ -1755,11 +1721,6 @@ CLAUDE_EACH_ACCOUNT = for d in $(CLAUDE_ACCOUNT_DIRS); do ( if [ "$$d" = "-" ]; 
 CLAUDE_EACH_END = ) || exit 1; done
 # registration only (doctor stays read-only): a never-used account dir must exist before `claude mcp add` writes into it
 CLAUDE_MKDIR = [ -z "$$CLAUDE_CONFIG_DIR" ] || mkdir -p "$$CLAUDE_CONFIG_DIR";
-# project-local chrome-devtools entries in the current account's .claude.json (see scripts/claude-project-mcp.sh);
-# run inside CLAUDE_EACH_ACCOUNT. The check prints ✗ lines and never aborts the doctor.
-CLAUDE_JSON_OF_ACCOUNT = "$${CLAUDE_CONFIG_DIR:-$$HOME}/.claude.json" "$${CLAUDE_CONFIG_DIR:-default account}"
-CLAUDE_CHECK_PROJECT_MCP = bash "$(DOTFILES_DIR)/scripts/claude-project-mcp.sh" check $(CLAUDE_JSON_OF_ACCOUNT) || true;
-CLAUDE_CLEAN_PROJECT_MCP = bash "$(DOTFILES_DIR)/scripts/claude-project-mcp.sh" clean $(CLAUDE_JSON_OF_ACCOUNT) || true;
 # doctor: is MCP server $(1) registered in every enabled account?
 CLAUDE_MCP_CHECK = $(CLAUDE_EACH_ACCOUNT) a="$${CLAUDE_CONFIG_DIR:-default account}"; if claude mcp list 2>/dev/null | grep -q "$(1)"; then echo "    ✓ $(1) MCP registered ($$a)"; else echo "    ✗ $(1) MCP [not registered for $$a — run make setup]"; fi; $(CLAUDE_EACH_END)
 
@@ -1815,26 +1776,18 @@ claude-account-link: ## Point claude-account at the factory accounts package and
 	echo "    ↳ $$("$(CA_BIN)" --version) → $$(readlink "$(CA_BIN)")"
 
 # Read-only proof that every launcher/spawner lands on the intended account (also run by `make doctor`).
-.PHONY: claude-accounts-verify claude-accounts-stamp claude-accounts-e2e claude-accounts-poll-setup claude-accounts-poll-teardown
+.PHONY: claude-accounts-verify claude-accounts-e2e claude-accounts-poll-setup claude-accounts-poll-teardown
 claude-accounts-verify: ## Prove launchers, pickers, keychain, quota and attribution contracts for every Claude account (read-only)
 	@bash $(DOTFILES_DIR)/scripts/claude-accounts-verify.sh
-claude-accounts-stamp: ## Run verify; on no FAIL record the running Claude Code version as verified (clears the heartbeat's unverified-version WARN)
-	@bash $(DOTFILES_DIR)/scripts/claude-accounts-verify.sh || { echo "  ✗ verify has FAIL rows — version not stamped"; exit 1; }
-	@d="$${CLAUDE_ACCOUNTS_STATE_DIR:-$(HOME)/.local/state/claude-accounts}"; mkdir -p "$$d" && \
-	v=$$($(HOME)/.local/bin/claude --version | awk '{print $$1}') && [ -n "$$v" ] && printf '%s\n' "$$v" > "$$d/verified-version" && echo "  ✓ stamped Claude Code $$v"
 claude-accounts-e2e: ## Real claude -p per account + usage-tracker ingest + break tests (spends a few Haiku tokens; ARGS=--subagent adds a subagent run)
 	@bash $(DOTFILES_DIR)/scripts/claude-accounts-e2e.sh $(ARGS)
 
 # Quota poller + login keepalive (`claude-account poll --daemon`, a KeepAlive agent). Both machines: an idle account's
 # sample must never age past the picker's 6 h window, wherever the pick runs (the mini and the MacBook each keep their
-# own cache). Setup retires the hourly jobrun job it replaces, so no machine runs both; its jobrun state file goes too,
-# or jobs-grade would grade the retired label `unloaded` forever. agent-refresh restarts a poller older than the
+# own cache). agent-refresh restarts a poller older than the
 # claude-account it runs.
 claude-accounts-poll-setup:
 	@[ -x "$(CA_BIN)" ] || { echo "    ✗ ~/.local/bin/claude-account missing — run make setup (claude-accounts-poll needs it)"; exit 1; }; \
-	OLD="$(LAUNCHAGENTS)/com.jkrumm.claude-accounts-keepalive.plist"; \
-	if [ -f "$$OLD" ]; then launchctl unload "$$OLD" 2>/dev/null || true; echo "    ✓ com.jkrumm.claude-accounts-keepalive retired"; fi; \
-	rm -f "$$OLD" "$(JOBRUN_STATE_DIR)/com.jkrumm.claude-accounts-keepalive.json"; \
 	mkdir -p "$(LAUNCHAGENTS)" "$(HOME)/Library/Logs"; \
 	$(MAKE) --no-print-directory _render-plists PLISTS="com.jkrumm.claude-accounts-poll" PLIST_DIR="$(DOTFILES_DIR)/launchd" || exit 1; \
 	bash "$(DOTFILES_DIR)/scripts/agent-refresh.sh" com.jkrumm.claude-accounts-poll "$$(realpath "$(CA_BIN)")" || exit 1; \
@@ -2103,9 +2056,6 @@ _setup-browser:
 	@# The server is declared inline in the `browser` subagent and lives only while it runs. A
 	@# user-scope registration starts an npx + node pair in every session, so drop any left over.
 	@$(CLAUDE_EACH_ACCOUNT) $(CLAUDE_MKDIR) claude mcp remove chrome-devtools --scope user >/dev/null 2>&1 || true; $(CLAUDE_EACH_END)
-	@# A project-local registration (projects[<dir>].mcpServers in .claude.json) is invisible to the user-scope
-	@# remove above: every session in that project, worktrees included, then starts the pair.
-	@$(CLAUDE_EACH_ACCOUNT) $(CLAUDE_CLEAN_PROJECT_MCP) $(CLAUDE_EACH_END)
 	@echo "    ✓ chrome-devtools MCP not registered per session (use via /browse)"
 
 .PHONY: _setup-opencode
@@ -2179,13 +2129,6 @@ _setup-colima:
 	@# socket consumer: docker CLI, Raycast Docker extension (sanitizes env, so
 	@# DOCKER_HOST/context can't reach it), IDEs, Testcontainers. Needs root only to change.
 	@bash $(DOTFILES_DIR)/scripts/colima-socket.sh $(DOTFILES_DIR)/colima/com.colima.docker-socket.plist.template $(HOME)
-	@# Migration aid: if OrbStack is still installed, Colima now drives Docker but OrbStack
-	@# lingers (and its stale /usr/local/bin/docker symlink shadows brew's). Don't auto-remove
-	@# here — the Mac Mini may hold live containers. Flag it; remove via `make orbstack-remove`.
-	@brew list --cask orbstack >/dev/null 2>&1 \
-		&& echo "    ! OrbStack still installed — migrate any containers, then run: make orbstack-remove" \
-		|| true
-
 # Fallback reporter for the root brew services above. `sudo brew services` fails
 # whenever sudo can't prompt — but the daemon is almost always already loaded and
 # healthy from an earlier run, so re-registration failing is not a broken service.
@@ -2362,7 +2305,6 @@ status:
 	@$(MAKE) --no-print-directory _check DST="$(HOME)/.wakeup"
 	@echo "  Browser debugging"
 	@$(CLAUDE_EACH_ACCOUNT) a="$${CLAUDE_CONFIG_DIR:-default account}"; if claude mcp list 2>/dev/null | grep -q "chrome-devtools"; then echo "    ✗ chrome-devtools MCP still registered for $$a [starts in every session — run make setup]"; else echo "    ✓ chrome-devtools MCP not session-registered ($$a)"; fi; $(CLAUDE_EACH_END)
-	@$(CLAUDE_EACH_ACCOUNT) $(CLAUDE_CHECK_PROJECT_MCP) $(CLAUDE_EACH_END)
 	@! grep -q '^mcpServers:' "$(DOTFILES_DIR)/agents/browser.md" && echo "    ✓ browser agent declares no MCP server" || echo "    ✗ agents/browser.md declares an MCP server again — use the chrome-devtools CLI (docs/browser.md)"
 	@echo "  Colima (Docker runtime)"
 	@for tool in colima docker lazydocker; do \
@@ -2650,10 +2592,10 @@ _colima-supervise:
 	fi
 
 # The mini's one Postgres, as code: config/postgres/cluster.yaml, docs/postgres.md.
-# PG_ARGS passes flags through (`PG_ARGS="--port 5433"` before the cutover; `--config FILE` for
+# PG_ARGS passes flags through (`--port N` for a server on another port; `--config FILE` for
 # another server's declaration, docs/postgres.md §A second server).
 PG_ARGS ?=
-.PHONY: pg-plan pg-apply pg-top-statements pg-fresh-build pg-rollback-drill pg-cutover pg-process-type pg-process-type-test
+.PHONY: pg-plan pg-apply pg-top-statements pg-fresh-build pg-process-type pg-process-type-test
 pg-process-type: ## Pin ProcessType Interactive in Postgres's brew plist (brew rewrites it on restart/upgrade; file only, never reloads)
 	@bash $(DOTFILES_DIR)/scripts/pg-process-type.sh converge
 
@@ -2672,12 +2614,6 @@ pg-top-statements: ## The three slowest statements per database over the last we
 
 pg-fresh-build: ## Prove the declaration: a scratch cluster from it plus a restore of every database equals the live ones
 	@$(DOTFILES_DIR)/scripts/pg-cutover.sh fresh-build
-
-pg-rollback-drill: ## Cutover's stop-and-switch with an injected failure, so the rollback runs (detached; drains the queue)
-	@$(DOTFILES_DIR)/scripts/pg-cutover.sh rollback-drill --detach
-
-pg-cutover: ## The move onto the one Postgres (detached; drains the queue, rolls back on any failure)
-	@$(DOTFILES_DIR)/scripts/pg-cutover.sh cutover --detach
 
 .PHONY: colima-status
 colima-status:
@@ -2714,33 +2650,6 @@ _colima-service-status:
 	[ -f "$$FAILS" ] && [ "$$(cat "$$FAILS")" != "0" ] \
 		&& echo "  ! $$(cat "$$FAILS") consecutive start failures recorded — see /opt/homebrew/var/log/colima.log" \
 		|| true
-
-# Migrate off OrbStack → Colima. Guarded: refuses unless Colima is already running (so
-# Docker never goes down), and aborts if OrbStack still holds containers (override with
-# FORCE=1 once they're migrated or discarded). Also clears OrbStack's stale root-owned
-# /usr/local/bin/docker symlink, which otherwise shadows brew's docker. Needs sudo for that.
-.PHONY: orbstack-remove
-orbstack-remove:
-	@if ! brew list --cask orbstack >/dev/null 2>&1; then \
-		echo "  · OrbStack not installed — nothing to do"; exit 0; \
-	fi; \
-	if ! colima status >/dev/null 2>&1; then \
-		echo "  ✗ Colima not running — run 'make colima-start' first so Docker stays up"; exit 1; \
-	fi; \
-	if [ "$(FORCE)" != "1" ]; then \
-		n=$$(docker --context orbstack ps -aq 2>/dev/null | grep -c . || true); \
-		if [ -n "$$n" ] && [ "$$n" != "0" ]; then \
-			echo "  ✗ OrbStack still has $$n container(s) — migrate them, then re-run with FORCE=1"; exit 1; \
-		fi; \
-	fi; \
-	osascript -e 'quit app "OrbStack"' 2>/dev/null || true; \
-	brew uninstall --cask orbstack --zap && echo "  ✓ OrbStack uninstalled + zapped"; \
-	if [ -L /usr/local/bin/docker ] && ! readlink /usr/local/bin/docker | grep -q Cellar; then \
-		sudo rm -f /usr/local/bin/docker \
-			&& echo "  ✓ removed stale /usr/local/bin/docker symlink" \
-			|| echo "  ! couldn't remove /usr/local/bin/docker (sudo) — rm it manually"; \
-	fi; \
-	echo "  Done. Verify: docker context show (-> colima) && docker ps"
 
 # ============================================================================
 # Brew — Brewfile manifest (the git history of Brewfile is the supply-chain
@@ -4033,7 +3942,7 @@ shared-chrome-status: ## The shared headless Chrome: up/down, supervisor, one li
 
 # Test-browser janitor (scripts/browser-reap.py), every 30 min under jobrun: ends Playwright/puppeteer Chrome trees
 # whose launcher is gone (ppid 1), temp profile, older than 30 min. Any machine. Log: ~/Library/Logs/browser-reap.log.
-.PHONY: browser-reap-setup browser-reap-teardown browser-reap-run browser-reap-test opencode-agents-test claude-project-mcp-test
+.PHONY: browser-reap-setup browser-reap-teardown browser-reap-run browser-reap-test opencode-agents-test
 browser-reap-setup:
 	@chmod +x "$(DOTFILES_DIR)/scripts/browser-reap.py"
 	@mkdir -p "$(LAUNCHAGENTS)" "$(HOME)/Library/Logs"
@@ -4050,9 +3959,6 @@ browser-reap-test: ## Hermetic suite for browser-reap.py (real orphaned sleepers
 	@python3 -W ignore $(DOTFILES_DIR)/scripts/browser-reap.test.py
 opencode-agents-test: ## Hermetic suite for opencode-agents.py (the reviewer renders read-only on the sonnet rung)
 	@python3 -I $(DOTFILES_DIR)/scripts/opencode-agents.test.py
-claude-project-mcp-test: ## Hermetic suite for claude-project-mcp.sh (fixture .claude.json, fake claude)
-	@shellcheck -S warning $(DOTFILES_DIR)/scripts/claude-project-mcp.sh $(DOTFILES_DIR)/scripts/claude-project-mcp.test.sh
-	@/bin/bash $(DOTFILES_DIR)/scripts/claude-project-mcp.test.sh
 
 # The apps page control endpoint (mini-apps/): status, start and stop of a registry service on 127.0.0.1:7797, the wake of a
 # stopped door (Caddy's handle_errors, scripts/caddy-tailnet.sh) and the idle stop job. Dev host only. docs/mini-registry.md §Apps page.
@@ -4297,52 +4203,6 @@ herdr-glance-sync-test: ## Hermetic test for herdr-glance-sync.sh (stub hc and h
 .PHONY: herdr-app-keys-test
 herdr-app-keys-test: ## Hermetic test for herdr-app-keys.sh (jq merge into a temp keys.json)
 	@bash $(DOTFILES_DIR)/scripts/herdr-app-keys.test.sh
-
-# kiri trial (docs/kiri-trial.md). Colima and the default docker context are never touched:
-# every docker command here names --context kiri. `kiri setup` is never run.
-.PHONY: kiri-sample-on kiri-sample-off kiri-install kiri-up kiri-down kiri-status kiri-teardown kiri-docker kiri-compose kiri-trial
-kiri-install: ## Install the pinned kiri release (sha256, signature, team, notarization checked); no sudo
-	@$(KIRI_ENV) bash $(DOTFILES_DIR)/kiri/kiri-setup.sh install
-
-kiri-up: ## Create the kiri docker context, bootstrap com.jkrumm.kiri, wait for the socket
-	@$(KIRI_ENV) bash $(DOTFILES_DIR)/kiri/kiri-setup.sh up
-
-kiri-down: ## Boot com.jkrumm.kiri out (daemon and VM stop; files stay)
-	@$(KIRI_ENV) bash $(DOTFILES_DIR)/kiri/kiri-setup.sh down
-
-kiri-sample-on: ## Start the 15-minute footprint/health sampler of the trial's 48-hour reading
-	@$(KIRI_ENV) bash $(DOTFILES_DIR)/kiri/kiri-setup.sh sample-on
-
-kiri-sample-off: ## Stop the sampler
-	@$(KIRI_ENV) bash $(DOTFILES_DIR)/kiri/kiri-setup.sh sample-off
-
-kiri-status: ## Agent, daemon, socket, installed versions (read-only)
-	@$(KIRI_ENV) bash $(DOTFILES_DIR)/kiri/kiri-setup.sh status
-
-kiri-teardown: ## Remove the kiri install, context, plist and ~/.kiri
-	@$(KIRI_ENV) bash $(DOTFILES_DIR)/kiri/kiri-setup.sh teardown
-
-kiri-docker: ## docker --context kiri $(ARGS)
-	@docker --context kiri $(ARGS)
-
-kiri-compose: ## docker --context kiri compose $(ARGS)
-	@docker --context kiri compose $(ARGS)
-
-.PHONY: container-install container-measure container-stop container-teardown
-container-install: ## Expand Apple's signed container pkg under ~/.local/share/apple-container (checked, never installed)
-	@$(CONTAINER_ENV) bash $(DOTFILES_DIR)/kiri/container-trial.sh install
-
-container-measure: ## Start Apple's container service, take the seven readings of the trial, stop it (~15 min)
-	@$(CONTAINER_ENV) bash $(DOTFILES_DIR)/kiri/container-trial.sh measure
-
-container-stop: ## Stop Apple's container service and every container with it
-	@$(CONTAINER_ENV) bash $(DOTFILES_DIR)/kiri/container-trial.sh stop
-
-container-teardown: ## Stop it and remove the expanded install and its data
-	@$(CONTAINER_ENV) bash $(DOTFILES_DIR)/kiri/container-trial.sh teardown
-
-kiri-trial: ## One measurement of docs/kiri-trial.md: make kiri-trial STEP=a|b|c-mariadb|c-linewatch|c-internal|c-tun|c-restart|d|e|sample
-	@bash $(DOTFILES_DIR)/kiri/kiri-trial.sh $(STEP) $(ARGS)
 
 # The look: one command, both machines. Three programs paint one screen and none
 # of them can see the other two — the terminal paints pane content from its ANSI
@@ -4796,9 +4656,6 @@ help:
 	@echo ""
 	@echo "  make colima-start    Start the Docker VM (mini: by hand only; MacBook: the brew service)"
 	@echo "  make colima-stop     Stop the Docker VM"
-	@echo "  make kiri-install|kiri-up|kiri-down|kiri-status|kiri-teardown   The kiri trial (docs/kiri-trial.md): pinned install, daemon, remove; kiri-sample-on|off = the 48-hour sampler"
-	@echo "  make kiri-docker|kiri-compose ARGS=...   docker --context kiri ...;  make kiri-trial STEP=a|b|c-*|d|e|sample   one measurement"
-	@echo "  make container-install|container-measure|container-stop|container-teardown   Apple's container, the trial's second candidate (expanded, never installed)"
 	@echo "  make colima-restart  Apply COLIMA_CPU/MEMORY, restart the VM"
 	@echo "  make colima-status   Show VM status"
 	@echo "  make pg-plan         What pg-apply would change on the one Postgres (PG_ARGS passes flags)"
@@ -4806,9 +4663,6 @@ help:
 	@echo "  make pg-top-statements  The three slowest statements per database over the last week"
 	@echo "  make pg-process-type Pin ProcessType Interactive in Postgres's brew plist (file only; the reload is docs/postgres.md)"
 	@echo "  make pg-fresh-build  Prove the declaration: scratch cluster + restore of every database equals live"
-	@echo "  make pg-rollback-drill  Cutover's switch with an injected failure (detached, drains the queue)"
-	@echo "  make pg-cutover      The move onto the one Postgres (detached, rolls back on any failure)"
-	@echo "  make orbstack-remove Uninstall OrbStack after migrating to Colima (guarded; FORCE=1 to override)"
 	@echo ""
 	@echo "  make tinycast-check   Diff Tinycast's live settings against config/tinycast/ (-export adopts live, -apply adopts repo)"
 	@echo "  make batt-setup       MacBook-only: start the charge-limiter daemon + cap at 80% (LIMIT=N)"
@@ -4875,7 +4729,6 @@ help:
 	@echo "  make sccache-setup              Load sccache as one launchd service (Interactive, KeepAlive, 127.0.0.1:4226, 15 GiB cap); replaces a server a build started"
 	@echo "  make disk-sweep-fstrim-setup    Load the 4-hourly sweep (bun-tmp, ktrace, node-cache, and fstrim of the Colima data disk)"
 	@echo "  make claude-accounts-verify     Read-only proof every launcher/spawner lands on the intended Claude account"
-	@echo "  make claude-accounts-stamp      Run verify and, with no FAIL, record the Claude Code version as verified"
 	@echo "  make claude-accounts-e2e        Real per-account claude -p + ingest + break tests (a few Haiku tokens; ARGS=--subagent)"
 	@echo "  make shared-chrome-status        The shared headless Chrome behind /browse: up/down, supervisor, contexts (shared-chrome-setup, shared-chrome-teardown)"
 	@echo "  make browser-reap-setup         Load the 30-min reaper for orphaned Playwright/puppeteer Chrome trees (browser-reap-run ARGS=--dry-run, browser-reap-teardown)"

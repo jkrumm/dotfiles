@@ -8,7 +8,7 @@
 //   pg-cluster apply    [--port N] [--address] [--no-schemas]   converge; exit 1 on a failed statement
 //       --no-schemas: roles, databases and their privileges and settings only, the state a restore
 //       starts from (a restore brings schemas, extensions and default privileges itself).
-//       --roles-only: settings and roles, no database touched (roles an app needs before the cutover).
+//       --roles-only: settings and roles, no database touched (roles an app needs before its database exists).
 //   pg-cluster snapshot [--port N] [--host DIR|IP] [--user U] [--password-ref R] [--db D]...
 //                                                                normalized catalog JSON (equality proofs)
 //   pg-cluster copy --db SRC [--as DST] --from-host H --from-port P --from-user U [--from-password-ref R]
@@ -387,7 +387,7 @@ export function converge(d: Decl, s: State, passwords: Record<string, string | u
       .map(([k]) => k)
     p.restart = [...new Set([...(s.restart_pending ?? []), ...planned])].sort()
   }
-  if (!o.address) for (const [k, v] of Object.entries(d.server.address)) if (!sameSetting(k, s.auto_conf[k.toLowerCase()] ?? s.running[k.toLowerCase()], v)) p.drift.push(`address setting ${k} is not ${v} yet (applied by the cutover: pg-apply --address)`)
+  if (!o.address) for (const [k, v] of Object.entries(d.server.address)) if (!sameSetting(k, s.auto_conf[k.toLowerCase()] ?? s.running[k.toLowerCase()], v)) p.drift.push(`address setting ${k} is not ${v} yet (applied by pg-apply --address)`)
 
   // client auth files: only with the address, they change who can log in over TCP
   const hba = render(d.server.hba)
@@ -395,7 +395,7 @@ export function converge(d: Decl, s: State, passwords: Record<string, string | u
   if (o.address) {
     if (o.hbaNow !== hba) p.files.push({ path: o.hbaPath, content: hba })
     if (o.identNow !== ident) p.files.push({ path: o.identPath, content: ident })
-  } else if (d.server.managed !== "container" && (o.hbaNow !== hba || o.identNow !== ident)) p.drift.push("pg_hba.conf / pg_ident.conf differ from the declaration (applied by the cutover: pg-apply --address)")
+  } else if (d.server.managed !== "container" && (o.hbaNow !== hba || o.identNow !== ident)) p.drift.push("pg_hba.conf / pg_ident.conf differ from the declaration (applied by pg-apply --address)")
 
   // roles
   for (const [name, r] of Object.entries(d.roles)) {
@@ -544,8 +544,8 @@ async function digest(tx: SQL): Promise<Digest> {
 
 // live: the source was being written during the copy. Tables are still exact (dump and digest
 // read one snapshot), but sequences are not transactional: one may move between pg_dump's read
-// and ours, so a copy at or below the source is accepted. The cutover copies a stopped source
-// and compares sequences exactly.
+// and ours, so a copy at or below the source is accepted. A copy of a stopped source
+// compares sequences exactly.
 export function compareDigests(a: Digest, b: Digest, live = false): string[] {
   const diffs: string[] = []
   if (live) {
@@ -745,7 +745,7 @@ async function verb({ cmd, one, flags }: Pick<ReturnType<typeof parseArgs>, "cmd
       const pending = container ? [] : await pg`SELECT name FROM pg_settings WHERE pending_restart`
       const waiting = container ? await restartPending(pg) : []
       if (waiting.length) console.log(restartLine(waiting))
-      if (pending.length) console.log(`restart pending for: ${pending.map((r: { name: string }) => r.name).join(", ")} (brew services restart ${decl.server.service}, or the cutover)`)
+      if (pending.length) console.log(`restart pending for: ${pending.map((r: { name: string }) => r.name).join(", ")} (restart it: docs/postgres.md §Restarting the server)`)
     } finally {
       for (const s of byDb.values()) await s.close()
     }

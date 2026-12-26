@@ -42,7 +42,7 @@ chmod +x "$TMP/bin/claude-account"
 printf '#!/bin/sh\necho "{\\"loggedIn\\": false}"\n' > "$TMP/bin/claude"; chmod +x "$TMP/bin/claude"
 
 verify() { # [env…] — the verify script against the scratch setup
-  env "$@" DOTFILES_DIR="$TMP/dot" CLAUDE_ACCOUNT_BIN="$TMP/bin/claude-account" CLAUDE_ACCOUNTS_REGISTRY="${VREG:-$TMP/registry.json}" CLAUDE_BIN="$TMP/bin/claude" CLAUDE_ACCOUNTS_STATE_DIR="$TMP/state" CLAUDE_ACCOUNTS_CACHE_DIR="$TMP/cache" \
+  env "$@" DOTFILES_DIR="$TMP/dot" CLAUDE_ACCOUNT_BIN="$TMP/bin/claude-account" CLAUDE_ACCOUNTS_REGISTRY="${VREG:-$TMP/registry.json}" CLAUDE_BIN="$TMP/bin/claude" CLAUDE_ACCOUNTS_CACHE_DIR="$TMP/cache" \
     USAGE_TRACKER_PG="host=$TMP/none dbname=none" RD_SCRIPT="$TMP/none.sh" CLAUDE_LOG_DIR="$TMP/logs" bash "$HERE/claude-accounts-verify.sh" 2>&1
 }
 out=$(verify IU_SEV=PASS)

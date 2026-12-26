@@ -1,6 +1,6 @@
 # The mini's one Postgres, declared. Applied idempotently by `make pg-apply`
 # (scripts/pg-cluster.ts); `make pg-plan` shows what an apply would change.
-# The model, the cutover and how to add an app: docs/postgres.md.
+# The model, restarting the server and how to add an app: docs/postgres.md.
 #
 # What lives here: the server's settings and client auth, every role and its
 # password ref, every database with its owner, locale, privileges, settings,
@@ -19,7 +19,7 @@ server:
   # The OS user that ran initdb. Superuser; trusted only over the 0700 unix
   # socket (admin, backups, this apply). Never an app login over TCP.
   superuser: ${USER}
-  # Applied only by `pg-apply --address` (the cutover): changing them earlier
+  # Applied only by `pg-apply --address`: changing them without it
   # would let an unplanned restart take a port another server still holds.
   address:
     port: "5432"

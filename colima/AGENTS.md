@@ -27,5 +27,6 @@ a list change lands at the next VM start. An out-of-memory kill in the guest is 
 (`docs/devhost-health.md` §Colima revert signal says which kills count; the VPN has its own Apple `container` VM,
 `rules/run-on-mini.md`). **Network:** the VM is on Colima's shared (NAT) network, with no LAN address of its own: the host reaches
 containers through Colima's loopback forwards, so a container that needs the home's mDNS or layer 2 segment does not work in it.
+kiri and Apple's `container` were tried beside Colima and rejected (`docs/kiri-trial.md`, with what would reopen it).
 `com.colima.docker-socket`, and the MacBook's supervised boot path (the inverted `KeepAlive` repair, the `sh.brew.*` rename):
 `docs/remote-dev.md` → *launchd on the dev host*.
