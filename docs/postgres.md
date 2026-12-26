@@ -277,7 +277,7 @@ Sized for a 32 GiB host shared with every agent, about 60 clients: `max_connecti
 `shared_buffers` 512 MB (the rest is the OS page cache; see *Revert signal* below),
 `effective_cache_size` 8 GB, `work_mem` 16 MB, `maintenance_work_mem` 128 MB (three autovacuum workers may each take it; 512 MB let a vacuum pass hold 1.5 GiB of the tenant class),
 `max_locks_per_transaction` 1024 (the nightly dump holds one transaction over every table of a
-database, and agent_workflows has one schema per tenant), `max_wal_size` 4 GB. The server's time
+database, and agent_workflows has one schema per tenant), `max_wal_size` 4 GB, `wal_compression` lz4 (full-page images are most of the WAL; a reload applies it, no restart). The server's time
 zone stays Europe/Berlin (weatherorb's and Athena's); the databases that came from the Docker
 container keep the UTC they had there as a database setting.
 

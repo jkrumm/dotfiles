@@ -47,6 +47,8 @@ server:
     # of a database; agent_workflows has one schema per tenant.
     max_locks_per_transaction: "1024"
     max_wal_size: 4GB
+    # Full-page images are most of the WAL (docs/postgres.md §Settings); lz4 costs little CPU. A reload applies it, no restart.
+    wal_compression: lz4
     password_encryption: scram-sha-256
     TimeZone: Europe/Berlin
     log_timezone: Europe/Berlin
