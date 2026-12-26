@@ -39,7 +39,7 @@ Caps are ceilings set above what each path measures today. `system_gib` (34) is 
 | `~/.bun` | dotfiles | 3 | cache | sweep: pkg-caches (bun cache entries no tree clones); counts unshared bytes only, the rest belongs to the rows of the trees that clone it |
 | `~/go` | dotfiles | 1 | cache | sweep: pkg-caches (module cache over 512 MB); make caddy-dns-build clears the module cache after its build; bin/ is a few MB |
 | `~/tmp` | dotfiles | 6 | cache | the owner's scratch |
-| `~/IuRoot` | dotfiles | 46 | data | sweep: idle-worktrees (node_modules, .venv under worktrees/); the owner: .archive, clones |
+| `~/IuRoot` | dotfiles | 46 | build | sweep: idle-worktrees (node_modules, .venv under worktrees/ untouched 14 days); the owner: .archive, clones. Build for the measure: the worktrees' node_modules are APFS clones, which du counts in full |
 | `/opt/homebrew` | dotfiles | 45 | data | sweep: pkg-caches; Postgres data ~28.5 (postgresql@18 28.4 GiB, postgresql@16 0.04 GiB, both under /opt/homebrew/var), the rest is Homebrew's own |
 | `/private/var` | dotfiles | 50 | cache | sweep: tmpdir, bun-tmp, ktrace, node-cache; log-rotate; the user TMPDIR inside it has its own line (tmpdir_cap_gib) |
 | `/private/tmp` | dotfiles | 18 | cache | sweep: tmpdir (entries over 3 days); leads and runs write ~4 GiB a day of scratch trees, so 3 days of churn peaks near 16 GiB |
@@ -94,7 +94,7 @@ So `du -sh` on a build or private row reads higher than the budget does. A clone
 | `docker` | build cache over 5 GB, stopped containers named `word_word` idle over 7 days (they pin their images; one with a restart policy or an anonymous volume stays, compose containers have a dash; a `--name a_b` one without either goes too, its writable layer with it), dangling and unused images over 48 h, anonymous volumes. Named volumes are only listed |
 | `colima-trim` | `fstrim` returns pruned blocks to the host (20+ GiB regrow within hours) |
 
-Claude Code prunes its own transcripts (`cleanupPeriodDays` 7, `config/settings.template.json`); the `claude-spills` step bounds the one part that grows in bursts. A spill is the only full copy of an oversized tool output (the transcript keeps a preview), so any re-read of a spill more than a day after it was written (a resumed session, or one still open) finds it gone: a deliberate trade. Measured 2026-12-18: 10.4 GiB written in the last 7 days, 6.9 GiB of it spills from one burst; the rest, about 3.5 GiB, is what the 8 GiB cap holds.
+Claude Code prunes its own transcripts (`cleanupPeriodDays` 7, `config/settings.template.json`); the `claude-spills` step bounds the one part that grows in bursts. A spill is the only full copy of an oversized tool output (the transcript keeps a preview), so any re-read of a spill more than a day after it was written (a resumed session, or one still open) finds it gone: a deliberate trade. Measured 2026-12-18: 10.4 GiB written in the last 7 days, 6.9 GiB of it spills from one burst; the rest, about 3.5 GiB, is what the 8 GiB cap holds. `CLAUDE_CODE_ELEGANT_MEADOW=0` (same template) keeps the `api-request*` records out of transcripts: 2.9 of 15.7 GiB on 2026-12-26. A heavy multi-agent run can still put the row over for up to 7 days (16 GiB written in the 48 h before that date); it falls back as Claude Code's sweep reaches those days.
 
 ## The bun cache
 
