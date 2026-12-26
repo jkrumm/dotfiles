@@ -10,8 +10,6 @@ scratchTmp("outage")
 
 const NOW = Date.parse("2026-11-15T12:00:00Z")
 const MIN = 60_000
-// The production 3 s fetch timeout flaked the loopback call at host load 25-60: the test asserts the answer, not the deadline.
-const SLOW_HOST_MS = 60_000
 const ago = (min: number) => new Date(NOW - min * MIN).toISOString()
 const loaded = () => true
 
@@ -125,26 +123,27 @@ describe("line outage / host restart: failures it caused are held, not filed", (
     expect(parseLineOutages({ outages: [{ endedAt: 1 }] })).toBeNull()
     expect(parseLineOutages("x")).toBeNull()
   })
+  // No socket: a loopback server lost its port or its answer on a busy host, and the reader turns every fetch error into "restart only".
   test("readOutageWindows: linewatch answers, answers garbage or is down; the restart window is always there", async () => {
     const saved = process.env.LINEWATCH_URL
-    const server = Bun.serve({ port: 0, fetch: (req) => new URL(req.url).pathname === "/api/outages" ? Response.json({ outages: [{ startedAt: NOW - 1000, endedAt: null }] }) : new Response("no", { status: 500 }) })
-    const port = server.port
+    const asked: string[] = []
+    const answering = (res: () => Response) => async (url: string) => (asked.push(url), res())
+    const kinds = async (get: (url: string) => Promise<Response>) => (await readOutageWindows(NOW, 3600, get)).map((w) => w.kind)
     try {
-      process.env.LINEWATCH_URL = `http://127.0.0.1:${port}`
-      const up = await readOutageWindows(NOW, 3600, SLOW_HOST_MS)
+      process.env.LINEWATCH_URL = "http://linewatch.test/"
+      const up = await readOutageWindows(NOW, 3600, answering(() => Response.json({ outages: [{ startedAt: NOW - 1000, endedAt: null }] })))
       expect(up.map((w) => w.kind)).toEqual(["restart", "line"])
       expect(up[1].end).toBeNull()
-      process.env.LINEWATCH_URL = `http://127.0.0.1:${port}/nope`
-      expect((await readOutageWindows(NOW, 3600, SLOW_HOST_MS)).map((w) => w.kind)).toEqual(["restart"])
-      await server.stop(true)
-      process.env.LINEWATCH_URL = `http://127.0.0.1:${port}`
-      expect((await readOutageWindows(NOW, 3600, SLOW_HOST_MS)).map((w) => w.kind)).toEqual(["restart"])
+      expect(asked).toEqual([`http://linewatch.test/api/outages?from=${NOW - 86400_000}&limit=50`])
+      expect(await kinds(answering(() => new Response("no", { status: 500 })))).toEqual(["restart"])
+      expect(await kinds(answering(() => new Response("not json")))).toEqual(["restart"])
+      expect(await kinds(answering(() => Response.json({ outages: "?" })))).toEqual(["restart"])
+      expect(await kinds(async () => { throw new Error("ECONNREFUSED") })).toEqual(["restart"])
     } finally {
-      await server.stop(true)
       if (saved === undefined) delete process.env.LINEWATCH_URL
       else process.env.LINEWATCH_URL = saved
     }
-  }, SLOW_HOST_MS * 2)
+  })
 })
 
 describe("--report: an undeliverable alert is spooled and replayed once", () => {
