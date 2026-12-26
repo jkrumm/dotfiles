@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, expect, test } from "bun:test"
+import { afterEach, beforeEach, expect, test, setDefaultTimeout } from "bun:test"
+setDefaultTimeout(30_000)
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -52,4 +53,4 @@ test("the line for a second account with a model and an effort", async () => {
     stdout: "pipe", stderr: "pipe", timeout: 20_000,
   })
   expect(r.stdout.toString().trim()).toBe(`CLAUDE_CONFIG_DIR='${me}' CLAUDE_ACCOUNT_PICKED=me claude --dangerously-skip-permissions --strict-mcp-config --model 'sonnet' --effort 'high' --resume ${id}`)
-}, 200_000)
+})
