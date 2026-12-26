@@ -4018,7 +4018,7 @@ mini-apps-check: ## The endpoint answers, refuses what it must, and the page rea
 # the mini's service health — GET /h/<name> relays the loopback URL registered in
 # kuma-door/registry.json. Dev host only. The ACL grant (tag:homelab -> tag:devhost, tcp:8795) and
 # the tailscale-serve row live in dotfiles-private; the Kuma monitors are generated from the same
-# registry (`make kuma-door-gen`, then sync.py --extra-config on the homelab).
+# registry (`make kuma-door-gen`, then `make uk-dry-run` and `make uk-sync` in the homelab repo).
 KUMA_DOOR_LABEL      := com.jkrumm.kuma-door
 KUMA_DOOR_GENERATED  ?= $(HOME)/SourceRoot/homelab/uptime-kuma/monitors.mini-door.generated.yaml
 
@@ -4071,7 +4071,7 @@ kuma-door-gen:
 	@if [ ! -d "$$(dirname "$(KUMA_DOOR_GENERATED)")" ]; then \
 		echo "  ✗ $$(dirname "$(KUMA_DOOR_GENERATED)") not found — is the homelab repo cloned?"; exit 1; fi
 	@bun $(DOTFILES_DIR)/kuma-door/gen.ts --out "$(KUMA_DOOR_GENERATED)" \
-		&& echo "  ✓ wrote $(KUMA_DOOR_GENERATED) — commit it in the homelab repo, then sync.py --extra-config"
+		&& echo "  ✓ wrote $(KUMA_DOOR_GENERATED) — commit it in the homelab repo, then run make uk-dry-run and make uk-sync there"
 kuma-door-check:
 	@FAIL=0; \
 	ok()  { echo "  ✓ $$1"; }; \
