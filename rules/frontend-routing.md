@@ -32,9 +32,9 @@ Pick the first row that matches the repo or artifact. Rows are mutually exclusiv
 - Every number carries a unit and context.
 - Every micro-visual encodes a target or a limit.
 
-## Non-basalt React app (e.g. modelpick, visx)
+## Non-basalt React app (e.g. modelpick)
 
-- `visx-charts.md` applies as written. So do these four, which no path loads: Read the ones
+- `visx-charts.md` applies as written to a repo that charts with visx; modelpick does not. So do these four, which no path loads: Read the ones
   that cover the code before writing it.
   - `~/SourceRoot/dotfiles/reference/react-best-practices/README.md`
   - `~/SourceRoot/dotfiles/reference/tanstack-query/README.md`

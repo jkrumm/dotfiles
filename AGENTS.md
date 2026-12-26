@@ -6,7 +6,7 @@ This file stays under 12,000 bytes (`make context-load` measures it). A new fact
 
 The source of truth for Johannes's Claude Code setup and both Macs' bootstrap. Everything is symlinked outward: edit at either end, git sees the change here, so commit here after every edit. What links where, and what is rendered or copied instead: `docs/symlink-map.md`.
 
-The MacBook (`iumac`) is a thin client: editing, the Herdr app, biometric 1Password, a few Mac-only apps and repos. The Mac mini is the always-on dev host (agents, LaunchAgents, Docker, dev servers), reached through the Herdr app and `rd`.
+The MacBook (`iumac`) is a thin client: editing, the Herdr app, biometric 1Password, a few Mac-only apps and repos. The Mac mini is the always-on dev host (agents, LaunchAgents, dev servers), reached through the Herdr app and `rd`.
 
 `docs/architecture.md` is the map of every machine, repo, launchd job, inbound door and secrets flow. Anything that runs on a machine appears there, or `scripts/architecture-check.sh` (run by `make doctor`) exits 1.
 
@@ -44,8 +44,8 @@ Agents run on the mini and outlive the MacBook. The stack is Tailscale (reach), 
 - Choose the Claude account on the command (`CLAUDE_CONFIG_DIR`, unset means `iu`), never by inheritance: a core's env is every terminal's env and `hc run` forwards nothing.
 - Commands take a repo name, never a path; the host resolves it.
 - An agent reaches an agent on the other machine with `agent-note <mini|macbook>:<terminal> "<text>"` (reply the same way), never by asking the owner to carry it: skill `/herdr`, `docs/remote-dev.md` §Agent notes. `ask-human` works from a MacBook session too.
-- A file on the MacBook (list or fetch any path, drop into its `~/Inbox/mini` or a named folder) is `macbook-file ls|get|put`, never an `ask-human` request: `docs/remote-dev.md` §Files.
-- `ssh iumac '<cmd>'` runs any command on the MacBook; `ssh -t iumac` opens a shell.
+- A file dropped on the MacBook goes into its `~/Inbox/mini` or a named folder: `macbook-file put`, `docs/remote-dev.md` §Files.
+- `ssh -t iumac` opens a shell on the MacBook.
 - Work that needs a present human (biometric `op`, Touch ID, a physical action, an ACL push): `ask-human ask "…" [--cmd … | --need secret|hands|place]`, which pushes a dialog to the MacBook. Detail: `docs/remote-dev.md` §human-queue.
 - Work for another repo goes through `factory issue new` (skill `factory`); an edit in this tree goes to `@implementer`.
 

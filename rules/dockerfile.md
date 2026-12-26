@@ -24,10 +24,8 @@ and `mem_limit` is required.
   bounds the build context, so it also bounds what a careless `COPY . .` can leak
   into a layer. The context root is frequently **not** the Dockerfile's own
   directory: read `build.context` in compose or `context:` in the CI workflow
-  before writing the file. One repo can need several — `free-planning-poker`
-  builds `apps/server/Dockerfile` with `context: .` and `fpp-analytics/Dockerfile`
-  with `context: fpp-analytics`, so the root file governs one and cannot see the
-  other. Start from `.git`, `node_modules`, `.env*`; **build output is a
+  before writing the file. One repo can need several, one per build context: each root file governs only the
+  builds that use that context. Start from `.git`, `node_modules`, `.env*`; **build output is a
   judgement call, not a default** — ignoring `dist/` is right when the image
   rebuilds it, and breaks the build when the Dockerfile `COPY`s a prebuilt
   artifact in. `~/IuRoot/epos-tool-athena` is the reference: two files, each

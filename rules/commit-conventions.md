@@ -15,7 +15,7 @@ Format: `{type}({scope}): {description}`
 
 ## Amend Rule (Critical)
 
-**NEVER create single-line/trivial fix commits.** Always fold follow-up fixes into the commit that introduced the issue using `/commit --amend`.
+**NEVER create single-line/trivial fix commits on an unmerged feature branch.** Fold follow-up fixes into the commit that introduced the issue using `/commit --amend`. On master the commit skill refuses an amend, so there a follow-up is its own commit.
 
 If running manually (feature branch only):
 ```bash

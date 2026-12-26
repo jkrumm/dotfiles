@@ -1,5 +1,5 @@
 ---
-description: visx charting conventions — only for repos without basalt-ui 2.x (modelpick, basalt-ui 1.x apps). In a basalt-ui 2.x consumer, `basalt-charts.md` (shipped by the package) supersedes this file. Routing: `frontend-routing.md`.
+description: visx charting conventions — only for repos without basalt-ui 2.x (basalt-ui 1.x apps and other visx projects). In a basalt-ui 2.x consumer, `basalt-charts.md` (shipped by the package) supersedes this file. Routing: `frontend-routing.md`.
 paths: ["**/charts/**", "**/*chart*.tsx", "**/*chart*.ts", "**/*Chart*.tsx", "**/*Chart*.ts"]
 ---
 
