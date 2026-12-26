@@ -19,6 +19,9 @@ sc-queue.md
 # CLAUDE.local.md — Claude Code's officially-supported local override file (per-machine, not committed)
 CLAUDE.local.md
 
+# Browser checks: playwright-cli writes page dumps and snapshots into the cwd (/browse)
+.playwright-cli/
+
 # Editor
 .idea/
 *.iml
