@@ -25,7 +25,7 @@ text. Where the text below is written for a tab:
 - What a fresh agent needs stands in the chat's notes (`factory thread notes`, `--write`), in place of `ledger.md`. Still
   read the other sittings' ledgers.
 - A round is your closing text ([steps.md](reference/steps.md#4-rounds)); any words of agreement are "land", and
-  `factory plan put <project>/<plan> --folder <dir>` lands it ([page.md](reference/page.md#10-read-back-and-land)).
+  `factory plan put --folder` lands it, under the message in which he agreed ([page.md](reference/page.md#10-read-back-and-land)).
 
 - Scratch and subagent memos: `~/.local/state/plan/<slug>/`, never the vault. Log: `~/.local/state/plan/log.md`.
 - **Ledger.** Every sitting keeps `~/.local/state/plan/<slug>/ledger.md` (format in step 4 of the reference). Planning
