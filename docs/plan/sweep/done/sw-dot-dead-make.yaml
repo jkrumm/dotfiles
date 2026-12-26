@@ -1,6 +1,8 @@
 title: "Delete the finished kiri trial, the Postgres cutover verbs and old setup migrations"
 kind: chore
-after: [sw-dot-setup-loud, sw-dot-heartbeat-registry, sw-ship-dot-registry-stub]
+after: [ sw-dot-setup-loud, sw-dot-heartbeat-registry, sw-ship-dot-registry-stub ]
+issue: 11079
+outcome: done
 facts:
   why: |-
     The kiri trial ended on 16 November with "stay on Colima". Of pg-cutover.sh only fresh-build can still run. make setup still removes links, wrappers and agents that are gone from both Macs. The heartbeat warned in 1,876 of 1,876 runs that a Claude Code version is not stamped, and nobody stamps it; the daily doctor runs the same check. Read at commit 9b86a41, lines opened again on 25 December; a second reader confirmed it. Re-check each line before acting.
