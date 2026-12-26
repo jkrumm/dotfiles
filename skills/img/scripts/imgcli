@@ -1315,7 +1315,7 @@ SHEET
            the text above them): it prints the artifact id and the Console address, built
            from FACTORY_CONSOLE_URL in ~/.config/factory/env (only the id when that is
            unset). Give the owner the Console address, never a presigned URL: he comments
-           on a picture there. Pictures in the Report are presigned, so they last 7 days.
+           on a picture there.
 
 JSON
   cutout   {"id","model","file","width","height","cost_usd","latency_ms"}
