@@ -598,6 +598,16 @@ STUB
     unset FACTORY_FAIL
     assert_eq "notify: failing stub gives up after 5 tries" "5" "$(grep -c "ask-human-$s4" "$CALLS")"
     assert_eq "notify: marker set after giving up" "yes" "$([[ -e "$QDIR/$s4.notified" ]] && echo yes || echo no)"
+    # The product: a checkout's project name goes to the factory as --repo (and --plan as given); outside a checkout, none.
+    PROD="$TMP/product-checkout"; mkdir -p "$PROD"; git -C "$PROD" init -q; printf 'name: demo-product\n' > "$PROD/project.yaml"
+    : > "$CALLS"
+    (cd "$PROD" && HUMAN_QUEUE_ERRANDS=1 HUMAN_QUEUE_PUSH=0 bash "$AH" ask "product line" --need hands --plan demo-product/plan-1 >/dev/null 2>&1) || true
+    assert_contains "product: the checkout's project goes to the factory as --repo" "--repo demo-product" "$(cat "$CALLS")"
+    assert_contains "product: the plan goes with it" "--plan demo-product/plan-1" "$(cat "$CALLS")"
+    : > "$CALLS"
+    (cd "$TMP" && HUMAN_QUEUE_ERRANDS=1 HUMAN_QUEUE_PUSH=0 bash "$AH" ask "no product" --need hands >/dev/null 2>&1) || true
+    assert_contains "product: the request is asked outside a checkout" "no product" "$(grep 'no product' "$CALLS")"
+    assert_not_contains "product: no --repo outside a checkout" "--repo" "$(grep 'no product' "$CALLS")"
     unset HUMAN_QUEUE_FACTORY FACTORY_CALLS
   fi
   echo "$pass $fail" > "$TMP/keys.counts"

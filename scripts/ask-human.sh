@@ -132,12 +132,12 @@ iso_in() { date -u -r "$(( $(date +%s) + $1 ))" +%Y-%m-%dT%H:%M:%SZ; }
 
 # Posts one request as an Errand; prints its id on stdout. $1 text, $2 cmd, $3 key,
 # $4 check, $5 expires (ISO, `never` or empty = the factory's rule), $6 need
-# (secret|hands|place or empty), $7 the Issue of a lead's request (empty = none).
+# (secret|hands|place or empty), $7 the Issue of a lead's request (empty = none), $8 the product (repo), $9 the plan (empty = none).
 # Non-zero = fall back to the queue file, except 8: the factory refused the request
 # ("Nothing was raised", HTTP 422) and printed why on stderr; queueing it would only
 # hide the answer. 9: the factory knows no such Issue.
 post_errand() {
-  local text="$1" cmd="$2" key="$3" check="$4" expires="$5" need="${6:-}" issue="${7:-}"
+  local text="$1" cmd="$2" key="$3" check="$4" expires="$5" need="${6:-}" issue="${7:-}" repo="${8:-}" plan="${9:-}"
   local args=(errand request --source ask-human --text "$text")
   # In a lead's session the CLI fills in that lead's Issue when none is named: a request
   # that has none is sent under a session name that is no lead's (still the agent token).
@@ -150,6 +150,8 @@ post_errand() {
   [[ -n "$check" ]] && args+=(--check "$check")
   [[ -n "$expires" ]] && args+=(--expires "$expires")
   [[ -n "$need" ]] && args+=(--need "$need")
+  [[ -n "$repo" ]] && args+=(--repo "$repo")
+  [[ -n "$plan" ]] && args+=(--plan "$plan")
   args+=(--format json)
   local out rc=0 id errf reason
   errf="$(mktemp "${TMPDIR:-/tmp}/ask-human-err.XXXXXX")" || errf=/dev/null
@@ -222,6 +224,18 @@ errand_answer() {
 # The Issue of a lead's session name, empty for any other.
 lead_issue() { [[ "$1" =~ $LEAD_RE ]] && printf '%s' "${BASH_REMATCH[1]}"; return 0; }
 
+# The product a checkout belongs to: the `name:` of the project.yaml at its git top, empty outside a project checkout.
+# A request with no product is still raised; the factory files it under the product it is given, if any.
+product_of() { # <dir>
+  local top name
+  [[ -n "$1" ]] || return 0
+  top="$(git -C "$1" rev-parse --show-toplevel 2>/dev/null)" || return 0
+  [[ -f "$top/project.yaml" ]] || return 0
+  name="$(sed -n -e '/^name:/{s/^name:[[:space:]]*//;s/[[:space:]]*#.*$//;p;q;}' "$top/project.yaml" | tr -d '\042\047 ')"
+  [[ "$name" =~ ^[A-Za-z0-9._-]{1,200}$ ]] && printf '%s' "$name"
+  return 0
+}
+
 # Seconds since a queue file was written: its `created`, else the file's mtime.
 request_age() { # <file> <json>
   local epoch
@@ -255,7 +269,7 @@ drop_lead_request() { # <id> <why>
 replay_pending() {
   factory_enabled || return 0
   [[ -d "$QUEUE_DIR" ]] || return 0
-  local f id json session text cmd key expires check need eid prc
+  local f id json session text cmd key expires check need eid prc repo plan
   for f in "$QUEUE_DIR"/*.req; do
     [[ -e "$f" ]] || continue
     id="$(basename "$f" .req)"
@@ -273,6 +287,8 @@ replay_pending() {
     expires="$(json_field "$json" expires 2>/dev/null || true)"
     check="$(json_field "$json" check 2>/dev/null || true)"
     need="$(json_field "$json" need 2>/dev/null || true)"
+    plan="$(json_field "$json" plan 2>/dev/null || true)"
+    repo="$(product_of "$(json_field "$json" cwd 2>/dev/null || true)")"
     [[ -n "$expires" ]] || expires=never
     prc=0
     local title mission lang
@@ -306,7 +322,7 @@ replay_pending() {
         continue
       fi
     fi
-    eid="$(post_errand "$shown" "$cmd" "$key" "$check" "$expires" "$need" "$issue" 2>/dev/null)" || prc=$?
+    eid="$(post_errand "$shown" "$cmd" "$key" "$check" "$expires" "$need" "$issue" "$repo" "$plan" 2>/dev/null)" || prc=$?
     if (( prc == 9 )); then
       drop_lead_request "$id" "the factory knows no Issue $issue"
       continue
@@ -373,6 +389,7 @@ req_json() {
   printf '"terminal":%s' "$terminal_json"
   [[ -n "${10:-}" ]] && printf ',"title":%s,"mission":%s' "$(json_escape "${10}")" "$(json_escape "${11:-}")"
   [[ -n "${12:-}" ]] && printf ',"lang":%s' "$(json_escape "${12}")"
+  [[ -n "${13:-}" ]] && printf ',"plan":%s' "$(json_escape "${13}")"
   printf '}\n'
 }
 
@@ -462,7 +479,7 @@ poll_for_result() {
 cmd_ask() {
   [[ $# -ge 1 ]] || die "ask requires <text> [--cmd <command> | --need secret|hands|place] [--title <short> --mission <text> [--lang de]] [--key <key>] [--expires <dur|never>] [--check <sh>] [--wait <seconds>] [--no-push]"
   local text="$1"; shift
-  local cmd="" wait_seconds=0 push_after="$PUSH_DEFAULT" key="" expires_arg="" check="" need=""
+  local cmd="" wait_seconds=0 push_after="$PUSH_DEFAULT" key="" expires_arg="" check="" need="" plan=""
   local title="" mission="" lang=""
 
   while [[ $# -gt 0 ]]; do
@@ -471,6 +488,12 @@ cmd_ask() {
         [[ $# -ge 2 ]] || die "--need requires a value"
         [[ "$2" =~ ^(secret|hands|place)$ ]] || die "invalid --need: $2 (allowed: secret, hands, place)"
         need="$2"
+        shift 2
+        ;;
+      --plan)
+        [[ $# -ge 2 && -n "$2" ]] || die "--plan requires a value"
+        [[ "$2" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ && ${#2} -le 200 ]] || die "invalid --plan: $2 (allowed: <project>/<plan>, 1-200 chars)"
+        plan="$2"
         shift 2
         ;;
       --title)
@@ -555,6 +578,8 @@ cmd_ask() {
   fi
   local issue
   issue="$(lead_issue "${FACTORY_SESSION:-}")"
+  local repo
+  repo="$(product_of "$PWD")"
 
   # The factory refuses a request with no command whose words name no secret and no physical step unless it states
   # its need: say so here, before anything is written.
@@ -593,7 +618,7 @@ cmd_ask() {
   local errand="" prc=1
   if [[ -z "$session" || -n "$issue" ]]; then
     prc=0
-    errand="$(post_errand "$shown" "$cmd" "$key" "$check" "$factory_expires" "$need" "$issue")" || prc=$?
+    errand="$(post_errand "$shown" "$cmd" "$key" "$check" "$factory_expires" "$need" "$issue" "$repo" "$plan")" || prc=$?
   fi
   # 8: the factory refused the request and printed why; nothing was raised and nothing is queued.
   (( prc == 8 )) && return 1
@@ -618,7 +643,7 @@ cmd_ask() {
     if (( push_after )); then
       local fx_tmp frc=0
       fx_tmp="$(mktemp "$QUEUE_DIR/.${id}.fx.XXXXXX")"
-      req_json "$id" "$text" "$cmd" "$key" "$expires_json" "$session_json" "$check" "$need" "$terminal" "$title" "$mission" "$lang" > "$fx_tmp"
+      req_json "$id" "$text" "$cmd" "$key" "$expires_json" "$session_json" "$check" "$need" "$terminal" "$title" "$mission" "$lang" "$plan" > "$fx_tmp"
       chmod 600 "$fx_tmp"
       push_request "$id" "$fx_tmp" "$errand" || frc=$?
       rm -f "$fx_tmp"
@@ -639,7 +664,7 @@ cmd_ask() {
   # world-readable, even for an instant.
   local req_file="$QUEUE_DIR/$id.req" tmp_file
   tmp_file="$(mktemp "$QUEUE_DIR/.${id}.req.XXXXXX")"
-  req_json "$id" "$text" "$cmd" "$key" "$expires_json" "$session_json" "$check" "$need" "$terminal" "$title" "$mission" "$lang" > "$tmp_file"
+  req_json "$id" "$text" "$cmd" "$key" "$expires_json" "$session_json" "$check" "$need" "$terminal" "$title" "$mission" "$lang" "$plan" > "$tmp_file"
   chmod 600 "$tmp_file"
   mv "$tmp_file" "$req_file"
 
@@ -1323,6 +1348,9 @@ Usage:
                               the whole command. --lang de labels its buttons
                               Ablehnen/Starten. The title also leads the text in
                               the factory, `list` and `status`.
+                              --plan <project>/<plan> names the plan a request is about. Its
+                              product is the checkout's project (the name in
+                              its project.yaml), none outside a checkout.
                               --key replaces: older pending requests with the same
                               key are resolved as superseded. --expires <dur>
                               (seconds, Ns/Nm/Nh/Nd, never) sets when it is

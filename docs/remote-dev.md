@@ -636,7 +636,9 @@ hook; the Errand has no mission field, so a later `push <errand_…>` reads it f
 factory path is on): the factory reads the shape of a `--cmd` itself, but refuses a
 text-only request whose words name no secret and no physical step. `secret` = a 1Password
 or biometric step, `hands` = a device, portal or click, `place` = a command on the
-MacBook. When the factory refuses a request with "Nothing was raised" (it runs wholly on
+MacBook.
+
+**The product** of a request is the project of the checkout it is asked from (the `name:` in its `project.yaml`), sent as `--repo`; none outside a project checkout. `--plan <project>/<plan>` names the plan it is about and goes as `--plan`. A request never refuses for lacking either. When the factory refuses a request with "Nothing was raised" (it runs wholly on
 the mini or over keyless ssh, a bot check on a page, an ask the owner turned back in the
 last 3 days), `ask` prints the factory's reason, exits 1 and queues nothing; a queued
 request the factory refuses on replay is written off as denied.
