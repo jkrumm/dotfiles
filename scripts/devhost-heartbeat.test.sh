@@ -952,5 +952,15 @@ assert_contains "...and the Errand is raised" "renewal Errand raised" "$(pushed_
 tailnet_run
 assert_eq "a raised Errand is not raised again" 2 "$(asks)"
 
+echo "tailnet keys: one hung ask ends the asks of that run, so the component stays inside its bound"
+rm -f "${TMP}/state"/tailnet-key-*; : > "${TMP}/ask.log"
+ts_status "iOS|n-h1|$(future_iso 20.5)" "iOS|n-h2|$(future_iso 21.5)"
+tailnet_run STUB_ASK_HANG=1 DEVHOST_TAILNET_KEY_ASK_TIMEOUT=1
+assert_eq "two hung peers: one ask attempted" 1 "$(asks)"
+assert_contains "two hung peers: the second waits for the next run" "waits for the next run" "$(pushed_detail)"
+assert_contains "two hung peers: the detail push is up" "status=up" "$(pushed_detail)"
+tailnet_run
+assert_eq "next run: the waiting peer is asked, the failed one is not" 2 "$(asks)"
+
 echo "passed: $pass, failed: $fail"
 (( fail == 0 ))

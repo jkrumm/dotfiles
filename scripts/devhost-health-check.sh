@@ -564,7 +564,8 @@ for pkey, p in sorted(peers.items(), key=lambda kv: str((kv[1] or {}).get("ID") 
 ' <<<"$json" || return 1
 }
 
-# Raises the renewal Errand once per device and end date and echoes the words the msg carries. Never fails.
+# Raises the renewal Errand once per device and end date and echoes the words the msg carries. rc 1 when the ask did not
+# answer, so the caller asks no more peers in this run (each hung ask costs its bound; the component has one).
 tailnet_key_errand() {
   local key="$1" os="$2" n="$3" days="$4" noun expires marker mtime rc=0
   if [[ -f "${STATE_DIR}/tailnet-key-asked" ]] && /usr/bin/grep -qxF "$key" "${STATE_DIR}/tailnet-key-asked"; then
@@ -592,11 +593,12 @@ tailnet_key_errand() {
   fi
   : > "$marker" 2>/dev/null || true
   echo " (renewal Errand not raised: ask-human failed, retry in an hour)"
+  return 1
 }
 
 # Grade: 0 silent, or a named unreadable state; 2 WARN (named in the msg); never 1.
 check_tailnet_keys() {
-  local os n days end short label text note warns="" unreadable="" out rows
+  local os n days end short label text note warns="" unreadable="" out rows ask_failed=0
   rows=$(_tailnet_peer_keys) || { echo "tailnet peer key expiry not read (tailscale status did not answer)"; return 0; }
   while IFS='|' read -r os n days end short; do
     [[ -n "$os" ]] || continue
@@ -607,7 +609,11 @@ check_tailnet_keys() {
     fi
     if (( days > TS_KEY_EXPIRY_DAYS_MIN )); then continue; fi
     if (( days < 0 )); then text="$label key has expired"; else text="$label key ends in ${days}d"; fi
-    note=$(tailnet_key_errand "tailnet-key-$short-$end" "$os" "$n" "$days")
+    if (( ask_failed )); then
+      note=" (renewal Errand waits for the next run: an earlier ask did not answer)"
+    else
+      note=$(tailnet_key_errand "tailnet-key-$short-$end" "$os" "$n" "$days") || ask_failed=1
+    fi
     warns="${warns:+${warns}; }$text$note"
   done <<<"$rows"
   out="$warns"
