@@ -372,6 +372,19 @@ eq "input back: the grow is dropped" '["serving",4]' "$(field '[.state,.slots.of
 rm "$W/containers"; echo 1800 >"$W/idle"; NOW=$((NOW + 10)); tick
 eq "and it cost no hour" 1 "$(calls '^colima stop')"
 
+echo "resize: left to work (dummy in, lid closed) beside another VM"
+left() { world; NOW=1000000; echo "$dummy" >"$W/displays"; echo Yes >"$W/lid"; echo No >"$W/lid-sleeps"; echo 8 >"$W/other"; echo 10 >"$W/vm"; echo 700 >"$W/idle"; }
+left; tick; eq "after 10 min it drains the small VM" 1 "$(calls '^colima stop --profile steps$')"
+NOW=$((NOW + 10)); tick; tick
+eq "and starts at 14 GiB" 1 "$(calls '^colima start .*--memory 14 ')"
+eq "14 GiB: 8 slots" '["serving",8,14]' "$(field '[.state,.slots.offered,.vm.memoryGiB]')"
+NOW=$((NOW + 4000)); : >"$CALLS"; tick; eq "14 GiB stays while the room does" 0 "$(calls '^colima')"
+echo No >"$W/lid"; echo 5 >"$W/idle"; NOW=$((NOW + 10)); tick; tick; eq "he opens it: back to 10 GiB" 1 "$(calls '^colima start .*--memory 10 ')"
+left; echo 18 >"$W/vm"; tick; NOW=$((NOW + 10)); tick; tick; NOW=$((NOW + 10)); tick
+eq "18 GiB without its room restarts once, at 14" '[1,14]' "[$(calls '^colima start'),$(cat "$W/vm")]"
+left; echo No >"$W/lid"; tick; eq "lid open: small, 18 has no room" 0 "$(calls '^colima stop')"
+NOW=1000000
+
 echo "resize: a large start that fails"
 idle_for 1800; touch "$W/vm-fails"; NOW=$((NOW + 10)); tick
 eq "tried large" 1 "$(calls '^colima start .*--memory 18 ')"

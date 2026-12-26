@@ -115,12 +115,13 @@ Every 30 s the loop posts gauges to host-agent's loopback receiver (`127.0.0.1:4
 | not eligible, not absent | 0 slots at once; `caffeinate` is released at once on battery or away, and at home on mains power (`off`) once the steps are done. The VM stops once it has been empty and unwanted for 2 min (at once for `off`), so a short loss of power or Wi-Fi costs no VM start; with a step running after 30 min at the latest, after 5 min away from home (the factory has given that step up and runs it elsewhere) |
 | absent (`auto`, no input for 48 h, no HDMI dummy) | holds `caffeinate` while the steps drain (a container runs, 30 min at the latest), then releases it: the Mac sleeps on its own. The next keypress serves again |
 
-**Slots and VM size:** the MacBook offers 4 steps while in use and up to 8 after 10 minutes without input, once the VM is large (18 GiB). Both are caps: the factory grants a step only where its memory and cores fit in the VM. A `state` other than `serving` offers 0.
+**Slots and VM size:** the MacBook offers 4 steps while in use and up to 8 after 10 minutes without input, once the VM is large (18 GiB, or 14 GiB with the lid closed). Both are caps: the factory grants a step only where its memory and cores fit in the VM. A `state` other than `serving` offers 0.
 
 | While | VM |
 |-|-|
 | in use | 10 GiB (4 steps of about 2 GiB and headroom) |
 | 30 min without input, and the Mac has room (below) | restarts at 18 GiB, at most one resize an hour |
+| HDMI dummy in, lid closed, 10 min without input | restarts at 18 GiB, or at 14 GiB where 18 finds no room and 14 leaves the Mac 6 GiB |
 | input returns on the large VM | restarts at 10 GiB, no hourly limit |
 
 The size changes only with a restart, because Virtualization.framework returns no guest memory while a VM runs (lima-vm/lima issues 4220 and 2789; balloon pull request 4828, open with Lima 2.3.1). A resize offers 0 slots (`vm-resizing`) until no container runs, at most 5 minutes, then restarts the VM. A cut-off step rejoins the factory's line by itself. Input during a grow's wait drops the grow; a failed start retries at 10 GiB.

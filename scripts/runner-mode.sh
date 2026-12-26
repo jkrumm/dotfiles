@@ -32,6 +32,9 @@ VM_CPUS=10             # of the Mac's 12; the factory caps each step's cores, so
 VM_MEMORY_SMALL=10      # while the Mac is in use
 VM_MEMORY_LARGE=18      # after GROW_IDLE without input, and only where large_room finds the memory
 MEMORY_FREE_GIB=8       # the Mac's memory a large VM leaves for macOS and the owner's apps, beside the other Colima VMs
+# Left to work (HDMI dummy in, lid closed) nobody opens an app: a middle size where 18 finds no room, and no half hour's wait.
+VM_MEMORY_LEFT=14
+MEMORY_FREE_LEFT_GIB=6
 VM_DISK_GIB=100
 SOCKET="unix://$HOME/.colima/$PROFILE/docker.sock"
 
@@ -204,17 +207,26 @@ vm_read() {
   return 0
 }
 
-# LARGE_OK: the large size fits beside the Mac's other running Colima VMs and still leaves MEMORY_FREE_GIB. ROOM_KNOWN says the
+# Sets VM_MEMORY_LARGE and GROW_IDLE too. LARGE_OK: the large size fits beside the Mac's other running Colima VMs and still leaves MEMORY_FREE_GIB. ROOM_KNOWN says the
 # figures were read: an unreadable total or profile list starts nothing large and drains nothing on a guess.
 large_room() {
   local total
   LARGE_OK=false
   ROOM_KNOWN=false
+  VM_MEMORY_LARGE=18
+  GROW_IDLE=1800
   total=$(sysctl -n hw.memsize 2>/dev/null) || return 0
   [[ "$total" =~ ^[0-9]+$ ]] || return 0
   [[ "${VM_OTHER_GIB:-}" =~ ^[0-9]+$ ]] || return 0
   ROOM_KNOWN=true
-  [ $((total / 1073741824 - VM_OTHER_GIB - VM_MEMORY_LARGE)) -ge "$MEMORY_FREE_GIB" ] && LARGE_OK=true
+  local room=$((total / 1073741824 - VM_OTHER_GIB))
+  [ $((room - VM_MEMORY_LARGE)) -ge "$MEMORY_FREE_GIB" ] && LARGE_OK=true
+  [ "$DUMMY" = true ] && [ "$LID" = true ] || return 0
+  GROW_IDLE=$IDLE_SECONDS_FULL
+  if [ "$LARGE_OK" != true ] && [ $((room - VM_MEMORY_LEFT)) -ge "$MEMORY_FREE_LEFT_GIB" ]; then
+    VM_MEMORY_LARGE=$VM_MEMORY_LEFT
+    LARGE_OK=true
+  fi
   return 0
 }
 
@@ -293,7 +305,9 @@ resize_wanted() {
   read -r kind _ <<<"$(read_file "$STATE/resizing")"
   case "${kind:-}" in
     shrink)
-      if [ "$VM_RUNNING" != true ] || [ "$VM_MEMORY_NOW" -gt "$VM_MEMORY_SMALL" ]; then
+      if [ "$VM_RUNNING" = true ] && [ "$LARGE_OK" = true ] && [ "$VM_MEMORY_NOW" -eq "$VM_MEMORY_LARGE" ] && [ "$IDLE" -ge "$GROW_IDLE" ]; then
+        : # came back at a size that fits now
+      elif [ "$VM_RUNNING" != true ] || [ "$VM_MEMORY_NOW" -gt "$VM_MEMORY_SMALL" ]; then
         RESIZE=shrink
         return 0
       fi
@@ -309,7 +323,8 @@ resize_wanted() {
   esac
   [ "$VM_RUNNING" = true ] && [ -z "$JOB" ] || return 0
   # another profile took the room beside a large VM: it drains and restarts small, whatever the input
-  if [ "$VM_MEMORY_NOW" -gt "$VM_MEMORY_SMALL" ] && [ "$ROOM_KNOWN" = true ] && [ "$LARGE_OK" != true ]; then
+  if [ "$VM_MEMORY_NOW" -gt "$VM_MEMORY_SMALL" ] && [ "$ROOM_KNOWN" = true ] &&
+    { [ "$LARGE_OK" != true ] || [ "$VM_MEMORY_NOW" -gt "$VM_MEMORY_LARGE" ]; }; then
     RESIZE=shrink
     return 0
   fi
@@ -414,7 +429,7 @@ observe() { # what status and the blocked check read, after evaluate
     # Input decides, not the lid: docked with the lid shut the owner is still typing.
     if [ "$IDLE" -ge "$IDLE_SECONDS_FULL" ]; then
       SLOTS=$SLOTS_IN_USE
-      [ "$VM_MEMORY_NOW" -lt "$VM_MEMORY_LARGE" ] || SLOTS=$SLOTS_IDLE
+      [ "$VM_MEMORY_NOW" -le "$VM_MEMORY_SMALL" ] || SLOTS=$SLOTS_IDLE
       SLOTS_WHY=idle
     else
       SLOTS=$SLOTS_IN_USE
