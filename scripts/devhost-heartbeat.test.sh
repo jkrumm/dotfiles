@@ -962,5 +962,15 @@ assert_contains "two hung peers: the detail push is up" "status=up" "$(pushed_de
 tailnet_run
 assert_eq "next run: the waiting peer is asked, the failed one is not" 2 "$(asks)"
 
+echo "tailnet keys: a peer whose Errand is already raised is not reported as waiting"
+rm -f "${TMP}/state"/tailnet-key-*; : > "${TMP}/ask.log"
+ts_status "iOS|n-h2|$(future_iso 21.5)"
+tailnet_run
+assert_eq "the second peer is raised first" 1 "$(asks)"
+ts_status "iOS|n-h1|$(future_iso 20.5)" "iOS|n-h2|$(future_iso 21.5)"
+tailnet_run STUB_ASK_HANG=1 DEVHOST_TAILNET_KEY_ASK_TIMEOUT=1
+assert_eq "the hung peer is asked, the raised one is not asked again" 2 "$(asks)"
+assert_eq "the raised Errand is not reported as waiting" 0 "$(pushed_detail | /usr/bin/grep -c 'waits for the next run')"
+
 echo "passed: $pass, failed: $fail"
 (( fail == 0 ))
