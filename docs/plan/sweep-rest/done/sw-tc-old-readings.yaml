@@ -2,7 +2,7 @@ title: "An old reading says how old it is"
 kind: bug
 prio: 10
 repo: tinycast-extensions
-after: ["sw-tc-agents-md"]
+after: [ "sw-tc-agents-md" ]
 paths:
   - "extension/src/home-climate.tsx"
   - "extension/src/home/climate-view.ts"
@@ -21,6 +21,9 @@ paths:
   - "extension/src/e2e/van-power.e2e.test.tsx"
   - "extension/src/e2e/walkingpad.e2e.test.tsx"
   - "extension/src/e2e/battery.e2e.test.tsx"
+issue: 10940
+outcome: done
+closed: 2026-12-25T12:38:18.631Z
 facts:
   why: |-
     Six views paint a cached or failed reading as the present state: a days-old battery charge in the hub, a walking belt that stopped yesterday, "Updated just now" over last week's climate.

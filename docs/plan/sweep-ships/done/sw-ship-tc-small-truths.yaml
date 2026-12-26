@@ -8,6 +8,9 @@ paths:
   - extension/src/netgear/client.ts
   - extension/src/netgear.tsx
   - extension/src/e2e/spotify.e2e.test.tsx
+issue: 11208
+outcome: done
+closed: 2026-12-25T10:31:09.990Z
 facts:
   why: |-
     Three rests of the sweep's rows for this repo.

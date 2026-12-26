@@ -2,7 +2,7 @@ title: "Printer and scanner views act on what is there now"
 kind: bug
 prio: 10
 repo: tinycast-extensions
-after: ["sw-tc-agents-md"]
+after: [ "sw-tc-agents-md" ]
 paths:
   - "extension/src/printer.tsx"
   - "extension/src/print"
@@ -11,6 +11,9 @@ paths:
   - "extension/src/paper"
   - "extension/src/e2e/printer.e2e.test.tsx"
   - "extension/src/e2e/scanner.e2e.test.tsx"
+issue: 10941
+outcome: done
+closed: 2026-12-25T12:44:38.130Z
 facts:
   why: |-
     Pressing Print right after opening the view can print the files selected in Finder last time, and while the scanner is searched the check restarts every 5 s, so its answer never shows.

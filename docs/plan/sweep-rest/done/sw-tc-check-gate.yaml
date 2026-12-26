@@ -2,7 +2,7 @@ title: "make check tests the launchd scripts and no longer asks the real account
 kind: chore
 prio: 10
 repo: tinycast-extensions
-after: ["sw-tc-agents-md"]
+after: [ "sw-tc-agents-md" ]
 paths:
   - "Makefile"
   - "extension/tsconfig.scripts.json"
@@ -17,6 +17,9 @@ paths:
   - "extension/scripts/van-eval.ts"
   - "extension/scripts/hyper-sheet.ts"
   - "extension/scripts/chart-previews.ts"
+issue: 10938
+outcome: done
+closed: 2026-12-25T12:34:44.936Z
 facts:
   why: |-
     One recorded make check took 53 CPU s (step 77997). It builds two unchanged Swift helpers, times 14 charts 1,050 times each, and its usage test runs the host's claude-account health over ssh, while scripts/netgear-watchdog.ts is never typechecked.

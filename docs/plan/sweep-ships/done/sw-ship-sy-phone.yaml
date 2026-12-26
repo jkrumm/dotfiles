@@ -4,6 +4,9 @@ prio: 35
 repo: sy-serendipity
 paths:
   - src/islands/RequestForm.tsx
+issue: 11207
+outcome: done
+closed: 2026-12-25T10:21:38.745Z
 facts:
   why: |-
     The acceptance of b86541ecb (row sw-sy-request) says a typed number arrives whole. It does only with the caret behind the prefilled country code and without the national 0. After Tab, which selects the field, 7911123456 is sent as +7911123456, another country's number. With the caret at the end, 07911123456 loses its last digit to the mask, and so does the French 0612345678. The broker cannot reach the guest and nobody sees an error. Older than that change.

@@ -2,13 +2,16 @@ title: "The request figures of the admin page compare equal periods"
 kind: bug
 prio: 10
 repo: sy-serendipity
-after: ["sw-sy-deploy-proof"]
+after: [ "sw-sy-deploy-proof" ]
 paths:
   - "src/admin/range.ts"
   - "src/admin/requests.ts"
   - "src/pages/admin/index.astro"
   - "src/admin/range.test.ts"
   - "Makefile"
+issue: 11167
+outcome: done
+closed: 2026-12-25T13:20:27.966Z
 facts:
   why: |-
     The 12-month tab sets at most 6 months of requests against 12 months of visitors, because the gateway deletes requests after 180 days, and each comparison sets a running period against a full one.

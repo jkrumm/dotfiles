@@ -2,11 +2,14 @@ title: "The van's low-battery alert is about this van and is not lost"
 kind: bug
 prio: 10
 repo: tinycast-extensions
-after: ["sw-tc-old-readings", "sw-tc-check-gate"]
+after: [ "sw-tc-old-readings", "sw-tc-check-gate" ]
 paths:
   - "extension/helpers/van-ble/main.swift"
   - "extension/src/van/sampler-runner.ts"
   - "extension/src/van/sampler-runner.test.ts"
+issue: 11295
+outcome: done
+closed: 2026-12-25T13:35:09.017Z
 facts:
   why: |-
     The alert at a low charge is the one thing the sampler does when nobody looks. The helper takes the first fitting Bluetooth device, so on a camp site the charge can be a neighbour's, and an alert that macOS did not take counts as sent until the battery has recovered.

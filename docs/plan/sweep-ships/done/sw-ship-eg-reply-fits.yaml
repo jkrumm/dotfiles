@@ -5,6 +5,9 @@ repo: email-gateway
 paths:
   - src/utils/reply-to.ts
   - src/utils/reply-to.test.ts
+issue: 11206
+outcome: done
+closed: 2026-12-25T10:30:23.056Z
 facts:
   why: |-
     SES refuses an address longer than 320 characters, counted with the encoded name. f32cfd611 (row sw-eg-reply-name) encodes the Reply-To name and never caps it: 89 accented letters, 61 Chinese ones or 181 letters with one bracket are too long. The visitor gets a 202, each send attempt is refused and the mail never arrives. The new test even expects an entry of 696 characters.
