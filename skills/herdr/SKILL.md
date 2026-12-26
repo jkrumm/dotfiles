@@ -57,8 +57,8 @@ name or `machine/tN`.
 - A run `--on mini` returns `mini/t3`; exec gives exact output with no terminal.
 - Templates live in `~/.config/herdr-core/templates/<name>.md` (none installed today).
 - Labels of ours: `jk.claude.session`, `jk.claude.config` (resume, below), `herdr.space`, `herdr.tab` (placement). `k=` removes one.
-- `--keep` replaces a lost program with a shell, never re-runs it. Claude conversations come back through `hc-resume`
-  (labels), not the core.
+- `--keep` replaces a lost program with a shell, or runs the resume command the program reported (OSC 7577). Claude
+  conversations report one, factory terminals none (§Resume after a restart).
 - Events: on `missed` (a gap) rebuild from a snapshot; stream EOF means the core restarted. The API over stdin/stdout is
   also `ssh mini hc connect`; documents go through `doc.get`/`doc.set` (compare-and-set on a version).
 - Status comes from the program's OSC 7501 reports (`idle|working|done|blocked|error`; plain programs report none), never from
@@ -78,9 +78,10 @@ tabs): `docs/herdr-core.md` §Spawn contract.
 
 ## Resume after a restart
 
-Core cannot resume a Claude conversation. A SessionStart hook labels its own terminal (`jk.claude.session`,
-`jk.claude.config`; empty config = `iu`), and `com.jkrumm.hc-resume` (mini) types `claude --resume <id>` under the
-right account into the kept shell after a restart. Model and effort are not restored. Terminals born before a core
+A SessionStart hook labels its own terminal (`jk.claude.session`, `jk.claude.config`; empty config = `iu`) and, for a
+conversation, tells the core how to resume it (`jk.claude.resume=core`): after a reboot or the holder's death the core
+does that itself. `com.jkrumm.hc-resume` (mini) waits 60 s for it, then types `claude --resume <id>` under the right
+account into the kept shell. Model and effort come back. Terminals born before a core
 cutover keep the old core's TCC identity until they end (`docs/tcc.md`).
 
 ## The mini as dev host

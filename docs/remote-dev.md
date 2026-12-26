@@ -1089,8 +1089,8 @@ Commands take a repo **name, never a path** — resolution happens on the host.
 
 Facts to hold:
 
-- **A core restart or update keeps every terminal; a reboot or `kill -9` does not.** Kept terminals (`keep`) come back as
-  shells, and `com.jkrumm.hc-resume` (mini only) types `claude --resume <id>` under the right account from the
+- **A core restart or update keeps every terminal; a reboot or the death of the holder does not.** Kept terminals (`keep`) come back as
+  shells (a conversation that reported how to resume it is started by the core), and `com.jkrumm.hc-resume` (mini only) types `claude --resume <id>` under the right account from the
   `jk.claude.*` labels, only where the foreground is positively a login shell (the turn in flight is lost; model and effort come back from the argv). Core updates are `make herdr-core-update` (the official `hc update`, in a quiet window, never with `FORCE=1`; it can end programs
   inside terminals, upstream #133, and hc-resume repairs them). Never `hc server restart|stop` or `hc machine update` outside it.
 - **"The core is up" has one definition**, `scripts/lib/core-up.sh`: the socket answers AND a launchd-born core exists

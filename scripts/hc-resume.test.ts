@@ -852,3 +852,26 @@ test("a factory terminal stays the factory's even with a core label", async () =
   await r.settled()
   expect(sent).toEqual([])
 })
+
+test("the hold runs out while the resume script still waits: the attempt is kept for the login shell it may leave", async () => {
+  const { sent, logs, r } = coreHarness(30)
+  const waiting = core({ foreground: { argv: ["/bin/bash", "/repo/scripts/hc-core-resume.sh", ID] } })
+  r.handle(restarted(core()))
+  r.handle(snap(waiting))
+  await Bun.sleep(80)
+  await r.settled()
+  expect(sent).toEqual([])
+  expect(logs.at(-1)).toBe("skip t1: foreground is bash, not a login shell")
+  expect(r.outstanding()).toBe(1)
+  r.handle(snap(core()))
+  await r.settled()
+  expect(sent).toHaveLength(1)
+})
+
+test("sendHc: a core-resumed terminal that runs something is retried later, not given up", async () => {
+  const busy = core({ foreground: { argv: ["/bin/bash", "/repo/scripts/hc-core-resume.sh"] } })
+  await withFake({ FAKE_TERMINAL: JSON.stringify(busy) }, async (log) => {
+    await expect(sendHc("t1", "line", ID, 5000, () => true)).rejects.toBeInstanceOf(RetryLater)
+    expect(log()).toEqual(["terminal.get"])
+  })
+})

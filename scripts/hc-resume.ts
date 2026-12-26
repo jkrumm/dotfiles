@@ -366,6 +366,7 @@ export function createResumer(send: Deps["send"], log: (l: string) => void = () 
       .catch((e) => {
         // Nothing was typed: let the next snapshot try again. "skipped" and real send errors keep the attempt.
         if (e instanceof RetryLater && attempted.get(j.address) === j.id) attempted.delete(j.address)
+        if (e instanceof RetryLater && holds.has(j.address)) unsettled.add(j.address) // keeps the rescan reading
         log(`resume ${j.address} failed: ${(e as Error).message}`)
       })
       .finally(() => { inflight.delete(j.address); pending.delete(p) })
@@ -463,6 +464,10 @@ export function createResumer(send: Deps["send"], log: (l: string) => void = () 
     release(t.address)
     const timer = setTimeout(() => {
       const now = holds.get(t.address)!.t
+      // The waiting script, or anything else seen running, keeps the one attempt: a later read finds the login shell.
+      const skip = now.foreground ? skipOf(now, false, false) : null
+      if (skip === "running") return
+      if (skip) { noteSkip(now.address, { reason: skip.reason, unknown: true }); return }
       const labels = now.labels ?? {}
       const line = resumeLine(labels, now.argv)
       if (!line) noteSkip(now.address, { reason: "unusable session label", unknown: false })
@@ -670,7 +675,9 @@ export async function sendHc(address: string, text: string, session: string, dea
     // Unknown foreground (null, or absent without the `restarted` fallback) is never typed into: a later snapshot decides.
     if (t.foreground === null || (t.foreground === undefined && !argvFallback)) throw new RetryLater(`foreground of ${address} unknown: not typing, a later snapshot decides`)
     if (!argvFallback && hasLiveAgent(t)) throw new Error(`skipped: ${address} runs a live ${t.status?.app} session`)
-    if (!isLoginShell(t, argvFallback)) throw new Error(`skipped: ${address} is no longer at a login shell`)
+    // Where the core resumes the session, what runs now may be its waiting script: that must not use up the attempt.
+    const Skipped = t.labels?.[RESUME_BY] === "core" ? RetryLater : Error
+    if (!isLoginShell(t, argvFallback)) throw new Skipped(`skipped: ${address} is no longer at a login shell`)
     await rpc(2, "terminal.send", { terminal: address, text, caller: "hc-resume" })
   })
 }
