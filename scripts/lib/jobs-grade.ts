@@ -904,6 +904,16 @@ export const lateSignal = (e: Spooled, now: number): Sig => ({
   text: clip(`Observed ${new Date(e.at).toISOString()}, delivered ${new Date(now).toISOString()}: the factory was unreachable in between.\n${e.sig.text}`, 8000),
 })
 
+const GROUP_KEYS: string[] = [PUSH_GROUP_KEY, OVERLOAD_GROUP_KEY, STARVED_GROUP_KEY]
+
+/** A spooled alert that just landed was filed now. Its key keeps that time for the rows judged this tick and after: a group also
+ *  keeps it for its episode (seenAt), so a member that starves alone after the factory returns is quieted by the storm. */
+const landedStamp = (old: JobReport | undefined, key: string, now: number): JobReport => ({
+  ...(old ?? { bad: 0, filedAt: null, ntfyAt: null }),
+  filedAt: now,
+  ...(GROUP_KEYS.includes(key) ? { seenAt: now } : {}),
+})
+
 export interface ReportDeps {
   now?: number
   file?: (s: Sig) => Promise<boolean>
@@ -927,12 +937,6 @@ export async function reportJobs(rows: Graded[], statePath: string = defaultRepo
   let failed = false
   let reported = false
   let factoryDown = false
-  const prev = readReportState(statePath)
-  const { next, due, dueGroups } = reportPlan(prev, rows, now)
-  const items = [
-    ...due.map((r) => ({ key: r.label, sig: signalFor(r), what: `${r.label}=${r.grade} (${r.reason})` })),
-    ...dueGroups.map((g) => ({ key: g.key, sig: signalForGroup(g), what: `${g.key}: ${g.rows.map((r) => r.label).join(", ")}` })),
-  ]
   const tryFile = async (sig: Sig): Promise<boolean> => {
     if (factoryDown) return false
     try {
@@ -943,14 +947,21 @@ export async function reportJobs(rows: Graded[], statePath: string = defaultRepo
     factoryDown = true
     return false
   }
+  // The replay goes before the rows are judged: a spooled alert that lands now is the filing the rows below must see.
+  const prev = readReportState(statePath)
   const landed = new Set<string>()
   for (const { path, entry } of readSpool(spoolDir, now)) {
     if (!(await tryFile(lateSignal(entry, now)))) break
     rmSync(path, { force: true })
     landed.add(entry.key)
-    if (next[entry.key]) next[entry.key].filedAt = now
     reported = true
   }
+  for (const key of landed) prev[key] = landedStamp(prev[key], key, now)
+  const { next, due, dueGroups } = reportPlan(prev, rows, now)
+  const items = [
+    ...due.map((r) => ({ key: r.label, sig: signalFor(r), what: `${r.label}=${r.grade} (${r.reason})` })),
+    ...dueGroups.map((g) => ({ key: g.key, sig: signalForGroup(g), what: `${g.key}: ${g.rows.map((r) => r.label).join(", ")}` })),
+  ]
   for (const { key, sig, what } of items) {
     if (landed.has(key)) continue // the replay just filed this very item
     if (await tryFile(sig)) {

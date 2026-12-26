@@ -693,6 +693,19 @@ describe("a timeout on a busy host that never succeeds any more", () => {
     expect((await replay([...times(3, both), broken])).map((f) => f.title)).toEqual([GROUP_TITLE])
     expect((await replay([...times(3, both), ...times(2, broken)])).map((f) => f.title)).toEqual([GROUP_TITLE, "Background job a needs a fix"])
   })
+  test("a storm spooled while the factory is down is not filed again when one member starves alone after it returns", async () => {
+    const state = join(mkdtempSync(join(tmpdir(), "jg-")), "report.json")
+    const filed: { title: string }[] = []
+    let up = false
+    const run = (rows: ReturnType<typeof row>[], i: number) => reportJobs(rows, state, { now: NOW + i * 300_000, file: async (s) => { if (!up) return false; filed.push(s); return true }, ntfy: async () => {} })
+    const okRows = [gradeOne(job({ label: "a" }), { now: NOW, loaded }), gradeOne(job({ label: "b" }), { now: NOW, loaded })]
+    await run(both, 0)
+    await run(both, 1) // the storm is due: the factory is down, so it is spooled
+    for (let i = 2; i < 10; i++) await run(okRows, i) // both recover; the episode gap passes
+    up = true
+    for (let i = 10; i < 13; i++) await run([row(busy("b"))], i) // the factory is back, b starves alone
+    expect(filed.map((f) => f.title)).toEqual([GROUP_TITLE])
+  })
   test("a member that recovers and starves alone again the same day files nothing", async () => {
     const ok = [gradeOne(job({ label: "a" }), { now: NOW, loaded })]
     const filed = await replay([...times(3, both), ...times(8, ok), ...times(3, alone)])
