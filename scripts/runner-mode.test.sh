@@ -21,6 +21,7 @@ esac'
 stub ioreg 'case "$*" in
   *AppleClamshellState*) echo "  |   \"AppleClamshellCausesSleep\" = $(cat "$W/lid-sleeps")"
     echo "  |   \"AppleClamshellState\" = $(cat "$W/lid")" ;;
+  *DisplayAttributes*) cat "$W/displays" 2>/dev/null ;;
   *) echo "    | |     \"HIDIdleTime\" = $(( $(cat "$W/idle") * 1000000000 ))" ;;
 esac'
 stub route '[ -s "$W/gateway" ] && echo "    gateway: 192.168.0.1"'
@@ -107,6 +108,21 @@ printf 'a1\nb2\n' >"$W/containers"; eq "inUse counts containers" 2 "$(field .slo
 : >"$CALLS"; tick
 eq "a second tick starts no second VM" 0 "$(calls '^colima start')"
 
+echo "the HDMI dummy"
+panel='"DisplayAttributes" = {"ProductAttributes"={"ManufacturerID"="00-10-fa","ProductID"=54100216591425}}'
+dummy='"DisplayAttributes" = {"ProductAttributes"={"ManufacturerID"="UGR","SerialNumber"=538968592,"ProductName"="UGREEN"}}'
+other='"DisplayAttributes" = {"ProductAttributes"={"ManufacturerID"="UGR","SerialNumber"=5389685921,"ProductName"="UGREEN"}}'
+world; rm_ home set >/dev/null; echo "aa:bb:cc:dd:ee:2" >"$W/gateway"; printf '%s\n%s\n' "$panel" "$other" >"$W/displays"
+eq "away, another display: off" '["off",["away"],false]' "$(field '[.state,.reasons,.dummy]')"
+printf '%s\n%s\n' "$panel" "$dummy" >"$W/displays"; tick
+eq "away with the dummy: caffeinate held" 1 "$(caff '^caffeinate -ims -w ')"
+eq "away with the dummy: serving" '["serving",[],false,true,4]' "$(field '[.state,.reasons - ["factory-unseen"],.home,.dummy,.slots.offered]')"
+echo Yes >"$W/lid"; echo No >"$W/lid-sleeps"; echo 259200 >"$W/idle"; echo 18 >"$W/vm"
+eq "lid closed, three days without input: still serving 8" '["serving",8]' "$(field '[.state,.slots.offered]')"
+echo "Battery Power" >"$W/power"; eq "the dummy on battery: off" '["off",["battery"]]' "$(field '[.state,.reasons]')"
+echo "AC Power" >"$W/power"; rm_ off >/dev/null; eq "off wins over the dummy" '"off"' "$(field .state)"
+rm_ auto >/dev/null; echo 5 >"$W/idle"; rm -f "$W/displays"; eq "the dummy pulled away from home: off" '["off",["away"]]' "$(field '[.state,.reasons]')"
+
 echo "names in the steps VM"
 world; rm_ home set >/dev/null; tick; tick
 eq "a name resolves: serving" '["serving",4]' "$(field '[.state,.slots.offered]')"
@@ -123,7 +139,7 @@ eq "a VM started anew carries no old answer" '["serving",4]' "$(field '[.state,.
 NOW=1000000
 
 echo "contract keys"
-eq "top level" '["at","eligible","factoryLastSeen","home","idleSeconds","lidClosed","mode","power","reasons","schema","slots","state","vm"]' "$(field keys)"
+eq "top level" '["at","dummy","eligible","factoryLastSeen","home","idleSeconds","lidClosed","mode","power","reasons","schema","slots","state","vm"]' "$(field keys)"
 eq "vm" '["arch","cpus","docker","memoryGiB","profile","running"]' "$(field '.vm|keys')"
 eq "slots" '["inUse","offered","why"]' "$(field '.slots|keys')"
 eq "values" "[2,\"ac\",\"steps\",8,10,\"aarch64\",\"unix://$HOME/.colima/steps/docker.sock\"]" "$(field '[.schema,.power,.vm.profile,.vm.cpus,.vm.memoryGiB,.vm.arch,.vm.docker]')"
@@ -157,6 +173,7 @@ eq "an unreadable lid answer counts as sleeping" 0 "$(field .slots.offered)"
 stub ioreg 'case "$*" in
   *AppleClamshellState*) echo "  |   \"AppleClamshellCausesSleep\" = $(cat "$W/lid-sleeps")"
     echo "  |   \"AppleClamshellState\" = $(cat "$W/lid")" ;;
+  *DisplayAttributes*) cat "$W/displays" 2>/dev/null ;;
   *) echo "    | |     \"HIDIdleTime\" = $(( $(cat "$W/idle") * 1000000000 ))" ;;
 esac'
 
@@ -381,6 +398,7 @@ eq "no shrink on a guess" 0 "$(calls '^colima')"
 stub ioreg 'case "$*" in
   *AppleClamshellState*) echo "  |   \"AppleClamshellCausesSleep\" = $(cat "$W/lid-sleeps")"
     echo "  |   \"AppleClamshellState\" = $(cat "$W/lid")" ;;
+  *DisplayAttributes*) cat "$W/displays" 2>/dev/null ;;
   *) echo "    | |     \"HIDIdleTime\" = $(( $(cat "$W/idle") * 1000000000 ))" ;;
 esac'
 
@@ -437,6 +455,7 @@ tick; eq "an unreadable idle time reads as in use" '"in_use"' "$(post .state)"
 stub ioreg 'case "$*" in
   *AppleClamshellState*) echo "  |   \"AppleClamshellCausesSleep\" = $(cat "$W/lid-sleeps")"
     echo "  |   \"AppleClamshellState\" = $(cat "$W/lid")" ;;
+  *DisplayAttributes*) cat "$W/displays" 2>/dev/null ;;
   *) echo "    | |     \"HIDIdleTime\" = $(( $(cat "$W/idle") * 1000000000 ))" ;;
 esac'
 world; rm_ on >/dev/null

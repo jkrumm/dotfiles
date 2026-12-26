@@ -1,6 +1,7 @@
 #!/bin/bash
 # runner-mode — the MacBook as a software-factory test runner: stays awake and offers step slots when switched on, or at
-# home on mains power (auto: unless no input for 48 h, reason `absent`). No root: the MDM empties /etc/sudoers.d, so a lid closed without a dock puts it to sleep.
+# home on mains power (auto: unless no input for 48 h, reason `absent`), or anywhere on mains power with the HDMI dummy
+# plugged in (auto: then without the 48 h). No root: the MDM empties /etc/sudoers.d, so a lid closed without a dock puts it to sleep.
 # MacBook only; installed by `make runner-mode-setup`, run as the KeepAlive agent
 # com.jkrumm.runner-mode (`watch`, one tick every 10 s). The model and the status contract: docs/macbook.md §Runner mode.
 #
@@ -134,6 +135,12 @@ at_home() {
   fi
   read -r last age <<<"$(read_file "$STATE/home-last")"
   if [ "${last:-}" = true ] && [ $(($(now) - ${age:-0})) -le "$HOME_GRACE" ]; then echo true; else echo false; fi
+}
+
+# The owner plugs in his HDMI dummy (a UGREEN plug with no screen behind it) to say: left here to work. It is known by the
+# maker and serial number in its EDID; an unreadable answer is no dummy.
+dummy_plugged() {
+  ioreg -r -k DisplayAttributes -d 1 -w0 2>/dev/null | grep '"ManufacturerID"="UGR"' | grep -q '"SerialNumber"=538968592[,}]'
 }
 
 # LID: the lid is closed. LID_SLEEPS: and that puts the Mac to sleep (no dock); an unreadable answer counts as sleeping.
@@ -317,17 +324,27 @@ resize_wanted() {
 
 # --- evaluation ------------------------------------------------------------------
 
-# Sets MODE POWER HOME_STATE ELIGIBLE VM_* JOB RESIZE STATE_NOW REASONS SLOTS SLOTS_WHY LID LID_SLEEPS IDLE POWER_BLOCK
+# Sets MODE POWER HOME_STATE DUMMY ELIGIBLE VM_* JOB RESIZE STATE_NOW REASONS SLOTS SLOTS_WHY LID LID_SLEEPS IDLE POWER_BLOCK
 evaluate() {
   MODE=$(mode)
   POWER=$(power)
   HOME_STATE=$(at_home)
+  DUMMY=false
+  dummy_plugged && DUMMY=true
   IDLE_KNOWN=true
   IDLE=$(idle_seconds) || IDLE_KNOWN=false
   ELIGIBLE=false
   case "$MODE" in
     on) ELIGIBLE=true ;;
-    auto) [ "$HOME_STATE" = true ] && [ "$POWER" = ac ] && [ "$IDLE" -lt "$ABSENT_AFTER" ] && ELIGIBLE=true ;;
+    auto)
+      if [ "$POWER" != ac ]; then
+        :
+      elif [ "$DUMMY" = true ]; then
+        ELIGIBLE=true
+      elif [ "$HOME_STATE" = true ] && [ "$IDLE" -lt "$ABSENT_AFTER" ]; then
+        ELIGIBLE=true
+      fi
+      ;;
   esac
 }
 
@@ -357,9 +374,11 @@ observe() { # what status and the blocked check read, after evaluate
   case "$MODE" in
     off) reasons+=(mode-off) ;;
     auto)
-      [ "$HOME_STATE" = null ] && reasons+=(home-unset)
-      [ "$HOME_STATE" = false ] && reasons+=(away)
-      [ "$HOME_STATE" = true ] && [ "$POWER" = ac ] && [ "$IDLE" -ge "$ABSENT_AFTER" ] && reasons+=(absent)
+      if [ "$DUMMY" != true ]; then
+        [ "$HOME_STATE" = null ] && reasons+=(home-unset)
+        [ "$HOME_STATE" = false ] && reasons+=(away)
+        [ "$HOME_STATE" = true ] && [ "$POWER" = ac ] && [ "$IDLE" -ge "$ABSENT_AFTER" ] && reasons+=(absent)
+      fi
       ;;
   esac
   [ "$MODE" != off ] && [ "$POWER" = battery ] && reasons+=(battery)
@@ -428,18 +447,18 @@ status() {
 
   if [ "$json" = false ]; then
     echo "mode $MODE · state $STATE_NOW · slots $SLOTS ($SLOTS_WHY, $in_use in use)"
-    echo "home $HOME_STATE · power $POWER · vm $([ "$VM_RUNNING" = true ] && echo running || echo stopped)"
+    echo "home $HOME_STATE · dummy $DUMMY · power $POWER · vm $([ "$VM_RUNNING" = true ] && echo running || echo stopped)"
     [ -z "$REASONS" ] || echo "reasons: $REASONS"
     return 0
   fi
   jq -cn --arg at "$(iso)" --arg mode "$MODE" --arg state "$STATE_NOW" --argjson eligible "$ELIGIBLE" \
-    --arg reasons "$REASONS" --argjson home "$HOME_STATE" --arg power "$POWER" --argjson lid "$LID" \
+    --arg reasons "$REASONS" --argjson home "$HOME_STATE" --argjson dummy "$DUMMY" --arg power "$POWER" --argjson lid "$LID" \
     --argjson idle "$IDLE" \
     --arg profile "$PROFILE" --argjson running "$VM_RUNNING" --argjson cpus "$VM_CPUS_NOW" \
     --argjson memory "$VM_MEMORY_NOW" --arg docker "$SOCKET" --arg arch "$VM_ARCH" \
     --argjson offered "$SLOTS" --argjson inUse "$in_use" --arg why "$SLOTS_WHY" --arg seen "$seen" '{
       schema: 2, at: $at, mode: $mode, state: $state, eligible: $eligible,
-      reasons: ($reasons | split(" ") | map(select(. != ""))), home: $home, power: $power,
+      reasons: ($reasons | split(" ") | map(select(. != ""))), home: $home, dummy: $dummy, power: $power,
       lidClosed: $lid, idleSeconds: $idle,
       vm: {profile: $profile, running: $running, cpus: $cpus, memoryGiB: $memory, docker: $docker, arch: $arch},
       slots: {offered: $offered, inUse: $inUse, why: $why},
@@ -508,7 +527,7 @@ report() {
   if [ "$VM_RUNNING" = true ]; then steps=$(vm_containers) || steps=""; else steps=0; fi
   if [ "${steps:-0}" -gt 0 ]; then
     state=serving
-  elif [ "$MODE" = auto ] && [ "$HOME_STATE" = false ]; then
+  elif [ "$MODE" = auto ] && [ "$HOME_STATE" = false ] && [ "$DUMMY" != true ]; then
     state=away
   elif [ "$ELIGIBLE" != true ]; then
     state=off
