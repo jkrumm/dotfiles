@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite"
 import { afterAll, describe, expect, test, setDefaultTimeout } from "bun:test"
-setDefaultTimeout(30_000)
+setDefaultTimeout(90_000) // a hang still fails; a niced run on a loaded host can pass 30 s
 import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"

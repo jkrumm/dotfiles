@@ -123,7 +123,7 @@ class Door(unittest.TestCase):
             self.daemon.kill()
             self.daemon.wait()
 
-    def wait(self, predicate, seconds=10):
+    def wait(self, predicate, seconds=60):  # a hang still fails; a loaded host runs the fake VM slowly
         deadline = time.time() + seconds
         while not predicate():
             self.assertLess(time.time(), deadline, "timed out")
@@ -152,7 +152,7 @@ class Door(unittest.TestCase):
         return subprocess.run([sys.executable, DAEMON, "check"], env=self.env, capture_output=True, text=True)
 
     def start(self):
-        return subprocess.run([sys.executable, DAEMON, "start"], env=self.env, capture_output=True, text=True, timeout=30)
+        return subprocess.run([sys.executable, DAEMON, "start"], env=self.env, capture_output=True, text=True, timeout=120)
 
     def stop_by_hand(self):
         subprocess.run([self.path("colima"), "stop"], env=self.env, check=True)

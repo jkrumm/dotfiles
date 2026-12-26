@@ -246,28 +246,29 @@ test("sendHc revalidates: still a login shell with the same session -> sends", a
   })
 })
 
+// the deadline bounds a hang only: a loaded host spawns the fake hc slowly
 test("sendHc: unknown foreground is typed into only for a restarted trigger with the foreground key ABSENT", async () => {
   // restarted + absent foreground -> the terminal's own login-shell argv stands in: types
   await withFake({ FAKE_TERMINAL: JSON.stringify(term()) }, async (log) => {
-    await sendHc("t1", "line", ID, 5000, () => true, true)
+    await sendHc("t1", "line", ID, 60_000, () => true, true)
     expect(log()).toEqual(["terminal.get", "terminal.send"])
   })
   // snapshot-triggered + absent foreground -> RetryLater, nothing typed
   await withFake({ FAKE_TERMINAL: JSON.stringify(term()) }, async (log) => {
-    await expect(sendHc("t1", "line", ID, 5000, () => true, false)).rejects.toBeInstanceOf(RetryLater)
+    await expect(sendHc("t1", "line", ID, 60_000, () => true, false)).rejects.toBeInstanceOf(RetryLater)
     expect(log()).toEqual(["terminal.get"])
   })
   // foreground: null is unknown for every trigger, the fallback included
   for (const fallback of [false, true]) {
     await withFake({ FAKE_TERMINAL: JSON.stringify({ ...term(), foreground: null }) }, async (log) => {
-      await expect(sendHc("t1", "line", ID, 5000, () => true, fallback)).rejects.toBeInstanceOf(RetryLater)
+      await expect(sendHc("t1", "line", ID, 60_000, () => true, fallback)).rejects.toBeInstanceOf(RetryLater)
       expect(log()).toEqual(["terminal.get"])
     })
   }
   // a claude foreground is skipped for every trigger, even with a login-shell argv
   for (const fallback of [false, true]) {
     await withFake({ FAKE_TERMINAL: JSON.stringify({ ...term(), foreground: { argv: ["claude"] } }) }, async (log) => {
-      await expect(sendHc("t1", "line", ID, 5000, () => true, fallback)).rejects.toThrow("no longer at a login shell")
+      await expect(sendHc("t1", "line", ID, 60_000, () => true, fallback)).rejects.toThrow("no longer at a login shell")
       expect(log()).toEqual(["terminal.get"])
     })
   }
