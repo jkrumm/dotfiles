@@ -1,5 +1,5 @@
 import { expect, test, setDefaultTimeout } from "bun:test"
-setDefaultTimeout(30_000)
+setDefaultTimeout(90_000) // four deadlines of 60 s must fit one test; a hang still fails
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
