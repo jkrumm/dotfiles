@@ -100,8 +100,7 @@ The round, in a tab:
 Round 1 always asks the plan's name and outcome as numbered items, each with a recommended answer: the name in one to three words, the outcome in one sentence in his words where he gave them. No cap on owner questions a round (his ruling, 6 December): ask the whole frontier, grouped by topic, numbered, each with a
 recommended answer so "yes" takes all; usually one to three rounds. A question he leaves open after its round takes
 its recommendation as a dated pre-answer (step 5) and is not asked again. Report the count in the read-back. A vague word in his ask ("stable", "nice") becomes a
-question with two concrete readings. Before asking, check the plan's decisions (§ Decided of `plan.md`, or the head comment of
-`docs/plan.yaml`) and the other sittings, as below: never ask what another tab just settled.
+question with two concrete readings. Before asking, check the plan's decisions (§ Decided of `plan.md`) and the other sittings, as below: never ask what another tab just settled.
 
 **The ledger and the other sittings.** Planning sessions and members share one record and talk freely (his ruling, 6
 December). Every sitting keeps `~/.local/state/plan/<slug>/ledger.md`, one line per entry, updated after every round:
