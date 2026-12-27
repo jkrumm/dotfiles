@@ -1645,6 +1645,22 @@ _setup-zshenv:
 		} >> "$$ZSHENV"; \
 		echo "    ✓ ~/.zshenv ssh-agent block appended"; \
 	fi
+	@ZSHENV="$(HOME)/.zshenv"; \
+	MARKER="# >>> dotfiles: agent shells >>>"; \
+	if [ -f "$$ZSHENV" ] && grep -qF "$$MARKER" "$$ZSHENV"; then \
+		echo "    · ~/.zshenv agent-shells block (ok)"; \
+	else \
+		{ \
+			echo ""; \
+			echo "$$MARKER"; \
+			echo "# Managed by dotfiles (make setup). Agents write bash: in a Claude Code"; \
+			echo "# shell an unmatched pattern (?per_page, --include=*.ts) passes through"; \
+			echo "# instead of ending the command. The owner's own shell keeps nomatch."; \
+			echo "if [[ -n \$$CLAUDECODE ]]; then setopt no_nomatch; fi"; \
+			echo "# <<< dotfiles: agent shells <<<"; \
+		} >> "$$ZSHENV"; \
+		echo "    ✓ ~/.zshenv agent-shells block appended"; \
+	fi
 
 .PHONY: _setup-skills
 _setup-skills:
@@ -1897,6 +1913,12 @@ define MAIL_CORE_CLI_ENV
 MAIL_TOKEN=op://mini/mail-core/AGENT_TOKEN
 endef
 export MAIL_CORE_CLI_ENV
+CHECK_SERIAL += agent-shell-test
+.PHONY: agent-shell-test
+agent-shell-test:
+	@shellcheck -S warning $(DOTFILES_DIR)/scripts/agent-shell.test.sh
+	@/bin/bash $(DOTFILES_DIR)/scripts/agent-shell.test.sh
+
 CHECK_SERIAL += door-token-test
 .PHONY: door-token-test
 door-token-test:

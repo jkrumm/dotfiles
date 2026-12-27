@@ -47,14 +47,29 @@ op_run() {
 # repo argument) uses the IU GitHub account logged in under ~/.config/gh-iu,
 # everything else the personal default. An explicit GH_CONFIG_DIR or GH_TOKEN
 # wins, and a machine without the IU login falls through to the default.
+# For an agent, gh output must stay parseable: `--json`, `--jq` and `gh api` run
+# with gh's agent variables blank (no `gh event listen` hint on stderr; a plain
+# call keeps it), and a job log gets --allow-escape-sequences, which gh otherwise
+# refuses for its colour codes.
 # One-time login per machine:
 #   GH_CONFIG_DIR=~/.config/gh-iu gh auth login --hostname github.com \
 #     --git-protocol ssh --skip-ssh-key --web --insecure-storage --scopes read:org,workflow
 gh() {
+  local arg parsed=""
+  local -a vars=() extra=()
   if [[ -z "${GH_CONFIG_DIR:-}${GH_TOKEN:-}" && -f "$HOME/.config/gh-iu/hosts.yml" ]] &&
      [[ "$(op_account_for_cwd)" == careerpartner || "$*" == *IU-Group-Engineering* ]]; then
-    GH_CONFIG_DIR="$HOME/.config/gh-iu" command gh "$@"
-  else
-    command gh "$@"
+    vars+=("GH_CONFIG_DIR=$HOME/.config/gh-iu")
   fi
+  [[ "${1:-}" == api ]] && parsed=1
+  for arg in "$@"; do
+    case "$arg" in
+      --json|--json=*|--jq|--jq=*) parsed=1 ;;
+      */actions/jobs/*/logs|*/actions/jobs/*/logs\?*)
+        [[ "$1" == api && -n "${CLAUDECODE:-}${AI_AGENT:-}${OPENCODE:-}" ]] && extra=(--allow-escape-sequences) ;;
+    esac
+  done
+  # gh reads an empty variable as unset.
+  [[ -n "$parsed" ]] && vars+=(AI_AGENT= CLAUDECODE= OPENCODE=)
+  command env "${vars[@]}" gh "$@" "${extra[@]}"
 }

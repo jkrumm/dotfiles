@@ -58,6 +58,7 @@ ssh/TCP, so a roam or lid-close ends the *link*, never a terminal: the app recon
   guarded block `_setup-zshenv` appends, remote commands land with no Homebrew on
   PATH. It carries Homebrew and `~/.local/bin` (`claude`, `secrets-run`,
   `imgcli`), and is appended, not symlinked — other installers write to it too.
+  A block of its own sets `no_nomatch` under `CLAUDECODE` (`config/zsh/AGENTS.md`).
 - `SetEnv TERM=xterm-256color` on `Host *` pins a universally-present terminfo;
   TERM is the one variable `SetEnv` passes without server-side `AcceptEnv`.
 

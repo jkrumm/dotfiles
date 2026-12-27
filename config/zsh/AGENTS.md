@@ -3,6 +3,10 @@
 `config/zsh/claude.zsh`. An already-open shell keeps whatever it loaded at
 startup — `source ~/.zshrc` after editing.
 
+**What an agent's shell gets** (`make agent-shell-test`): `~/.zshenv` sets `no_nomatch` under `CLAUDECODE` (`make setup`), so an
+unmatched pattern passes through; the `gh()` wrapper (`secrets.zsh`, carried by the shell snapshot, so a new session) blanks gh's
+agent variables for `--json`, `--jq` and `gh api` and lets an agent read a job log with colour codes.
+
 | Command | Backend | Model |
 |-|-|-|
 | `claude` (bare, interactive zsh) | Max subscription, account from `claude-account pick --lane ${USAGE_LANE:-interactive}` unless `CLAUDE_ACCOUNT_PICKED` is set (research picks anyway, below) | what the resume hook types into a terminal; `-p`, subcommands and non-interactive shells never pick |

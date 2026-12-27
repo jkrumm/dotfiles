@@ -18,6 +18,7 @@ READERS = {
     "scripts/factory-hooks.test.sh": "rd-test",
     "scripts/macbook-sync.test.sh": "macbook-sync-test",
     "scripts/makefile-readers.test.py": "makefile-readers-test",
+    "scripts/agent-shell.test.sh": "agent-shell-test",
 }
 # They write their own Makefile, or only quote the name.
 SCRATCH = {
