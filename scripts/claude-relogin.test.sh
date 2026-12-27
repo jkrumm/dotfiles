@@ -89,6 +89,8 @@ case "$1" in
       m=$(printf '%s' "$line" | jq -r .method); echo "rpc:$m" >> "$LOG"
       case "$m" in
         doc.get) [ "${STUB_DOC:-ok}" = fail ] && exit 1
+                 # a document too large for the environment comes from a file
+                 [ -n "${STUB_DOC_FILE:-}" ] && { printf '{"jsonrpc":"2.0","id":1,"result":{"value":'; cat "$STUB_DOC_FILE"; printf ',"version":7}}\n'; continue; }
                  printf '{"jsonrpc":"2.0","id":1,"result":{"value":%s,"version":7}}\n' "${STUB_DOC_VALUE:-null}" ;;
         doc.set) printf '%s' "$line" | jq -c .params >> "$TMP_DIR/doc-sets.jsonl"; echo '{"jsonrpc":"2.0","id":1,"result":{"version":8}}' ;;
       esac
@@ -491,6 +493,10 @@ reset; STUB_DOC_VALUE='{"spaces":[{"id":"spAPP","folder":"'"$TMP/space-repo"'","
 c=$(calls)
 assert_contains "the app's own space entry for the folder wins" "[--label][herdr.space=spAPP][--label][herdr.tab=tb-relogin-me]" "$c"
 assert_eq "...the tab is named 'relogin me' (doc.set, compare-and-set on the version read)" "relogin me/7" "$(jq -rs 'map(.value.spaces[0].tabs[0].name + "/" + (.version | tostring)) | .[0] // "none"' "$TMP/doc-sets.jsonl" 2>/dev/null)"
+# over 2 MB: beyond what argv or the environment can carry (ARG_MAX 1 MB)
+jq -nc --arg f "$TMP/space-repo" '{spaces:[{id:"spAPP",folder:$f,tabs:[{id:"tb-relogin-me",name:"3"}]}],pad:("x" * 2200000)}' > "$TMP/big-doc.json"
+reset; STUB_DOC_FILE="$TMP/big-doc.json" STUB_PANE_RESULT="ok 2027-01-01" bash "$RELOGIN" me >/dev/null
+assert_eq "a herdr-app document over 2 MB still names the tab, whole" "relogin me/2200000" "$(jq -rs 'map(.value.spaces[0].tabs[0].name + "/" + (.value.pad | length | tostring)) | .[0] // "none"' "$TMP/doc-sets.jsonl" 2>/dev/null)"
 reset; STUB_PANE_RESULT="fail 1" bash "$RELOGIN" me >/dev/null; rc=$?
 c=$(calls)
 assert_eq "failed login: rc 1, nothing removed or killed" "1/0/0" "$rc/$(count 'hc\[rm\]')/$(count 'hc\[kill\]')"

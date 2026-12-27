@@ -265,7 +265,8 @@ sha12() { printf %s "$1" | shasum -a 256 | cut -c1-12; }
 # One JSON-RPC call over `hc connect`; prints the answer line. rc 1 when nothing usable came back.
 hc_rpc() { # <method> <params-json>
   local req out
-  req=$(jq -nc --arg m "$1" --argjson p "$2" '{jsonrpc:"2.0",id:1,method:$m,params:$p}') || return 1
+  # params on stdin: a document can outgrow argv
+  req=$(jq -c --arg m "$1" '{jsonrpc:"2.0",id:1,method:$m,params:.}' <<<"$2") || return 1
   out=$(printf '%s\n' "$req" | bounded hc connect 2>/dev/null) || return 1
   out=$(jq -c 'select(.id == 1)' <<<"$out" 2>/dev/null | head -1)
   [[ -n "$out" ]] || return 1
@@ -299,7 +300,7 @@ name_tab() { # <tab id> <name>
                              then .tabs |= map(if type == "object" and .id == $id then .name = $n else . end) else . end)
         else empty end' <<<"$doc" 2>/dev/null)
     [[ -n "$value" ]] || return 0
-    resp=$(hc_rpc doc.set "$(jq -nc --arg n "$APP_DOC" --argjson v "$value" --argjson ver "$version" '{name:$n,version:$ver,value:$v}')") || return 0
+    resp=$(hc_rpc doc.set "$(jq -c --arg n "$APP_DOC" --argjson ver "$version" '{name:$n,version:$ver,value:.}' <<<"$value")") || return 0
     jq -e '.error.data.kind == "conflict"' <<<"$resp" >/dev/null 2>&1 || return 0
   done
   return 0
