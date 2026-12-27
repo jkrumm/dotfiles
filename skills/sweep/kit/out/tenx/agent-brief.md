@@ -5,6 +5,7 @@ Your job is to find that win, or to say with figures that your entrance does not
 
 ## Hard rules
 - Read-only everywhere. The only files you write are the ones your prompt names. No build, install, test, typecheck, simulator, dev server or benchmark on this machine; no request to a live service of ours except the two read doors below.
+- First command: `bash @DIR@/load-wait.sh` (Bash timeout 600000). It waits while the mini is over its load ceiling; on exit 75 run it again before anything else.
 - No `factory` command, no `gh` command. No ssh. Never touch a session, a worktree of someone else, a container or a running service.
 - Files: Read, Grep and Glob tools, not a shell process per file. The repo tree to read is named in your prompt (origin/HEAD , detached). Other repos: @ROOT@/<name>, read-only.
 - Door 1, telemetry: `agw hdx query <tool> '<json>'` (`agw hdx query --help`; `clickstack_describe_source` names the columns; `agw hdx query --help` says how to list the sources). At most 25 queries an agent; prefer the files below.

@@ -23,7 +23,7 @@ order, the repos out of scope and the end time. That yes covers the Workflow too
 |-|-|-|
 | 1 | `scripts/init.sh <dir> <tag>` copies the kit to `~/.local/state/plan/<dir>`; the tag (like `s2702`) prefixes rows, plans and terminals | every `<FILL>` in brief.md and orders.md is filled |
 | 2 | Export the records once (steps, CI runs, telemetry, database statistics) into `snapshot/`; agents read files, never the server | the brief names the files |
-| 3 | Start part sessions, two every ten minutes, while the host's load stays under 30: reading parts by repo, hunting parts by question ([reference/supervise.md](reference/supervise.md)) | each part has a report.md that names its models |
+| 3 | Start part sessions, two every ten minutes, each after `load-wait.sh` says the load is under the factory's ceiling: reading parts by repo, hunting parts by question ([reference/supervise.md](reference/supervise.md)) | each part has a report.md that names its models |
 | 4 | Bundle findings into rows and land them in small batches, best first | rows on master, files claimed |
 | 5 | **Attack** every row that deletes, changes a stored value, a shared interface or a running service, and every row above prio 0 (`out/attack`) | corrected on master before a lead starts it |
 | 6 | **Read what shipped** (`out/ships`): all changes of the first day, then a sample | two rounds in a row with no medium or high fault |

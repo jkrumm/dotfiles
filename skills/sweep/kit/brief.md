@@ -21,6 +21,9 @@ No paid runner, plan, API or service in any row. Not in scope: <FILL: repos abou
 ## Rules for the host
 
 The mini runs at a load above 100 at times, and the factory stops admitting leads above 36.
+- **Wait for the load before every worker.** Run `bash @DIR@/load-wait.sh` (Bash timeout 600000) before each `Workflow` call and each `hc run`; an agent
+  of a workflow runs it as its first command, because the workflow starts agents itself. Exit 75 means the load is still at the ceiling: run it again and
+  start nothing else. It holds the one `factory` read that is allowed below.
 - Discovery is read-only: no install, build, test, typecheck, simulator or dev server on the mini. Timings come from records:
   the exported files the supervisor names, and `agw hdx query`. **No `factory` command and no `gh` command from an agent**: our own reads
   brought the factory server down once and used up the GitHub budget that merges need.

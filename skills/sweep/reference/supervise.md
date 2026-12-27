@@ -21,11 +21,11 @@ Ships round: `bun out/ships/pack.ts` prints the units, ships.js takes `{units}`,
 ## Start and watch
 
 ```bash
-hc run --bg --json --name <tag>-<part> --cwd <repo> --no-parent --keep -- zsh -ic "c --account <id> --effort medium 'Read <dir>/sessions/<part>.md and begin.'"
+bash <dir>/load-wait.sh && hc run --bg --json --name <tag>-<part> --cwd <repo> --no-parent --keep -- zsh -ic "c --account <id> --effort medium 'Read <dir>/sessions/<part>.md and begin.'"
 bash <dir>/watch.sh        # under a Monitor of 30 minutes; re-arm while parts run
 ```
 
-- Two starts, then ten minutes. Stop starting at a host load of 30 or free memory under 40 %.
+- Two starts, then ten minutes. `load-wait.sh` holds each start while the load is over the factory's ceiling (exit 75: run it again). Stop starting at free memory under 40 %.
 - Tell the session that watches throughput before the first start, and agree on the leads' share.
 - Read the first rows of each part against the code before you let it land by itself.
 - Append to STATE.md at every decision: time, what runs where, next step. A fresh supervisor must be able to go on from it.
