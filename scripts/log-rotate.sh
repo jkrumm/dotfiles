@@ -84,6 +84,7 @@ PLIST_DIR="${LOG_ROTATE_PLIST_DIR:-$HOME/Library/LaunchAgents}"
 #   upstream, pointing at ~/.hermes/logs). Hermes rotates agent.log itself but NOT these
 #   two; one was found at 115 MB on 2026-08-25 (a reconnect task retrying every 10 s for
 #   48 hours), so they stay capped.
+# - hermes-gc.log, hermes-gc.err: the daily hermes-gc LaunchAgent's streams (hermes-agent added it; no plist in this tree names them).
 # - hermes-ops.log: one audit line per invocation of the bounded dispatcher,
 #   the only record of what Hermes did unattended. Rotated, not deleted.
 # - claude-relogin.log: the windowless MacBook relogin worker's output (redacted, owner-only), written by
@@ -100,6 +101,8 @@ EXTRA=(
   "$HOME/.hermes/logs/gateway.error.log"
   "$HOME/.hermes/logs/gateway.log"
   hermes-ops.log
+  hermes-gc.log
+  hermes-gc.err
   claude-relogin.log
   devhost-snapshots.jsonl
 )
