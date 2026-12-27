@@ -14,7 +14,7 @@ touch "$STATE/hc-called"
 cli() { echo "$*" >>"$STATE/calls.log"; }
 
 reply() { # <id> <result-json>
-  jq -nc --argjson id "$1" --argjson r "$2" '{jsonrpc:"2.0",id:$id,result:$r}'
+  jq -c --argjson id "$1" '{jsonrpc:"2.0",id:$id,result:.}' <<<"$2"
 }
 fail() { # <id> <kind> <message>
   jq -nc --argjson id "$1" --arg k "$2" --arg m "$3" '{jsonrpc:"2.0",id:$id,error:{code:-32000,message:$m,data:{kind:$k}}}'

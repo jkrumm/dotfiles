@@ -196,7 +196,8 @@ HC_RPC_RC=0
 hc_rpc() { # <method> [params-json]
   local params=${2:-} req out rc=0
   [[ -n $params ]] || params='{}'
-  req=$(jq -nc --arg m "$1" --argjson p "$params" '{jsonrpc:"2.0",id:1,method:$m,params:$p}') || return 1
+  # params on stdin: a document can outgrow argv
+  req=$(jq -c --arg m "$1" '{jsonrpc:"2.0",id:1,method:$m,params:.}' <<<"$params") || return 1
   out=$(printf '%s\n' "$req" | hc_host connect 2>/dev/null) || rc=$?
   HC_RPC_RC=$rc
   (( rc == 0 )) || return 1
@@ -296,7 +297,7 @@ hc_seed_space() { # <space id> <repo path>
         then .spaces += [{id: $id, name: $name, folder: $folder, tabs: []}]
         else empty end' <<<"$doc" 2>/dev/null)
     [[ -n $value ]] || return 0
-    resp=$(hc_rpc doc.set "$(jq -nc --arg n "$APP_DOC" --argjson v "$value" --argjson ver "$version" '{name:$n,version:$ver,value:$v}')") || return 0
+    resp=$(hc_rpc doc.set "$(jq -c --arg n "$APP_DOC" --argjson ver "$version" '{name:$n,version:$ver,value:.}' <<<"$value")") || return 0
     [[ -n $(rpc_kind "$resp") ]] || return 0
     [[ $(rpc_kind "$resp") == conflict ]] || return 0
   done
@@ -320,7 +321,7 @@ hc_name_tab() { # <tab id> <name>
                              then .tabs |= map(if type == "object" and .id == $id then .name = $n else . end) else . end)
         else empty end' <<<"$doc" 2>/dev/null)
     [[ -n $value ]] || return 0
-    resp=$(hc_rpc doc.set "$(jq -nc --arg n "$APP_DOC" --argjson v "$value" --argjson ver "$version" '{name:$n,version:$ver,value:$v}')") || return 0
+    resp=$(hc_rpc doc.set "$(jq -c --arg n "$APP_DOC" --argjson ver "$version" '{name:$n,version:$ver,value:.}' <<<"$value")") || return 0
     [[ -n $(rpc_kind "$resp") ]] || return 0
     [[ $(rpc_kind "$resp") == conflict ]] || return 0
   done
@@ -716,20 +717,22 @@ cmd_agents() {
   hc_json=$HC_ROSTER_ALL # the listing includes linked machines (`mini/t3`); every verb that acts does not
   claude_json=$(claude_agents_json)
 
-  HC_JSON="$hc_json" CLAUDE_JSON="$claude_json" python3 <<'PY'
-import json, os, datetime
+  # Files, never argv or env: macOS caps both together at about 1 MB and a busy host's listing is larger.
+  python3 - <(printf '%s' "$hc_json") <(printf '%s' "$claude_json") <<'PY'
+import json, os, sys, datetime
 
-def load(raw, path):
+def load(name, path):
     try:
-        d = json.loads(raw)
+        with open(name, encoding="utf-8") as f:
+            d = json.load(f)
         for k in path:
             d = d[k]
         return d
     except Exception:
         return []
 
-hc = load(os.environ.get("HC_JSON", ""), [])
-claude = load(os.environ.get("CLAUDE_JSON", ""), [])
+hc = load(sys.argv[1], [])
+claude = load(sys.argv[2], [])
 
 def short(p):
     return (p or "").replace("/Users/jkrumm/", "~/").replace(
