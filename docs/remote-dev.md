@@ -820,31 +820,19 @@ foreground, one hop) instead of hot-looping on `colima start -f`'s instant
   hardcoded path turned the converge step into `plist absent — nothing to
   supervise`, exit 0, over the stock plist it exists to repair.
 - **The default VM's resolver is derived at every start, never remembered.**
-  Lima's host resolver is the guest's default gateway, and the gateway moves when
-  lima renumbers the guest: the `default` and a second profile (two VMs then; one now) shared one lima
-  network, so whichever booted first takes `192.168.5.2` and the other gets the
-  next address. The `/etc/resolv.conf` colima wrote once at provisioning
-  (`nameserver 192.168.5.1`, 2026-06-08) went stale on 2026-11-14 18:54 CET when
-  the second profile restarted first; nothing answered DNS, the VPN container looped on
-  `could not resolve` and every container that resolves names was cut off for
-  about five minutes. The fix is `colima/vm-dns-guest.sh` (runs in the guest:
-  the default route's gateway becomes the only nameserver, prints `changed` or
-  `unchanged`), embedded in `colima.yaml` as the one `after-boot` provision step
-  by `colima/apply-provision.sh` (`colima-restart` and `_setup-colima` run it, so
-  a recreated VM has it). `after-boot` runs on every start, before the container
-  runtime, so no container reads a stale resolver on the start path.
-  `colima/vm-dns.sh apply [--restart]` does the same on a running VM and names
-  the containers that still hold the old resolver (they read it when they
-  start; `--restart` restarts them); `vm-dns.sh check` is the heartbeat's
+  Lima's host resolver is the guest's default gateway, which moves when lima
+  renumbers the guest, so a resolver written once at provisioning goes stale and
+  every container that resolves names is cut off. `colima/vm-dns-guest.sh` (runs
+  in the guest: the default route's gateway becomes the only nameserver, prints
+  `changed` or `unchanged`) is embedded in `colima.yaml` as the one `after-boot`
+  provision step by `colima/apply-provision.sh` (`colima-restart` and
+  `_setup-colima` run it, so a recreated VM has it). `after-boot` runs on every
+  start, before the container runtime, so no container reads a stale resolver on
+  the start path. `colima/vm-dns.sh apply [--restart]` does the same on a running
+  VM and names the containers that still hold the old resolver (they read it when
+  they start; `--restart` restarts them); `vm-dns.sh check` is the heartbeat's
   `colima` probe line (a name resolves inside the VM; a failure names the
-  resolver in the file and the gateway). The second VM no longer exists (Issue 1239).
-- **Order rule (history, from the two-VM time): never restart one colima profile while the other is booting.**
-  They shared the lima network, so the address a VM got depended on who booted
-  first; with one VM it no longer applies. `make colima-restart` returns before the VM is down (`bootout` +
-  `bootstrap` hand the job to launchd and return), so a script that chains a
-  restart of one profile into the other starts the second while the first is
-  still booting. Wait for `colima status` (and `docker info`) of the first, then
-  touch the second.
+  resolver in the file and the gateway).
 - `COLIMA_CPU` / `COLIMA_MEMORY` / `COLIMA_DISK` default per machine off the
   backend marker — mini **4 / 5 / 60**, MacBook **2 / 4 / 30** — because
   `colima-restart` writes cpu/memory back into `~/.colima/default/colima.yaml`
@@ -882,65 +870,30 @@ sudo "$FW" --add "$BIN" && sudo "$FW" --unblockapp "$BIN"
 
 ## Tailnet ACL and serve — as code
 
-Both live as **declared state in `dotfiles-private`** (an ACL is a security boundary,
-a serve file an exposure map) with the tooling here. The ACL applies **from the
-MacBook**: its API key is `op://Private/Tailscale`, which the mini's cache refuses
-by design. Serve applies **on the machine it describes**: run
-`make tailscale-serve` on the mini (it asks for sudo there); on a machine without a
-`tailscale-serve.<machine>.conf` it does nothing and exits 0.
+Declared state in `dotfiles-private`, tooling here; commands, grants and updates:
+`docs/tailnet.md`. Two facts that stand only here:
 
-| Command | Does |
-|-|-|
-| `make tailscale-acl-diff` | **Always first** — a push overwrites the whole tailnet ACL |
-| `make tailscale-acl-pull` | Fetch live **into** `tailscale-acl.jsonc`, staged through a temp file so a failed fetch cannot truncate it |
-| `make tailscale-acl-push` | Validate + apply (prompts; `ACL_PUSH_YES=1` bypasses) |
-| `make tailscale-serve` | Converge live serve state onto `tailscale-serve.<machine>.conf` |
-| `make tailscale-serve-check` | Report drift, change nothing, exit 1 if any |
-
-- **Every listening port needs a grant, and the failure is silent** — no
-  refusal, no log line on either end, just a timeout.
-- **Applying serve does `tailscale serve reset` first** — a device rename leaves
-  bindings under the old name that no per-port `off` can address. Rows take an
-  optional 4th column, a human label; the applier normalises on `$1|$2|$3`, so a
-  label can never cause drift.
-- **No row is a Funnel**: the mini's only public surface is the guest tunnel
-  (`docs/architecture.md`, johome row). The `tag:iu-dashboard-funnel` grant stays
-  for a later republish of the IU dashboard: an *additive single-device* tag,
-  because Funnel is a whole-device capability and `tag:mac` would expose the work
-  MacBook.
-- **Tagging a device is console-only** and independent of pushing a grant — both
-  are silently inert without the other (`tag:devhost`, `tag:tablet` likewise).
-- **Verify the live filter with no API key**, from the mini itself:
-  `tailscale debug netmap`, parsing `PacketFilter` for the port.
-- **`--accept-routes` is off on the mini** — it removes the trap where a peer's
-  overlapping subnet route silently pulls local traffic through the tailnet and
-  presents as a DNS or Docker fault. Imperative daemon state with nothing
-  declaring it: re-check after any Tailscale reinstall or re-auth.
-- **The mini and homelab are on different networks** and meet only over
-  Tailscale — homelab is **not** a LAN jump host for the mini.
-
-**The mini runs the open-source `tailscaled` from Homebrew**, not the Standalone
-(macsys) app: a root LaunchDaemon with `keep_alive: always` that starts **before
-login** and cannot be quit out of existence. `sudo brew services start` is
-required (as the user it installs a LaunchAgent, which cannot run a root
-service), and every consumer resolves the CLI through
-`scripts/lib/tailscale-cli.sh` — a leftover app-bundle CLI answers with a
-*stopped* tunnel and a stale IP, a wrong answer rather than an error. **Reboot is
-a required acceptance test**: two Tailscale stacks contesting the tunnel leave a
-node that looks healthy everywhere (`Running`, right IP, tags, peers, `ping`
-answering) with `serve` ports still serving — they terminate *inside* tailscaled
-— while sshd, Caddy and ICMP are silently dropped.
+- `sudo brew services start` is required for `tailscaled` (as the user it installs
+  a LaunchAgent, which cannot run a root service); it has `keep_alive: always`, so
+  it cannot be quit out of existence.
+- **Reboot is a required acceptance test**: two Tailscale stacks contesting the
+  tunnel leave a node that looks healthy everywhere (`Running`, right IP, tags,
+  peers, `ping` answering) with `serve` ports still serving (they terminate
+  *inside* tailscaled) while sshd, Caddy and ICMP are silently dropped.
 
 ## Applying a macOS update to the mini
 
 `make mini-macos-update` (MacBook-only, TTY or `YES=1`). What it does, for when
-it has to be done by hand:
+it has to be done by hand. Install one label of the current major, never `-a`:
+Apple marks the next major as recommended too, and a major upgrade (TCC grants
+reset, brew, colima and Caddy at risk) is done in person.
 
 ```bash
+ssh mini 'softwareupdate -l'    # the exact "macOS <version>" label
 PW=$(op read "op://Private/mac-mini-server/password" --account tkrumm)
 printf '%s\n' "$PW" | ssh mini 'read -r pw
   { printf "%s\n" "$pw"; printf "%s\n" "$pw"; } |
-    nohup sudo -S softwareupdate -i -a -R --user jkrumm --stdinpass \
+    nohup sudo -S softwareupdate -i "<label>" -R --user jkrumm --stdinpass \
       > ~/Library/Logs/macos-update.log 2>&1 &'
 ```
 
@@ -963,83 +916,48 @@ printf '%s\n' "$PW" | ssh mini 'read -r pw
 ## WindowServer, the video encoder and the display's refresh rate
 
 The mini has no monitor in use; its display is 1920 x 1080 at 120 Hz and never sleeps
-(`pmset displaysleep 0`). Measured 2026-11-14 (`top -l 7 -s 5` samples of WindowServer, mean of six):
+(`pmset displaysleep 0`).
 
-| State | WindowServer |
-|-|-|
-| idle, 120 Hz | 6.2 % |
-| basalt-ui layout suite running (Playwright Chrome, `--headless`), 120 Hz | 6 to 7 % |
-| one headed Chrome animating at 60 fps, 120 Hz | 12.6 % |
-| the same, display at 60 Hz | 7.6 to 8.8 % |
-
-- **A headless Chrome costs WindowServer nothing.** Every launcher in `~/SourceRoot` (the
-  Playwright `channel: 'chrome'` suites, the `--headless` scripts of jkrumm.com and
-  weatherorb, shutterflow's e2e) is headless; the headed Chromes are the research Chrome
-  (headed on purpose) and the owner's own. A headed Chrome adds about 6 points at 120 Hz and
-  about 1 at 60 Hz: real, but not 40 %.
-- **The 40 % reading was a Screen Sharing session.** `pmset -g log` shows a remote session
-  (`screensharingd` "Remote user is connected") from 21:27:58 to 21:53:51 on 2026-11-14, which
-  covers the 21:50 reading. `replayd` (the capture side), `VTEncoderXPCService` (the H.264/HEVC
-  encoder) and `avconferenced` are the Screen Sharing stack: they start with the first remote
-  session, stay resident afterwards at 0 % and do their work only while a viewer is connected.
-  Nothing else on the mini starts them. WindowServer then composites and hands every frame to
-  the encoder, so the cost scales with the refresh rate and with what moves on the screen.
+- **A headless Chrome costs WindowServer nothing.** A headed one adds about 6 points at 120 Hz
+  and about 1 at 60 Hz (idle is about 6 %).
+- **High WindowServer load means a Screen Sharing session.** `replayd` (capture),
+  `VTEncoderXPCService` (H.264/HEVC encoder) and `avconferenced` start with the first remote
+  session, stay resident at 0 % and work only while a viewer is connected. The cost scales with
+  the refresh rate and with what moves on the screen.
 - **The cheap lever is the display mode, not display sleep.** 1920 x 1080 offers 120, 60, 50
-  and 30 Hz (`CGDisplayCopyAllDisplayModes`); 60 Hz halves the frames a viewer is sent and a
-  headed Chrome renders. Display sleep stays off: the idle cost is 6 %, and a sleeping display
-  makes the next Screen Sharing connection start from a black frame. Switching works from
-  System Settings > Displays, or `CGConfigureDisplayWithDisplayMode` in a session; from a
-  background shell the first call took effect for the session, every later call (and the
-  `.permanently` option) failed with CGError 1014 and nothing is stored in the window-server
-  preferences, so a reboot likely returns the display to 120 Hz. The Screen Sharing cost at 60 Hz is the one reading not taken: it needs a
-  viewer connected.
-- Reading it again: `top -l 7 -s 5 -stats pid,command,cpu | rg 'WindowServer|avconferenced|VTEncoder|replayd'`
+  and 30 Hz; 60 Hz halves the frames a viewer is sent and a headed Chrome renders. Display sleep
+  stays off: a sleeping display makes the next Screen Sharing connection start from a black
+  frame. Switch in System Settings > Displays or with `CGConfigureDisplayWithDisplayMode` in a
+  session; from a background shell only the first call takes effect, nothing is stored, and a
+  reboot likely returns the display to 120 Hz.
+- Reading it: `top -l 7 -s 5 -stats pid,command,cpu | rg 'WindowServer|avconferenced|VTEncoder|replayd'`
   during a session, and `pmset -g log | rg 'screensharingd\) (Created|Released) PreventSystemSleep'`
   for when one ran.
 
 ## File churn
 
-Issue 4595. On 2026-12-03 at 10:22Z the mini ran at load 41 with 57 % system CPU and 4 % idle while the factory granted one test slot: `fseventsd` at 69 %, two `rm -rf` at 70 % and more (a pack consumer's install under `$TMPDIR`, a `node_modules`), `photoanalysisd` 17 %, `mds` 7 %. The recorder, the measurements and the changes are here; each change is beside its make target.
+**The rule: fewer file operations.** `fseventsd` costs about 60 to 120 µs of CPU per file
+operation wherever the file lives. So install by clone (one event per package directory) and do
+not delete trees (about 100 µs per unlinked file). A `.fseventsd/no_log` marker, a separate APFS
+volume or a disk image do not lower the cost.
 
-**The recorder.** `make host-churn MINUTES=60` reads `~/Library/Logs/host-churn.tsv`, one row every 600 s from `com.jkrumm.host-churn` (`make host-churn-setup`, in `make setup` on the mini and in `runner-mode-setup` on the MacBook): load, system/user/idle CPU, `fseventsd` cores, the number of `claude` processes, the six busiest processes with their parents.
-
-| | Window | Rows | Leads | System CPU | `fseventsd` | Busiest |
-|-|-|-|-|-|-|-|
-| **Before** (2026-12-03 11:03 to 11:12Z, the first three rows include this issue's own backend tests) | 9 min | 11 | 32 `claude` | 38.8 % mean, peak 52.2 % | 0.45 cores mean, peak 0.82 | bun, kernel_task, node, `fseventsd`, rm |
-| **After** | read `make host-churn MINUTES=60` once the change has run an hour with 10 or more leads | | | | | |
-
-### What was measured (mini, load 40 to 60, 33 `claude` processes)
-
-| Question | Result | Verdict |
-|-|-|-|
-| Does a volume with `.fseventsd/no_log` cost `fseventsd` less? | 30 000 files written and deleted (60 000 events): 3.7 to 7.5 s of `fseventsd` CPU on the Data volume, 4.2 to 8.2 s on an APFS image volume with `no_log`, also after a remount. The volume kept writing its log pages (90 files) with `no_log` present. | no gain; nothing built |
-| Does a separate volume help? | Same figures. `diskutil apfs addVolume` works without sudo, but the mount is root-owned with a root-only `.fseventsd`, and `diskutil mount -mountOptions noowners` waits for an authorization nobody answers (it never returned; killed). A disk image attaches unprivileged and `noowners`, and gains nothing. | no gain; nothing built |
-| Move `$TMPDIR` to such a volume? | It would also break the install: bun clones from its cache, and `clonefile` does not cross volumes (below). | not done |
-| bun backend, 571 packages, 42 881 entries (basalt-ui), warm cache | `clonefile` (the macOS default): install 0.35 to 1.06 s of `fseventsd` CPU, 2.7 to 3.6 s wall. `hardlink`: 11.4 s, 29.5 s wall. `copyfile`: 31.2 s, 28.9 s wall. | `clonefile` is already the default and 11 to 90 times cheaper |
-| Deleting that `node_modules` | 3.7 to 4.8 s of `fseventsd` CPU (clonefile tree), 8.0 s (hardlink), 11.4 s (copyfile), about 100 µs per unlinked file | the dominant cost; one event per file, whichever volume |
-
-So `fseventsd` costs about 60 to 120 µs of CPU per file operation wherever the file lives, and the only lever is fewer operations: the install by clone (one event per package directory), and not deleting trees. Deleting is the caller's: basalt-ui's `pack-consumers.sh` (Issue 4594, not this issue's) and the slot rules (software-factory).
-
-### What changed
-
-| Change | Make target | Figure |
-|-|-|-|
-| Recorder of the churn | `make host-churn-setup` (`make setup`) | the table above |
-| `photoanalysisd` disabled and SIGSTOPped like `mediaanalysisd` (17 % of a core at load 41) | `make photos-analysis-off` (`make setup`); job `com.jkrumm.photos-analysis-stop` | `docs/host-waste.md` |
-| bun's cache, `$TMPDIR` and `~/SourceRoot` must be one volume, and a clone must work between them, or installs fall back to copying (10 to 90 times the file events); a doctor WARN line | `make host-waste-check` (`bun-clone`, in `make doctor`) | passes today: one device, a clone works |
-| The VPS's bun step cache is emptied when its disk is over 75 % and no bun runs | `make vps-steps-trim` (`vps-steps-trim-setup`, hourly) | VPS disk 81 % (137 of 178 GB); the cache is 1.5 GB of it |
-
-The VPS disk is mostly the factory's slot copies, 12 GB of basalt-ui, 5.2 GB of software-factory and 2.4 GB of argo under `~/factory-steps`: those are the factory's, so the trim leaves them and a signal went to software-factory (a trim rule for idle slot copies, and slot copies on the VM disk on the MacBook).
-
-### What could not be stopped
-
-| Process | Why |
-|-|-|
-| `fseventsd` | a system daemon of the volume's events; `no_log` and a separate volume do not reduce its work (measured above); `launchctl kickstart -k` is refused by SIP, the hourly `fseventsd-watch` restarts it for the leak case |
-| `mds`, `corespotlightd` | indexing is off on every volume (`docs/spotlight.md`); the daemons themselves are root or SIP-protected and stay at their residue (3 to 7 % of a core, `make host-cpu`) |
-| `photolibraryd` | the sync Download Originals needs |
-
-**Rollback.** `make host-churn-teardown`, `make vps-steps-trim-teardown`; `launchctl enable gui/$(id -u)/com.apple.photoanalysisd` and `kill -CONT <pid>` for Photos analysis. No SIP, FSEvents or system-volume setting was changed.
+- **bun's cache, `$TMPDIR` and `~/SourceRoot` must be one volume** and a clone must work between
+  them: `clonefile` (bun's macOS default) does not cross volumes, and the fallback costs 10 to 90
+  times the file events. `make host-waste-check` (`bun-clone`, in `make doctor`) warns.
+- **The recorder.** `make host-churn MINUTES=60` reads `~/Library/Logs/host-churn.tsv`, one row
+  every 600 s from `com.jkrumm.host-churn` (`make host-churn-setup`, in `make setup` on the mini
+  and in `runner-mode-setup` on the MacBook): load, system/user/idle CPU, `fseventsd` cores, the
+  number of `claude` processes, the busiest processes with their parents.
+- **Photos analysis stays off** (`make photos-analysis-off`, in `make setup`; `docs/host-waste.md`).
+- **The VPS's bun step cache is emptied** when its disk is over 75 % and no bun runs
+  (`make vps-steps-trim`; `vps-steps-trim-setup`, hourly). The slot copies under
+  `~/factory-steps` are the factory's and stay.
+- **Cannot be stopped:** `fseventsd` (`launchctl kickstart -k` is refused by SIP; the hourly
+  `fseventsd-watch` restarts it for the leak case), `mds` and `corespotlightd` (indexing is off on
+  every volume, `docs/spotlight.md`; the root or SIP-protected daemons stay at a small residue,
+  `make host-cpu`), `photolibraryd` (the Download Originals sync needs it).
+- **Rollback.** `make host-churn-teardown`, `make vps-steps-trim-teardown`;
+  `launchctl enable gui/$(id -u)/com.apple.photoanalysisd` and `kill -CONT <pid>` for Photos analysis.
 
 ## Verification
 
@@ -1057,9 +975,8 @@ reopen it — all still there.
 
 **The heartbeat asserts the GitHub credential resolves, not that a push
 succeeds** — the real `git push --dry-run` lives in `make doctor`, because at a
-300 s cadence a provider outage would page as "dev host down". That split earned
-itself once already: the credential resolved fine while the deployed helper still
-pointed at a read-only token, and only the dry-run saw it.
+300 s cadence a provider outage would page as "dev host down". Only the dry-run
+sees a credential that resolves but cannot push.
 
 ## ssh iumac identity
 
@@ -1073,11 +990,10 @@ pointed at a read-only token, and only the dry-run saw it.
   the socket's existence, because the same socket path exists on the mini, where
   exporting it hangs.
 
-## Reach, housekeeping and facts to hold (moved from the root AGENTS.md)
+## Reach, housekeeping and facts to hold
 
 Agents run on the mini and outlive the MacBook. Stack: Tailscale (reachability) →
 herdr-core on the mini (persistence; the Herdr app is the UI) → Caddy (service exposure). **No layer
-
 substitutes for another.**
 
 | Want | Command |
@@ -1112,7 +1028,6 @@ Facts to hold:
 - **Full Disk Access sits on `Herdr Core.app`** (one human grant per machine, survives updates; terminal programs take
   their holder's identity). A terminal whose holder predates the bundle keeps the old identity until it ends. A frozen
   agent at 0 % CPU = a missing grant or an AppData dialog (`docs/tcc.md`, `make tcc-probe`/`tcc-check`). The launcher
-
   `~/.local/libexec/herdr-core-launcher` is now only the umbrella for `op` in the opbackup LaunchAgent.
 
 ### human-queue

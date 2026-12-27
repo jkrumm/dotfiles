@@ -8,39 +8,21 @@ The volume can be absent, locked or half-mounted at boot or after a USB hiccup, 
 dependent gates itself**. The contract is path-agnostic: the volume's name is in `config/external-volume.json`, its mount point is read
 from `diskutil` at run time and appears in no tracked file. What the volume holds and why: `docs/storage.md`; its budget: `docs/disk.md`.
 
-## As attached (2026-11-14, issue 1238)
+## As attached
 
-Read-only first, measured on the mini (`diskutil info`, `diskutil apfs list`, `du -xd1`):
+One APFS volume in its own container on a GPT USB disk, 931 GiB, FileVault (APFS native), owners disabled. The sentinel is at its
+root, Spotlight is off and Time Machine excludes it. `Bilder`, `Videos`, `Steuer`, `Dokumente` and `usb-rescue` are the owner's
+folders; `weatherorb/` is weatherorb's and `mirror/` the `ext-mirror` job's.
 
-| Fact | Value |
-|-|-|
-| Volume | `EXT`, one APFS volume in its own container on a GPT USB disk (EFI + container), case-insensitive, owners disabled, SMART verified |
-| Encryption | FileVault (APFS native), one crypto user, hint `EXT SSD` |
-| Size | 931 GiB container; 526 GiB used, 406 GiB free (57 %) at 20:20 CET |
-| Top level (GiB) | `Bilder` 168.7, `weatherorb` 166.5 (weatherorb's, with its own marker `.weatherorb-data-root`), `Videos` 110.4, `usb-rescue` 11.2, `Steuer` 7.4, `mirror` 3.4 (the `ext-mirror` job owns it since 2026-11-15), `Dokumente` ~0, Spotlight and system dirs ~0.5 |
-| Not ours | `Bilder`, `Videos`, `Steuer`, `Dokumente`, `usb-rescue` are the owner's folders; they move to the HomeLab or become `mirror/fuji` in other rows. The end state is `weatherorb/` and `mirror/` only |
-| What unlocks it | The **login keychain**: it holds an "Encrypted Volume Password" item for the volume (created 2023-05), which macOS uses at login. Since issue 1274 a second copy is `op://mini/ext-ssd/PASSPHRASE` (the owner created the item; `dotfiles-private/headless.refs` lists it; `passphraseRef` names it), so the unlock job can re-unlock a lock the keychain does not cover |
+**What unlocks it.** The login keychain holds the password, which macOS uses at login. A second copy is the ref
+`op://mini/ext-ssd/PASSPHRASE` (`passphraseRef` in `config/external-volume.json`, listed in `dotfiles-private/headless.refs`), so
+the unlock job can re-unlock a lock the keychain does not cover; a ref the secrets cache lacks makes the job fail closed with one
+log line and a 15 min back-off.
 
-Changes made on the drive: the sentinel `.volume-gate`, and Spotlight turned off (`mdutil -i off`, which updates `.Spotlight-V100`). The
-Time Machine exclusion was already set (`tmutil isexcluded` says `[Excluded]`; no Time Machine destination exists). Nothing was moved,
-renamed or deleted. `attached` is `true`.
-
-**An unmount locks it.** `diskutil unmount EXT` on this FileVault volume leaves it locked, and `diskutil mount` then refuses ("encrypted
-and locked APFS Volume; use `diskutil apfs unlockVolume`"). Only an unlock brings it back, which is the unlock job's work and needs the
-passphrase from a ref, or the owner's hand (`ssh -t mini 'diskutil apfs unlockVolume <device>'`, typing it). Reading the keychain item
-with `security find-generic-password -w` from an agent blocks on an ACL dialog nobody sees. Proof on the real drive, 2026-11-14:
-
-| Step | Gate | `make external-volume-check` |
-|-|-|-|
-| mounted and unlocked | `present` | `external volume present`, rc 0 |
-| `diskutil unmount EXT` (no job open on it; weatherorb's are unloaded) | `locked`, a job skips with one line | WARN, rc 2 |
-| `diskutil mount EXT` | refused, still `locked` | WARN, rc 2 |
-| unlocked by the owner | `present` | OK, rc 0 |
-
-The passphrase ref (issue 1274): `op://mini/ext-ssd/PASSPHRASE`, in `headless.refs` and `passphraseRef`. Until the secrets cache holds it
-(`make secrets-reseal-status` lists it as missing; `make secrets-reseal-request` raises the seal), the unlock job fails closed with one
-log line and a 15 min back-off. The live unmount-and-unlock proof was not run: the stub-`diskutil` suite (`make volume-gate-test`)
-proves the unlock path, and the real drive stays mounted; do not unmount it to prove it.
+**An unmount locks it.** After `diskutil unmount EXT` the gate says `locked` and `diskutil mount` refuses; only an unlock brings it
+back: the unlock job, or the owner typing the passphrase (`ssh -t mini 'diskutil apfs unlockVolume <device>'`). Never read the
+keychain item with `security find-generic-password -w` from an agent: it blocks on an ACL dialog nobody sees. Proving it on the real drive:
+§Proving absent and locked tolerance.
 
 ## Rules
 
@@ -161,11 +143,3 @@ In a window where no dependent job runs, never by reboot or cable pull: `diskuti
 `make doctor` WARNs), then the unlock job re-unlocks it within 120 s, **only once `passphraseRef` is set**; a plain `diskutil mount` does
 not work on this drive (§As attached). The hermetic proof is `make volume-gate-test` (a stub `diskutil`, a temp directory as the
 stand-in volume).
-
-## Rule (moved from the root AGENTS.md)
-
-**External volume** — the mini's USB SSD can be absent, locked or half-mounted and launchd has no mount
-dependency, so every dependent gates itself (`scripts/lib/volume-gate.sh run -- <cmd>`: present = unlocked and the sentinel
-reads, else one `skipped: volume <state>` line and exit 0, nothing created, no fallback to the internal disk). Never
-format, erase or convert the drive. The mount point is read at run time, never written down. Check, unlock job, TCC class,
-keep-off list: `docs/external-ssd.md`.

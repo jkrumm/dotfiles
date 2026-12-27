@@ -2,8 +2,8 @@
 
 One small OpenTelemetry Collector per machine sends host metrics to the estate's ClickStack (the VPS) and gives every app on
 the machine a loopback OTLP endpoint. It runs on the Mac mini (`host.name=mini`) and on the MacBook (`host.name=macbook`):
-`make setup` calls `make agent-setup` on both, and the MacBook's `ssh iumac dotfiles-sync` rebuilds and reloads it (`make agent-reload`, no 1Password). It is the Mac half of vps Issue 2055 (`vps/agent/`, the same ocb manifest). Beszel was retired from the mini on 2026-11-19 (Issue 2101), once
-the ClickStack alerts below covered the mini; the heartbeat keeps running beside it.
+`make setup` calls `make agent-setup` on both, and the MacBook's `ssh iumac dotfiles-sync` rebuilds and reloads it (`make agent-reload`, no 1Password). It is the Mac half of `vps/agent/`, the same ocb manifest. The
+heartbeat keeps running beside it (§Alerts).
 
 | | |
 |-|-|
@@ -93,59 +93,34 @@ Change the version in `agent/manifest.yaml` (every module) **and** `vps/agent/ma
 `OCB_VERSION` in the Makefile, then `make agent-setup` on the mini (the MacBook follows on its next `dotfiles-sync`): the stamp (version, ocb release, manifest sha) differs, so it builds, installs
 atomically and restarts the loaded agent. A build needs Go (`brew install go`) and the network.
 
-## Verified 2026-11-17
-
-| Check | Result |
-|-|-|
-| `system.cpu.utilization`, `system.memory.utilization`, `system.filesystem.utilization`, `system.network.io` with `host.name=mini` on prod ClickStack | present |
-| Egress blocked 10 min (21:39:04 to 21:49:39 UTC, `HTTPS_PROXY` pointed at a closed port for the agent), then restored | every 30 s sample of the window arrived with its original timestamp |
-| A span POSTed to `127.0.0.1:4417` with no key | in ClickStack with `host.name=mini`, `deployment.environment.name=prod` |
-| `make agent-status` / `make doctor` | host-agent section green; during the blackout the export check warned |
-
 ## Footprint
 
-Measured on the mini, 2026-11-17, agent 0.165.0, after one hour of continuous running (21:49:39 to 22:49:39 UTC; sampled every 2 min):
+The registry budget is 90 MiB (§mactop Cost), 1.5 times the footprint (`rules/run-on-mini.md`); `memory_limiter` caps the process at 96 MiB. Before the
+mactop scrape the collector took 28 to 30 MiB, a 45 MB binary, 2.4 % of one core constantly and about 350,000 rows a day to ClickStack, network series being most of them. The CPU
+is not split by component; the network scraper runs `netstat` on every tick and is the first suspect. If the mini's CPU matters, the first lever is the fast
+interval (30 s to 60 s should about halve it, unmeasured).
 
-| | |
-|-|-|
-| Binary | 45 MB (`~/.local/bin/host-agent`) |
-| Physical footprint (`top` mem, what `make mini-ps` budgets) | 28 to 30 MiB, flat over the hour |
-| RSS (`ps`) | 59 MiB after the start (queue replay and first batches), settling to 44 to 46 MiB |
-| CPU | 87.9 s of CPU time in 3600 s: 2.4 % of one core on average, constant (not just at start) |
-| Rows to ClickStack | about 350,000 a day: roughly 91 series every 30 s and 61 every 60 s, derived from the series counts ClickStack reports per metric (it has no row-count query for metrics), network being 60 of the 91 |
-| Queue on disk | 1.6 MiB after the 10-minute blackout |
+## Alerts
 
-These numbers are the 2026-11-17 measurement, before the mactop scrape; the registry budget is now 90 MiB (§mactop Cost). The rule is 1.5 times the footprint (`rules/run-on-mini.md`); `memory_limiter` caps the process at 96 MiB. The 2.4 %
-CPU is not split by component; the network scraper runs `netstat` on every tick, which is the first suspect. If the mini's CPU matters, the
-first lever is the fast interval (30 s to 60 s should about halve it, unmeasured).
-
-## Alerts (Beszel retired 2026-11-19)
-
-Alerts for the mini, all in ClickStack (vps registry; state OK on 2026-11-19, the disk line at 93 % then and 90 % since 2026-12-25):
+Alerts for the mini are all in ClickStack (vps registry) and post to the factory door:
 
 | Alert | Covers |
 |-|-|
 | `Infra mini filesystem >= 90% (30m)` | disk (`system.filesystem.utilization`, `/System/Volumes/Data`) |
 | `Infra memory >= 90% (15m)` | memory (host-wide tile) |
-| `Infra load5 per core >= 8 (30m)` | load |
+| `Infra load5 per core >= 8 (30m)` | load (`system.cpu.load_average.5m`, per core) |
+| `Infra swap-out >= 100 MiB per 5m (15m)` | major page-outs (`system.paging.operations`), which are not the swapfile swapouts the heartbeat reads |
 | `mini host silent < 1 sample (10m)` | the agent stopped reporting (status) |
 
-The former Beszel rules, kept as a record of what each one mapped to:
+What no ClickStack alert covers, and what a new one must respect:
 
-| Former Beszel alert / heartbeat check | ClickStack metric that now carries it | Not covered |
-|-|-|-|
-| Beszel status (agent connection down) | `system.cpu.utilization` etc. stop arriving: the `mini host silent` alert (above) | none |
-| Beszel memory | `system.memory.utilization` (`state` attribute) | Beszel's number counts cache differently from the OS-level state split; compare before moving the threshold |
-| Beszel disk above 90 % | `system.filesystem.utilization` for `/System/Volumes/Data`, alert `Infra mini filesystem >= 90 %` (above), 30 minutes | the threshold matches (90 %) since 2026-12-25; the 93 % line is the heartbeat's `check_disk` below |
-| Beszel CPU 80 % for 10 min | `system.cpu.utilization` | no ClickStack CPU alert exists: this rule is gone with Beszel until one is added |
-| Beszel load average 10 | `system.cpu.load_average.{1m,5m,15m}`, alert `Infra load5 per core >= 8` (above) | the alert is per core; Beszel's 10 was absolute |
-| `check_disk` (93 % used, 20 GiB free) | `system.filesystem.utilization` and `system.filesystem.usage` | `check_disk` reads `df` of `$HOME`, same volume; the free-GiB floor is `usage` with `state=free`, a threshold to write in vps |
-| `check_memory`: kernel memory pressure level (normal, warn, critical) | `mactop_memory_pressure_level` (1, 2, 4; §mactop) | the heartbeat still grades it and is the dead-man signal; no ClickStack alert reads the series yet |
-| `check_memory`: swap in use as a share of RAM | `mactop_memory_gb{type="swap_used"}` divided by `{type="total"}` (RAM; §mactop: `system.paging.usage` is 0 on macOS) | `system.paging.utilization` is the share of the swap file's *current* size, which macOS grows and shrinks: the heartbeat deliberately judges against RAM, so a ClickStack alert must too |
-| `check_swapouts`: swapout rate per 300 s | **not carried**: `system.paging.operations` (`direction=page_out`) counts every page-out, file-backed ones included, not the swapfile swapouts the heartbeat reads from `sysctl vm.swapusage`/`vm_stat` | the rate that paged on 2026-09-27 stays in the heartbeat |
-| `check_external_volume`, `check_ext_mirror` | `system.filesystem.*` for the `/Volumes/<name>` mount (present only while mounted) | the lock, mirror freshness and the 36 h rule stay in the heartbeat |
-| Beszel network | `system.network.io`, `.errors`, `.dropped` (`en*`) | tunnel interfaces (Tailscale, VPN) are not scraped |
-| Beszel temperature | `mactop_soc_temp_celsius`, `mactop_gpu_temp_celsius`, `mactop_thermal_state` (§mactop) | not a Beszel alert either (`watchdog` thermal, homelab); no ClickStack alert reads them yet |
+- CPU utilization has no alert.
+- Memory pressure (`mactop_memory_pressure_level`), temperatures and thermal state are recorded, but no ClickStack alert reads them. The heartbeat grades memory pressure.
+- Swap in use is judged against RAM (`mactop_memory_gb{type="swap_used"}` over `{type="total"}`), not `system.paging.utilization`: the swap file's size moves (§mactop).
+  A ClickStack alert must do the same.
+- The heartbeat keeps the swapout rate (`check_swapouts`), the disk line at 93 % with its 20 GiB free floor (`check_disk`), and the external volume's lock,
+  mirror freshness and 36 h rule.
+- Network series cover `en*` only; tunnel interfaces (Tailscale, VPN) are not scraped.
 
 The heartbeat is not replaced: it grades services, accounts, jobs and the registry, which no host metric carries, and it is the dead-man
 signal when the network is gone (the agent only reports over the network).

@@ -17,7 +17,7 @@ statusline record, peer import, keepalive, heartbeat, re-login, displays).
    context uncached (one rebuild ≈ 300k tok × 2× input ≈ $2.4 API-eq on Opus 5.5).
 2. **Official binary, own logins, no relay.** Never route credentials through
    claude-relay-service, CCR or LiteLLM pools, and never run rotation that swaps
-   logins under a live process. Anthropic staff (2026-02-18): multiple Max
+   logins under a live process. Per Anthropic staff, multiple Max
    accounts are not a ToS violation; reselling is. Relays and credential
    intermediation are what enforcement targets.
 3. **Split by responsibility, not by project.** The account follows the lane
@@ -37,8 +37,7 @@ statusline record, peer import, keepalive, heartbeat, re-login, displays).
 The suffixes above are the mini's: the hash covers the absolute dir, so it differs per machine whenever `$HOME` does
 (`printf %s "$HOME/.claude-me2" | shasum -a 256 | cut -c1-8` prints this machine's). `me2` shares the bulk lanes with `me`.
 
-The Keychain naming is verified in the 2.1.310 binary (`Jj()`: suffix =
-first 8 hex of sha256 of the config dir). The capacity units come from measured
+Keychain naming: the suffix is the first 8 hex of sha256 of the config dir. The capacity units come from measured
 ratios: 20x/5x ≈ 3.7× per session and ≈ 2.0× per week (mulletiq regression).
 
 `~/.claude-me` is created by `make claude-accounts-setup` (idempotent):
@@ -61,11 +60,10 @@ ratios: 20x/5x ≈ 3.7× per session and ≈ 2.0× per week (mulletiq regression
   two homes sharing one refresh-token family invalidate each other (caam,
   ClaudeBar).
 - **User-scope MCP servers** live in `.claude.json`, so a registration loop would run once per enabled
-  account (`CLAUDE_CONFIG_DIR=… claude mcp add-json …`). None is registered today: `chrome-devtools`
-  is inline in `agents/browser.md`, and `make setup` only removes a leftover registration per account.
+  account (`CLAUDE_CONFIG_DIR=… claude mcp add-json …`). None is registered today (`docs/browser.md`
+  §MCP servers), and `make setup` only removes a leftover registration per account.
 - Same for every other `~/.claude.json` writer: `_claude_theme_auto`
-  (`claude.zsh:40`) pre-trusts; it loops over the
-  registry.
+  (`claude.zsh`) loops over the registry.
 
 ## Package
 
@@ -113,7 +111,7 @@ every call; a dated override without a commit is `claude-account mode`. The rule
 | bare `claude` in an interactive zsh (`claude()` in `claude-auth.zsh`; what a terminal in the core runs when you type `claude`) | `claude-account pick --lane ${USAGE_LANE:-interactive}` unless `CLAUDE_ACCOUNT_PICKED` is set (see Account marker; research picks anyway, see Purpose); `--resume` and `--continue` pin; non-interactive shells, `-p`, info flags and subcommands (`auth`, `mcp`, …) never pick |
 | `c` / `ch` / `cs` / `cf` (`claude.zsh` `_claude_launch`) | `claude-account pick --lane interactive` (`cf` skips it: always the Fable account, `claude-account fable`, §Fable mode); `--account <id>` override (strips the flag, runs in a subshell; a failing pick answers `iu` and says so on stderr); sets the marker for the `claude` it calls |
 | `rd work` (`remote-dev.sh` `pick_account`, `spawn_env`) | pick before spawn and pass `CLAUDE_CONFIG_DIR` (absent for iu) and `CLAUDE_ACCOUNT_PICKED=<id>` in the spawn's `env` (iu included; the core's own env is every terminal's, so nothing is inherited and no typed `export` can race the shell); `USAGE_LANE` rides along. When no account has room `rd` pauses the spawn (no IU spill) |
-| `claude-auth.zsh` token fallback (mini; `_claude_auth_run`, called by `claude()` after the pick) | `op://mini/claude/oauth-token` is injected **only** when `CLAUDE_CONFIG_DIR` is unset (`iu`) and its `claude auth status` fails. For any other dir the wrapper never injects a token: a dead login prints a `/login` hint on stderr and `claude` runs normally (the IU token on `me` ran the session on IU, verified live). Never export it otherwise (#37512: the env token deletes the Keychain entry on exit) |
+| `claude-auth.zsh` token fallback (mini; `_claude_auth_run`, called by `claude()` after the pick) | `op://mini/claude/oauth-token` is injected **only** when `CLAUDE_CONFIG_DIR` is unset (`iu`) and its `claude auth status` fails. For any other dir the wrapper never injects a token: a dead login prints a `/login` hint on stderr and `claude` runs normally (the IU token on `me` runs the session on IU). Never export it otherwise (#37512: the env token deletes the Keychain entry on exit) |
 | `hc-reap.py`, `remote-dev.sh` `claude agents --json` | query once per enabled account and merge |
 
 Resume pins the account: `c --resume <id>` (also `-r`, `--resume=<id>`) looks the session up in the
@@ -146,8 +144,7 @@ from "nobody chose", so the decision travels in this variable instead:
   silently skip the pick; every chooser sets marker and dir together. An unreadable registry lets the marker stand. It
   then sets the marker inside a subshell (the terminal's own
   environment stays unmarked: the next `claude` typed there is a new spawn and picks again).
-- **A consistent marker in a terminal's own environment stays valid after its agent exits (decided 2026-10-25, no code
-  change).** An `rd` terminal gets marker and `CLAUDE_CONFIG_DIR` from the spawn's `env`, so they are the terminal's
+- **A consistent marker in a terminal's own environment stays valid after its agent exits (intended).** An `rd` terminal gets marker and `CLAUDE_CONFIG_DIR` from the spawn's `env`, so they are the terminal's
   environment, not a subshell's. A second `claude` typed there after the first exited skips the pick and runs on the
   terminal's account. That is intended: the terminal is one seat on one account (and one `USAGE_LANE`), the second session is the
   same work in the same place, and it shares the account's prompt-cache organisation, which a re-pick could only
@@ -186,12 +183,11 @@ Known gaps:
 ## Effort per model
 
 Claude Code has one global `effortLevel` and no per-model default, so every launch we control adds `--effort` from
-`config/claude-effort.json` (Sonnet moved from high with 5.6 on 2026-12-21, modelpick `docs/decisions/claude-5-6.md`): **Sonnet, Opus and Fable medium**, no `--model` = `default`
+`config/claude-effort.json` (decision: modelpick `docs/decisions/claude-5-6.md`): **Sonnet, Opus and Fable medium**, no `--model` = `default`
 (the account's default model, Opus or Fable) = medium. It applies on every account because it rides the launch, not
 the config dir: `c`/`ch`/`cs`/`cf` and a bare interactive `claude` (`_claude_effort_args` in `claude-auth.zsh`), and
 `rd work` (`rd_effort_flag` in `remote-dev.sh`). An explicit `--effort` always
-wins; an unlisted family (Haiku) gets no flag. `settings.json` `effortLevel` is `medium` in all three accounts (high until
-2026-12-22): it is what a session without the flag runs at, a bare `--resume` or the e2e. Opus 5.6 codes no better at high than at
+wins; an unlisted family (Haiku) gets no flag. `settings.json` `effortLevel` is `medium` in all three accounts: it is what a session without the flag runs at, a bare `--resume` or the e2e. Opus 5.6 codes no better at high than at
 medium on FrontierCode 2.0, so `ch` is for a hard question, not a default. Custom subagents pin their own effort (`agents/*.md`), and it stays when a call raises `model`. A mid-session `/model` switch keeps the session's effort.
 
 ## Operate
@@ -303,7 +299,7 @@ claude-relogin me --dry-run    # print exactly what would run, run nothing
      reported by notification, never silently. After 60 minutes without a result it notifies "did not finish" and
      leaves the window/terminal open.
 2. The CLI calls the helper with the authorize URL (redirect_uri `http://localhost:<port>/callback`, random port, bound on
-   127.0.0.1 only and kept open next to the CLI's paste prompt: checked 2026-11-22). The helper opens it in the browser signed
+   127.0.0.1 only and kept open next to the CLI's paste prompt). The helper opens it in the browser signed
    in to that account, registry field `loginBrowser` (`iu` Google Chrome, `me` Helium; no field = the system default, and it
    says so). On the MacBook that is `open -a <app> <url>`: the callback lands on that machine's CLI, nothing to paste.
    A mini login whose page is on the mini (`--page mini`, the MacBook was not in use at the ask) opens the page locally with no forward, and its callback lands on the mini's loopback.
@@ -337,8 +333,7 @@ claude-relogin me --dry-run    # print exactly what would run, run nothing
    "Renewed" is proven: the Keychain item's `refresh_expires_at` is read before the login and again after it
    (`claude-account expiry --json --ids <id>`) and must be newer afterwards (or there was none before). A login that
    exits 0 without moving it is a failure with the text `login finished but the Keychain login did not change (still valid until
-   <date>)`, on the usual failure path: notification, and on the mini the terminal stays open (seen 2026-10-27: a
-   "renewed" report while the reader still saw the old item).
+   <date>)`, on the usual failure path: notification, and on the mini the terminal stays open.
 
 A registered but **disabled** account is accepted: its first login is how a new account comes out of the dark, and
 `expiry --ids <id>` reads it before `enabled` is flipped (§Adding an account).
@@ -369,7 +364,7 @@ started. One account's failure never stops the others; a second account due in t
 3. `claude-relogin <id>` on the mini and `claude-relogin <id> --machine macbook` (logins are per machine; a disabled account is allowed).
 4. `claude-account expiry --ids <id>` on each machine: `plan_detected` must show the plan you registered.
 5. Set `"enabled": true`.
-6. `make setup` (per-account MCP registration), then `make claude-accounts-verify`.
+6. `make setup` (merges `settings.json` per account), then `make claude-accounts-verify`.
 
 **Platform (API credit) block**
 
@@ -378,12 +373,6 @@ Each account may carry a `platform` block: the API credit its subscription grant
 The credit: one per subscription (Ultra $200 `iu`, Max $100 `me`, `me2`), granted to one linked Console organization, expiring at the end of that subscription's billing cycle (no rollover). It pays API keys of the linked org only (Messages, Batches, Agent SDK), never interactive Claude Code, which stays on the subscription and outside the gateway. No API returns the balance, so the gateway meters itself and reconciles against the Admin API. All three Console orgs carry no payment method and a monthly spend limit equal to the credit, so a drained pool refuses and never bills.
 
 The gateway (`127.0.0.1:7794`, `com.jkrumm.agent-workflows-gateway`) holds one API key per enabled pool plus the personal IU key. A Claude request from agw, its OpenCode server, Hermes, `oc` or modelpick goes to the soonest-expiring eligible pool, else to IU; a Claude-Code-shaped request never goes to a pool. Each request is one `usage.records` row `source='gateway'` (`billing='api_credit'`, `account` = the pool, on credit) plus a `usage.gateway_picks` row. usage-tracker's credit pass fills `usage.platform_cost` from the Admin API and closes `usage.credit_cycles` per cycle (metered, reconciled, unspent); Argo's usage page shows the payers `iu-credit`, `me-credit`, `me2-credit` and a Credits tab.
-
-| Pool | Credit | `cycleDay` | State |
-|-|-|-|-|
-| `iu` | Ultra $200 | 21 | enabled |
-| `me` | Max $100 | 27 | enabled |
-| `me2` | Max $100 | 27 | enabled |
 
 | Field | Meaning |
 |-|-|
@@ -394,13 +383,7 @@ The gateway (`127.0.0.1:7794`, `com.jkrumm.agent-workflows-gateway`) holds one A
 | `apiKeyRef` | `op://` ref of the org's API key; the gateway resolves it through `secrets-run` |
 | `adminKeyRef` | `op://` ref of the org's Admin key, for reconciling the meter against the cost API |
 
-**Enable rule.** A pool is used only when `platform.enabled` is true and its `apiKeyRef` resolves through `secrets-run` (so the ref must also be in the mini's `headless.refs`, sealed by `make secrets-seed`). A ref that does not resolve disables that pool and logs why; the gateway still starts. Refs live in `op://mini/claude-platform/` (`API_KEY_<ID>`, `ADMIN_KEY_<ID>`). `iu` and `me` are enabled with real keys. `me2` is enabled since 2026-11-04 (keys seeded, `cycleDay` 27). The gateway reads this file only at start, so every edit to it needs `launchctl kickstart -k gui/$(id -u)/com.jkrumm.agent-workflows-gateway` (a gateway deploy does not restart it when its build is unchanged).
-
-**Enable `me2` (owner steps):**
-
-1. Replace the placeholder `API_KEY_ME2` / `ADMIN_KEY_ME2` in `op://mini/claude-platform/` with the real keys of the linked Console org (no payment method on file: a drained org then refuses instead of billing), then `make secrets-seed`.
-2. Fill `cycleDay` with the credit's expiry day from Console → Billing (the credit's expiry, not the payment day; `null` meters a rolling 31 days).
-3. Set `platform.enabled` to `true`, then restart the gateway: `launchctl kickstart -k gui/$(id -u)/com.jkrumm.agent-workflows-gateway`. `curl -s 127.0.0.1:7794/health` lists `me2` under `pools` with `eligible: true`.
+**Enable rule.** A pool is used only when `platform.enabled` is true and its `apiKeyRef` resolves through `secrets-run` (so the ref must also be in the mini's `headless.refs`, sealed by `make secrets-seed`). A ref that does not resolve disables that pool and logs why; the gateway still starts. Refs live in `op://mini/claude-platform/` (`API_KEY_<ID>`, `ADMIN_KEY_<ID>`). The gateway reads this file only at start, so every edit to it needs `launchctl kickstart -k gui/$(id -u)/com.jkrumm.agent-workflows-gateway` (a gateway deploy does not restart it when its build is unchanged); `curl -s 127.0.0.1:7794/health` lists the pools with their `eligible` state.
 
 **Troubleshooting**
 
@@ -439,13 +422,12 @@ The gateway (`127.0.0.1:7794`, `com.jkrumm.agent-workflows-gateway`) holds one A
 
 ## Displays
 
-| Surface | Change |
+| Surface | Shows |
 |-|-|
-| Claude Code statusline | Native `rate_limits` already comes from the session's own account, so the own numbers are correct for free; the `IU`/`ME` badge stays at the front. After the duration, one final segment (files only, never a spawn in the render): every enabled account as `<id> <5h>/<wk>` in registry order, e.g. `iu 2/90 · me 41/22 ↺90m · ∑76%`. The own account is bold with the live stdin numbers (and its 5h reset countdown while line 1 fits 130 columns); the others come from `/tmp/claude_sl/usage_accounts.json`, grey when the sample is over 30 min old, `✗login` when the login failed, absent without figures. `∑` is the plan-weighted weekly pool (weight = the plan multiple, `max20x` 20 / `max5x` 5, all 1 when one is unknown; the same formula as Tinycast's `usage/summary.ts`), only with more than one account. Numbers use the context thresholds. An account's mode is one mark right after its id (`me2↓ 4/0`): drain ↓, reserve ◆, paused ‖; normal, an override past its end and an unknown kind show none. The mark comes from `mode` in the same file: the statusline's background refresh adds `mode` and `forecast` per account from `claude-account status --json` when it rewrites the file, so the render still only reads a file and spawns nothing. The routing reason (`CLAUDE_ACCOUNT_REASON`, see Account marker) and a pace hint are not rendered. `usage_accounts.json` is rewritten in the background at most once a minute by the statusline (20 s cap per read). Tests: `scripts/statusline.test.sh` |
+| Claude Code statusline | the `IU`/`ME` badge and, after the duration, one segment with every enabled account and the weighted pool; the own numbers come from the session's native `rate_limits` (`docs/statusline.md`) |
 | Herdr app (`jk-status`, `jk-details`) | per-account `5h/7d %` and the `∑` pool from `claude-account usage --json`, the usage popup, and `⚠` chips from `claude-account health --json`. `claude-account status --json` is read beside the usage (merged by id, only `mode` and `forecast` used): the bar chip carries the mode mark after the id (`me2↓ 4/0`, same marks as the statusline); the popup names the mode in words (`drain until reset`, `reserve for fable`) and, for an account that will not be full at its reset (no `forecast.full_at`, `waste_percent` > 0), one line `ends the week at 0%, 100% unused at reset`. A failed status read shows no marks. Tests: `scripts/herdr-mods-accounts.test.ts` |
-| Tinycast (MacBook, `extension/src/usage/quota.ts`) | read both accounts from Argo `GET /agents/overview` (`latest.snapshot.quota`), show both accounts, each with 5h/7d and reset |
-| Heartbeat (`devhost-health-check.sh` `check_quota`) | `quota` shows every enabled account (WARN never pages, as today), each with the mode mark after its id and, when it will not be full at its reset, the same forecast words after its numbers (`me2↓ 5h 4% · 7d 0% — ends the week at 0%, 100% unused at reset`), both from `claude-account status --json`; a failed status read leaves the row as before. No limit or threshold of its own: modes and forecasts are `packages/accounts`' (`docs/accounts.md` in the software-factory repo). Test: `scripts/devhost-heartbeat.test.sh`. In `claude auth`, `iu` dead = FAIL; `me` dead = WARN, because the picker routes around it. The same check grades login expiry from `claude-account expiry` (its `severity`): anything but PASS is a WARN (never pages): inside 7 days, an unreadable item, or a check that could not run (helper missing, failing or answering garbage: `login expiry check could not run (<reason>)`, reason also on stderr). Expiry never raises past the existing `iu` policy: a dead keychain login with a working cached token stays the accepted state (WARN at worst); FAIL only where `check_claude_auth_iu` fails too |
-| Hermes digests | inherit from the heartbeat; no change |
+| Tinycast (MacBook, `extension/src/usage/quota.ts`) | every account from Argo `GET /agents/overview` (`latest.snapshot.quota`), each with 5h/7d and reset |
+| Heartbeat (`devhost-health-check.sh` `check_quota`) | `quota` shows every enabled account (WARN never pages), each with the mode mark after its id and, when it will not be full at its reset, the same forecast words after its numbers (`me2↓ 5h 4% · 7d 0% — ends the week at 0%, 100% unused at reset`), both from `claude-account status --json`; a failed status read leaves the row as before. No limit or threshold of its own: modes and forecasts are `packages/accounts`' (`docs/accounts.md` in the software-factory repo). Test: `scripts/devhost-heartbeat.test.sh`. In `claude auth`, `iu` dead = FAIL; `me` dead = WARN, because the picker routes around it. The same check grades login expiry from `claude-account expiry` (its `severity`): anything but PASS is a WARN (never pages): inside 7 days, an unreadable item, or a check that could not run (helper missing, failing or answering garbage: `login expiry check could not run (<reason>)`, reason also on stderr). Expiry never raises past the existing `iu` policy: a dead keychain login with a working cached token stays the accepted state (WARN at worst); FAIL only where `check_claude_auth_iu` fails too |
 
 ## Login logistics
 

@@ -119,7 +119,7 @@ research, Hermes and `oc`.
 
 - Answers and narrates; opens a Herdr tab when the owner asks for one.
 - Reaches its models through the inference gateway, with its own door token.
-- Mentions-only in #agents.
+- Answers in Iris, its chat surface (Slack, where it was mentions-only, is retired).
 - Skill creation by the background nudge is off; ~20 curated skills.
 
 ## Herdr — the cockpit

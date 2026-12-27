@@ -1,19 +1,18 @@
 ---
-description: How a background-job or service failure reaches a human today, on both Macs. Covers the three alert paths (Uptime Kuma, HyperDX, jobs-grade; jobs-grade ends in a factory signal on the owner repo, with ntfy only as the fallback; Kuma and HyperDX still in Slack until their own moves), the jobrun/jobs-grade tiers T0 and T1, the source of truth per question, dead-man's-switch vs failure semantics, and the MacBook. Nothing auto-heals, with one exception, the restart of a factory server that does not answer. The warden-era design is in git history.
+description: How a background-job or service failure reaches a human, on both Macs. Covers the alert paths (Uptime Kuma and HyperDX post to the factory door; jobs-grade ends in a factory signal on the owner repo, with ntfy only as the fallback), the jobrun/jobs-grade tiers T0 and T1, the source of truth per question, dead-man's-switch vs failure semantics, and the MacBook. Nothing auto-heals, with one exception, the restart of a factory server that does not answer.
 ---
 
 # Ops signals — from a failing job to a human
 
-> **Nothing auto-heals**, with one exception (§The one auto-heal). Every alert ends in a message a human reads and acts on: a factory signal on the owner repo for job failures, ntfy topic `alerts` (priority 3) only when the factory is unreachable (Kuma and HyperDX still post to Slack until they move too). The autonomous
-> remediation loop (warden) was switched off 2026-10-27; its design is in git history. GitHub issues are no longer worked
-> automatically.
+> **Nothing auto-heals**, with one exception (§The one auto-heal). Every alert ends in a message a human or a lead reads and acts on: job failures as a factory signal
+> on the owner repo, Kuma and HyperDX alerts as a factory Issue through the factory door. ntfy topic `alerts` is the fallback and the page for the watchers.
 
 ## 1. Alert paths
 
 | Source | Path | Where it lands |
 |-|-|-|
-| Uptime Kuma monitor | status change → provider `Slack - Alerts` | Slack |
-| HyperDX alert | alert and OK → `Slack #alerts` | Slack `#alerts` |
+| Uptime Kuma monitor | status change → the `Factory door` webhook, repeated every 6 h while DOWN (homelab `uptime-kuma/monitors.yaml`). The watchers (`Software Factory - Push`, `MacMini Dev Host - Push`, `MacMini Door - HTTP`, `Home Line - Push` and `- Watchdog`) also page ntfy `alerts`, because a dead or unreachable factory cannot page for itself | an Issue for a monitor routed in the factory's registry; one unsolved after 30 minutes is forwarded to ntfy `alerts` |
+| HyperDX alert | the `Factory door` webhook (vps `observability/alerts/`) | an Issue in the repo its door route names, forwarded the same way |
 | Background job (`jobrun` / Hermes cron) | run record → `jobs-grade` (the only grader) → `jobs-grade --summary --report`, run inside the 300 s mini heartbeat | a factory **signal on the job's owner repo** once the job is not ok for 2 consecutive grades (at most one per job per day; failures a line outage or restart caused are held first, below); an alert the factory did not take is spooled and replayed; ntfy topic `alerts` at priority 3 only as the fallback when `factory` is unreachable. A lead fixes it; the owner is not paged |
 | The mini's doctor (`make doctor`) | daily `com.jkrumm.doctor` under jobrun (`scripts/doctor-signals.ts`) runs the read-only doctor and wraps the filing around it | one factory **signal per FAIL**, `Doctor: <section>: <subject>` (stable, so a standing FAIL joins its open Issue), on the registry's repo for a failing launchd label, else (or with no factory project for it) `dotfiles`; warnings and info file nothing; no page. A signal the factory does not take is spooled (`~/.local/state/doctor-signals/spool/`, the same spool rules as jobs-grade's, below) and replayed by the next daily run. A FAIL does not fail the job; a doctor with no verdict does, and jobs-grade reports it |
 | KeepAlive service | `services` and `check_launchd_restarts` components of the 300 s heartbeat → the **detail** Kuma push (`MacMini Dev Host Detail - Push`, opt-in URL file) | Dead port or restart loop: DOWN on the detail monitor → the factory door → a lead. |
@@ -63,7 +62,7 @@ so neither the server's own watchdog nor launchd can act. Code: `scripts/lib/fac
 ## 2. Kuma's role
 
 Kuma is the calm, outside-in backstop. It watches what only an outside observer can see:
-- **The mini and the heartbeat are alive** — `MacMini Dev Host` (composite), `Agent Gateway`. If the
+- **The mini and the heartbeat are alive** — `MacMini Dev Host - Push` (liveness), `Agent Gateway`. If the
   mini is dark, nothing local can report it.
 - **A user-facing symptom** — `Hermes Agent`, `WeatherOrb Watchdog`, `Home Line`.
 - **Data left the box** — the backup push monitors (`Brain Backup`, `Hermes Backup`, `1Password
@@ -79,7 +78,7 @@ failures are tickets, not pages.
 | **T0 record** | `jobrun` (wrapper) | Writes the run's start, finish, rc, duration, tail and run id to the state dir |
 | **T1 self-heal** | the job itself, plus launchd | In-job retry with backoff and a deadline, escalating its own ladder (netgear-watchdog is the model). Next-tick retry comes free from launchd; KeepAlive restarts after the 10 s throttle |
 
-Past T1 a failure is a signal or a message (a factory signal for jobs, Slack for Kuma and HyperDX). There is no T2 (automatic remediation) any more; T3 is the
+Past T1 a failure is a factory signal or Issue (§1). There is no T2 (automatic remediation); T3 is the
 human reading the alert, plus `human-queue` (`ask-human`) for physical, biometric or TCC work.
 
 ## 4. Source of truth (one per question)
@@ -96,11 +95,11 @@ human reading the alert, plus `human-queue` (`ask-human`) for physical, biometri
 |-|-|-|-|
 | Ran, failed | rc≠0, deadline hit | `jobrun` (T0) → grade | `consecutive_fail`, `last_rc` |
 | Ran, "succeeded" while a step failed | a backup rotation | the job: each step must propagate rc | Wrapper-level detection is impossible; this is the owner repo's bug |
-| Didn't run: plist unloaded, exit 78, binary gone, a launchd firing missed | — | **The grader, not the job.** `jobs-grade` flags `now − last_started > every + grace` and cross-checks `launchctl print gui/501/<label>` | Run by the heartbeat (WARN, ntfy on change) |
+| Didn't run: plist unloaded, exit 78, binary gone, a launchd firing missed | — | **The grader, not the job.** `jobs-grade` flags `now − last_started > every + grace` and cross-checks `launchctl print gui/501/<label>` | Run by the heartbeat (WARN, plus the signal of §1) |
 | Machine dark or heartbeat dead | — | **Kuma** (outside-in) | The only layer that survives the mini being off |
 | Hung, still running | a deadlocked run | `jobrun --timeout` (TERM, then KILL); KeepAlive services through `/health` | launchd skips `StartInterval` firings while the job runs, so a hang otherwise looks exactly like "didn't run" |
 | Crash-looping service | KeepAlive restart storm | `check_launchd_restarts` | launchd has no `StartLimitBurst` equivalent: it retries forever at the 10 s throttle, so this check is the start limiter |
-| Flapping | ok/fail alternating, so the consecutive counter never trips | `jobs-grade`: ≥ 3 failures in 24 h counts as failing even if interleaved, until the latest 3 runs are all green (overload timeouts, rc 124 with `host_overloaded`, left out) | One message per change in the not-ok set |
+| Flapping | ok/fail alternating, so the consecutive counter never trips | `jobs-grade`: ≥ 3 failures in 24 h counts as failing even if interleaved, until the latest 3 runs are all green (overload timeouts, rc 124 with `host_overloaded`, left out) | One signal per job per day |
 
 launchd facts this relies on (from `man launchd.plist`):
 - `StartInterval` firings are **missed** while the machine is asleep **or the job is still running**

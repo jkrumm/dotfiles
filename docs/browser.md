@@ -5,8 +5,7 @@ cost 503 MiB on installed Chrome and 288 MiB on Playwright's headless shell. The
 This page holds what the rule rests on: what runs, what it costs, how page reads get past bot walls, and what was evaluated and
 turned down on 2026-11-16.
 
-Memory is the factory's binding gate: it stops admitting work when the mini swaps out (software-factory decision NL6; admission
-refused on swap-out on 2026-11-09 and 2026-11-10). A browser is the one large consumer a suite picks freely, so the choices
+Memory is the factory's binding gate: it stops admitting work when the mini swaps out (software-factory decision NL6). A browser is the one large consumer a suite picks freely, so the choices
 below are memory decisions first.
 
 ## What runs
@@ -16,7 +15,7 @@ below are memory decisions first.
 | Research Chrome | installed Chrome, headed, DevTools on `127.0.0.1:9222`, profile `~/.local/share/research-chrome` | always on | 236 MiB fresh, 510 MiB after a day idle, about 120 MiB per open tab | agent-workflows (`make research-chrome`) |
 | Shared Chrome | installed Chrome, `--headless=new`, DevTools on `127.0.0.1:9223`, profile `~/.local/share/shared-chrome` | on demand: starts on `shared-chrome ensure`, stops 60 s after the last context | 201 MiB idle, about 75 MiB per context | dotfiles (`scripts/shared-chrome.ts`, `docs/global-reference.md` §Shared browser) |
 | Test browsers | whatever a suite launches, inside a test slot | for the length of the suite; orphans end at `browser-reap` | 288 MiB (headless shell) or 503 MiB (Chrome headless) per three pages | each repo |
-| The owner's Chrome | the macOS session's default browser | whenever something runs `open <url>` | 558 MiB on 2026-11-16 | the owner; finances' `chrome-live` skill attaches to it while he watches, nothing else of ours uses it, nothing reaps it |
+| The owner's Chrome | the macOS session's default browser | whenever something runs `open <url>` | 558 MiB | the owner; finances' `chrome-live` skill attaches to it while he watches, nothing else of ours uses it, nothing reaps it |
 
 Screen sharing shows the research Chrome and the owner's Chrome as windows. The shared Chrome is headless, and a suite's browser
 is too: `rules/browser.md` allows no headed one.
@@ -48,7 +47,7 @@ the sum of `footprint -p` `phys_footprint` over the process tree, CPU from `ps` 
   ([headlessperfbench, March 2026](https://github.com/atom41research/headlessperfbench/blob/main/docs/results_analysis.md)).
 - **The shell is not Chrome in every case.** The same benchmark saw more missing content on third-party sites, and bot walls
   flag it. Our own apps render on it: software-factory's and iris's suites already run there. Pixel baselines get a trial per
-  suite (Issues below).
+  suite.
 - **Playwright picks the shell by itself** when a launch is headless and sets no `channel`
   ([playwright.dev/docs/browsers](https://playwright.dev/docs/browsers)); `playwright install --only-shell chromium` fetches
   only that build.
@@ -71,20 +70,19 @@ Ten research-typical pages on 2026-11-16:
 | react.dev, Anthropic docs, GitHub, TanStack docs, Vercel pricing, X | direct | 0.4 to 0.8 s |
 | npm, OpenAI pricing, Reddit | research Chrome | 5.6 to 6.9 s |
 | Stack Overflow | none: `challenge not cleared`, owner asked | 21 s |
+Why a challenge read can fail, measured against the research Chrome:
 
-The Stack Overflow read failed once. Replaying it against the research Chrome with agw's own CDP steps showed why:
-
-- **A Cloudflare challenge clears by itself in 4 to 10 s,** in ten of ten reads on a quiet address. agw's two end-to-end repeats took 16.5
-  and 23.6 s; after several direct 403s from the same address, two reads were still waiting at 30 and 39 s. agw's limit is 20 s.
-- **The tab is hidden.** `document.visibilityState` read `hidden` in most reads, because the window is occluded on a headless
-  Mac. `Emulation.setFocusEmulationEnabled` made it `visible`.
-- **An interactive checkbox did not clear.** indeed.com showed "confirm you are human" unchanged after 45 s in five runs.
+- **A Cloudflare challenge clears by itself,** in 4 to 10 s on a quiet address and slower after several direct 403s from the
+  same address (reads still waiting at 30 and 39 s). agw gives a page still in a challenge 45 s.
+- **The tab is hidden.** The window is occluded on a headless Mac, so page timers are throttled;
+  `Emulation.setFocusEmulationEnabled` makes the tab visible, and agw sends it.
+- **An interactive checkbox does not clear.** indeed.com showed "confirm you are human" unchanged after 45 s in five runs.
 - **agw does not answer that check.** A headed Chrome passing a script challenge is a real browser being a real browser. Sending
   a click to a "verify you are human" box is a statement that is false. That case goes to the owner through the handoff, or to
   a source that may serve the page: the Stack Exchange API, an archived copy.
 
-The tab cap in agw's browser leg (`MAX_TABS`) is machine-wide, because every read runs in the one agw host process. Issue
-1610 raises it from 3 to 8: about 1 GiB at the cap.
+The tab cap in agw's browser leg is machine-wide, because every read runs in the one agw host process: 8 by default
+(`AGW_BROWSER_MAX_TABS`), about 1 GiB at the cap.
 
 ## Evaluated
 
@@ -152,7 +150,6 @@ Chrome 157 on `127.0.0.1:9223`; CLI reference: [docs/cli.md](https://github.com/
 - **It does not clean up what it opens.** A page made with `new_page --isolatedContext` survived `stop`, and closing it left an
   empty browser context behind (the shared Chrome only stops 60 s after the last *context*); the CLI also refuses to close the
   last page. So the agent never opens pages through it: playwright-cli opens the tab and its `detach` closes the context.
-  `get_css_styles` was exercised here: matched rules, inherited custom properties, `[overloaded]` losers, source lines.
 - **A per-agent `--sessionId`** (a hidden global flag, absent from `--help` and the CLI documentation) gives each agent its own
   socket and measured fine alongside the default daemon. It was not adopted: the owner's rule is one daemon with one owner, and
   an agent that dies before its own `stop` leaves an orphan with no reaper.
@@ -175,9 +172,8 @@ Chrome 157 on `127.0.0.1:9223`; CLI reference: [docs/cli.md](https://github.com/
   serves the shared Chrome.
 - **A stray is a daemon nobody owns.** Its arguments hold no attach flag (`--autoConnect`, `--browserUrl`, `--wsEndpoint`) and no
   launch flag (`--channel`, `--executablePath`, `--userDataDir`), typically just `["--viaCli"]`: a bare `chrome-devtools <tool>`
-  auto-started it and it launched a headless Chrome of its own. On 2026-11-25 one did, survived two days (the daemon has no idle
-  exit) and made `shared-chrome status` read `attached elsewhere`, so finances' `chrome-live` refused to attach to the owner's
-  Chrome. A stray serves nobody's Chrome, so shared-chrome reaps it at 10 min of age (age is all the daemon reports: it keeps no
+  auto-started it and it launched a headless Chrome of its own. Left alone it stays (the daemon has no idle exit), `status`
+  would read it as attached elsewhere and finances' `chrome-live` would refuse to attach to the owner's Chrome. A stray serves nobody's Chrome, so shared-chrome reaps it at 10 min of age (age is all the daemon reports: it keeps no
   last-client time); younger, it may be a run in progress. `status` names it `stray`.
 - **Stray or busy, for a skill that reads `chrome-devtools status`** (finances' `chrome-live`): `args` with `--autoConnect` or
   `--browserUrl` is held by its owner, so wait. `args` that is only `["--viaCli"]` (no attach flag) is a stray: it is no one's
@@ -187,56 +183,41 @@ Chrome 157 on `127.0.0.1:9223`; CLI reference: [docs/cli.md](https://github.com/
 
 ### A slow start is not a dead start
 
-On 2026-11-20, -21 and -22 the shared Chrome failed to start in runs of three ("Chrome never answered on its DevTools port"). On 2026-11-22 the mini was
-overloaded (load average 16 to 31 on 12 cores, swap 3.8 of 5.1 GB used) and Chrome's launch steps took seconds each, so it needed
-more than the old 20 s to open its port; on an idle machine it answers in 0.5 s. The supervisor now waits `SHARED_CHROME_START_MS`
-(120 s) before it kills a Chrome that has not answered, and `ensure` and `devtools` wait `SHARED_CHROME_ENSURE_MS` (90 s, capped
-1 s below the start limit so `ensure` never prints the URL of a Chrome the supervisor is about to kill). A start slower than 5 s
-logs `Chrome answered after <n> s`; when `ensure` gives up first, the supervisor is still waiting and a retry may find Chrome up.
+A loaded mini needs far longer than the usual 0.5 s to open Chrome's DevTools port: each launch step takes seconds, and 20 s
+was too short. So the supervisor waits `SHARED_CHROME_START_MS` (120 s) before it kills a Chrome that has not answered, and
+`ensure` and `devtools` wait `SHARED_CHROME_ENSURE_MS` (90 s, capped 1 s below the start limit so `ensure` never prints the
+URL of a Chrome the supervisor is about to kill). A start slower than 5 s logs `Chrome answered after <n> s`; when `ensure`
+gives up first, the supervisor is still waiting and a retry may find Chrome up.
 
 ## Strict MCP
 
-Proved 2026-11-16 on Claude Code 2.1.325, interactive sessions in `hc run` terminals (never `claude -p`), scratch dirs, a `.mcp.json` server that writes a marker file on start:
+Proved in interactive sessions in `hc run` terminals (never `claude -p`), scratch dirs, a `.mcp.json` server that writes a marker file on start:
 
 - `--strict-mcp-config` with no `--mcp-config` blocks a repo's `.mcp.json` server: no marker, no process. Without it the marker appears and `/mcp` lists the server.
 - It leaves alone the plugin tool (`mcp__easel__chart` stays connected), tool search (`select:WebSearch` loads a deferred tool), hooks (SessionStart `session_env` logged, Stop hook ran) and `/browse` (the browser agent returned a page title).
 - It is accepted with `--resume <id>`: the session came back with its history, no marker, easel still connected.
 - `c`/`ch`/`cs`/`cf` (`_CLAUDE_MCP_ARGS` in `config/zsh/claude.zsh`), `rd work`/factory spawns (`CLAUDE_MCP_ARGS` in `scripts/remote-dev.sh`) and the post-restart resume (`MCP_FLAGS` in `scripts/hc-resume.ts`) pass it; each has a test. A bare `claude` typed by hand does not.
 - **A named server** is admitted by `--mcp <name>[,<name>]` only: `c`/`ch`/`cs`/`cf` add `--mcp-config config/mcp/<name>.json` once per name beside `--strict-mcp-config` and export `CLAUDE_MCP_ALLOW=<names>`. The names are the files in `config/mcp/`: `onepagelove` (Streamable HTTP, no authentication) and `paper` (hosted, OAuth sign-in at the first tool call, free plan 100 calls a week). An unknown name exits 2 and lists them; a URL on the command line is not accepted. `rd work` takes the same names through its MCP option (`--mcp`, one name or a comma list): the names ride in the spawn env as `CLAUDE_MCP_ALLOW` and in the terminal label `jk.claude.mcp`, so `hc-resume` rebuilds the same `--mcp-config` flags after a restart and types `CLAUDE_MCP_ALLOW` in front, which keeps the label for the next one.
-- Not covered: the live proof above has **not** been repeated for `--mcp-config` (a marker server, interactive session in an `hc run` terminal, as of 2026-11-16): the first session that names a server is that proof. A `--plugin-dir` plugin that ships its own server is also unproved (none of ours does).
+- Not covered: the live proof above has **not** been repeated for `--mcp-config` (a marker server, interactive session in an `hc run` terminal): the first session that names a server is that proof. A `--plugin-dir` plugin that ships its own server is also unproved (none of ours does).
 
 ## Open work
 
-finances' `chrome-live` moved off its `.mcp.json` on 2026-11-16 (Issue 1619, closed): the attach to a scratch profile is proven,
-the attach to the owner's default profile behind Chrome's prompt is proven at its first supervised use.
+None for the browser path. dotfiles ships no MCP entry in an agent file or in `config/opencode/opencode.json`; the only entries
+are the per-session files in `config/mcp/`, admitted by `--mcp` (§Strict MCP).
 
-| Issue | Repo | What |
-|-|-|-|
-| 1610 | agent-workflows | browser leg: focus emulation, a 45 s limit for a page still in a challenge, browser-first for a challenged host, one tab per host, tab cap 8 |
-| 1611 | agent-workflows | Stack Exchange API and Wayback legs for pages behind an interactive check |
-| 1612 | basalt-ui | layout and quality-matrix suites on the headless shell where results match |
-| 1613 | shutterflow | e2e projects on the headless shell where they pass |
-| 1616 | software-factory | hygiene probe: a suite that pins installed Chrome without a reason, and a checked-in `.mcp.json` |
-| 1620 | software-factory | `--strict-mcp-config` on the lead launcher, after 1622 |
+## MCP servers
 
-dotfiles ships no MCP entry in an agent or `config/opencode/opencode.json` since Issue 1615 (both went to the CLI); the only entries are the per-session files in `config/mcp/`, admitted by `--mcp` (§Strict MCP).
-The `--strict-mcp-config` guard in dotfiles is §Strict MCP; the factory lead launcher is Issue 1620 above.
-
-## MCP servers (moved from the root AGENTS.md)
-
-**MCP servers**: none at user scope; named per session (`--mcp <name>`, `config/mcp/`, §Strict MCP). None inline in an agent, none in OpenCode's `opencode.json`. The `browser` subagent
-(`/browse`) drives the **shared headless Chrome** (`shared-chrome ensure`, `127.0.0.1:9223`, on demand, one isolated context per agent, idle 15 min,
-`docs/global-reference.md` §Shared browser) with `playwright-cli`, plus the `chrome-devtools` CLI (pinned in the
-Makefile, `docs/browser.md` §chrome-devtools CLI) for traces, Lighthouse and CSS; a
-user-scope server costs an `npx` + `node` pair (~124 MiB) in every session, 24 of them
-held 2978 MiB idle on the mini. `c`/`ch`/`cs`/`cf`, `rd work` and the resume path pass `--strict-mcp-config`, so a repo `.mcp.json`
-starts nothing; plugin tools, tool search, hooks and `--resume` survive it (`docs/browser.md` §Strict MCP). `make setup` removes a leftover user-scope registration, and
-`make status` §Browser debugging prints a ✗ line for one. Test-browser Chrome trees that outlive their launcher (Playwright/puppeteer temp profile, parent
-launchd, older than 30 min) are ended by `com.jkrumm.browser-reap` every 30 min
-(`scripts/browser-reap.py`, `make browser-reap-run ARGS=--dry-run`, log `~/Library/Logs/browser-reap.log`);
-never the owner's Chrome or a persistent profile. Which browser a suite, a check or a page read gets (headless shell by
-default, installed Chrome only with `// chrome: <reason>`), every browser on the mini and its cost: `rules/browser.md`,
-`docs/browser.md`. Claude Code
-reaches the platform through `agw` (`/review`, `/prose`,
-`/brain` lookups, `/otel` — mini-only). HyperDX is deliberately *not* registered — `/otel`
-speaks its endpoint through `agw hdx`. Keep project MCPs minimal.
+- **None at user scope:** a user-scope server costs an `npx` + `node` pair (~124 MiB) in every session, and 24 of them held
+  2978 MiB idle on the mini. None is inline in an agent. A session names one per run (`--mcp <name>`, §Strict MCP); a repo
+  `.mcp.json` starts nothing. Keep project MCPs minimal. `make setup` removes a leftover user-scope registration, and
+  `make status` §Browser debugging prints a ✗ line for one.
+- **The browser path** is the `browser` subagent (`/browse`): the shared headless Chrome (`shared-chrome ensure`,
+  `127.0.0.1:9223`, on demand, one isolated context per agent, idle 15 min, `docs/global-reference.md` §Shared browser) with
+  `playwright-cli`, plus the `chrome-devtools` CLI (pinned in the Makefile, §chrome-devtools CLI) for traces, Lighthouse and CSS.
+- **Platform tools** reach Claude Code through `agw` (`/review`, `/prose`, `/brain` lookups, `/otel`; mini only). HyperDX is
+  deliberately not registered: `/otel` speaks its endpoint through `agw hdx`.
+- **Orphaned test browsers:** `com.jkrumm.browser-reap` ends, every 30 min, Chrome trees that outlived their launcher
+  (Playwright/puppeteer temp profile, parent launchd, older than 30 min), never the owner's Chrome or a persistent profile
+  (`scripts/browser-reap.py`, `make browser-reap-run ARGS=--dry-run`, log `~/Library/Logs/browser-reap.log`).
+- **Which browser a job gets** (headless shell by default, installed Chrome only with `// chrome: <reason>`):
+  `rules/browser.md`.

@@ -1,7 +1,7 @@
 # Dev-host health heartbeat and upstream drift (mini only)
 
-The full rationale behind the two monitoring surfaces on the mini. Commands and
-one-line gotchas live in §Heartbeat components below and in `docs/make-targets.md`.
+The full rationale behind the two monitoring surfaces on the mini. Commands: `docs/make-targets.md`; every watcher in one table:
+`docs/architecture.md` §Watchers; vault page [[mac-host-monitoring]].
 
 ## The heartbeat
 
@@ -400,76 +400,27 @@ deployed helper still pointed at a read-only token, and only the dry-run saw it.
 
 ## Memory budget (issue 1035)
 
-Why the mini sat at 8.7–14.1 GB swap (27–44 % of 32 GB) all day on 2026-11-13, with `swapouts ok` (parked pages, not
-thrashing). Measured read-only (`top -o mem`, `vm_stat`, `memory_pressure`, `ps`, `colima ssh -- free`) at 23:20 CET, 4 h 19 min
-after the post-panic reboot: swap 0, compressor 11 GB, `PhysMem 30G used`, pressure normal. Swap fills over uptime; this is the
-working set that fills it.
+RAM is 32 GB, shared by the VMs, Postgres, the agent sessions and the dev servers. Swap fills over uptime with the parked part
+of that working set; a high level with no swapouts is not thrashing. `top`'s per-process compressed figure double counts, so
+read the kernel's compressor number (§Memory accounting).
 
-| Class | Procs | top MEM | Budget (after) | Note |
-|-|-|-|-|-|
-| VM guests (Virtualization.framework) | 2 | 8.1 GB | **6.1 GB** | Colima 6.1 GB resident, teamchat VM 2.0 GB; compressor holds ~11.6 GB of their pages |
-| weatherorb python | 14 | 5.6 GB | 3.6 GB | steady ~0.9 GB; the `round` worker's two pool processes burst to 2–2.8 GB each for minutes |
-| host postgres@18 | 47 | 5.1 GB | 5.1 GB | `shared_buffers = 4GB` (weatherorb, deliberate), counted on the io worker and checkpointer; since 2026-11-14 512 MB (`docs/postgres.md`) |
-| claude sessions | 18 | 4.1 GB | 7 GB | ~0.23 GB each (idle resumed ones 0.19, working leads 0.4); 30 terminals = 7 GB |
-| node / bun / opencode | 57 | 3.6 GB | 3.6 GB | dev servers, MCP servers, opencode |
-| system daemons + launchd | 263 | 2.3 GB | 2.3 GB | plus 2.3 GB wired |
-| unclassified | 352 | 2.9 GB | 2.9 GB | |
-| Obsidian, Chrome, 1Password | 15 | 0.5 GB | 1 GB | Chrome is small here |
-| lima / network / core | 27 | 0.5 GB | 0.5 GB | |
-| **Total** | | **32.6 GB** | **≤ 28 GB** | RAM is 32 GB; the compressor absorbed the excess, swap takes what it cannot |
-
-`top`'s per-process compressed figure double counts across the VMs; the kernel's own number is the 11 GB compressor above.
-
-**Top two drivers of swap**
-
-1. **The two VMs, 8.1 GB, and the host cannot take it back.** Virtualization.framework does not balloon: pages the guest
-   touched stay resident on the host. The Colima guest uses 1.5 GB (nine containers, 1.2 GB) yet holds 4.4 GB of page cache, so
-   the host carries 6.1 GB of which 4.4 GB is idle cache that compresses to nothing useful and ages into swap. The teamchat
-   VM is the same shape (0.7 GB used of 4 GiB).
-2. **Postgres `shared_buffers = 4GB`, 5.1 GB.** Hot, always resident. It was bought on purpose: weatherorb's nearest-spot p95
-   missed (81–104 ms) at the stock 128 MB and passes (31–38 ms) at 4 GB (`weatherorb/docs/history`). Kept.
-
-Not top two but the spikes that tip it over: weatherorb's two round pool processes (up to 5 GB for minutes, hourly), and the
-claude fleet growing through the day (about 25 resumed terminals after a boot, working lead sessions at 0.4 GB).
-
-**The budget**
-
-- **Applied (config):** `COLIMA_MEMORY` on the mini 6 → **4** (`Makefile`; `colima/AGENTS.md` and `docs/remote-dev.md` follow). It
-  lands on the next planned `make colima-restart`; nothing was restarted. Guest peak is unknown (steady 1.5 GB, the heaviest
-  container limit is 3 GiB); revert signal is a guest OOM kill (`colima ssh -- dmesg | rg -i oom`) or `available` under
-  1 GB: go to 5 GB, not back to 6. Saves ~2 GB host-resident and ~2 GB less to compress.
-- **Applied and restarted (2026-11-14):** `COLIMA_MEMORY` on the mini 4 → **2**. The dev Postgres left the VM for the
-  native cluster the same day, so the guest's steady use is about 0.7 GB (eight containers, the largest at 0.3 GB), and a
-  vz guest never returns memory while it runs: its host footprint climbs to whatever the ceiling is. Same revert signal
-  (a guest OOM kill, or `available` under 0.5 GB): go to 3 GB. The VPN sidecar re-authenticates headless after the restart.
-- **One VM, always on, 3 GB (2026-11-14, the owner's decision):** the VPN, the dashboard and the teamchat sandbox are
-  reached by colleagues, so they run always and share the default VM; the second VM (teamchat's own profile, 2 GB) went
-  once its sandbox had moved (Issue 1239, 2026-11-15; its stopped profile was deleted, confirmed gone 2026-11-18 with no guest OOM kill since the default VM's start on 2026-11-16). The two guests used 0.75 GB and 0.59 GB, about 1.05 GB merged. 2 GB would hold that, but the
-  dev databases and the student-enrolment stack start in the same VM on demand, and a guest OOM there could take the VPN:
-  so `COLIMA_MEMORY` 2 → **3**. Net: 4 GB in two VMs becomes 3 GB in one. Revert signal as above, next step 4 GB; never a
-  second VM.
-- **Ceiling on agent terminals: not set.** 30 terminals ≈ 7 GB fits the budget; capping needs a choice of *which* terminals
-  hc-resume skips, which the owner's constraint forbids (pacing and order only). Past ~30 live `claude` processes expect
-  swap above the warn line.
-- **Swap warn threshold stays at 25 % (8 GB).** After the budget the logical set is ≈ 27 GB + 2.3 GB wired = 29 GB, under 32:
-  steady swap should be 0–2 GB, so 8 GB means two classes over budget, not a normal day. Today's 8.7–14 GB corresponds to a
-  ~36–40 GB set, and that is what the WARN should name. Lowering it would only add noise before the window; raising it
-  would hide exactly this. FAIL at 75 % and the 2 GiB/300 s swapout-rate FAIL stay: the rate, not the level, is the thrash
-  signal. Check after the restart: `jq '.swap_used_mb' ~/Library/Logs/devhost-snapshots.jsonl` at day two of uptime,
-  expected under 4096.
-
-**Findings for the owner (defaults, not applied)**
-
-| Finding | Default | Why not applied |
-|-|-|-|
-| weatherorb `round` pool: cap concurrent processes at one | one | another repo; filed as a signal there |
-| postgres `shared_buffers` 4 GB → 2 GB | keep 4 GB | trades 31–38 ms p95 for ~2 GB; a measured product choice. Later: 2 GB, then 512 MB on 2026-11-14 while weatherorb's jobs are disabled (revert signal in `docs/postgres.md`) |
-| Chrome / Obsidian | no limit | 0.5 GB, not a driver |
+- **A VM guest never returns memory while it runs.** Virtualization.framework does not balloon: every page the guest touched,
+  its idle page cache included, stays resident on the host, so the footprint climbs to whatever the ceiling is.
+- **`COLIMA_MEMORY` is 5 GiB on the mini** (`Makefile`), applied by `make colima-restart`: at 3.5 GiB the guest kernel kept
+  killing processes (global OOM). The owner chose 5 over 8. It puts the factory's tenant class (launchd jobs and VMs) further
+  over its 6144 MiB budget. There is one Colima VM, never a second one.
+- **Postgres** `shared_buffers` is hot and always resident: 512 MB (`docs/postgres.md`, with its revert signal).
+- **No ceiling on agent terminals.** A session is about 0.23 GB (idle 0.19, a working lead 0.4), 30 of them about 7 GB; past
+  about 30 live `claude` processes expect swap above the warn line. A cap would have to choose which terminals `hc-resume`
+  skips, which the owner forbids (pacing and order only).
+- **The swap WARN stays at 25 % (8 GB).** A working set inside the budget leaves 0 to 2 GB of swap, so 8 GB means something is
+  well over, and the WARN names it. Lower would add noise, higher would hide exactly this. FAIL at 75 % and the 2 GiB/300 s
+  swapout-rate FAIL stay: the rate, not the level, is the thrash signal.
 
 ## Memory accounting: what `top` over-reports (issue 1684)
 
-2026-11-16 19:30, uptime 1 d 18 h, `PhysMem 29G used`, swap 865 of 2048 MB, pressure normal. `top` listed kernel_task at 17.4 GB,
-Postgres at 6.2 GB and the sessions at 7.4 GB: 45.8 GB on a 32 GB host. Those are ledger figures that count compressed and shared
+In one measurement on this 32 GB host, `top` listed kernel_task at 17.4 GB, Postgres at 6.2 GB and the sessions at 7.4 GB: more
+than the RAM. Those are ledger figures that count compressed and shared
 pages, not RAM. Read the physical split with `vm_stat` (pages × 16 KiB) and size a tree with `footprint -p <pid>`.
 
 | Physical, from `vm_stat` | GB |
@@ -485,75 +436,38 @@ anonymous pages no process owns: `footprint --sysFootprint` reads `sys_unwired` 
 size plus 12.7 resident) against 32 GB of RAM. Nothing holds 17 GB, and nothing needs freeing for it. What was checked and holds
 almost nothing: the three mounted simulator runtimes (`diskimagesiod` ×3, 2.8 MB RSS each; the volumes are read-only APFS file
 cache, and `hdiutil detach` answers "busy" because CoreSimulator uses them), the two SMB mounts, the Virtualization guest (its
-own process, 3.1 GB). Not proven: which pages make up the 11.6 GB residual; `zprint` needs root, which a headless lead has not.
+own process). Not proven: which pages make up the 11.6 GB residual; `zprint` needs root, which a headless lead has not.
 
 **Postgres.** Every process that touched the 512 MB shared segment shows it in its own footprint: the checkpointer 545 MB, the
 io workers and the busier backends 350 to 580 MB, twelve of them for the 6.2 GB. An idle client backend is 6.8 MB private (`footprint`
 on an athena backend). The real tree is the 512 MB segment plus about 7 MB × 31 clients, roughly 0.8 GB. `shared_buffers`
 (512 MB, hit ratio 99.6 % on `shared`), `work_mem` 16 MB, `max_connections` 100 stay: halving the segment would save 256 MB and
-needs a restart that stops the factory, argo and agw. Live clients: factory 8, agw 8, athena 8, argo 2. Caps added without a
-restart: `agent_workflows` 16 (raised to 48 in issue 1709: the host plus a `make check` on the same role hit 16; to 64 in issue 3375: it hit 48; later 32; raised to 48 on 2026-12-25 after 39 refused connects in request bursts, see config/postgres/cluster.yaml) and `athena_app` 12 (factory 10, usage 10, argo 20 already had one); they bound a leaking pool,
-they do not save memory. `idle_session_timeout` is not set: a pool that does not expect the server to drop it fails on the next query.
+needs a restart that stops the factory, argo and agw. Per-role connection caps (`config/postgres/cluster.yaml`) bound a leaking pool, they do not save memory.
+`idle_session_timeout` is not set: a pool that does not expect the server to drop it fails on the next query.
 
-**Claude Code.** 26 sessions, 7.4 GB by `footprint` (mean 285 MB, range 212 to 408 MB), none with an MCP child (`--strict-mcp-config`
+**Claude Code.** Sessions measure 212 to 408 MB by `footprint` (mean 285 MB), none with an MCP child (`--strict-mcp-config`
 and no server configured), the plugins add a few MB. The memory is the JavaScript heap (248 MB of 295 in a fresh session) and does
 **not** grow with idle time: sessions up to 35 h old sit at 212 to 408 MB, fresh leads at 235 to 332 MB. A session cannot be made
-smaller from outside; the only lever is how many exist, and ending interactive ones is the owner's call (Decision, not taken here).
-At the measurement 12 factory leads had started within five minutes: that is 3.5 GB the admission gate (`factory capacity get`) decides,
-not a host setting.
+smaller from outside; the only lever is how many exist: ending interactive ones is the owner's call, and how many factory leads
+start is the admission gate's (`factory capacity get`), not a host setting.
 
-**Applied.** The Colima ceiling 3 → **2.5 GiB** (`COLIMA_MEMORY`; the guest used 1.3 GB with six containers, 1.6 GB of it idle
-page cache the host cannot take back; it lands on the next `make colima-restart`). `mediaanalysisd` was already disabled by
-`make photos-analysis-off`; the 490 MB it held was freed by killing it (launchd may start it again on an XPC event until the next restart, `docs/host-waste.md`; the
-doctor line names that). Spotlight indexing was already off (`mdutil -s /`). Stopping the VM when idle is not possible: the VPN, the
-dashboard run always and colleagues reach them (§Memory budget).
-
-**Reverted (2026-11-24).** The ceiling 2.5 → **4 GiB**, the revert signal having fired three times in two days: the import
-dashboard's on-demand API was killed twice on 2026-11-23 (child exit -9) and the nightly snapshot build on 2026-11-24 (exit -9,
-guest `available` 11 MiB with the SE local stack and an e2e stack beside it). The nightly sandbox alone is limited to 2200 MiB, so
-2.5 GiB could not hold it next to any other container. Host at the change: 32 GB, 60 % free.
-
-**Lowered (2026-12-01, issue 3957).** The ceiling 4 → **3.5 GiB**, to bring the factory's tenant class (launchd jobs and VMs)
-under its 6144 MiB budget: 6306 MiB mean over 7 days, 6436 over 24 h, the VM about 4170 of it, which is its ceiling (the guest
-used 1.0 GiB and held 2.9 GiB of page cache). About 500 MiB comes back. What changed since 2026-11-24: the VPN sidecar left the
-VM for Apple `container` (its own VM, outside this class), and no dashboard container is up. The load left is the nightly
-sandbox: a 2400 MiB limit, logged peaks of 1226 to 1976 MiB from 2026-11-26 to 2026-12-01. With about 400 MiB for the guest
-itself, 3.5 GiB leaves about 1 GiB for test containers at that peak (one Postgres and SeaweedFS test stack used 0.6 GiB), and
-about 0.6 GiB if the sandbox reaches its limit. The sandbox runs with a lowered OOM score, so the kernel takes a test container
-first.
-
-**Raised (2026-12-20, issue 8731).** The ceiling 3.5 → **5 GiB** for the Colima VM, because the guest kernel kept killing processes at 3.5. It logged 11 global out-of-memory kills from 2026-12-18 to 2026-12-20: seven hit the MySQL of the import dashboard's Big Step lab, two its uvicorn, one a test browser, one another process. The owner chose 5 GiB over 8 GiB: "let's approach it a bit careful." Because a VM guest keeps the memory it touched, the host carries about 1.5 GiB more, and the factory's tenant class (launchd jobs and VMs) goes further over its 6144 MiB budget. The colima-default registry budget rose from 3950 to 5650 MiB. From now on, answer a global kill at 5 GiB with a memory limit on the victim's container; going above 5 GiB is the owner's call.
-Host free memory (`memory_pressure`): 61 % at 12:21 CET before the restart, 48 % at 13:28, one hour after it (swap used
-1861 → 1853 MB, VM footprint 5.0 GiB, no guest OOM kill). The higher ceiling adds at most 1.5 GiB (about 5 points), so the
-rest of the drop is other load.
+**Off on purpose.** `mediaanalysisd` is disabled by `make photos-analysis-off` (launchd may start it again on an XPC event until
+the next restart, `docs/host-waste.md`; the doctor line names that), and Spotlight indexing is off (`docs/spotlight.md`).
 
 ### Colima revert signal
 
-**The mini runs no Docker VM** (`colima/docker-ondemand.py`): its 5 GiB ceiling is paid only while one started by hand runs, so the figures above, taken with it always up, are its cost during use.
-
-**The 2026-12-04 kill (issue 4967): the ceiling stays 3.5 GiB.** 00:04:24 CET, a global OOM (no cgroup limit reached). It was
-not the sandbox or a service: two containers of free-planning-poker's interface harness (`make ui-test`,
-`apps/room/test/ui/run.ts`, the pinned Playwright image) ran at once, neither with a `--memory` limit. The first, the red
-`ui-test` run of `factory/4711-1` (started 23:58:46, normally about a minute, ran 12), held about 2.15 GiB of anonymous memory;
-the second, started 00:03:08, about 0.6 GiB. The victim was a Chromium renderer of the first; one of its cases failed and
-nothing else was hit. 4 GiB might have absorbed this one pair but bounds nothing (up to three such containers ran at once on
-2026-12-03), and it costs about 500 MiB of a tenant class already over its budget. The fix is a limit on the container:
-issue 4969 on free-planning-poker, open when this was written. Less of it runs here since: `ui-test` may run on a step host,
-and a red run stops after ten failed cases.
+**The mini runs no Docker VM** (`colima/docker-ondemand.py`): the 5 GiB ceiling is paid only while one started by hand runs.
 
 **Revert signal.** A global OOM kill in the guest (`constraint=CONSTRAINT_NONE`) at 5 GiB (`COLIMA_MEMORY`) is answered by a
-memory limit on the container that ran without one, filed on its repo; a ceiling above 5 GiB is the owner's call (he chose 5
-over 8 on 2026-12-20). A container reaching its own limit (`CONSTRAINT_MEMCG`) says nothing about the ceiling. Read the kernel log with `colima ssh -- sudo journalctl -k`
-(it survives a VM restart; `dmesg -T` times drift after the host sleeps, here by 2 minutes).
+memory limit on the container that ran without one, filed on its repo; a ceiling above 5 GiB is the owner's call. A container
+reaching its own limit (`CONSTRAINT_MEMCG`) says nothing about the ceiling. Read the kernel log with `colima ssh -- sudo
+journalctl -k` (it survives a VM restart; `dmesg -T` times drift after the host sleeps).
 
 ## Upstream drift
 
 `make brew-upgrade` asserts its own invariants and the heartbeat fails loudly on
-a broken host, but neither ever says *a pin has drifted* — so a pinned plugin once
-sat five releases behind (two security fixes on a shell-equivalent surface) and
-was found by accident, months later. `scripts/drift-check.sh` closes that: the
-heartbeat runs it once a day as a bounded side job after its composite push (the
-`com.jkrumm.drift-check` agent was retired 2026-11-06); the on-demand run is part of `make doctor`.
+a broken host, but neither ever says *a pin has drifted*. `scripts/drift-check.sh` closes that: the
+heartbeat runs it once a day as a bounded side job after its composite push; the on-demand run is part of `make doctor`.
 There stale drift (past the grace, `✗` lines) is a **WARN**, not a FAIL: it is maintenance waiting
 for the owner's window (a macOS restart, `make tailscale-upgrade`), the Drift monitor already pages it,
 and a red `make verify` failed the Watch of unrelated factory Issues (737). A drift-check that
@@ -582,7 +496,7 @@ daily). `DEVHOST_DRIFT_CHECK_BIN` overrides the script path for tests.
 
 It watches the versions compiled into caddy
 (`XCADDY_VERSION`, `CADDY_DNS_MODULE_VERSION`), brew-upgrade recency, pending
-macOS updates, the Herdr core against its release feed (drift; `make herdr-core-update` in a quiet window, an agent may run the mini's, the owner the MacBook's) and, on the dev host, the two automatic-install keys. The Herdr app is info only. **Pins are read out of the Makefile, never duplicated.** Tag
+macOS updates, the power-cut posture (`autorestart`, automatic login), the Herdr core against its release feed (drift; `make herdr-core-update` in a quiet window, an agent may run the mini's, the owner the MacBook's) and, on the dev host, the two automatic-install keys. The Herdr app is info only. **Pins are read out of the Makefile, never duplicated.** Tag
 resolution lives in `scripts/lib/github-tags.sh`.
 
 **It reports and never upgrades, deliberately.** The hazard here is not a
@@ -633,25 +547,7 @@ entry → stale, exit 1; point `GIT_BIN` at `/usr/bin/false` → every pin check
 `skipped`, exit 0). The push URL file is optional and its absence silent.
 **Bash 3.2**, same constraint and same reason as the heartbeat.
 
-## Heartbeat components (moved from the root AGENTS.md)
-
-`scripts/devhost-health-check.sh` (`jobrun --timeout 270`) pushes **four** Uptime Kuma monitors.
-`MacMini Dev Host - Push` is **liveness only** (tailnet Running, sshd listening, core socket answering: pushed first, within ~15 s; a slow or hung component is WARN text, never DOWN); the **23 components** below ride a second push (WARN text there, and the optional `MacMini Dev Host Detail - Push` monitor carries their verdict): tailscale, tailnet keys (WARN-only, one renewal Errand per device and end date),
-core, git push credential, dev vhosts, memory, swapouts, kernel panics (WARN), launchd restarts, boot path,
-services (6), claude auth, AGENTS.md flag, obsidian, research chrome (WARN-only, gated on its plist), disk, external volume (WARN-only, silent until `config/external-volume.json` says attached), ext mirror (FAIL when a share has not synced clean for 36 h), runaways,
-jobs (WARN-only, `jobs-grade`), registry (`mini-registry.ts check`: FAIL on an unregistered loaded job or a worktree program, WARN on a budget breach), spotlight (FAIL when Spotlight indexing is on again on any volume; `docs/spotlight.md`), quota (in every msg; WARN never pages). The composite and
-the jobs push (no ACL grant runs `tag:homelab → tag:mac`); service health is pulled
-through the Kuma door (`kuma-door/AGENTS.md`). Every watcher in one table: `docs/architecture.md` §Watchers.
-Rationale, knobs, applier: `docs/devhost-health.md`, [[mac-host-monitoring]].
-
-
 ## Unattended boot posture (mini only)
 
-Two settings bring the mini back from a power cut with no human: automatic
-login **on** and `pmset -a autorestart 1` (**its absence is silent** — the
-machine never powers back on). Auto-login is needed so the keychain is unlocked,
-which is what makes Max auth work headlessly. `make lock-at-boot-setup` locks
-the screen right after that login (`make lock-at-boot-check` reports the
-settings plus live state). Rationale: `docs/remote-dev.md`.
-
-What physical access means for this machine is in dotfiles-private.
+Automatic login **on** and `pmset -a autorestart 1` bring the mini back from a power cut with no human; drift-check flags
+either one being off. The screen lock after that login and the reasons: `docs/remote-dev.md` §Unattended boot posture.
