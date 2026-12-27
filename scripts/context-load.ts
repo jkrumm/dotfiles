@@ -2,15 +2,18 @@
 // Measures what the texts of this repo put into an agent's context, against the byte budgets of rules/writing-for-agents.md
 // (§Budgets). Reads files only: no session, no network.
 //
-//   bun scripts/context-load.ts                 one line per text: bytes<TAB>budget<TAB>kind<TAB>path, then the always-loaded total
+//   bun scripts/context-load.ts                 one line per text: bytes<TAB>budget<TAB>kind<TAB>path, then the always-loaded total.
+//                                               A skill-description line has a fifth column: its loads in the last 30 days
+//                                               (scripts/skill-loads.ts), `-` where no record exists
 //   bun scripts/context-load.ts --repos [dir]   adds one line per AGENTS.md of every repo under dir (default ~/SourceRoot)
 //   bun scripts/context-load.ts --json          the same rows as JSON
 //   bun scripts/context-load.ts --check         exit 1 when an every-turn text of this repo is over budget
 //
-// Skill descriptions are counted in characters, every other text in bytes (`wc -c`).
+// Skill and agent descriptions are counted in characters, every other text in bytes (`wc -c`).
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import { homedir } from "node:os"
-import { join, relative } from "node:path"
+import { basename, dirname, join, relative } from "node:path"
+import { loads } from "./skill-loads.ts"
 
 // Budgets: rules/writing-for-agents.md §Budgets is the source; change them there first.
 export const BUDGET = {
@@ -24,7 +27,7 @@ export const BUDGET = {
 } as const
 
 export type Load = "always" | "reach"
-export type Row = { bytes: number; budget: number | null; kind: string; path: string; load: Load }
+export type Row = { bytes: number; budget: number | null; kind: string; path: string; load: Load; loads?: number | null }
 
 const ROOT = join(import.meta.dir, "..")
 
@@ -83,7 +86,10 @@ export function collectOwn(root: string): Row[] {
     add(bytes(body), BUDGET.skillBody, "skill-body", file, "reach")
   }
 
-  for (const file of mdFiles(join(root, "agents"))) add(statSync(file).size, null, "agent", file, "reach")
+  for (const file of mdFiles(join(root, "agents"))) {
+    add(chars(split(readText(file)).fm.description ?? ""), null, "agent-description", file, "always")
+    add(statSync(file).size, null, "agent", file, "reach")
+  }
   return rows
 }
 
@@ -128,8 +134,15 @@ export function verdict(root: string): Verdict {
   }
 }
 
-const line = (r: Row) => `${r.bytes}\t${r.budget ?? "-"}\t${r.kind}\t${r.path}`
-const unit = (r: Row) => (r.kind === "skill-description" ? "characters" : "bytes")
+const line = (r: Row) => `${r.bytes}\t${r.budget ?? "-"}\t${r.kind}\t${r.path}${r.loads === undefined ? "" : `\t${r.loads ?? "-"}`}`
+const unit = (r: Row) => (r.kind === "skill-description" || r.kind === "agent-description" ? "characters" : "bytes")
+
+const withLoads = (rows: Row[]): Row[] => {
+  const counts = loads()
+  return rows.map((r) =>
+    r.kind === "skill-description" ? { ...r, loads: counts ? (counts.get(basename(dirname(r.path))) ?? 0) : null } : r,
+  )
+}
 const describe = (r: Row) => `${r.path}: ${r.bytes} ${unit(r)} over ${r.budget} (${r.kind})`
 
 export function run(argv: string[]): { code: number; out: string; err: string } {
@@ -151,7 +164,7 @@ export function run(argv: string[]): { code: number; out: string; err: string } 
     return { code: failures.length ? 1 : 0, out, err: err ? `${err}\n` : "" }
   }
 
-  const own = collectOwn(root)
+  const own = withLoads(collectOwn(root))
   const repos = flag("--repos") >= 0 ? collectRepos(valueOf("--repos", join(homedir(), "SourceRoot"))) : []
   const total: Row = { bytes: alwaysTotal(own), budget: null, kind: "always-loaded-total", path: ".", load: "always" }
 

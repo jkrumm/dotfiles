@@ -70,6 +70,10 @@ Phone photos taken after 2026-11-21 are not in the archive: iCloud and the phone
 `scripts/agent-history.ts` (`com.jkrumm.agent-history`, 07:30 on the mini) keeps agent transcripts past the 7 days Claude Code holds them
 and past the factory archive's 5 GiB cap.
 
+Before packing, the job counts which skills were loaded (`scripts/skill-loads.ts`, work transcripts included) into `skill-loads.json`
+beside the ledger: per transcript a hash, a day and a number per skill name, kept 30 days, no text and no path. `make context-load`
+shows the sum beside each skill description.
+
 | Piece | Rule |
 |-|-|
 | Input | `~/.claude/projects` and `~/.local/share/factory/archive`, files untouched for 24 h; once, the one-off copy in `~/.local/state/transcript-archive` |

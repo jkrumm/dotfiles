@@ -1,12 +1,16 @@
 import { describe, expect, test, setDefaultTimeout } from "bun:test"
 setDefaultTimeout(30_000)
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { BUDGET, alwaysTotal, collectOwn, run } from "./context-load.ts"
 import { scratchTmp } from "./lib/test-tmp.ts"
 
 scratchTmp("context-load")
+
+// This host's load record never decides a case.
+const STATE = mkdtempSync(join(tmpdir(), "context-load-state-"))
+process.env.AGENT_HISTORY_STATE_DIR = STATE
 
 const SCRIPT = join(import.meta.dir, "context-load.ts")
 const REAL_ROOT = join(import.meta.dir, "..")
@@ -26,6 +30,7 @@ const BASE = {
   "rules/small.md": "# small\n",
   "skills/s/SKILL.md": skill("short"),
 }
+const AGENT = "---\nname: a\ndescription: does — things\n---\nbody\n"
 
 describe("--check", () => {
   test("passes on a fixture within every budget", () => {
@@ -88,10 +93,11 @@ describe("--check", () => {
 })
 
 describe("table", () => {
-  test("rows are bytes<TAB>budget<TAB>kind<TAB>path and the total is the always-loaded sum", () => {
-    const lines = run(["--root", fixture(BASE)]).out.trim().split("\n")
-    for (const l of lines) expect(l.split("\t")).toHaveLength(4)
-    const expected = "# global\n".length + "# small\n".length + "short".length
+  test("rows are bytes<TAB>budget<TAB>kind<TAB>path, skills add their loads, and the total is the always-loaded sum", () => {
+    const lines = run(["--root", fixture({ ...BASE, "agents/a.md": AGENT })]).out.trim().split("\n")
+    for (const l of lines) expect(l.split("\t")).toHaveLength(l.includes("\tskill-description\t") ? 5 : 4)
+    expect(lines.find((l) => l.includes("\tagent-description\t"))).toBe("13\t-\tagent-description\tagents/a.md")
+    const expected = "# global\n".length + "# small\n".length + "short".length + "does — things".length
     expect(lines.find((l) => l.includes("always-loaded-total"))?.split("\t")[0]).toBe(String(expected))
   })
 
@@ -100,7 +106,8 @@ describe("table", () => {
     const alwaysRules = rules.filter((f) => !/^---\n[\s\S]*?^paths:/m.test(readFileSync(join(REAL_ROOT, "rules", f), "utf8").split("\n---\n")[0]!))
     const wc = (p: string) => Number(Bun.spawnSync(["wc", "-c", join(REAL_ROOT, p)]).stdout.toString().trim().split(/\s+/)[0])
     const fileSum = wc("config/global.CLAUDE.md") + alwaysRules.reduce((sum, f) => sum + wc(`rules/${f}`), 0)
-    const descriptions = collectOwn(REAL_ROOT).filter((r) => r.kind === "skill-description").reduce((sum, r) => sum + r.bytes, 0)
+    const descriptions = collectOwn(REAL_ROOT).filter((r) => r.kind === "skill-description" || r.kind === "agent-description").reduce((sum, r) => sum + r.bytes, 0)
+    expect(collectOwn(REAL_ROOT).filter((r) => r.kind === "agent-description")).toHaveLength(readdirSync(join(REAL_ROOT, "agents")).filter((f) => f.endsWith(".md")).length)
     expect(alwaysTotal(collectOwn(REAL_ROOT))).toBe(fileSum + descriptions)
   })
 
@@ -109,6 +116,22 @@ describe("table", () => {
     const parsed = JSON.parse(out) as { own: { kind: string }[]; total: number }
     expect(parsed.own.map((r) => r.kind)).toEqual(["global-claude-md", "rule-always", "skill-description", "skill-body"])
     expect(parsed.total).toBe(9 + 8 + 5)
+  })
+})
+
+describe("skill loads column", () => {
+  const column = () => {
+    const root = fixture({ ...BASE, "skills/unused/SKILL.md": skill("short") })
+    const rows = run(["--root", root]).out.split("\n").map((l) => l.split("\t"))
+    return rows.filter((c) => c[2] === "skill-description").map((c) => c[4])
+  }
+
+  test("a missing record shows -, a record its count and 0 for a skill with none", () => {
+    expect(column()).toEqual(["-", "-"])
+    const today = new Date().toLocaleDateString("sv")
+    writeFileSync(join(STATE, "skill-loads.json"), JSON.stringify({ transcripts: { h: { day: today, counts: { s: 3 } } } }))
+    expect(column()).toEqual(["3", "0"])
+    rmSync(join(STATE, "skill-loads.json"))
   })
 })
 

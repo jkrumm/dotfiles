@@ -29,6 +29,7 @@ import {
 import { dirname, join } from "node:path"
 import type { Readable } from "node:stream"
 import { createZstdDecompress } from "node:zlib"
+import { collect } from "./skill-loads.ts"
 
 const MIN_AGE_MS = 24 * 3600 * 1000
 const SECRET = "[SECRET]"
@@ -287,6 +288,12 @@ export async function run(now = Date.now()): Promise<number> {
   const work = join(state, "work")
   mkdirSync(state, { recursive: true, mode: 0o700 })
   chmodSync(state, 0o700)
+  // The skill count is a side record: a failure is logged and the packing goes on.
+  try {
+    await collect({ state, home, now })
+  } catch (e) {
+    console.log(`skill-loads failed: ${e instanceof Error ? e.message : e}`)
+  }
   rmSync(work, { recursive: true, force: true })
   mkdirSync(work, { mode: 0o700 })
 
