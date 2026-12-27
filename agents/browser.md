@@ -31,6 +31,21 @@ playwright-cli -s=$S detach                                  # last step, always
 
 A new context starts at 1280x720 and `resize` is what sets 1600x1100, so run it before the first screenshot and read the size back from the PNG, not from the flag. Reach for `snapshot` to find refs before `click|fill|type <ref>`, and `console` and `requests` for errors; do not guess flags.
 
+## Record a demo video
+
+A demo is for a person to watch; a check takes a screenshot instead. Read `playwright-cli video-start --help`, `video-chapter --help` and `video-stop --help` before the first run.
+
+1. Rehearse the clicks once without recording, so the run is known to reach its end.
+2. `cd "$(mktemp -d)"` and record only there, never into a repo. Every other file of the run is removed at the end.
+3. Set the window: `playwright-cli -s=$S resize 1280 720`, the same size the recording takes in step 4.
+4. Read your tab's index in `playwright-cli -s=$S tab-list`, then start the recording at once: `video-start <name>.webm --size=1280x720`. The shared Chrome records every open page, so the file is `<name>-<index>.webm` (index 0 has no suffix); other agents open and close tabs, so the index moves.
+5. `video-show-actions --duration=800`, then `video-chapter "<title>" --duration=1500` before each step worth a card, then the clicks, then `video-stop`.
+6. Delete every `<name>*.webm` except yours (the index you read in step 4) at once, without opening it: each other file is another agent's page.
+7. Check your file frame by frame before you report it: `ffmpeg -i <file>.webm -vf "fps=<12 divided by the seconds>,scale=320:-1,tile=4x3" -frames:v 1 sheet.png`, the seconds from `ffprobe -v error -show_entries format=duration -of csv=p=0 <file>.webm` (a decimal fps works, e.g. `fps=0.7653` for 15.68 s), then read sheet.png.
+8. Convert for sharing: `ffmpeg -i <file>.webm -c:v libx264 -pix_fmt yuv420p -movflags +faststart demo.mp4`.
+
+Return the mp4's path, its size and duration, and what the sheet shows: the chapter title, the click mark and the target page.
+
 ## Seeding a secret (bearer, token, cookie)
 
 `playwright-cli` prints the code it ran, so `localstorage-set`, `sessionstorage-set`, `cookie-set`, `fill` and an inline `run-code`/`eval` write the value into the tool output, and a literal in the command line puts it in the transcript too. Keep the value out of both: read it from the environment or `secrets-run read <ref>` inside the shell, write it to a `0600` file in your scratch directory, load that, and never read it back.

@@ -1,7 +1,7 @@
 ---
 name: browse
 allowed-tools: Bash(shared-chrome --help *)
-description: Browser checks on the shared headless Chrome (shared-chrome, playwright-cli, chrome-devtools) via a haiku subagent — screenshots, DOM, console, network, traces, Lighthouse, CSS, performance. Keeps screenshots and page dumps out of the main context.
+description: Browser checks on the shared headless Chrome (shared-chrome, playwright-cli, chrome-devtools) via a haiku subagent — screenshots, DOM, console, network, traces, Lighthouse, CSS, performance, demo videos. Keeps screenshots and page dumps out of the main context.
 context: fork
 agent: browser
 background: false
