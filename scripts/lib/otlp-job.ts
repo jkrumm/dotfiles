@@ -51,7 +51,11 @@ export function traceBody(run: JobRun) {
     kind: 1, // internal
     startTimeUnixNano: nanos(run.started),
     endTimeUnixNano: nanos(run.finished),
-    attributes: [str("job", run.label), str("job.owner", run.owner), int("job.rc", run.rc), bool("job.timed_out", run.timedOut), bool("job.host_overloaded", run.hostOverloaded)],
+    attributes: [
+      str("job", run.label), str("job.owner", run.owner), int("job.rc", run.rc), bool("job.timed_out", run.timedOut), bool("job.host_overloaded", run.hostOverloaded),
+      // error.type classes a failed run (telemetry lint error-class); a run that did not fail has none
+      ...(run.failed ? [str("error.type", run.timedOut ? "timeout" : `rc ${run.rc}`)] : []),
+    ],
     status: run.failed ? { code: 2, message: `rc ${run.rc}` } : { code: 1 },
   }
   return { resourceSpans: [{ resource: resource(run), scopeSpans: [{ scope: SCOPE, spans: [span] }] }] }

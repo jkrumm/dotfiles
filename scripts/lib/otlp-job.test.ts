@@ -22,6 +22,13 @@ describe("traceBody", () => {
     expect(span({ rc: 1, failed: true }).status).toEqual({ code: 2, message: "rc 1" })
     expect(span({ rc: 124, failed: true, timedOut: true }).status).toEqual({ code: 2, message: "rc 124" })
   })
+  test("a failed run carries error.type (the class the telemetry lint groups by); a clean run has none", () => {
+    const typeOf = (run: Partial<JobRun>) => attrs(span(run).attributes)["error.type"]
+    expect(typeOf({})).toBeUndefined()
+    expect(typeOf({ rc: 75 })).toBeUndefined()
+    expect(typeOf({ rc: 1, failed: true })).toBe("rc 1")
+    expect(typeOf({ rc: 124, failed: true, timedOut: true })).toBe("timeout")
+  })
   test("resource: the service, the short sha, no host.name (the agent adds it)", () => {
     expect(attrs(traceBody(RUN).resourceSpans[0].resource.attributes)).toEqual({ "service.name": "jobrun", "service.namespace": "dotfiles", "service.version": "0123456", "deployment.environment.name": "prod" })
     expect(attrs(traceBody({ ...RUN, version: null }).resourceSpans[0].resource.attributes)).not.toHaveProperty("service.version")
