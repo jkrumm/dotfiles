@@ -61,6 +61,24 @@ describe("runners that are wrapped", () => {
   ])("%s", (cmd) => wrapped(cmd));
 });
 
+describe("playwright typed in a project whose make targets take a slot", () => {
+  const dir = mkdtempSync(`${tmpdir()}/slot-pw-`);
+  writeFileSync(`${dir}/Makefile`, "e2e:\n\tfactory slot run -- bunx playwright test\n");
+  test.each([
+    "bunx --bun playwright test -c tests/e2e/playwright.config.ts --max-failures=0 > .e2e.log 2>&1",
+    "playwright test",
+    "npx playwright test --workers 4 --reporter line",
+  ])("the whole suite is wrapped: %s", (cmd) => expect(run(cmd, { cwd: dir })?.command).toContain(" playwright' -- "));
+  test.each([
+    "playwright test -c tests/e2e/playwright.config.ts tests/e2e/a.e2e.ts",
+    "bunx playwright test -g 'one title'",
+    "bunx playwright test --grep='one title'",
+    "bunx playwright test --list",
+    "FACTORY_SLOT_ACTIVE=1 playwright test",
+    "make e2e",
+  ])("left alone: %s", (cmd) => left(cmd, { cwd: dir }));
+});
+
 describe("commands left alone", () => {
   test.each([
     "bun install",

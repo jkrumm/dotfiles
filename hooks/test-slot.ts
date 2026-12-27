@@ -33,8 +33,8 @@
  *   - the project's Makefile or package.json already says `slot run` or `agw check`
  *     (software-factory's `make test` and the like). The project is the directory the run
  *     executes in, make's `-C` and a package manager's `--cwd` or `--prefix` included; that directory also names the slot. This covers the
- *     repo's make targets and test runs, not a static command typed beside them: that one is
- *     always wrapped.
+ *     repo's make targets and test runs, not a static command typed beside them, nor a typed
+ *     `playwright test` over the whole suite: those are always wrapped.
  *   - the command itself sets `FACTORY_SLOT_ACTIVE` in front of the run.
  *
  * Fail open: no `factory` binary on PATH (the MacBook, CI) or an unparseable payload means
@@ -100,7 +100,7 @@ export interface TestRun {
   runner: string;
   /** The words after the runner, for a unit runner that may take the quick lane; null for one that never does. */
   args: string[] | null;
-  /** A static command typed as is: a project that takes its own slot in its make targets does not cover it. */
+  /** A static command or a whole browser suite typed as is: a project that takes its own slot in its make targets does not cover it. */
   raw?: true;
 }
 
@@ -177,6 +177,25 @@ function managerRun(call: ManagerCall): TestRun | null {
   return bare && TEST_SCRIPT.test(script) ? scriptRun(`${manager} ${script}`, call) : null;
 }
 
+/** Playwright flags whose value is the next word. */
+const PLAYWRIGHT_VALUE_FLAGS = new Set([
+  "-c", "--config", "--project", "--reporter", "-j", "--workers", "--retries", "--timeout", "--global-timeout",
+  "--max-failures", "--output", "--trace", "--repeat-each", "--shard", "--tsconfig",
+]);
+/** Playwright flags that pick tests, or run none. */
+const PLAYWRIGHT_PICKS = new Set(["-g", "--grep", "--last-failed", "--only-changed", "--test-list", "--list", "--ui", "--help", "-h"]);
+
+/** Does a typed `playwright test` name no file and no title? Then it is every browser test there is. */
+function isWholeSuite(words: string[]): boolean {
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i];
+    if (word === "#") break;
+    if (PLAYWRIGHT_VALUE_FLAGS.has(word)) i++;
+    else if (!word.startsWith("-") || PLAYWRIGHT_PICKS.has(flagName(word))) return false;
+  }
+  return true;
+}
+
 /** A whole-project static check, or null when this one names its files. */
 function staticRun(words: string[]): TestRun | null {
   return namesSourceFile(words) ? null : { runner: "static", args: null, raw: true };
@@ -202,7 +221,8 @@ function testRun(simple: string[]): TestRun | null {
 
   switch (name) {
     case "playwright":
-      return positional[0] === "test" ? gate("playwright") : null;
+      if (positional[0] !== "test") return null;
+      return isWholeSuite(args.slice(args.indexOf("test") + 1)) ? { ...gate("playwright"), raw: true } : gate("playwright");
     case "make":
     case "gmake": {
       // Every positional, not the first: `make -C dir check` and `make -j 4 test` carry flag values.
