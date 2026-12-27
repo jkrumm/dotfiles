@@ -595,6 +595,12 @@ _setup-appearance-sync:
 	@echo "  Appearance sync (light/dark)..."
 	@if [ "$(SECRETS_BACKEND)" = "cache" ]; then \
 		echo "    - dev host (cache backend), skipping"; \
+		PLIST="$(LAUNCHAGENTS)/com.jkrumm.appearance-sync.plist"; \
+		if [ -f "$$PLIST" ]; then \
+			launchctl unload "$$PLIST" 2>/dev/null || true; \
+			rm -f "$$PLIST" || exit 1; \
+			echo "    ✓ appearance-sync removed"; \
+		fi; \
 	else \
 		mkdir -p "$(LAUNCHAGENTS)"; \
 		$(MAKE) --no-print-directory _render-plists PLISTS="com.jkrumm.appearance-sync" PLIST_DIR="$(DOTFILES_DIR)/scripts" || exit 1; \
@@ -1157,7 +1163,10 @@ RUNNER_MODE_LABEL := com.jkrumm.runner-mode
 .PHONY: runner-mode-setup runner-mode-teardown runner-mode-test
 runner-mode-setup: ## MacBook only: link runner-mode and load its agent (skipped on the mini)
 	@if [ "$$(tr -d '[:space:]' < "$(HOME)/.config/secrets/backend" 2>/dev/null || true)" = "cache" ]; then \
-		echo "    · runner-mode is MacBook-only — skipped"; exit 0; fi; \
+		echo "    · runner-mode is MacBook-only — skipped"; \
+		if [ -f "$(LAUNCHAGENTS)/$(RUNNER_MODE_LABEL).plist" ] || [ -L "$(HOME)/.local/bin/runner-mode" ]; then \
+			$(MAKE) --no-print-directory runner-mode-teardown || exit 1; fi; \
+		exit 0; fi; \
 	chmod +x "$(DOTFILES_DIR)/scripts/runner-mode.sh"; \
 	mkdir -p "$(HOME)/.local/bin" "$(LAUNCHAGENTS)" "$(HOME)/Library/Logs" "$(HOME)/.factory-steps" || exit 1; \
 	$(MAKE) --no-print-directory _link SRC="$(DOTFILES_DIR)/scripts/runner-mode.sh" DST="$(HOME)/.local/bin/runner-mode" || exit 1; \
@@ -1182,7 +1191,10 @@ BASALT_LAB_LABEL := com.jkrumm.basalt-lab-install
 .PHONY: basalt-lab-setup basalt-lab-teardown basalt-lab-install-test
 basalt-lab-setup: ## MacBook only: link the installer and load its agent (skipped on the mini)
 	@if [ "$$(tr -d '[:space:]' < "$(HOME)/.config/secrets/backend" 2>/dev/null || true)" = "cache" ]; then \
-		echo "    · basalt-lab-install is MacBook-only — skipped"; exit 0; fi; \
+		echo "    · basalt-lab-install is MacBook-only — skipped"; \
+		if [ -f "$(LAUNCHAGENTS)/$(BASALT_LAB_LABEL).plist" ]; then \
+			$(MAKE) --no-print-directory basalt-lab-teardown || exit 1; fi; \
+		exit 0; fi; \
 	chmod +x "$(DOTFILES_DIR)/scripts/basalt-lab-install.sh"; \
 	mkdir -p "$(LAUNCHAGENTS)" "$(HOME)/Library/Logs" "$(HOME)/Inbox/mini/basalt-lab" || exit 1; \
 	$(MAKE) --no-print-directory _render-plists PLISTS="$(BASALT_LAB_LABEL)" || exit 1; \
@@ -1782,6 +1794,8 @@ CA_PKG_COPY = $(HOME)/.local/share/claude-account/claude-account
 claude-account-link: ## Point claude-account at the factory accounts package and link the registry (what setup and the MacBook's dotfiles-sync run)
 	@mkdir -p "$(HOME)/.local/bin" "$(CA_CFG)"
 	@src="$(CA_PKG_MINI)"; \
+	if [ ! -x "$$src" ] && [ "$$(tr -d '[:space:]' < "$(HOME)/.config/secrets/backend" 2>/dev/null || true)" = "cache" ]; then \
+		echo "    ! claude-account link skipped: no factory release here yet ($(CA_PKG_MINI)); the next make setup after a factory deploy links it"; exit 0; fi; \
 	if [ ! -x "$$src" ]; then \
 		bash "$(DOTFILES_DIR)/scripts/claude-account-sync.sh" || { echo "    ✗ no accounts package: no factory release here and the sync from the mini failed"; exit 1; }; \
 		src="$(CA_PKG_COPY)"; \
@@ -1803,7 +1817,9 @@ claude-accounts-e2e: ## Real claude -p per account + usage-tracker ingest + brea
 # own cache). agent-refresh restarts a poller older than the
 # claude-account it runs.
 claude-accounts-poll-setup:
-	@[ -x "$(CA_BIN)" ] || { echo "    ✗ ~/.local/bin/claude-account missing — run make setup (claude-accounts-poll needs it)"; exit 1; }; \
+	@if [ ! -x "$(CA_PKG_MINI)" ] && [ "$$(tr -d '[:space:]' < "$(HOME)/.config/secrets/backend" 2>/dev/null || true)" = "cache" ]; then \
+		echo "    ! claude-accounts-poll skipped: no factory release here yet; the next make setup installs it"; exit 0; fi; \
+	[ -x "$(CA_BIN)" ] || { echo "    ✗ ~/.local/bin/claude-account missing — run make setup (claude-accounts-poll needs it)"; exit 1; }; \
 	mkdir -p "$(LAUNCHAGENTS)" "$(HOME)/Library/Logs"; \
 	$(MAKE) --no-print-directory _render-plists PLISTS="com.jkrumm.claude-accounts-poll" PLIST_DIR="$(DOTFILES_DIR)/launchd" || exit 1; \
 	bash "$(DOTFILES_DIR)/scripts/agent-refresh.sh" com.jkrumm.claude-accounts-poll "$$(realpath "$(CA_BIN)")" || exit 1; \
@@ -2744,6 +2760,12 @@ CHECK_SERIAL += render-plists-test
 render-plists-test: ## Hermetic suite for scripts/render-plists.sh (launchctl and plutil stubbed)
 	@shellcheck -S warning $(DOTFILES_DIR)/scripts/render-plists.sh $(DOTFILES_DIR)/scripts/render-plists.test.sh
 	@/bin/bash $(DOTFILES_DIR)/scripts/render-plists.test.sh
+
+.PHONY: fresh-mini-test
+CHECK_SERIAL += fresh-mini-test
+fresh-mini-test: ## Hermetic suite: the setup goals of a new mini (backend cache, no factory release) on a copy of the checkout
+	@shellcheck -S warning $(DOTFILES_DIR)/scripts/fresh-mini.test.sh
+	@/bin/bash $(DOTFILES_DIR)/scripts/fresh-mini.test.sh
 
 # ============================================================================
 # usage-tracker — local SQLite token/cost telemetry across all AI tools

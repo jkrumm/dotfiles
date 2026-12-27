@@ -16,6 +16,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 READERS = {
     "scripts/deploy-guard.test.sh": "deploy-guard-test",
     "scripts/factory-hooks.test.sh": "rd-test",
+    "scripts/fresh-mini.test.sh": "fresh-mini-test",
     "scripts/macbook-sync.test.sh": "macbook-sync-test",
     "scripts/makefile-readers.test.py": "makefile-readers-test",
     "scripts/agent-shell.test.sh": "agent-shell-test",
