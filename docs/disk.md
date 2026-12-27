@@ -94,6 +94,8 @@ So `du -sh` on a build or private row reads higher than the budget does. A clone
 | `docker` | build cache over 5 GB, stopped containers named `word_word` idle over 7 days (they pin their images; one with a restart policy or an anonymous volume stays, compose containers have a dash; a `--name a_b` one without either goes too, its writable layer with it), dangling and unused images over 48 h, anonymous volumes. Named volumes are only listed |
 | `colima-trim` | `fstrim` returns pruned blocks to the host (20+ GiB regrow within hours) |
 
+The `docker` step cannot reach a stopped VM. It then says so on one line when `~/.colima` holds more than 15 GiB (`DISK_SWEEP_STOPPED_VM_MAX_GB`), and prunes nothing: `colima/AGENTS.md` says how to prune it by hand.
+
 Claude Code prunes its own transcripts (`cleanupPeriodDays` 7, `config/settings.template.json`); the `claude-spills` step bounds the one part that grows in bursts. A spill is the only full copy of an oversized tool output (the transcript keeps a preview), so any re-read of a spill more than a day after it was written (a resumed session, or one still open) finds it gone: a deliberate trade. Measured 2026-12-18: 10.4 GiB written in the last 7 days, 6.9 GiB of it spills from one burst; the rest, about 3.5 GiB, is what the 8 GiB cap holds. `CLAUDE_CODE_ELEGANT_MEADOW=0` (same template) keeps the `api-request*` records out of transcripts: 2.9 of 15.7 GiB on 2026-12-26. A heavy multi-agent run can still put the row over for up to 7 days (16 GiB written in the 48 h before that date); it falls back as Claude Code's sweep reaches those days.
 
 ## The bun cache

@@ -37,6 +37,7 @@ set -euo pipefail
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 BUILDCACHE_MAX="${DISK_SWEEP_BUILDCACHE_MAX:-5GB}"
+STOPPED_VM_MAX_GB="${DISK_SWEEP_STOPPED_VM_MAX_GB:-15}"
 IMAGE_MAX_AGE="${DISK_SWEEP_IMAGE_MAX_AGE:-48h}"
 CONTAINER_MAX_AGE_DAYS="${DISK_SWEEP_CONTAINER_MAX_AGE_DAYS:-7}"
 NPM_MAX_GB="${DISK_SWEEP_NPM_MAX_GB:-3}"
@@ -163,10 +164,24 @@ docker_volumes() {
   return 0
 }
 
+# A stopped VM keeps its disk, and no step can prune inside it: one line names it when ~/.colima holds more than STOPPED_VM_MAX_GB.
+stopped_vm_line() {
+  local kb
+  if ! kb=$(dir_kb "$HOME/.colima"); then
+    skip docker "daemon not reachable; ~/.colima cannot be measured"
+    return 0
+  fi
+  if [ "$kb" -le $((STOPPED_VM_MAX_GB * 1024 * 1024)) ]; then
+    skip docker "daemon not reachable"
+    return 0
+  fi
+  echo "docker: skipped: docker info did not answer; ~/.colima holds $(awk -v k="$kb" 'BEGIN { printf "%.1f", k / 1048576 }') GiB (over $STOPPED_VM_MAX_GB GiB). A stopped VM is pruned with make colima-start from the main checkout, then make colima-stop (colima/AGENTS.md)"
+}
+
 step_docker() {
   command -v docker >/dev/null 2>&1 || { skip docker "docker not installed"; return 0; }
   # the mini's VM is stopped unless started by hand: the call is then refused at once and the step skips
-  with_timeout 60 docker info >/dev/null 2>&1 || { skip docker "daemon not reachable"; return 0; }
+  with_timeout 60 docker info >/dev/null 2>&1 || { stopped_vm_line; return 0; }
   local before after cache dangling images
   before=$(free_kb "$HOME")
   cache=$(with_timeout "$TOOL_TIMEOUT" docker builder prune -f --all --max-used-space "$BUILDCACHE_MAX" 2>&1) \

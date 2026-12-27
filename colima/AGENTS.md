@@ -13,6 +13,7 @@ reaches it); `/var/run/docker.sock` (once the owner ran `make sudoers-install`) 
   `~/.colima/default/engine.sock` and proxies to it. `make mini-ps` reads `engine.sock`; `docker-ondemand.py check` reads the state.
 - **`colima stop` removes the `colima` docker context** and makes `default` current: the daemon creates it again and selects it,
   never during a start.
+- **A stopped VM keeps its disk.** `~/.colima` stays as large as the last run left it, and the disk sweep only names it (`docs/disk.md`). Pruning it takes a start by hand: `make colima-start`, the prune, `colima ssh -- sudo fstrim -a` (or `scripts/disk-sweep.sh colima-trim`), then `make colima-stop`. Named volumes are data: list them with `docker volume ls` before any prune, and remove none without the owner.
 
 `make colima-{start,stop,restart,status}`. On the MacBook the VM stays always-on under the supervised brew service: never bare
 `colima stop` or `brew services restart colima` there.

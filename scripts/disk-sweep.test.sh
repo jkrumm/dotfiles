@@ -729,4 +729,13 @@ check "git-lock: a pgrep that gives no answer removes nothing and fails the step
 DISK_SWEEP_PGREP="$FAKE/pgrep-none" bash "$HERE/disk-sweep.sh" git-lock >/dev/null 2>&1; rc_gz=$?
 check "git-lock: once git is quiet the held lock goes" sh -c '[ "$1" -eq 0 ] && [ ! -e "$2" ]' _ "$rc_gz" "$GB/maintenance.lock"
 
+# (m) docker, VM stopped: a ~/.colima over the cap is named on one line; under it the step still only skips.
+mkdir -p "$TMP/stopped" "$HOME/.colima/default"
+printf '#!/bin/sh\nexit 1\n' > "$TMP/stopped/docker"; chmod +x "$TMP/stopped/docker"
+echo x > "$HOME/.colima/default/disk"
+out_vm=$(PATH="$TMP/stopped:$PATH" DISK_SWEEP_STOPPED_VM_MAX_GB=0 bash "$HERE/disk-sweep.sh" docker 2>&1); rc_vm=$?
+check "docker: a stopped VM over the cap is named on one line, exit 0" sh -c '[ "$1" -eq 0 ] && printf "%s" "$2" | grep -q "^docker: skipped: docker info did not answer; ~/.colima holds .* GiB (over 0 GiB)"' _ "$rc_vm" "$out_vm"
+out_vm2=$(PATH="$TMP/stopped:$PATH" bash "$HERE/disk-sweep.sh" docker 2>&1); rc_vm2=$?
+check "docker: a stopped VM under the cap is only skipped, exit 0" sh -c '[ "$1" -eq 0 ] && printf "%s" "$2" | grep -qx "docker: skipped: daemon not reachable"' _ "$rc_vm2" "$out_vm2"
+
 exit "$fail"
