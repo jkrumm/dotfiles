@@ -3,7 +3,7 @@
 Read this file again at every step; the newest order stands at the end and wins. The supervisor appends, with the time (local, never UTC).
 
 1. **The owner is not asked during the run.** Questions go into your report with a default; go on with everything that does not hang on them.
-2. **One workflow at a time per session.** Agents make no `factory` and no `gh` call. A session makes single reads, never repeated after a timeout.
+2. **One workflow at a time per session.** Agents make no `factory` and no `gh` call (`load-wait.sh` and its one read excepted). A session makes single reads, never repeated after a timeout.
 3. **Model:** `model: 'opus', effort: 'medium'` in every agent() call. A call without a model runs on the subagent default, which is smaller.
 4. **Accounts, in this order:** <FILL>. Hold a 5-hour window at 80 % (70 % on an account the leads need): start nothing new, finish, land, write resume.md, end the turn.
    At 96 % of a week the supervisor starts you fresh on the next account. No session triggers a reset.
