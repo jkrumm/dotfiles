@@ -35,7 +35,7 @@ A cheaper rung beats a higher one: a rewrite to native is a plan row, never a re
 ## What each kind declares
 
 Every service has one entry in its repo's `mini-services.yaml`: owner, kind, tier and `memory_mib`. The budget is 1.5 times its
-footprint after an hour of use, read from `make mini-ps` (`top`'s mem column summed over the process tree). No budget fails the check.
+footprint after an hour of use, read from `make mini-ps` (`top`'s mem column summed over the process tree). A budget that keeps warning is raised to the 95th percentile of 7 days of heartbeat runs plus a quarter, with the figure in `note`. No budget fails the check.
 
 - **Schedule:** `jobrun <label> --owner <repo> --every <s> --timeout <s>`, label `com.jkrumm.<repo>-<job>`, plist template in the owner repo, installed by its `make <x>-setup`. launchd starts it: no door, no start or stop command.
 - **Native service:** an installed release directory, a launch script that reads secrets through `secrets-run`, logs under `~/Library/Logs`, a port on 127.0.0.1 and a door in `config/Caddyfile`, its start/stop/status command, a heartbeat when core.

@@ -839,7 +839,12 @@ export function findings(rows: Row[], drift: Drift, rules?: RuleReport, failed: 
     lines.push(`FAIL plist has no ProcessType ${r.process_type}: ${r.name} (${r.plist_process_type ?? "key missing"}; the next start loses the band)`)
   }
   for (const w of rules?.warnings ?? []) lines.push(`WARN ${w}`)
-  for (const r of rows.filter((r) => r.over)) lines.push(`WARN over budget: ${r.name} ${r.footprint_mib} MiB of ${r.budget_mib}`)
+  // a service at more than twice its budget leads the line: a leak must not read like a budget a few MiB short
+  const overBy = (r: Row) => (r.footprint_mib ?? 0) / r.budget_mib
+  const over = rows.filter((r) => r.over).sort((a, b) => overBy(b) - overBy(a))
+  const warning = (r: Row) => `WARN over budget: ${r.name} ${r.footprint_mib} MiB of ${r.budget_mib}`
+  lines.unshift(...over.filter((r) => overBy(r) > 2).map(warning))
+  lines.push(...over.filter((r) => overBy(r) <= 2).map(warning))
   // leftovers a person must not have to remember: `make mini-prune` lists them, `make mini-prune ARGS=--apply` removes them
   for (const c of drift.unknown_containers) lines.push(`WARN container the registry does not know: ${c} (register it, or make mini-prune)`)
   for (const l of drift.temp_jobs) lines.push(`WARN temporary job loaded: ${l} (launchctl remove it once it has been read)`)

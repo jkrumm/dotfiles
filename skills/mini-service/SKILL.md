@@ -33,7 +33,7 @@ Tier is `on-demand` unless the entry's `note` says who reaches it and why it mus
 
 One entry in the owner repo's `mini-services.yaml` (in a new repo, create the file): `name`, `kind`, `tier`, `label` or
 `container`, `door`, `needs: [vm]` for compose, `start`/`stop`, and `memory_mib`. The budget is 1.5 times the footprint after an
-hour of use: start it, wait an hour, read it, set the number. Never ship 0 or a guess.
+hour of use: start it, wait an hour, read it, set the number. Never ship 0 or a guess. Raising a budget that keeps warning: `rules/run-on-mini.md`.
 
 Until its row is on `master`, a job loaded under one of our labels (`com.jkrumm.`, `com.iu.`, …) FAILs the heartbeat and files an
 Issue. So a hand-started measurement runs as `launchctl submit -l tmp.<repo>-<name> -- <cmd>`: the check only WARNs on `tmp.`.

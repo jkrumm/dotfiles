@@ -210,7 +210,7 @@ Which services declare it: `process_type: interactive` in the registry files. Le
 | a breach of a run rule (`rules/run-on-mini.md`) with no `debt`/`exception` on its entry | FAIL | FAIL |
 | a `debt`/`exception` field whose breach is gone | FAIL | FAIL |
 | the `memory_mib` budgets of a VM's core services add up to more than the VM's budget (a `mem_limit` cap is a ceiling, not counted) | WARN | WARN |
-| a footprint above its budget | WARN | WARN (named in the message) |
+| a footprint above its budget | WARN | WARN (named in the message; more than twice the budget leads the line, worst first) |
 | a probe that was killed or did not answer (`top`, `launchctl`, `lsof`, …; `plutil` only when killed or missing) | WARN, named; the findings that rest on it are left out | WARN |
 | a plist whose `plutil` output does not parse on two reads | WARN, FAIL when its service declares a `process_type`; only that row skips the `ProcessType` check | the same |
 

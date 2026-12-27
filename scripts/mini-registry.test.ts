@@ -495,6 +495,15 @@ describe("grade", () => {
     expect(f.lines).toEqual(["WARN over budget: web 170 MiB of 100"])
   })
 
+  test("a service at more than twice its budget comes first, the worst before the rest", () => {
+    const g = grade(services, snap({}))
+    const over = (name: string, mib: number) => ({ ...g.rows[0]!, name, footprint_mib: mib, budget_mib: 100, over: true })
+    const f = findings([over("slightly", 110), over("twice", 201), over("leak", 900), over("double", 200)], { ...g.drift, worktree_jobs: ["com.jkrumm.web"] })
+    expect(f.lines.slice(0, 2)).toEqual(["WARN over budget: leak 900 MiB of 100", "WARN over budget: twice 201 MiB of 100"])
+    expect(f.lines.slice(-2)).toEqual(["WARN over budget: double 200 MiB of 100", "WARN over budget: slightly 110 MiB of 100"])
+    expect(f.rc).toBe(1)
+  })
+
   test("containers, VMs, missing entries, unknown containers and unclaimed doors", () => {
     const s = snap({
       vms: new Map([["default", { running: true, mib: 3200 }]]),
