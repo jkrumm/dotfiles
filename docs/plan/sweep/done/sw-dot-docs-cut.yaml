@@ -1,6 +1,8 @@
 title: "The long host docs keep present behaviour and drop their incident logs"
 kind: docs
-after: [sw-dot-dead-docs, sw-dot-weak-tests, sw-dot-dead-scripts, sw-dot-note-delivery]
+after: [ sw-dot-dead-docs, sw-dot-weak-tests, sw-dot-dead-scripts, sw-dot-note-delivery ]
+issue: 12172
+outcome: done
 facts:
   why: |-
     Agents read these files whole: remote-dev.md 92 KB, herdr-core.md 65, architecture.md 65, devhost-health.md 60. A good part is history that contradicts today: herdr-core.md mixes the port decision and probe logs with live rules (28 KB in all), devhost-health.md memory snapshots of a VM that no longer runs with the revert rule (14 KB in all), ten table rows of architecture.md hold 11.6 KB of job internals, and two docs still send alerts to Slack. Read at commit 9b86a41, lines opened again on 25 December; a second reader confirmed it. Re-check each line before acting.
