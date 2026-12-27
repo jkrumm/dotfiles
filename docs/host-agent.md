@@ -121,11 +121,11 @@ first lever is the fast interval (30 s to 60 s should about halve it, unmeasured
 
 ## Alerts (Beszel retired 2026-11-19)
 
-Alerts for the mini, all in ClickStack (vps registry; state OK on 2026-11-19):
+Alerts for the mini, all in ClickStack (vps registry; state OK on 2026-11-19, the disk line at 93 % then and 90 % since 2026-12-25):
 
 | Alert | Covers |
 |-|-|
-| `Infra mini filesystem >= 93% (15m)` | disk (`system.filesystem.utilization`, `/System/Volumes/Data`) |
+| `Infra mini filesystem >= 90% (30m)` | disk (`system.filesystem.utilization`, `/System/Volumes/Data`) |
 | `Infra memory >= 90% (15m)` | memory (host-wide tile) |
 | `Infra load5 per core >= 8 (30m)` | load |
 | `mini host silent < 1 sample (10m)` | the agent stopped reporting (status) |
@@ -136,7 +136,7 @@ The former Beszel rules, kept as a record of what each one mapped to:
 |-|-|-|
 | Beszel status (agent connection down) | `system.cpu.utilization` etc. stop arriving: the `mini host silent` alert (above) | none |
 | Beszel memory | `system.memory.utilization` (`state` attribute) | Beszel's number counts cache differently from the OS-level state split; compare before moving the threshold |
-| Beszel disk above 90 % | `system.filesystem.utilization` for `/System/Volumes/Data`, alert `Infra mini filesystem >= 93 %` (above) | the threshold is 93 %, not 90 % |
+| Beszel disk above 90 % | `system.filesystem.utilization` for `/System/Volumes/Data`, alert `Infra mini filesystem >= 90 %` (above), 30 minutes | the threshold matches (90 %) since 2026-12-25; the 93 % line is the heartbeat's `check_disk` below |
 | Beszel CPU 80 % for 10 min | `system.cpu.utilization` | no ClickStack CPU alert exists: this rule is gone with Beszel until one is added |
 | Beszel load average 10 | `system.cpu.load_average.{1m,5m,15m}`, alert `Infra load5 per core >= 8` (above) | the alert is per core; Beszel's 10 was absolute |
 | `check_disk` (93 % used, 20 GiB free) | `system.filesystem.utilization` and `system.filesystem.usage` | `check_disk` reads `df` of `$HOME`, same volume; the free-GiB floor is `usage` with `state=free`, a threshold to write in vps |

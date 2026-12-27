@@ -47,7 +47,7 @@ rows:
   - { path: ~/.local/share/factory, owner: software-factory, cap_gib: 7, class: history, enforced_by: "the factory (archive, spikes)" }
   - { path: ~/.local/share/teamchat, owner: dotfiles, cap_gib: 9, class: history, enforced_by: "the owner: retired Teamchat backups (2026-11-24), delete when nothing needs them" }
   - { path: ~/.local/share/opencode, owner: dotfiles, cap_gib: 8, class: history, enforced_by: "the owner: OpenCode's session store (opencode.db, 3.3 GiB, with snapshot/ and log/); no sweep step" }
-  - { path: ~/.local/state/agent-workflows, owner: agent-workflows, cap_gib: 7, class: history, enforced_by: "the owner: no sweep step yet (opencode, review-jobs, artifacts)" }
+  - { path: ~/.local/state/agent-workflows, owner: agent-workflows, cap_gib: 7, class: history, enforced_by: "the owner: retention in agent-workflows (commit 634249dd, sw-agw-review-prepare): OpenCode sessions not updated for 30 days are deleted, the artifact store drops a run 30 days after its last change, a finished podcast episode's raw audio goes with its run, review job trees go after 24 h and job dirs after 14 days" }
   - { path: ~/.local/state/basalt-upgrade-rehearsal, owner: basalt-ui, cap_gib: 2, class: build, enforced_by: "the owner: rehearsal trees and tarballs from the upgrade; no sweep step" }
   - { path: ~/.npm, owner: dotfiles, cap_gib: 3, class: cache, enforced_by: "sweep: pkg-caches (_cacache over 2 GiB; _npx installs over 7 days old)" }
   - { path: ~/.bun, owner: dotfiles, cap_gib: 3, class: cache, measure: private, enforced_by: "sweep: pkg-caches (bun cache entries no tree clones); counts unshared bytes only, the rest belongs to the rows of the trees that clone it" }
