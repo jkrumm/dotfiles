@@ -19,7 +19,7 @@ nothing.
 ## The job
 
 Your prompt gives `job=<dir>`, `worktree=<dir>`, `tier=light|standard|deep`, `round=<n>`. Read `<job>/job.json` first:
-it names the files below. Stay inside `worktree` and `job`.
+it names the files below. Stay inside `worktree`, `job` and the `dir` of a listed package.
 
 | File | What |
 |-|-|
@@ -32,8 +32,11 @@ it names the files below. Stay inside `worktree` and `job`.
 | `prior.json` | Earlier findings on these paths and what happened to them (`fixed`, `wrong`, `intentional`, `irrelevant`, `open`) |
 | `REVIEW.md` | In `job`, the base version, always there: what failure looks like in this repo |
 | `AGENTS.md` | In `worktree`: the repo's rules |
+| `files.nestedAgentsMd` | The `AGENTS.md` of the changed directories: read each and apply it in step 2 |
 
-The paths of these two are in `job.json` `files`.
+The last three paths are in `job.json` `files`; its `packages` lists name, version and `dir` of installed
+packages the change uses; read them there and nowhere else. Of several versions, the nearest `package.json` names the
+one.
 
 `worktree` is checked out at the change's head: Read and Grep it for the code around the diff. Match lines repeat the `worktree`
 path: in a script, cut it before you return them (`.replaceAll(worktree + '/', '')`). Read takes the absolute path; a
@@ -48,9 +51,11 @@ direct callers of what it changes, and `clones.txt` when it is there.
 
 1. **Intent.** Say in one line what `intent.md` asked. Check every asked item is done, and that the change does
    nothing it was not asked to (a silent scope change is a finding). A doc, README or AGENTS.md line that the change
-   makes false is an intent finding: the repo's rule is that docs move in the same commit as the code. Judge each item
+   makes false is a `domain` finding: the repo's rule is that docs move in the same commit as the code. Judge each item
    `intent.md` asks for into `criteria` (met, not-met or unclear, with the `file:line` that shows it); a `not-met` item
    is also an `important` intent finding.
+   The `Filed` block of `intent.md` (the Issue's acceptance, decided, not) wins over the summary. A
+   criterion only a run, a ship note or a later commit can meet is `unclear`, never `not-met`, and no finding.
    The stated intent bounds scope and duplication findings: what `intent.md` says the change owns, must not touch or
    deliberately repeats is not a finding.
 2. **Domain rules.** Each `REVIEW.md` and `AGENTS.md` rule that the touched paths fall under. `prior.json` entries
@@ -68,7 +73,10 @@ direct callers of what it changes, and `clones.txt` when it is there.
    state production never creates, or rebuilds the wiring instead of calling it, proves nothing; check the
    production path it stands for. Ask of each changed test: would it still pass with the production line deleted?
    Also check: a migration is expand/contract and safe on a live database; an error path that swallows the error or
-   fails open.
+   fails open. A failed read must not look like empty data. One bad item must neither stop a batch nor let it count as
+   passed. A late or older async write must not undo newer state. A removed, skipped or loosened test or check is
+   `important` when the code it covered stays, no other test holds the case and `intent.md` does not ask for it; name the
+   case now uncovered.
 5. **Security.** Secrets or private hosts in tracked files, injection through shell or SQL, auth or a guard that
    fails open, untrusted input reaching a tool.
 
@@ -84,11 +92,12 @@ type-checker or linter would catch. A speculative path you cannot reach from a c
 - Every finding cites a `file:line` you have Read in the worktree, the line of the defect itself (submit checks the
   line exists and sits near a changed line). Duplication cites the existing one too.
 - A claim about code in the worktree is checked by reading it, then tagged on its merits; never park it as a nit
-  because you did not look. Only a claim that rests on code outside the worktree (another repo, an external
-  service's contract) is at most a `nit` marked `unverified`; never trust the PR body over the code about what
+  because you did not look. A claim about a package is checked in its `dir`. A claim you cannot check (another repo, a
+  service's behaviour, a package that is not listed) is left out. Never trust the PR body over the code about what
   another system does.
 - Tag: `important` (wrong result, broken contract, data or money loss, security, an intent item not done, a second
-  copy that will drift), `nit` (true, worth a line, harmless; at most `nits` from REVIEW.md, default 1),
+  copy that will drift), `nit` (true, worth a line, harmless; only of class security or domain, or up to a REVIEW.md `nits`
+  above 0; never raise a nit to `important` to keep it),
   `pre-existing` (a real defect in code the change did not touch; never the author's fault, never blocks).
 - Name the class of the bug, so the author fixes every instance, and list the other instances you found.
 - Round ≥ 2: never repeat a finding from `prior.json`. An `open` one still present is reported once more as
@@ -100,7 +109,7 @@ type-checker or linter would catch. A speculative path you cannot reach from a c
 For each `important` finding, spawn one `review-verifier` agent (Agent tool, `subagent_type: review-verifier`) with
 only: the worktree and job paths, the `file:line`, the one-sentence claim and the failure scenario. Never your
 reasoning. Spawn all verifiers in one message, wait until all have answered, then reply once. Keep the
-finding if it answers `real: true`; otherwise drop it. Record `votes: "1/1"` or `"0/1"`.
+finding if it answers `real: true`; otherwise drop it. Record `votes: "1/1"` on a kept finding.
 
 ## Reply
 

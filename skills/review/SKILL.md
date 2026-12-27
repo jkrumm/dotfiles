@@ -9,10 +9,17 @@ Args: `[scope (default uncommitted; head, <ref>, <a>..<b>) | --pr N | --branch B
 
 ## Flow
 
-1. **Prepare and start the reviewer, in one script.** `--context` is always there: the intent (Issue, plan step, PR body) with its scope limits, which bound the reviewer's scope and duplication findings. Free text goes through `.env({...})`, never into the template. `flags` holds only what you were given, never an empty, undefined or invented value: `--scope`, `--thread`, `--min`, `--pr`, `--branch`.
+1. **Prepare and start the reviewer, in one script.** `--context` is always there: the intent (Issue, plan step, PR body) with its scope limits, which bound the reviewer's scope and duplication findings. Free text goes through `.env({...})`, never into the template. In a factory lead's session the script puts the Issue's filed facts ahead of yours. `flags` holds only what you were given, never an empty, undefined or invented value: `--scope`, `--thread`, `--min`, `--pr`, `--branch`.
    ```
    const flags = ['--scope', scope, '--thread', thread];
-   const p = JSON.parse(await $`set --; [ -n "$FACTORY_SESSION" ] && set -- --session "$FACTORY_SESSION"; agw review prepare --cwd "$(git rev-parse --show-toplevel)" ${flags} --account "$(claude-account account)" --context "$INTENT" "$@" --commit --format json`.env({INTENT: intent}).text());
+   let context = intent;
+   const lead = /^lead-(\d+)-\d+$/.exec(await $`printf %s "$FACTORY_SESSION"`.text());
+   if (lead) try {
+     const { facts } = JSON.parse(await $`factory issue show ${lead[1]} --format json`.text());
+     const filed = facts.filter(f => ['acceptance', 'decided', 'not'].includes(f.name)).map(f => `${f.name}:\n${f.value}`);
+     if (filed.length) context = ['## Filed', ...filed, '## Intent', intent].join('\n\n');
+   } catch {}
+   const p = JSON.parse(await $`set --; [ -n "$FACTORY_SESSION" ] && set -- --session "$FACTORY_SESSION"; agw review prepare --cwd "$(git rev-parse --show-toplevel)" ${flags} --account "$(claude-account account)" --context "$INTENT" "$@" --commit --format json`.env({INTENT: context}).text());
    const rep = p.status === 'ready' ? await tools.Agent({subagent_type: 'reviewer', description: 'Review', model: p.seat.model, effort: p.seat.effort, prompt: p.prompt}) : null;
    ({status: p.status, reason: p.reason, rule: p.rule, note: p.note, jobId: p.jobId, jobDir: p.jobDir, model: rep?.resolvedModel})
    ```

@@ -3,7 +3,7 @@ none:        [reference/**, "**/*.lock"]
 sensitive:   [hooks/**, config/global.CLAUDE.md, config/*settings*.json, rules/security.md, rules/attribution.md,
               scripts/*secret*, scripts/git-credential*, "**/*.plist.template", launchd/**, tailnet-sshd/**, caddy/**,
               launcher/**]
-nits: 1
+nits: 0
 ---
 # REVIEW.md — dotfiles
 
