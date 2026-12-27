@@ -1,10 +1,12 @@
 title: "The heartbeat names a service over its memory budget only when that is news"
 kind: chore
 prio: 10
-after: [agent-workflows:sw-hist-archive, sw-err-dot-steps-trim, sw-dot-heartbeat-registry]
+after: [ agent-workflows:sw-hist-archive, sw-err-dot-steps-trim, sw-dot-heartbeat-registry ]
 paths:
   - "config/mini/services.yaml"
   - "scripts/mini-registry.ts"
+issue: 12331
+outcome: done
 facts:
   why: |-
     3,350 of 3,409 heartbeat lines since 11 December say "over budget", for nine services at last count. Several budgets are first guesses by their own notes. The factory server at 2 to 7 GB against 450 MiB, which ended in the outage of 24 December, stood in the same list as 86 of 50 MiB.
