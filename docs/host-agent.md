@@ -2,7 +2,7 @@
 
 One small OpenTelemetry Collector per machine sends host metrics to the estate's ClickStack (the VPS) and gives every app on
 the machine a loopback OTLP endpoint. It runs on the Mac mini (`host.name=mini`) and on the MacBook (`host.name=macbook`):
-`make setup` calls `make agent-setup` on both, and the MacBook's `ssh iumac dotfiles-sync` rebuilds and reloads it (`make agent-reload`, no 1Password). It is the Mac half of `vps/agent/`, the same ocb manifest. The
+`make setup` calls `make agent-setup` on both, and the MacBook's `ssh iumac dotfiles-sync` rebuilds and reloads it (`make agent-reload`, no 1Password). It is the Mac half of `vps/agent/`: the same manifest without `prometheusreceiver` and `filterprocessor`. The
 heartbeat keeps running beside it (§Alerts).
 
 | | |
@@ -20,7 +20,7 @@ heartbeat keeps running beside it (§Alerts).
 - **Host metrics.** Every 30 s: `cpu` (`system.cpu.utilization`; the raw time series is off), `memory` (with utilization), `load`, `paging`
   (with utilization), `network` (`en*` only). Every 60 s: `disk` (`disk*` devices), `filesystem` (with utilization),
   `system` (uptime). Resource: `host.name`, `deployment.environment.name=prod`, `service.name=host-agent`, `service.namespace=infra`, `service.version` (the collector release, equal to the `HOST_AGENT_VERSION` pin; bump both together).
-- **Filesystems.** `df` on the mini shows eleven mounts. Only two are real: `/System/Volumes/Data` (the user data volume; `/` is the sealed
+- **Filesystems.** Of the mounts `df` shows on the mini three are real: `/Volumes/orb-data` (internal APFS, weatherorb's data), `/System/Volumes/Data` (the user data volume; `/` is the sealed
   system volume and always the same) and the external volume under `/Volumes/`. Left out: the sealed system volume, VM, Preboot, Update,
   xarts, iSCPreboot and Hardware, two CoreSimulator images, and the two `smbfs` HomeLab shares (an unreachable share would stall the scrape).
   The rule is a mount-point include (`^/System/Volumes/Data$`, `^/Volumes/[^/]+$`) plus `apfs` and `hfs`.
@@ -28,8 +28,8 @@ heartbeat keeps running beside it (§Alerts).
   `icmp_check` (linewatch probes the line and exports through this agent), Docker (the mini's services are launchd-native), `host_metrics`
   temperature (Linux only; the Macs' comes from mactop, below).
 - **OTLP in.** An app sends traces, metrics and logs to `127.0.0.1:4417` with no key. The agent adds `host.name`, adds
-  `deployment.environment.name` when the app set none, and leaves the app's own `service.name` alone. Only the agent holds the key. Each app
-  moves to it in its own later change: linewatch, `basalt-reference` (its plist sets `OTEL_EXPORTER_OTLP_ENDPOINT`) and mail-core (its env file does) have.
+  `deployment.environment.name` when the app set none, and leaves the app's own `service.name` alone. Only the agent holds the key. An app
+  sets `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4417`; `jobrun` sends every scheduled job here by default (`JOBRUN_OTLP_ENDPOINT`).
 - **Secrets.** The wrapper reads the endpoint and key through `secrets-run` at start: nothing on disk, nothing in the plist. The MacBook's
   backend is `op`, which a LaunchAgent cannot answer (the first install needs the owner at Touch ID), so `make agent-setup` there reads the two refs once into
   `~/.config/host-agent/agent.env` (mode 600, refused otherwise, rewritten on every run so a rotated key is picked up); the wrapper reads it as `KEY=value`
@@ -85,7 +85,7 @@ option changes that. A Cloudflare 530 from the tunnel (2026-11-18 04:00Z, 91 and
 `scripts/host-agent-install.sh` therefore builds with a copy of the pinned exporter module in which `isRetryableStatusCode` also accepts 500 to
 599 except 501 (a `replaces` entry appended to the manifest at build time; the tracked manifest is unchanged). The build fails loudly if the
 function changed upstream. The `retry-5xx` marker is part of the build stamp. Verified 2026-11-18 against a local server answering 530 twice, then
-200: three requests, no drop. `vps/agent` builds the same exporter and carries the same gap (signal filed).
+200: three requests, no drop. `vps/agent` carries the same patch (`patch-exporter.sh`); drop both when upstream retries 5xx.
 
 ## Update
 

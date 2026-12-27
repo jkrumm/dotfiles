@@ -1,7 +1,7 @@
 ---
 type: Concept
 title: The agent platform
-description: One worker engine (agent-workflows), one conversational front door (Hermes), one human cockpit (the Herdr app on herdr-core), three lanes (factory Issue, `@implementer`, Hermes's `rd work`), one repo contract — the design and its status table. Alerts go to the factory door and nothing auto-heals but a silent factory server (ops-signals.md); the autonomous remediation loop is archived. The page a new agent reads first.
+description: One worker engine (agent-workflows), one conversational front door (Hermes), one human cockpit (the Herdr app on herdr-core), three lanes (factory Issue, `@implementer`, Hermes's `rd work`), one repo contract — the design. Alerts go to the factory door and nothing auto-heals but a silent factory server (ops-signals.md); the autonomous remediation loop is archived. The page a new agent reads first.
 aliases:
   - agent-estate-model
 tags:
@@ -28,25 +28,18 @@ agent-workflows) is built; agent-workflows `docs/concept.md` is its design recor
 doc that contradicts it; open work is the factory's Issues and each repo's plan (`docs/plan.yaml` or `docs/plan/<plan>/`, skill `factory`).
 Before-the-rewrite design: [[agent-platform-history]].
 
-| Part | State |
-|-|-|
-| Lanes (Issue, `@implementer`), lean global CLAUDE.md, the factory CLI describing its own Issue filing contract (`factory issue schema`), OpenCode parity | **landed** (dotfiles W1–W2) |
-| Repo contract (`check`/`deploy`/`verify`/`logs` + AGENTS.md sections) | **landed** across the repos in dotfiles W3; commits in direct-to-master repos not yet pushed, PRs open for PR-required ones |
-| Worker engine: model registry, review angles, one source for model ids | **landed**, now in agent-workflows (the predecessor service retired 2026-10-29, Wave 11) |
-| Hermes: loop stopped, one reporting voice, ~20 skills | **landed** (hermes-agent W1–W3) |
-
 ## The picture
 
 ```
  alerts                                front doors
  Kuma · HyperDX/OTel alerts            Herdr: the owner's tabs         (owner drives)
- jobs-grade (job failures)             Hermes: Slack/Argo chat               (narrate, answer)
+ jobs-grade (job failures)             Hermes: Iris chat                     (narrate, answer)
         │                                   │
         ▼                                   │ opens a Herdr tab when asked
- ntfy alerts → a human reads and acts     ▼
+ factory Issue → a lead (ntfy if unsolved)  ▼
                                        factory Issue · @implementer
 
- AGENT-WORKFLOWS (`agw`): check · review · research · decide · prose
+ AGENT-WORKFLOWS (`agw`): check · review · research · decide · prose-gate
                          diagram · brain · llm · web · shop · podcast
            model ids live ONLY in `agw routes`
 
@@ -58,10 +51,10 @@ Before-the-rewrite design: [[agent-platform-history]].
 
 | Component | Does | Never does |
 |-|-|-|
-| **agent-workflows (`agw`)** | `check`, `review`, `research`, `decide`, `prose`, `diagram`, `brain`, `llm read`, `web`, `shop` and `podcast`; `agw schema --index` lists its doors | choose work for itself, merge |
+| **agent-workflows (`agw`)** | runs typed workflows and capabilities (checks, review, research, prose gate, vault, web, media, telemetry); `agw schema --index` lists its doors | choose work for itself, merge |
 | **Hermes** | answers, narrates, starts visible Claude Code sessions with `rd work` when asked | dispatch on its own, land PRs, author skills unattended |
 | **Herdr app + `rd`** | the owner's cockpit: his own `rd work` tabs and the factory's agents, side by side | run unattended work |
-| **Argo** | the status surface | hold state of its own |
+| **Argo** | the personal API and dashboard (health, tasks, mail, documents, finance, status) over its own databases | start agent work |
 
 ## The lanes — the only ways to start agent work
 
@@ -76,18 +69,7 @@ Hermes kanban/delegation, Hermes hand-merging PRs.
 
 ## Repo contract — how agents learn a repo
 
-Every repo with a runtime ships:
-
-| Make target | Contract |
-|-|-|
-| `make check` | all local validation; non-zero on failure; no side effects |
-| `make deploy` | ships the merged default branch; for CI-deployed repos prints `deployed by CI on push` and exits 0; self-hosting repos (agent-workflows, hermes-agent) roll back to the previous commit if their own health check fails |
-| `make verify` | probes production; exit 0 = live and healthy |
-| `make logs` | bounded tail of production logs, then exits |
-
-AGENTS.md carries exactly these sections, in this order, among its own:
-`## Validate` · `## Deploy` · `## Verify & Monitor` (full health URL, Kuma
-monitor name, OTel `service.name`) · `## Gotchas`.
+Four Make targets (`check`, `deploy`, `verify`, `logs`) and four AGENTS.md sections: `docs/agents-md.md` §Repo contract.
 
 ## No headless claude
 
@@ -140,10 +122,3 @@ a lost program.
 
 Background-job failures (`jobs-grade --report`) are filed as signals on the owner repo and fixed by a lead; ntfy topic `alerts` (priority 3) is only the fallback when the factory is unreachable. The human-queue nudge goes to topic
 `factory`, both on the iPhone and the Mac; Uptime Kuma and HyperDX alerts go to the factory door, which files an Issue in the repo its route names; one unsolved after 30 minutes is forwarded to ntfy `alerts`. Kuma's watchers (the factory's and the mini's heartbeats) also page ntfy directly, so a dead factory still pages. A human reads and acts. Source model and thresholds: `docs/ops-signals.md`.
-
-## Open facts to verify
-
-- DeepSeek flash rates conflict (the retired service's registry 0.15/0.6 vs modelpick 0.50/1.50
-  per MTok) — re-probe before cost claims.
-- the newest GPT ids, DeepSeek Pro, kimi, minimax on the OpenAI leg were declared in
-  `config/opencode/opencode.json` until the trim (commit `chore(opencode): declare only the model rows the config uses`); never probed, and `agw routes` lists them — the registry refuses them until verified.

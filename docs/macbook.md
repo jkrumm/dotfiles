@@ -5,15 +5,12 @@ tags:
   - engineering
   - macbook
 timestamp: 2026-09-07
-description: The subsystems that exist only on the MacBook — opbackup + secrets auto-reseed, the battery charge limiter, the database tunnel, the HomeLab SMB keepalive, ForkLift as the file viewer, and the tailnet-facing sshd on :2222 — moved out of CLAUDE.md because they cost every mini agent context for no benefit (agents load CLAUDE.md on the mini, where none of this runs).
+description: The subsystems of the MacBook: opbackup and the secrets auto-reseed, battery charge limiter, LibreGet settings, Basalt Lab delivery, runner mode, light/dark push, database tunnel, HomeLab SMB keepalive (both Macs), ForkLift as the file viewer, and the tailnet-facing sshd on :2222.
 ---
 
 # MacBook-only subsystems
 
-These run only on the MacBook (`iumac`), never on the mini — `make
-setup`'s per-target guards no-op on the wrong machine. They matter little to an
-agent working on the mini, which is why they live here rather than in
-`AGENTS.md`.
+These run on the MacBook (`iumac`), and `make setup` skips them on the mini; only the HomeLab Samba keepalive runs on both Macs.
 
 ## opbackup + secrets auto-reseed
 
@@ -28,30 +25,13 @@ mini's secrets cache.
 | `make opbackup-seed-test` | Hermetic reseed-guard regression suite |
 | `make opbackup-teardown` | Unload + remove (stamps kept) |
 
-**Never unattended, and must never be made to** — the first `op` call raises a
-biometric approval, and every way around that parks a credential able to export
-every vault. The goal is a prompt at a sane moment.
-
-- **A new ref is a stale cache even at a fresh mtime.** The guard fetches
-  dotfiles-private and reseeds when the `headless*.refs` **blob hashes** differ
-  from the last seal — the mini pushes a ref, it is live within the hour, no
-  `ask-human`. Age alone meant a 5-day wait, and sealing an unpulled checkout
-  delivered a cache missing the ref that triggered it. A checkout that can't
-  fast-forward is sealed from upstream's copies and left alone, unless it changed
-  or left untracked `headless*.refs` or `.sops.yaml`: then it **refuses to seal**.
-- **Hourly via `StartCalendarInterval`**, never `RunAtLoad`/`StartInterval` — only
-  those coalesce a sleep-missed fire into one wake-up run.
-- **A skip line in `~/Library/Logs/opbackup.log` is a claim, not a diagnosis** —
-  every guard exits **0**; three Secrets gotchas (see `scripts/AGENTS.md`
-  §Secrets) each present as one.
-
-Full rationale: `docs/opbackup.md`.
+**Never make it unattended.** Why, the guards and the reseed trigger: `docs/opbackup.md`.
 
 ## Battery charge limiter
 
 [`batt`](https://github.com/charlie0129/batt) holds the charge at a cap (default
 **80%**) via a root LaunchDaemon. The binary ships in the Brewfile; the daemon and
-cap are opt-in, and every target self-gates on an internal battery (no-op on the
+cap are opt-in; `batt-setup` and `batt-limit` self-gate on an internal battery (no-op on the
 mini).
 
 | Command | Purpose |
@@ -149,8 +129,6 @@ Issue 4595. The steps VM mounts `~/.factory-steps` (bare repos, slot copies, bun
 
 **What does not fit here.** A separate APFS volume or `no_log` does not lower `fseventsd`'s work (measured), the owner's sudo is wiped by the MDM, and his media and metadata agents (`photoanalysisd`, `mediaanalysisd`, `mds`) are left alone: they read 0 to 1 % idle. **Inside the VM** bun installs with `hardlink` (Linux's default; clonefile is a macOS call), which the measure puts at 11 s of `fseventsd` CPU for a 43 000-file install against 0.4 s by clone, and every file of it is a host event over the mount. The cure is slot copies and cache on the VM's own disk, which is the factory's layout (a signal went to software-factory); `~/.factory-steps` stays what it mounts today.
 
-Measured idle 2026-12-03 12:00 CET: `fseventsd` 0.0 %, `mds` 1.1 %, no step running. The during-a-step figure is read from the recorder (`make host-churn MINUTES=60` on the MacBook) the first hour a step runs.
-
 ### Status contract (schema 2)
 
 `runner-mode status --json` is read by software-factory (the step host probe, with `--probe`, which records `factoryLastSeen`)
@@ -164,7 +142,7 @@ and tinycast-extensions. Adding a key is compatible; renaming or removing one bu
 ```
 
 - `state`: `serving` = eligible, the VM runs with no resize under way and no closed lid is about to sleep the Mac, on power that holds; `blocked` = eligible but one of these is missing; `off` = not eligible.
-- `reasons`: `mode-off`, `away`, `home-unset`, `battery`, `weak-charger`, `power-settling`, `lid-closed`, `vm-down`, `vm-starting`, `vm-resizing`, `vm-no-dns` (no name resolves in the steps VM: nothing is offered; looked at every minute, and a stale resolver is derived again first with `colima/vm-dns.sh`), `memory-shared` (idle 30 min, the Mac's room taken by other Colima profiles), `factory-unseen` (information only: no probe for 15 min).
+- `reasons`: `mode-off`, `away`, `absent` (`auto`, no input for 48 h), `home-unset`, `battery`, `weak-charger`, `power-settling`, `lid-closed`, `vm-down`, `vm-starting`, `vm-resizing`, `vm-no-dns` (no name resolves in the steps VM: nothing is offered; looked at every minute, and a stale resolver is derived again first with `colima/vm-dns.sh`), `memory-shared` (idle 30 min, the Mac's room taken by other Colima profiles), `factory-unseen` (information only: no probe for 15 min).
 - `vm.memoryGiB` is 10, or 18 after a long idle where the Mac has room (see Other Colima VMs above).
 - `dummy`: the HDMI dummy is plugged in.
 - `home` is `null` while no home network is recorded. `slots.inUse` counts the running containers in the steps VM.
@@ -191,9 +169,9 @@ nothing to a running session.
 ## Database access — `make db-tunnel-setup`
 
 A `KeepAlive` LaunchAgent holding one `ssh -N` with every `-L` in
-`dbtunnel/tunnels.conf`; **local ports are the real port + 30000** (33306,
-36379). Four launchd traps to hold onto, all detailed in `docs/remote-dev.md`
-§Database access: launchd's `SSH_AUTH_SOCK` has zero identities, `IdentityAgent`
+`dbtunnel/tunnels.conf`; **the database ports are the real port + 30000** (33306,
+36379), the VPN web site keeps 24443. Four launchd traps to hold onto, the reasons in the comments of `dbtunnel/db-tunnel.sh` and
+`dbtunnel/tunnels.conf`: launchd's `SSH_AUTH_SOCK` has zero identities, `IdentityAgent`
 needs literal quotes, `ControlMaster=no`+`ControlPath=none`, and ssh must stay in
 the foreground.
 
@@ -270,8 +248,7 @@ makes ForkLift the file viewer (`NSFileViewer` plus the one `public.folder` hand
 and folder opens land there; apps read it at launch) and links `forklift-zed`. `make forklift-off` hands
 both back to Finder. The Desktop, the Dock's Finder and Trash icons, and Open/Save dialogs stay Finder.
 
-Favorites (and tools) live in ForkLift's database in its group container, Core Data mirrored to
-iCloud, with passwords in the Keychain; there is no supported file format, so they are made in the
+Favorites (and tools) live in ForkLift's database in its group container, with passwords in the Keychain; there is no supported file format, so they are made in the
 app once. Make each from a new window's connect form: a form saved as a favorite stays bound to it, and
 the next favorite saved from it gets the same id, which the sidebar then shows as one row. iCloud sync of
 favorites stays off (`cloudSync`, written by `make forklift-setup`): synced rows came back after a local
@@ -290,8 +267,8 @@ start in: press ⇧⌘G in it and enter `~/Applications/ForkLift.app`.
 What lives where: `make forklift-setup` writes ForkLift's preferences from `config/forklift/` while
 the app is closed: the One Zinc themes (`themes.json`, the palette of `docs/theme.md`; the `theme`
 key takes one id, so it stays One Zinc Dark), Zed as the default editor (`editors.json`) and Ghostty
-as the terminal (`TerminalApplication` 5). Favorites and tools are rows in the database, synced by
-iCloud (Settings → General → Sync Favorites), never written from here: the mini SFTP favorite
+as the terminal (`TerminalApplication` 5). Favorites and tools are rows in ForkLift's local database
+(iCloud sync stays off, above), never written from here: the mini SFTP favorite
 (`publicKeyPath` set, no password) and the "Open in Zed" tool, which runs
 `~/.local/bin/forklift-zed "$SOURCE_HOSTNAME" $SOURCE_SELECTION_PATHS` for local and remote
 selections (a local one opens in Zed, one on the mini over Zed's SSH remoting).

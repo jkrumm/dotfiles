@@ -22,8 +22,8 @@ a second push:
 | memory | pressure level + swap as a share of RAM: **WARN** above `DEVHOST_MEM_SWAP_PCT_MAX` (25 %, justified in [Memory budget](#memory-budget-issue-1035)), **FAIL** above `DEVHOST_MEM_SWAP_PCT_FAIL` (75 %) or at pressure critical. Swap does not drain when its cause is gone (2026-11-07: 28 % stayed parked for hours after the leak was killed, DOWN with 0 swapouts), so the share alone pages only at leak size; the rate is `swapouts`. Also names `fseventsd` (`top` MEM, compressed pages included, no root; `ps` RSS shows 4.7G for 61G) above `DEVHOST_FSEVENTSD_MAX_MB` (10 GiB) as a WARN. The `com.jkrumm.fseventsd-watch` job restarts it hourly (at :10) above 1.5 GB or 150 % CPU for 10 min, so this WARN is the backstop, not the usual signal |
 | swapouts | cumulative `vm.compressor.swapper.swapouts_total` → MiB/300s delta — **FAIL** past `DEVHOST_SWAPOUT_MB_PER_300S_MAX` (2 GiB); a state write that fails **FAILs** too, never a silent re-seed |
 | kernel panics | newest `panic-*.panic` / `panic-*.ips` (`panic-full-…` and the watchdog form `panic-base+socd-…`) / `Kernel-*.panic` / `Kernel_*.panic` in `/Library/Logs/DiagnosticReports` younger than `DEVHOST_PANIC_MAX_AGE_DAYS` (3) — **WARN**, never FAIL. The message carries the panic headline (the `panicString` before its first newline, without the `panic(cpu N caller 0x…):` prefix), e.g. `kernel panic 0d ago: watchdog timeout: no checkins from watchdogd in 94 seconds (…) (autorestart recovered, report panic-full-….panic)`. The reboot push below is the alert |
-| launchd restarts | delta on `runs` for every KeepAlive job, **excluding a marked restart and `Terminated: 15`** (both deliberate) |
-| boot path | plist on disk + `launchctl print` path match for every KeepAlive job (brew services resolved under either name — `homebrew.mxcl.<x>` / `sh.brew.<x>`, see `scripts/lib/brew-service.sh`) |
+| launchd restarts | delta on `runs` for the five jobs in `LAUNCHD_KEEPALIVE` (docker-ondemand, agent-workflows host and audio, hermes gateway, claude-accounts-poll), **excluding a marked restart and `Terminated: 15`** (both deliberate). No other KeepAlive job is watched |
+| boot path | plist on disk + `launchctl print` path match for the five jobs in `LAUNCHD_KEEPALIVE` (row above) |
 | services | hermes gateway, colima (the socket daemon `colima/docker-ondemand.py check`; a stopped VM is healthy, and the `/var/run/docker.sock` link; only while the VM is up: a name resolving inside it, `colima/vm-dns.sh check`; its virtiofs mounts against `colima/mounts.mini.txt`, `colima/mounts-check.sh`), caddy, dnsmasq, postgres, the Kuma door (`:8795/healthz`) — each gated on its plist. agent-workflows (host, audio and the inference gateway), brain-web and walkingpad are **not** probed here: Kuma pulls them through the door (`kuma-door/registry.json`), so a second probe would be a duplicate signal. The audio-vs-host version-mismatch comparison went with the probe on purpose: the door proves liveness only, and agent-workflows' own `make verify` covers release parity |
 | claude auth | keychain credential, then the token fallback |
 | AGENTS.md flag | the cached GrowthBook flag `tengu_agents_md_mod` in `~/.claude.json` is true (else Claude Code may not load AGENTS.md) — **WARN** |
@@ -36,7 +36,7 @@ a second push:
 | jobs | `jobs-grade` over the `jobrun` state dir (`~/.local/state/jobs`) — any `failing`/`stale`/`flapping`/`unloaded` label is a **WARN**, never FAIL. A job not ok for 2 consecutive grades is filed as a **signal on its owner repo** through the factory (`jobs-grade --report`, below), not posted to ntfy; a grader that cannot run is a WARN too. `jobs ok (0)` until jobs are wrapped |
 | registry | `scripts/mini-registry.ts check` (`docs/mini-registry.md`): a loaded job of our label families the registry does not know, a job whose program is inside `/.claude/worktrees/`, or a registry that does not validate is a **FAIL** (the detail monitor goes DOWN and the factory door files an Issue); a footprint above its budget, a check that timed out, cannot run or had a probe not answer is a **WARN** (an OK or WARN verdict that graded every probe is replayed for an hour, `DEVHOST_REGISTRY_CACHE_SECS`; a FAIL, a failed probe or a not-graded answer is never kept) |
 | spotlight | `scripts/spotlight-check.sh check` (`mdutil -sa`): Spotlight indexing is off on **every** volume — **FAIL** naming the volumes when one has it on again (a macOS update can), or when `mdutil` gives no readable state. Fix: `sudo mdutil -a -i off` (needs the owner's sudo; `docs/spotlight.md`) |
-| quota | both Claude accounts from the picker's cache (`claude-account usage --json`; falls back to `agw quota`), appended (`quota iu 5h 8% · 7d 88% \| me 5h 3% · 7d 12%`); **WARN** at 5 h ≥ 90 % on the interactive account, or a sample older than 6 h |
+| quota | every enabled Claude account from the picker's cache (`claude-account usage --json`; falls back to `agw quota`), appended, with a mode mark or forecast when there is one (`quota iu 7d 88% \| me 5h 3% · 7d 12% \| me2 5h 4% · 7d 0%`); **WARN** at 5 h ≥ 90 % on the interactive account, or a sample older than 6 h |
 
 A component exits 0 (healthy), 2 (WARN — named in the msg, no streak, never a
 page) or anything else (FAIL — subject to the boot grace and streak rules below).
@@ -138,7 +138,7 @@ reasons, then the pacing lines in the log.
 `~/Library/Logs/devhost-snapshots.jsonl` as `{ts, up_s, tailnet_up_s, recovery: {resumable, running, waiting, skipped, sent}}`
 (`jq -c 'select(.recovery) | [.ts,.recovery]' ~/Library/Logs/devhost-snapshots.jsonl`: the curve per 5-minute run). From 10
 minutes after the heartbeat first saw the tailnet Running (`DEVHOST_RECOVERY_WARN_AFTER_S`, stamp
-`~/.local/state/devhost-health/tailnet-up-at`) it adds a **WARN** when running is below resumable, naming how many
+`~/.local/state/devhost-health/tailnet-up-at`) it adds a **WARN** when running is below resumable (skipped factory terminals not counted), naming how many
 terminals still wait at a shell: never a FAIL, never a DOWN. When any wait, it also files **one factory signal per boot** on
 this repo (`Claude terminals still waiting at a shell after a boot`, the waiting terminals with hc-resume's verdict for
 each; stamp `~/.local/state/devhost-health/recovery-signal-at`, valid only if written after the boot; a signal the factory
@@ -197,9 +197,9 @@ one pusher behind three monitors froze and all three went DOWN. Now:
   requests, `docs/remote-dev.md` §human-queue), 30 s bound, skipped past 230 s, logged and never graded; then drift.
 - **Under `jobrun`** (`--every 300 --timeout 270`, owner `dotfiles`; state
   `~/.local/state/jobs/com.jkrumm.devhost-health.json`, removed by `make devhost-health-teardown`):
-  a non-zero exit is a recorded job failure that `jobs-grade --report` files as a signal on this repo. So the script exits
+  an exit other than 0 and 75 is a recorded job failure that `jobs-grade --report` files as a signal on this repo. So the script exits
   **0 whenever every Kuma push was delivered** (a DOWN verdict is a delivered state, and Kuma
-  alerts on it) and **1 only when a push failed or no push URL resolved**. `kuma_push` (`scripts/lib/kuma-push.sh`)
+  alerts on it), **75 when a push was not delivered** (jobs-grade files one signal on the push target, not on this job) and **1 when no push URL resolved**. `kuma_push` (`scripts/lib/kuma-push.sh`)
   retries a transport failure (curl timeout, refused, reset; never an HTTP error) once, and only once per run: a single
   stalled Kuma push used to fail the whole job, and a dead Kuma must not double every push.
 - `DEVHOST_COMPONENTS` replaces the component list (space-separated function names); it exists
@@ -240,21 +240,13 @@ upgrade caddy` reverts a DNS module, a service crash-loops, a disk fills, all on
 an otherwise healthy host — folded in anyway, because a dedicated Kuma monitor is
 worth less than one more named component in the `msg`.
 
-**The line that holds is absence, not independence.** A component that can be
-legitimately *missing* on a good machine gets its own monitor, since folding it
-in would page "dev host DOWN" for a feature this host lacks — secrets
-freshness. Merely *independent* components stay in the composite and SKIP when
-unconfigured: `check_dev_vhosts` without `DEV_DOMAIN`, the service probes without
-their plists, `claude auth` and the obsidian CLI without their binaries.
+**Absence is not a failure.** A component that may be missing on a good machine skips or stays silent: `check_dev_vhosts` without
+`DEV_DOMAIN`, the service probes without their plists, `claude auth` and the obsidian CLI without their binaries, research chrome
+without its plist, the external volume and its mirror while `attached: false`. Secrets freshness has a monitor of its own.
 
 ### Transient tolerance
 
-The first power-cut test produced a DOWN page that was pure noise: the host
-booted 08:53:20, the agent ran 08:54:24, and two agents did not start until
-08:56:08 — **+2m48s, both at the same second**, a deferred launchd bootstrap pass
-rather than a fault. (An earlier diagnosis said those agents "never load" and
-blamed Background Task Management — wrong, they were late. Don't re-engineer two
-working plists.) With `maxretries 1` (retry 600 s) two failed pushes in a row page, so a stall past one run is a DOWN alert on *every* reboot.
+After a boot some agents start up to three minutes late (a deferred launchd pass, not a Background Task Management block and not a fault), so failures get slack first: with `maxretries 1` (retry 600 s) two failed pushes in a row page, so a stall past one run is a DOWN alert on *every* reboot.
 
 | Knob | Default | Effect |
 |-|-|-|
@@ -283,7 +275,7 @@ the low `maxretries` exists to protect.
   `~/.local/state/devhost-health/launchd-runs`, never a threshold on `runs`:
   `runs` is cumulative since load, so failing on `runs > 1` pages forever over a
   `Killed: 9` from weeks ago. The alertable fact is "restarted since the last
-  check" — for the core, that its job just restarted (a kickstart keeps terminals, a `bootout` ends them).
+  check". The herdr-core is not in the list: `check_core` prints its uptime and does not report a restart.
   `StartInterval` agents are excluded (there `runs` counts scheduled runs), and
   so is **`Terminated: 15`**: SIGTERM only reaches a KeepAlive job because a
   human or a Makefile target asked launchd to bounce it, so a `make
@@ -302,7 +294,7 @@ the low `maxretries` exists to protect.
   KeepAlive) appends an epoch to
   `~/.local/state/devhost/deliberate-restart/<label>` first; one line excuses
   one bump within 10 min and is consumed by it. Writers: the
-  deploy scripts of agent-workflows and iris, and the docker socket daemon when a deploy changes its file.
+  deploy scripts of agent-workflows, software-factory, argo and iris, `scripts/agent-refresh.sh`, and the docker socket daemon when a deploy changes its file.
   `bootout`+`bootstrap` needs none (a fresh load restarts at `runs = 1`). A line `<epoch> kill` also excuses one
   `Killed: 9` or exit 137; its writer is the silent-factory restart (`ops-signals.md` §The one auto-heal).
   Contract and logic: `scripts/lib/launchd-restarts.sh`; proof:
@@ -351,7 +343,7 @@ a seeded cache never fails the script.
   probe can land in the restart gap (four deploys in five minutes paged on 2026-11-06): a
   no-answer is retried (3 probes, 3 s each, 4 s apart, inside the 20 s side-monitor bound),
   and a fresh `deliberate-restart/com.jkrumm.software-factory` mark (written by the
-  factory's `scripts/deploy.sh`, read only here, consumed by the launchd check) reports
+  factory's `scripts/deploy.sh`, never consumed: it counts for 10 minutes) reports
   `restarting` as up. No mark and still silent after the retries pages; a 503 or `ok: false`
   answer is a verdict and is never retried. No URL file, no push. The monitor and the file are made from
   `homelab`, not here.
@@ -468,7 +460,7 @@ journalctl -k` (it survives a VM restart; `dmesg -T` times drift after the host 
 `make brew-upgrade` asserts its own invariants and the heartbeat fails loudly on
 a broken host, but neither ever says *a pin has drifted*. `scripts/drift-check.sh` closes that: the
 heartbeat runs it once a day as a bounded side job after its composite push; the on-demand run is part of `make doctor`.
-There stale drift (past the grace, `✗` lines) is a **WARN**, not a FAIL: it is maintenance waiting
+There stale drift (past the grace, `✗` lines) is an info line, not a FAIL: it is maintenance waiting
 for the owner's window (a macOS restart, `make tailscale-upgrade`), the Drift monitor already pages it,
 and a red `make verify` failed the Watch of unrelated factory Issues (737). A drift-check that
 crashes (exit 1 with no `✗` line) is still a FAIL.
@@ -496,7 +488,7 @@ daily). `DEVHOST_DRIFT_CHECK_BIN` overrides the script path for tests.
 
 It watches the versions compiled into caddy
 (`XCADDY_VERSION`, `CADDY_DNS_MODULE_VERSION`), brew-upgrade recency, pending
-macOS updates, the power-cut posture (`autorestart`, automatic login), the Herdr core against its release feed (drift; `make herdr-core-update` in a quiet window, an agent may run the mini's, the owner the MacBook's) and, on the dev host, the two automatic-install keys. The Herdr app is info only. **Pins are read out of the Makefile, never duplicated.** Tag
+macOS updates, the Tailscale daemon here, on homelab and on the VPS, the Herdr core against its release feed (drift; `make herdr-core-update` in a quiet window, an agent may run the mini's, the owner the MacBook's) and, on the dev host, the two automatic-install keys, `autorestart` and automatic login. The Herdr app is info only. **Pins are read out of the Makefile, never duplicated.** Tag
 resolution lives in `scripts/lib/github-tags.sh`.
 
 **It reports and never upgrades, deliberately.** The hazard here is not a

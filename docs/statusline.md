@@ -86,8 +86,6 @@ A render with nothing new starts two processes: the `jq` pass and one `stat` of 
 
 ## Known Gotchas
 
-- `grep -c` on macOS exits 1 when there are no matches, which can corrupt
-  arithmetic via `|| echo 0` producing double output. Fixed with `${var:-0}` fallback.
 - Script must end with `exit 0` — otherwise the last command's exit code
   leaks out and Claude Code may suppress the statusline display.
 - stdin, settings.json, usage_accounts.json and the session's token ledger go through **one** `jq` pass,

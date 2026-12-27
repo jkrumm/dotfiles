@@ -7,7 +7,7 @@ left with a reason. `make host-waste-check` (also a section of `make doctor`) ru
 | Consumer | Before | After | Cause | Verdict |
 |-|-|-|-|-|
 | Orphaned `sleep` | 41 `sleep 180` and 20 `sleep 30` with parent 1 after one `make secrets-seed-test` | 0 after the same suite | `run_bounded`'s watchdog (`scripts/secrets-seed.sh`) killed its subshell, not the `sleep` inside it | fixed |
-| `mediaanalysisd` | 52 CPU-min/h (85 % of a core), 331 CPU-min since boot | 0 for minutes after each kill, then back (it respawns on an XPC event); the disable applies at the next restart. Issue 1744: 0.61 core before, 0.00 with SIGSTOP held by `com.jkrumm.photos-analysis-stop` | Photos analysis of the 20,981-asset library, never throttled on a host that is never idle | disabled and stopped, ends at the next restart |
+| `mediaanalysisd` | 52 CPU-min/h (85 % of a core), 331 CPU-min since boot | 0 for minutes after each kill, then back (it respawns on an XPC event); the disable applies at the next restart. Issue 1744: 0.61 core before, 0.00 with SIGSTOP held by `com.jkrumm.photos-analysis-stop` | Photos analysis of the 20,981-asset library, never throttled on a host that is never idle | disabled; the 5-minute stop job is the backstop (`make photos-analysis-off`) |
 | `tailscaled` | 20 to 33 CPU-min/h (33 to 55 % of a core over 30 s), 224 CPU-min in 7.6 h | unchanged | WireGuard work for 5 to 16 MiB/s of bulk copies routed through the mini | stays, WARN line |
 | `sshd-session [postauth]` | 7 processes, up to 6.6 h old | unchanged | seven live logins from the MacBook, each with an ESTABLISHED socket; not stale | stays, WARN line |
 | CoreSimulator services | 6 processes, 76 MB, 0 CPU | unchanged | launchd starts them on demand for an `xcodebuild`; no simulator is booted | stays |
@@ -33,14 +33,7 @@ that sense, and since iCloud Photos was set to Download Originals the analysis h
 searches Photos on the mini); no job reads `Photos Library.photoslibrary` since the nightly export was retired, so it needs no analysis.
 
 `launchctl disable gui/$(id -u)/com.apple.mediaanalysisd` is launchd's own switch for a user-domain agent. It needs no sudo, survives reboots and
-updates of the plist, and `launchctl enable` undoes it. **It takes effect when the user session next loads, not at once**: the agent was loaded
-before the disable, and launchd keeps answering its XPC event until then. System Integrity Protection refuses `bootout`, `remove` and `unload` of
-an Apple agent (all `rc=150` or `Input/output error`, measured), so there is no way to unload it live without a restart. Until then the daemon is
-killed by pid (SIGTERM is ignored): after the first kill on 2026-11-15 it came back about two minutes later (pid 67286, 0.4 core over the next
-83 min), after the second it came back after about 12 minutes (pid 7308, 0.7 core). Killing it only trades a few minutes. The next planned restart (`make planned-restart`, `docs/recovery-drill.md` §4) ends it for good.
-
-**Issue 1744: until that restart the daemon is stopped, not killed.** On 2026-11-16 it still ran (pid 24996, 3 h old, 0.61 core over a 10-minute window
-at load 16; 46 to 79 % of a core in the owner's sample at load 35), because nobody had restarted the host since the disable. `SIGSTOP` cannot be ignored,
+updates of the plist, and `launchctl enable` undoes it. It applies at the next login: System Integrity Protection refuses `bootout`, `remove` and `unload` of an Apple agent, and a killed daemon respawns within minutes. Until then the daemon is stopped, not killed. `SIGSTOP` cannot be ignored,
 and a stopped process is still alive, so launchd has nothing to respawn and its XPC callers (`photoanalysisd`, Photos) just wait. The job
 `com.jkrumm.photos-analysis-stop` (every 5 minutes, `host-waste-check.sh stop-mediaanalysisd`) stops any `mediaanalysisd` that is not already in state
 `T`, so a respawn costs at most five minutes. `make photos-analysis-off` (run by `make setup` on the mini, idempotent) re-applies the disable and
@@ -69,9 +62,9 @@ becomes a pile.
 
 ## fsmonitor
 
-Git's filesystem watcher, `git fsmonitor--daemon run`, should end with the session that started it. A daemon's socket (`fsmonitor--daemon.ipc`) says what it watches: `<repo>/.git/` for a repo's own daemon, or a temporary directory. On 2026-12-17 `make host-waste-check` found 11 daemons over 6 h old, all with sockets in Claude Code's `bash-edit-diff` temp directory (the directory name is the evidence; no repo config is involved). None names a repo under `~/SourceRoot`, so none was stopped.
+Git's filesystem watcher, `git fsmonitor--daemon run`, should end with the session that started it. The daemons found here came from Claude Code's own diff snapshots around each Bash call; `bashEditDiffEnabled: false` in `config/settings.template.json` turns those off, so a new one in a `bash-edit-diff` directory means a session without that key. A daemon's socket (`fsmonitor--daemon.ipc`) says what it watches: `<repo>/.git/` for a repo's own daemon, or a temporary directory.
 
-Measured that day:
+Measured on 2026-12-17:
 
 - A `-c` on a git command line outranks the environment pin. With `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=false`, `git -c core.fsmonitor= config --get core.fsmonitor` prints an empty value and `git -c core.fsmonitor=true` prints `true`. The three env keys in `config/settings.template.json` therefore cover repo and global config and inherited environments, not a git call that passes `-c` itself. Whether a `-c core.fsmonitor=` starts a daemon is not measured.
 - Parent chain of the 13 h daemon: `git fsmonitor--daemon run` ← `/bin/sh -c exec …` (the wrapper) ← `claude --dangerously-skip-permissions …` ← `zsh -l` ← `zsh -l` ← `herdr-core hold` ← `herdr-core --hc` ← launchd.
@@ -118,10 +111,8 @@ Two windows at different loads are indicative, not a controlled test: the only c
 process the load does not drive. The 43 % `corespotlightd` of the owner's sample is the query storm `docs/spotlight.md` §`corespotlightd` records; it
 did not recur at load 15 and cannot be fenced (`launchctl disable` does not hold, `bootout` is refused by SIP).
 
-**Spotlight after a restart.** The disable is `mdutil`'s per-volume store, so it survives a restart: the host has been up since 2026-11-15 01:xx CET and
-the volumes still read disabled; the heartbeat component `spotlight` (`scripts/spotlight-check.sh check`) fails if a volume turns on. Restarting `mds`
-to prove it is a kill to prove a change, which the standing constraint forbids; the next `make planned-restart` is the proof, and `make spotlight-check`
-afterwards is the read.
+**Spotlight after a restart.** The disable is `mdutil`'s per-volume store, so it survives a restart; a volume added later needs its own
+(`docs/spotlight.md`). The heartbeat component `spotlight` fails if a volume turns on; `make spotlight-check` is the read. Never restart `mds` to test it.
 
 **XProtect and syspolicyd.** Their load is exec churn of fresh, ad-hoc-signed binaries (every Rust or Swift link produces a new cdhash that Gatekeeper
 and XProtect assess once). What Apple supports is the **Developer Tools** exemption (`kTCCServiceDeveloperTool`, System Settings, Privacy & Security,
@@ -154,7 +145,3 @@ fseventsd averaged 0.185 cores over the 7 days to 2026-12-25 (8,686 rows with a 
 | Day after, 12-25 11:00 to 12-26 11:00 | 56 | 9.3 | 32.98 | 40.5 | 0.364 |
 
 **Result (2026-12-26):** Restarting Finder saved no fseventsd CPU, so no setting is proposed and the row closes. Usage was 0.219 cores on the lowest day before and 0.364 the day after (saving -0.145, threshold 0.03). One higher day does not show the restart cost CPU. Since 2026-12-25 03:28 CET the sampler runs every 600 s instead of about every minute (commit `092a127a`), so the day after has 141 rows with a delta at all loads against 805 to 1,282 before, with hours counted as rows times the 600 s cap.
-
-## Rule (moved from the root AGENTS.md)
-
-**Host waste** — `make host-waste-check` (a `make doctor` section, WARN only): orphaned `sleep`s (a watchdog that kills its subshell, not its timer), `tailscaled` CPU (it follows bulk-copy throughput), `mediaanalysisd` (disabled and SIGSTOPped by `make photos-analysis-off`, which `make setup` re-applies and which installs the 5-minute stop job; `make host-cpu` reads the daemons' cores; `launchctl enable gui/$UID/com.apple.mediaanalysisd` undoes it), sshd sessions. Causes, numbers, what stays: `docs/host-waste.md`.

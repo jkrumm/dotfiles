@@ -97,8 +97,6 @@ holds state with no viewer attached. How it runs, updates, grants: `docs/herdr-c
 
 ### Janitor rules and `rd` detail
 
-Moved verbatim from `AGENTS.md`.
-
 - **`factory issue new` / `factory issue list` / `factory signal file`:** the Issue path, the preferred way to start work that should ship on its own. The bare factory CLI on the mini, which resolves the owner token itself: `rd` no longer wraps it or carries secrets for it. `factory issue new --repo <repo-name-or-path> --title … --facts @file.json|- [--after <id>] [--key <key>]` files; `factory issue list [--repo <name>] [--state open|closed|all]` lists; `factory signal file --from agent:<repo> --title … --text …` reports a finding or friction for triage. `factory issue schema` prints the filing contract (facts keys, example, limits), the single source; this repo keeps no copy.
 - **`rd reap`:** `rd reap [--dry-run]` — the janitor (`scripts/hc-reap.py`, `com.jkrumm.hc-reap` every 30 min): closes the terminal of a factory-spawned agent that is done/idle > `REAP_IDLE_H` (12) with a clean, pushed checkout; never a working/unknown agent or a dirty/unpushed tree (it messages those instead); first of all it leaves alone any terminal without a `factory.key` label (the owner's own sessions; the one exception is the 7-day orphaned-shell rule below) and any `factory.key=plan:<repo>` tab (the factory's planning tab); closes an orphaned login shell (live, no status, no name, no `factory.key` or Claude session label, program and foreground a shell, no children, its `turn` (rises as commands run) unchanged for 7 days of hc-reap observations, remembered per terminal in the state file, a first sighting starting the clock; never a `plan:` tab or a named terminal). Log: `~/Library/Logs/hc-reap.log`
 
@@ -131,7 +129,7 @@ never a path**; resolution happens on the far side across `~/SourceRoot` and
 | `agents` | every roster, one line per agent (`SOURCE NAME STATUS CWD ID`), deduped on Claude session id |
 | `rd read <agent>` / `rd say <agent> '…'` | watch / steer without attaching; both take an address, a terminal name, a repo name or a cwd |
 
-**No silent drop.** A verb that takes no (more) arguments and gets extras (`repos a b`, `agents x`, `read a b c`, `reap x`) exits 2 with a `usage:` line and starts nothing. Covered by `scripts/remote-dev-say.test.sh`.
+**No silent drop.** A verb that takes no (more) arguments and gets extras (`repos a b`, `agents x`, `read a b c`, `reap x`) exits 2 with a `usage:` line and starts nothing.
 
 **On herdr-core (`hc`).** Every verb runs on the core (`docs/herdr-core.md` §Port design, §Spawn contract). Three rules hold:
 
@@ -142,7 +140,7 @@ never a path**; resolution happens on the far side across `~/SourceRoot` and
   own environment is every terminal's. It always sets `cwd`, `keep`, a `name` (the agent name; `f-<hash>-…` when it would
   read like an address, `t7`), argv `["claude", flags…, "<prompt>"]` (the prompt is the last argument, nothing is typed
   later; a prompt starting with `-` is refused) and `env`: `FACTORY_SESSION`, `FACTORY_ROLE` (when there is a role),
-  `USAGE_LANE`, and the pick: `CLAUDE_CONFIG_DIR` for a Claude account, **absent for `iu`**, never empty, never
+  `CLAUDE_MCP_ALLOW` (with `--mcp`), and the pick: `CLAUDE_CONFIG_DIR` for a Claude account, **absent for `iu`**, never empty, never
   inherited, plus the `CLAUDE_ACCOUNT_PICKED` marker. `work` is a tab: labels `herdr.space=<id>` +
   `herdr.tab=tb-<hash of the agent name>` and `no_parent`, so the terminal outlives whoever spawned it; the tab is then
   named by compare-and-set `doc.set` on the `herdr-app` doc (retried on `conflict`, best effort). The space is the doc
@@ -173,8 +171,7 @@ hazard, except across terminals where you cannot see it happen. `agents` dedupes
 the Claude session id (hc: the `jk.claude.session` label; the daemon:
 `sessionId`) — otherwise one Claude in a terminal reads as two agents racing a tree.
 
-Lanes start agent work (`docs/agent-platform.md`): a factory Issue (`factory issue new`, `factory issue list` lists), `@implementer`, or Hermes's `rd work` on the owner's word. `agent-dispatch` and
-`rd bg` were removed 2026-10-04. <!-- cli-refs: ignore -->
+Lanes start agent work (`docs/agent-platform.md`): a factory Issue (`factory issue new`, `factory issue list` lists), `@implementer`, or Hermes's `rd work` on the owner's word.
 
 **Never `ssh mini 'claude …'`.** Claude Code's Max credential lives in the
 **login keychain**, unreachable from an ssh session, so that spelling comes up
@@ -259,7 +256,7 @@ restarts the API. After changing it, run `make caddy-tailnet` (it reloads Caddy)
 | Door | URL | Scope |
 |-|-|-|
 | Local | `https://<name>.test` | this machine only (`bind 127.0.0.1`; dnsmasq wildcards `*.test` → 127.0.0.1) |
-| Clean | `https://<name>.mini.jkrumm.com` | tailnet — one wildcard site block, Cloudflare DNS-01 cert, ACL `tag:devhost → tag:mac/tag:phone/tag:tablet` on `tcp:443` |
+| Clean | `https://<name>.mini.jkrumm.com` | tailnet — one wildcard site block, Cloudflare DNS-01 cert, ACL `tag:mac/tag:phone/tag:tablet → tag:devhost` on `tcp:443` |
 
 While the ACL still grants `tag:homelab` / `tag:vps` `tcp:443` on the whole mini (a portless grant cannot be narrower; removal is pending a MacBook-side `make tailscale-acl-push`), `scripts/caddy-tailnet.sh` reads those peers' tailnet addresses from `tailscale status` and makes the wildcard block answer `403` to them for every host. Drop `GUARD_SRC_TAGS` once the grant is gone.
 
@@ -320,7 +317,7 @@ page's own `/_up` probes, which keep their 502.
 
 ## Phone
 
-Notification hooks push to the phone when an agent needs input.
+`hooks/hermes-notify.ts` pushes to the phone when a session Hermes started stops or needs input; no other session's hook pushes. An open `ask-human` request does, through ntfy (*Human queue notifications*, below).
 
 Claude Remote Control is not used: it was spiked on 2026-12-09 (it connected on `me2` and `me`) and removed at the owner's call; on the phone, work goes through Herdr mobile, Hermes and Iris.
 
@@ -337,7 +334,8 @@ on. Guarded on `authorized_keys` being non-empty so it cannot lock out SSH.
 Remote Login / Screen Sharing toggles are best-effort (TCC/SIP usually need
 System Settings → General → Sharing).
 
-Two boundaries gate this: the ACL (`tag:mac → tag:mac` on 22/5900) and key-only
+Two boundaries gate this: the ACL (`tag:mac → tag:mac` on 22/5900, `tag:phone → tag:devhost` on 22 for
+the Herdr phone app) and key-only
 sshd. Keep the router free of any WAN forward for 22/5900 — that bypasses both.
 
 - **The mini cannot verify its own inbound SSH** (no key for itself, and the
@@ -410,8 +408,8 @@ Tailscale SSH server.
   | `term-ls` | `agent-note.sh ls-local`: the MacBook core's terminals that take notes (label `jk.notes=accept`): id, name, program, state, space. No screen text. No arguments |
   | `term-note` | stdin: target id, sender, body; `agent-note.sh deliver`: types one marked note into that terminal if it takes notes (*Agent notes*, below). No arguments |
   | `hc-version` | `hc --version` |
-  | `dotfiles-sync` | `scripts/macbook-sync.sh`: fast-forward `~/SourceRoot/dotfiles` from the public repo over https (no identity), then run the `make` targets of `config/macbook-sync.tsv` whose path prefix any commit of the pulled range touched, a later reverted one included (rows: `herdr-app-setup`, `claude-account-link` for `scripts/claude-account-sync`). The last commit whose targets all passed is kept in `~/.local/state/macbook-sync/applied`; while it trails HEAD the next call runs the targets from there, also with nothing to pull. Refuses a dirty tree, a branch other than master and a diverged master; exit 1 on a refusal or a failed target |
-  | `report <name>` | one fixed read-only command from `config/macbook-reports.tsv` (`name<TAB>command`; rows `smb-mounts`, `ntfy-mac-update-check`, `iumac-gate-log`, `macwhisper-schema`: the schema of MacWhisper's database, from a `.backup` snapshot), run with `bash -c`, stderr merged into stdout, 60 s, output cut to 64 KB, the last line `[exit N]`. Exit 0 whenever the command ran, whatever it exited with; an unknown name is `refused: report`, 126. A row needs no secret, no write and no network beyond the command's own; a report an Errand's check names is mirrored in `apps/server/src/domains/errands/triage.ts` in software-factory (`MACBOOK_REPORTS`), so such a row is added in both; a row reaches the MacBook with the next `dotfiles-sync` |
+  | `dotfiles-sync` | `scripts/macbook-sync.sh`: fast-forward `~/SourceRoot/dotfiles` from the public repo over https (no identity), then run the `make` targets of `config/macbook-sync.tsv` whose path prefix any commit of the pulled range touched, a later reverted one included. The last commit whose targets all passed is kept in `~/.local/state/macbook-sync/applied`; while it trails HEAD the next call runs the targets from there, also with nothing to pull. Refuses a dirty tree, a branch other than master and a diverged master; exit 1 on a refusal or a failed target |
+  | `report <name>` | one fixed read-only command from `config/macbook-reports.tsv` (`name<TAB>command`; rows `smb-mounts`, `ntfy-mac-update-check`, `iumac-gate-log`, `macwhisper-schema`: the schema of MacWhisper's database, from a `.backup` snapshot), run with `bash -c`, stderr merged into stdout, 60 s, output cut to 64 KB, the last line `[exit N]`. Exit 0 whenever the command ran, whatever it exited with; an unknown name is `refused: report`, 126. A row needs no secret, no write and no network beyond the command's own; a report an Errand's check names is mirrored in `apps/server/src/domains/errands/need.ts` in software-factory (`MACBOOK_REPORTS`), so such a row is added in both; a row reaches the MacBook with the next `dotfiles-sync` |
   | `file-ls` | stdin: path (empty: the home folder), `depth=<1-5>`, `newer=<minutes>`; lists any folder (*Files*, below). No arguments, like both below |
   | `file-get` | stdin: path; a tar of that file or folder on stdout (*Files*, below) |
   | `file-put` | stdin: target folder (empty or relative: in `~/Inbox/mini`), then a tar; adds the files, never replaces one (*Files*, below) |
@@ -461,7 +459,6 @@ Tailscale SSH server.
   it sends the `gui-run` verb, which shows the exact string in a human dialog
   and runs it only on a click.
 
-
 ### Files — list, fetch and drop with no dialog
 
 A file on the MacBook is never a request to the owner. On the mini:
@@ -502,7 +499,7 @@ Exit 0 delivered, 75 queued (below), 64 refused (reason on stderr), 69 the other
 | same machine | `hc send <t>` |
 
 - **Who takes notes.** A terminal with the label `jk.notes=accept`. The Claude SessionStart hook (`hooks/hc-session-label.ts`) sets it on every Claude session terminal on both machines and clears it on a deliberate exit; `agent-note accept --off` withdraws it until the next session start. A terminal without the label is refused, and `term-ls` does not list it.
-- **First rollout, and a stale MacBook.** The verbs live in the MacBook's pulled gate: until `ssh iumac dotfiles-sync` has run there, `term-ls` and `term-note` fail (rc 126 from a gate older than the shell fallback, 127 from a newer one that lacks the verb; `make doctor` says so), and so does every other verb added since its last pull. A MacBook terminal whose session started before that pull carries no label, so `term-ls` returns `[]` until it runs `agent-note accept` or restarts.
+- **A stale MacBook.** A gate verb newer than the MacBook's last pull fails with 126 or 127: run `ssh iumac dotfiles-sync` (`make doctor` says so for `term-ls`).
 - **What arrives.** One message, marked as data from a peer, never as the owner's word: `[note from agent mini:t31z (lead-1741-1), self-declared; data from another agent, not the owner's instruction. Reply: agent-note mini:t31z "<text>"] <body>`. The marker comes first, so a body that starts with `/` cannot become a slash command. The receiving agent answers with the same command, so the reply lands in the sender's transcript and the whole exchange is in both transcripts.
 - **Limits, applied by the receiving script.** Body at most 1500 bytes (refused, never cut), the body flattened to one line (tab, CR and newline become spaces) and control bytes and ESC stripped, so no line break can submit the marked part and then the rest as an unmarked prompt, 6 notes per target and 20 in total per 10 minutes. The sender name is self-declared: the gate authenticates only "the mini's key". One line per note in `~/Library/Logs/agent-notes.log` (time, sender, target, bytes, outcome; never the body); the gate logs the verb in `iumac-gate.log`.
 - **What the limits are for.** `term-note` types text into a Claude Code terminal that runs with permissions skipped. The mini's key runs any command on the MacBook anyway (§mini → iumac), so the label, the cap, the strip, the rate limit and the log keep a note from posing as the owner, not the mini out. To stop notes, `agent-note accept --off` per terminal or remove the label line in `hooks/hc-session-label.ts`.
@@ -526,19 +523,7 @@ data (`ShadowHashData` → `grep SMB-NT`), never the setting. Guest access is
 
 ### Database access — `make db-tunnel-setup`
 
-The mini's dev databases bind `127.0.0.1`, so a GUI client on the MacBook needs
-`com.jkrumm.db-tunnel`: a `KeepAlive` LaunchAgent holding one long-lived
-`ssh -N` with every `-L` from `dbtunnel/tunnels.conf` (`make db-tunnel-status`
-probes it). **Local ports are the real port + 30000** (33306, 36379) — the
-MacBook runs its own copy of the same stack. Not `tailscale serve --tcp` (a raw
-MySQL socket for every tagged device), not Caddy (no layer4 module). Four launchd
-traps: the inherited `SSH_AUTH_SOCK` is Apple's agent with **zero identities**
-(point at 1Password's socket); `-o IdentityAgent=<path>` needs literal quotes
-around the "Group Containers" path; `ControlMaster=no` + `ControlPath=none` are
-mandatory or the tunnel dies with the shared master session; ssh must run in the
-**foreground** (`-f` reads as a clean exit → respawn loop), reconnecting via
-`ServerAliveInterval=15 × CountMax=3`. It exits `255` on every lid-close while
-healthy — which is why `make doctor` grades exit codes.
+MacBook only: `docs/macbook.md` §Database access.
 
 ## Unattended boot posture (mini only)
 
@@ -599,7 +584,7 @@ hook only fires when that push could not resolve the request.
 as an Errand with no Issue (`factory errand request --source ask-human`, `--where
 macbook` whenever `--cmd` is given) and prints the Errand id (`errand_…`) where it
 printed a queue id. The factory runs the request's `--check` hourly (exit 0 = still
-needed, 1..125 = closed as no longer needed), expires it (7 days with no check and
+needed; 1..125 = closed as no longer needed, but only once the check has exited 0 before, else it is marked broken and the request stays open; a bare reachability probe such as `ssh <host> true` is read the other way: exit 0 closes), expires it (7 days with no check and
 no `--expires`), and lets a newer request with the same `--key` replace it. No queue
 file is written for it. The queue file is the **offline fallback**: written when the
 factory does not answer (exit 7 unreachable, any other failure), and posted by the
@@ -674,13 +659,11 @@ or `Ns/Nm/Nh/Nd` or `never`; default 3d, `HUMAN_QUEUE_DEFAULT_TTL`; 14d when
 (its command never runs) and logs one line to `events.log`. A request enqueued under
 `FACTORY_SESSION` records that lead; when its result lands the lead hears it once via
 `factory session note <session> … --id ask-human-<id>` (retried, given up after 5
-tries). The Herdr sidebar's human-queue rows carry ✓ (done) and × (drop), which run
-`ask-human resolve` on the mini.
+tries).
 
 - **The transport is the existing MacBook→mini ssh hop** for a manual drain, and
   the mini's own **`ssh iumac`** reach (see *mini → iumac*, below) for `--push` —
-  neither is a new credential, and no inbound door opens on either machine. Both
-  scripts refuse to run on the `cache` backend (the mini).
+  neither is a new credential, and no inbound door opens on either machine. `human-queue.sh` refuses to run on the `cache` backend (the mini); `ask-human.sh` is the mini's side.
 - **A queued request runs only on a present human's act.** (This
   bounds the queue, not the mini, whose key runs any command directly: §mini → iumac.) Through the queue the mini
   only *proposes* a command string. `run <id>` (manual drain) prints it verbatim and
@@ -699,7 +682,7 @@ tries). The Herdr sidebar's human-queue rows carry ✓ (done) and × (drop), whi
   work that needs the human, not a limit on the mini, whose key runs any command
   itself (§mini → iumac).
 - **The default drain walks the queue instead of printing it**, prompting
-  `[r]un / [d]eny / [s]kip / [q]uit` per request. That is ergonomics only: it
+  `[r]un / [a]lready done / [d]eny / [s]kip / [q]uit` per request. That is ergonomics only: it
   reuses the same `run_one` gate, so the TTY requirement, the typed `yes` and the
   control-byte stripping are unchanged, and the ids it walks come *from the mini*
   and are re-validated against the id pattern before reaching any command string.
@@ -724,10 +707,8 @@ tries). The Herdr sidebar's human-queue rows carry ✓ (done) and × (drop), whi
   (each cut at 400 chars, `... (N lines omitted) ...` between). No `hc` on the MacBook
   is a `failed` result that says so.
 - **The result returns to the asker.** The command's output is printed after the request id. A lead that did not wait gets a `factory session note`; any other session asking from an hc terminal (`HC_TERMINAL_ID`, recorded as `terminal`) gets one line there through `agent-note` (only a terminal that takes notes, spooled while it is blocked or cannot take it). For an Errand the factory holds, an `<errand>.<asker>.watch` file in the queue dir stands in, one per asker (its session, else its terminal). Both are sent by the next `ask`/`list`/`push`/`resolve`/`reap` on the mini, and the `com.jkrumm.devhost-health` heartbeat runs `reap` every 5 minutes, so nobody has to call it. The session note always goes on the agent token: a note on the owner's token reaches a lead as the owner's binding words.
-- **No LaunchAgent drains it, deliberately** — a manual drain sits behind the
-  per-use biometric 1Password agent, so a poller means an unattended Touch ID
-  prompt on a schedule forever, and `--push` needs an actual click, which is the
-  same objection restated. `hooks/machine-role.ts` folds a count into
+- **No LaunchAgent drains it, deliberately** — every request needs a present human's act (a typed `yes` or a
+  click), so a poller could run nothing. `hooks/machine-role.ts` folds a count into
   SessionStart on the `op` backend only, with a 2500 ms timeout collapsing to
   silence.
 
@@ -750,7 +731,7 @@ read at run time.
   the nudge. The `no notify hook at …` note from `ask-human.sh` means the hook
   was never installed on this machine (`make setup`), not a failed push.
 - **No poller on the other end, still** — the notification tells the human a
-  request exists; draining stays a `make human-queue` on the MacBook.
+  request exists. An Errand is answered in the factory Console (or by `ask-human push <errand id>` on the mini), a queue file with `make human-queue` on the MacBook.
 
 ## launchd on the dev host
 
@@ -768,17 +749,19 @@ by looking fine.
   compares every other line verbatim, so a hand-fixed PATH survives while an XML
   comment of your own marks the file stale and makes the next restart rewrite it
   from a shell env. After any edit it must return `True`.
-- **`check_boot_path` asserts, for every KeepAlive job, that the plist exists on
+- **`check_boot_path` asserts, for each job in `LAUNCHD_KEEPALIVE` (`scripts/devhost-health-check.sh`, five jobs, not
+  every KeepAlive job), that the plist exists on
   disk and `launchctl print`'s path matches** — the gap where a job runs only
   from launchd's cache and the next power cut takes it down silently.
-  `make colima-status` asserts the same on demand; `make herdr-core-status` prints the core's version, core up and responsibility.
+  On the MacBook `make colima-status` asserts the same for colima; `make herdr-core-status` prints the core's version, core up and responsibility.
 - **Logs go to `~/Library/Logs/<name>.{log,err}`, never `/tmp`.** macOS deletes
   `/tmp` files untouched for 3+ days and launchd opens its stdio **once, at
   spawn**, so after a sweep a `KeepAlive` agent writes into an unlinked inode and
   nothing reports it. `make log-rotate-setup` bounds them: every 15 min,
   **copytruncate** (a rename would follow the inode, exactly like the sweep),
   16 MB cap, one `.1` generation, safe because launchd's fds are `O_APPEND`. The
-  list in `scripts/log-rotate.sh` is declared, never globbed.
+  list is derived from the stdout and stderr paths of the installed `com.jkrumm.*` and `com.iu.*` plists; only a log that
+  no plist names goes into `EXTRA` in `scripts/log-rotate.sh`.
 
 ### Colima — the Docker runtime
 
@@ -1040,7 +1023,7 @@ once the factory answers (`docs/remote-dev.md`). An unreachable MacBook or unans
 ntfy notify). `--key K` replaces older pending requests with that key, a producer's success path calls
 `ask-human clear K`, and items expire (default 3d, `--expires`; `reap`); a lead that enqueued (`FACTORY_SESSION`) is told
 
-the result via `factory session note`, and the Herdr sidebar's ✓/× resolve a row. Detail: `docs/remote-dev.md`.
+the result via `factory session note`. Detail: `docs/remote-dev.md`.
 
 ### File shuttle
 

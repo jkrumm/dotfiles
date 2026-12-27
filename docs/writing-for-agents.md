@@ -30,8 +30,7 @@ the repos, default `~/SourceRoot`). It prints `bytes<TAB>budget<TAB>kind<TAB>pat
 runs `--check`: an every-turn text of dotfiles over its budget fails it; on-reach texts and `AGENTS.md` files only warn. The
 budgets live in the script and in the rule; change both together.
 
-At about four bytes a token, a session in iris starts about 38,000 tokens deep before the task, the tool definitions and the
-system prompt.
+At about four bytes a token, a session in iris started about 38,000 tokens deep before its root file was split, not counting the task, the tool definitions and the system prompt.
 
 ## What studies measured
 
@@ -80,11 +79,11 @@ is silently absent. That is why the rule asks for proof that moved text is still
 |-|-|
 | 12,000 bytes for a root `AGENTS.md` | Anthropic's 200 lines at the 63 bytes a line of our global file, 12,600, rounded down |
 | 5,000 bytes for the global `CLAUDE.md` | our choice on 17 December 2026: the file had grown to 11,991 bytes under the old cap; the rewrite holds the contract and what a model cannot see in about 4,700 |
-| 8,000 bytes for text loaded on reach | our choice: 9 of 26 skill bodies exceed it today |
-| 600 characters for a skill description | our choice, a cap and not a target: the mean today is 367 and three descriptions exceed 600 |
+| 8,000 bytes for text loaded on reach | our choice; `make context-load` prints each body's size, `make check` only warns on one over it |
+| 600 characters for a skill description | our choice, a cap and not a target; `make check` fails on a longer one |
 | 4,000 bytes for injected command output | our choice: the help of every dotfiles CLI fits, and so does `factory --help` by caller class (not its `--all` listing) |
 
-The three marked "our choice" are defaults to test, not findings.
+The rows marked "our choice" are defaults to test, not findings.
 
 ## Proven here, and not yet
 
@@ -120,14 +119,3 @@ The three marked "our choice" are defaults to test, not findings.
   the model's context after an Edit without a Read, after a Write that created a matching file, and after a Read; the
   tool result showed `Loaded .claude/rules/probe.md` each time. `rules/browser.md` and `rules/run-on-mini.md` load when the
   agent edits or writes a matching file, and nothing needs extending to rules.
-
-## Open work
-
-| Issue | Repo | What |
-|-|-|-|
-| 1635 | agent-workflows | `agw schema --index [group…]`: one `command<TAB>summary` line per command | <!-- cli-refs: ignore -->
-| 1636 | dotfiles | the always-on CLI index, the live verb list in eleven skills, the injection and `/context` proofs |
-| 1642 | dotfiles | `context-load`: prints what every session loads, fails `make check` over budget |
-| 1643 | iris | the 128 KB root file split into a 12 KB root, nested files and docs; the first marker proof |
-| 1644 | dotfiles | the 55 KB root file under 12 KB |
-| 1645 | software-factory | hygiene probe `context`: a root `AGENTS.md` over budget becomes a finding, so the other repos follow |

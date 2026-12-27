@@ -1,9 +1,6 @@
 # The mini's service registry
 
-One list of everything that runs on the Mac mini, with a tier, a memory budget and start and stop verbs. Before it,
-88 plists from ten repos sat in `~/Library/LaunchAgents`, 18 containers in two Colima profiles and 23 `.test` doors in
-`config/Caddyfile`, and nothing could tier, budget, start or stop them in one place. The program is the Spec of
-Issue 1177 (*Mini lean*); this page is its first row, the registry and its verbs. It changes nothing that runs.
+One list of everything that runs on the Mac mini, with a tier, a memory budget and start and stop verbs.
 
 | | |
 |-|-|
@@ -78,8 +75,7 @@ a worktree; `--host` for `config/mini/services.yaml`) in place of the checkout's
 registry: a duplicate name, a label or container two rows claim, a need nobody provides. It is static (no probe, no host
 refusal) and exits 1 naming both rows. A repo with a `mini-services.yaml` runs it in its `make check`, guarded where the
 dotfiles checkout can be absent (CI): `[ ! -f ~/SourceRoot/dotfiles/scripts/mini-registry.ts ] || bun ~/SourceRoot/dotfiles/scripts/mini-registry.ts lint`.
-This repo's own file is `make mini-registry-lint`, part of `make check`. Before it, the second row for an existing label
-(2026-11-14, `com.jkrumm.agent-workflows-host`) was found only after the deploy, by the next lead's Watch.
+This repo's own file is `make mini-registry-lint`, part of `make check`.
 
 ## `make mini-ps`
 
@@ -114,9 +110,8 @@ The label families are `com.jkrumm.*`, `com.iu.*`, `ai.hermes.*`, `homebrew.mxcl
 They run the registered command and nothing else: a name from the command line picks an entry, it never reaches a shell.
 An unknown name is refused, and so is stopping a `core` service unless `FORCE=1`. `mini-profile` runs the verb over every
 `manual` service of the profile, stopping in reverse order, and runs a command shared by several members once. A single-service verb starts and stops that service only, so the owner repo must have a per-service command: `make -C
-~/SourceRoot/vps dev-mariadb-up` stops only mariadb with `dev-mariadb-down`. (`make up` there also starts redis, and `make down`
-removes the whole dev project; an earlier version of the registry used them and started redis by accident.) A service with
-no such command has none registered and the verb refuses. `mini-profile` runs the commands of its members, one by one.
+~/SourceRoot/vps dev-mariadb-up` and `dev-mariadb-down` touch only mariadb, while `make up` there can also start Valkey and `make down` removes the whole dev project. A service with
+no such command has none registered and the verb refuses.
 
 ## Apps page
 
@@ -200,12 +195,7 @@ Postgres is the exception that proves why the check exists: brew writes its plis
 Measured 2026-11-14 before this change (`ps -o pri=` of the main process, 31 = Interactive): the factory server, its
 door, agent-workflows-host, research-chrome (on-demand tier) and Postgres at 31 (the factory's own plists and the owner's hand
 edit of Postgres had landed that evening); every other core job at 20 (a timer between runs has no process); `walkingpad` at 37.
-Declared Interactive here: Postgres, software-factory, factory-door, agent-workflows-host, kuma-door, hc-events,
-hc-resume, argo. mail-core followed on 2026-12-10 (its port stayed closed 15 s in a restart under load). Left at 20 on purpose: Caddy, dnsmasq and tailscaled (system daemons at 20; their plists are root-owned and a
-restart drops every door or the tailnet, so a sudo step of the owner's: `caddy/caddy.plist.template` carries the key and
-`make caddy-boot-order` applies it), colima (a restart takes Docker down), the agw gateway and audio (agent-workflows' plists:
-signal filed), hermes, iris, modelpick, rb, finances, linewatch, the home jobs (tenant apps, or
-another repo's plist, not measured to starve).
+Which services declare it: `process_type: interactive` in the registry files. Left at 20 on purpose: Caddy, dnsmasq and tailscaled (system daemons with root-owned plists; a restart drops every door or the tailnet, so a sudo step of the owner's: `caddy/caddy.plist.template` carries the key and `make caddy-boot-order` applies it), and tenant apps not measured to starve.
 
 ## Where the findings go
 
@@ -224,12 +214,7 @@ another repo's plist, not measured to starve).
 | a probe that was killed or did not answer (`top`, `launchctl`, `lsof`, …; `plutil` only when killed or missing) | WARN, named; the findings that rest on it are left out | WARN |
 | a plist whose `plutil` output does not parse on two reads | WARN, FAIL when its service declares a `process_type`; only that row skips the `ProcessType` check | the same |
 
-A job installed by hand and never registered is exactly this FAIL: it turns the detail monitor DOWN until its row lands
-(2026-11-14: `kiri-sample`, `orb.corpus-extend`, `orb.corpus-obs`; 2026-11-15: `orb.site-record`). Register at install time, in the same commit as the
-architecture row. A job that has to run before its row can land (the hour of use its budget is measured from) is submitted under
-`tmp.<repo>-<name>`: a WARN while loaded, never a FAIL, and removed once read. 2026-12-01 a measurement under
-`com.jkrumm.basalt-reference-measure` turned the detail monitor DOWN; Kuma then reads "No heartbeat in the time window" for what was
-a pushed `down`, so read the heartbeat before it in the monitor's history.
+A job installed by hand and never registered is exactly this FAIL: it turns the detail monitor DOWN until its row lands. Register at install time, in the same commit as the architecture row. A job that has to run before its row can land is submitted under `tmp.<repo>-<name>`: a WARN while loaded, never a FAIL, and removed once read. Kuma can read "No heartbeat in the time window" for a pushed `down`: read the heartbeat before it in the monitor's history.
 
 ## Budgets
 

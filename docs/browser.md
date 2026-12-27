@@ -15,7 +15,7 @@ below are memory decisions first.
 | Research Chrome | installed Chrome, headed, DevTools on `127.0.0.1:9222`, profile `~/.local/share/research-chrome` | always on | 236 MiB fresh, 510 MiB after a day idle, about 120 MiB per open tab | agent-workflows (`make research-chrome`) |
 | Shared Chrome | installed Chrome, `--headless=new`, DevTools on `127.0.0.1:9223`, profile `~/.local/share/shared-chrome` | on demand: starts on `shared-chrome ensure`, stops 60 s after the last context | 201 MiB idle, about 75 MiB per context | dotfiles (`scripts/shared-chrome.ts`, `docs/global-reference.md` §Shared browser) |
 | Test browsers | whatever a suite launches, inside a test slot | for the length of the suite; orphans end at `browser-reap` | 288 MiB (headless shell) or 503 MiB (Chrome headless) per three pages | each repo |
-| The owner's Chrome | the macOS session's default browser | whenever something runs `open <url>` | 558 MiB | the owner; finances' `chrome-live` skill attaches to it while he watches, nothing else of ours uses it, nothing reaps it |
+| The owner's Chrome | the macOS session's default browser | whenever something runs `open <url>` | 558 MiB | the owner; nothing of ours uses it, nothing reaps it. On the mini finances' `chrome-live` skill starts a Chrome of its own (profile `~/.finances/elster-chrome`) while he watches |
 
 Screen sharing shows the research Chrome and the owner's Chrome as windows. The shared Chrome is headless, and a suite's browser
 is too: `rules/browser.md` allows no headed one.
@@ -54,16 +54,13 @@ the sum of `footprint -p` `phys_footprint` over the process tree, CPU from `ps` 
 
 ### How to measure a browser
 
-`footprint -p <pid>` for every process of the tree, summed. Two numbers that mislead:
-
-- **`ps` RSS** counts shared pages once per process. It read 2.9 GiB for two Chromes whose footprint was 1.1 GiB.
-- **`memory_pressure`'s free percentage** read 82 % while the compressor held 9.25 GiB and 1.7 of 3 GiB swap was used. Read
-  `vm_stat` (pages stored in compressor, swapouts) and `factory capacity get` instead.
+`rules/browser.md` §In a suite, the rule on `footprint -p`. For memory pressure read `vm_stat` (pages stored in compressor, swapouts) and `factory capacity get`.
 
 ## Page reads and bot walls
 
-`agw web read` and `WebFetch` go through agw's chain: a direct read, then a tab in the research Chrome, then an extract service.
-Ten research-typical pages on 2026-11-16:
+`agw web read` and `WebFetch` `agw web read` (and `WebFetch`, which a hook sends there) goes through agw's chain: a direct read, a tab in the research Chrome,
+after a wall the Stack Exchange API and the Wayback Machine, then Tavily Extract. Ten research-typical pages on 2026-11-16,
+before the two wall legs existed:
 
 | Pages | Leg that answered | Time |
 |-|-|-|
@@ -78,8 +75,8 @@ Why a challenge read can fail, measured against the research Chrome:
   `Emulation.setFocusEmulationEnabled` makes the tab visible, and agw sends it.
 - **An interactive checkbox does not clear.** indeed.com showed "confirm you are human" unchanged after 45 s in five runs.
 - **agw does not answer that check.** A headed Chrome passing a script challenge is a real browser being a real browser. Sending
-  a click to a "verify you are human" box is a statement that is false. That case goes to the owner through the handoff, or to
-  a source that may serve the page: the Stack Exchange API, an archived copy.
+  a click to a "verify you are human" box is a statement that is false. The read ends `blocked (needs-human)` and the caller takes
+  another source; only `--human-assist` on the call asks the owner to pass it.
 
 The tab cap in agw's browser leg is machine-wide, because every read runs in the one agw host process: 8 by default
 (`AGW_BROWSER_MAX_TABS`), about 1 GiB at the cap.
@@ -196,7 +193,7 @@ Proved in interactive sessions in `hc run` terminals (never `claude -p`), scratc
 - `--strict-mcp-config` with no `--mcp-config` blocks a repo's `.mcp.json` server: no marker, no process. Without it the marker appears and `/mcp` lists the server.
 - It leaves alone the plugin tool (`mcp__easel__chart` stays connected), tool search (`select:WebSearch` loads a deferred tool), hooks (SessionStart `session_env` logged, Stop hook ran) and `/browse` (the browser agent returned a page title).
 - It is accepted with `--resume <id>`: the session came back with its history, no marker, easel still connected.
-- `c`/`ch`/`cs`/`cf` (`_CLAUDE_MCP_ARGS` in `config/zsh/claude.zsh`), `rd work`/factory spawns (`CLAUDE_MCP_ARGS` in `scripts/remote-dev.sh`) and the post-restart resume (`MCP_FLAGS` in `scripts/hc-resume.ts`) pass it; each has a test. A bare `claude` typed by hand does not.
+- `c`/`ch`/`cs`/`cf` (`_CLAUDE_MCP_ARGS` in `config/zsh/claude.zsh`), `rd work` (`CLAUDE_MCP_ARGS` in `scripts/remote-dev.sh`), the post-restart resume (`MCP_FLAGS` in `scripts/hc-resume.ts`) and factory leads (software-factory `apps/server/src/adapters/programs/claude-code.ts`) pass it; each has a test. A bare `claude` typed by hand does not.
 - **A named server** is admitted by `--mcp <name>[,<name>]` only: `c`/`ch`/`cs`/`cf` add `--mcp-config config/mcp/<name>.json` once per name beside `--strict-mcp-config` and export `CLAUDE_MCP_ALLOW=<names>`. The names are the files in `config/mcp/`: `onepagelove` (Streamable HTTP, no authentication) and `paper` (hosted, OAuth sign-in at the first tool call, free plan 100 calls a week). An unknown name exits 2 and lists them; a URL on the command line is not accepted. `rd work` takes the same names through its MCP option (`--mcp`, one name or a comma list): the names ride in the spawn env as `CLAUDE_MCP_ALLOW` and in the terminal label `jk.claude.mcp`, so `hc-resume` rebuilds the same `--mcp-config` flags after a restart and types `CLAUDE_MCP_ALLOW` in front, which keeps the label for the next one.
 - Not covered: the live proof above has **not** been repeated for `--mcp-config` (a marker server, interactive session in an `hc run` terminal): the first session that names a server is that proof. A `--plugin-dir` plugin that ships its own server is also unproved (none of ours does).
 

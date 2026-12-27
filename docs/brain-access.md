@@ -27,20 +27,17 @@ drops an entry (`git stash list`); the script never does.
 |-|-|-|
 | Mac mini | the vault itself; Claude Code `/brain`, Hermes, Obsidian | yes |
 | MacBook | full `git clone` at `~/SourceRoot/brain` | yes — pull first |
-| iPhone | Hermes/Slack for capture; the read-only web door for reading | capture only |
+| iPhone | Hermes through the Iris app for capture; the read-only web door for reading | capture only |
 
 ### MacBook
 
 A full clone, so real Obsidian: Dataview, Excalidraw, folder notes, canvas,
-offline. It is also the vault's only second copy of any kind.
+offline.
 
-- **It is a documented exception to "this MacBook holds no project repos"** —
-  `config/global.CLAUDE.md` says so, so a future session does not read it as
-  drift and delete it.
-- **`.obsidian/plugins/` is untracked**, so a fresh clone has the plugin
-  *declaration* but not the binaries. Install `dataview`, `folder-notes` and
-  `obsidian-excalidraw-plugin` from the community store on first open;
-  `.obsidian/community-plugins.json` is the tracked list.
+- **It belongs on the MacBook**: `docs/architecture.md` §Repos lists it under
+  "On both machines". Do not delete it as drift.
+- **The plugin binaries in `.obsidian/plugins/` are untracked** (git holds only the settings of five). On a fresh clone
+  install every plugin that `.obsidian/community-plugins.json` lists from the community store on first open.
 
 - **Sync auth uses a deploy key, not 1Password.** `~/.ssh/id_ed25519_brain_sync`
   (a write deploy key on `jkrumm/brain` only, titled `brain-sync-macbook`)
@@ -51,10 +48,8 @@ offline. It is also the vault's only second copy of any kind.
 Discipline: pull before writing. Skip it and you rebase against the mini's 03:30
 auto-commit — recoverable, just annoying.
 
-**Syncthing + Möbius** was rejected for the phone: a full copy of a private vault
-on a losable device, conflict artefacts (`.sync-conflict-*.md`) gitignored here
-and therefore invisible to both git and the nightly backup, and the only thing it
-buys over a read door is phone *writing*, which goes through Hermes instead.
+**Syncthing + Möbius** was rejected for the phone: a full copy of a private vault on a losable device, and all it buys
+over a read door is phone *writing*, which goes through Hermes instead. Why no sync engine at all: `brain/docs/brain-access.md` §Rejected alternatives.
 
 ## Obsidian must keep running on the mini
 

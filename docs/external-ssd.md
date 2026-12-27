@@ -30,7 +30,7 @@ keychain item with `security find-generic-password -w` from an agent: it blocks 
    (`scripts/volume-gate.test.sh` greps for them). An unsuitable format is a Decision; cleaning up is the owner's.
 2. **A job touches the volume only through the gate:** `scripts/lib/volume-gate.sh run -- <cmd>` hands the command `$VOLUME_ROOT`; from a
    script, `volume-gate.sh root` prints it (exit 1 when not present). Never a path typed by hand, never `mkdir -p` of it.
-3. **Present** = mounted, unlocked, and the sentinel file at the volume root reads (bounded to 5 s: a pending TCC prompt freezes the
+3. **Present** = mounted, unlocked, and the sentinel file at the volume root reads (three tries of 5 s each, 1 s apart: a pending TCC prompt or a busy host freezes the
    read, it does not fail it). Anything else prints one line and exits 0, runs nothing, creates nothing, never falls back to the internal disk:
 
    | State | Line | Cause |
@@ -41,7 +41,7 @@ keychain item with `security find-generic-password -w` from an agent: it blocks 
    | `unreadable` | `skipped: volume unreadable` | mounted, but the sentinel did not read: the wrong volume, or a TCC grant pending |
    | (run) | `skipped: volume vanished during run` | the command failed and the volume is gone; a failure with the volume still there keeps its own rc |
 
-4. **A job that skips is a healthy job.** It exits 0, so jobrun grades it green; the check below is what says the volume is missing.
+4. **A skip exits 0 by default,** so jobrun grades it green and the check below is what says the volume is missing. A job that is retried and must not read green when nothing ran passes `run --skip-rc N`: the EXT mirror exits 3 (`docs/storage.md` §EXT mirror).
 
 ## Unlock
 
@@ -77,10 +77,8 @@ and until it is answered the heartbeat WARNs `unreadable` and the mirror job ski
 `skills/upgrade-deps/machine.md` §Bun).
 
 Listed today: `com.jkrumm.devhost-health` (the check reads the sentinel) and weatherorb's `serve`, `watchdog`, `worker-ingest` and
-`worker-round` (their `data/`, `products/` and `var/` entries are symlinks onto the volume). weatherorb's jobs are unloaded (V1 frozen),
-so no grant could be probed for them; the first run after a revival raises the prompt. The heartbeat's grant is probed by its first run
-after this change merges (its log, `~/Library/Logs/devhost-health.log`, shows `external volume present` or `unreadable`). The mirror job
-(`com.jkrumm.ext-mirror`, `docs/storage.md` §EXT mirror) is listed too: it runs only behind the gate and writes `mirror/`; weatherorb was asked by signal to put its jobs behind it.
+`worker-round` (their `data/`, `products/` and `var/` entries are symlinks onto the volume). weatherorb's jobs are unloaded (V1 frozen); the first run after a revival raises the prompt. The mirror job (`com.jkrumm.ext-mirror`,
+`docs/storage.md` §EXT mirror) is listed too: it runs only behind the gate and writes `mirror/`.
 
 ## Share
 
@@ -103,16 +101,15 @@ there. Plan row `smb-ssd-share`.
   the Full Disk Access the gate's sentinel read needs). The share point survives reboots and unlocks; it does not need repeating.
 - **`smbd` needs Full Disk Access** (`docs/tcc.md` §One-time grants), or the client says "the share does not exist". Three causes, in
   the order they showed on 2026-11-15: no access group on the share point (the script now makes one), no `smbd` grant (kernel log:
-  `Sandbox: smbd deny(1) file-read-data /Volumes/EXT`, `log show --predicate 'eventMessage CONTAINS "smbd deny"'`), and the
-  MacBook not yet holding the Keychain entry. An ACL block would look different: a timeout or "server not found", never a reply.
+  `Sandbox: smbd deny(1) file-read-data /Volumes/EXT`, `log show --predicate 'eventMessage CONTAINS "smbd deny"'`), and a mount URL that
+  names a user, which waits on a login prompt (`docs/macbook.md` §HomeLab Samba). An ACL block would look different: a timeout or "server not found", never a reply.
 - **Users and permissions as the home share has them:** the Mac's SMB-enabled users, no guest; the volume is mounted `noowners`, so
   file permissions add nothing.
 - **The MacBook side** is two rows in `dotfiles-private/smb-shares.conf` (EXT and the home share), mounted by the keepalive
   (`docs/macbook.md` §HomeLab Samba). The EXT row is `volatile`: a mount that fails because the volume is away on the mini is logged
   as `unavailable` and is not a failure of the job, and the next 60 s run mounts it once the volume is back, with no reboot or cable
   pull. An unlock still comes first (§As attached: an unmount leaves this drive locked until the unlock job or the owner unlocks it).
-- **A row cannot mount without the login Keychain entry Finder saves**, so each server's first mount is by hand in Finder with
-  *Remember*, before `automount` is `yes`.
+- **The mini's rows have the user `-`:** no user in the URL, the MacBook signs in with the Apple ID's Kerberos ticket, no Keychain entry is needed. How the HomeLab rows sign in: `docs/macbook.md` §HomeLab Samba.
 
 ## Keep off the volume
 
@@ -120,22 +117,7 @@ Swap and the Colima VM disk, `~/.colima`, herdr-core state and logs, `~/Library/
 data directory (`docs/postgres.md`), anything the boot path reads. Spotlight off (`mdutil -i off`) and a Time Machine exclusion
 (`tmutil addexclusion`) are steps of `ssd-adopt`.
 
-**Docker.** The VM disk and named volumes stay internal. A container bind of a volume directory is allowed only behind the gate, and
-is blocked today by a second constraint: `colima/mounts.mini.txt` is the VM's virtiofs list, and a path in it that is absent at
-`colima start` makes the VM, which is on the boot path, depend on the volume. No volume path goes in that list until a follow-up
-designs it. Candidates for later (sizes measured 2026-11-14), a question and not a task: `student-enrolment_mysql-data` 29 GiB (IU data,
-the owner's call), `vps_clickstack-ch-data` 9 GiB (likely waste), and outside Docker `~/.local/state/athena-poc` 22 GiB and
-`~/.cache/cloud-wave` 10 GiB.
-
-## Format check (read-only, run by `ssd-adopt`)
-
-`diskutil info <name>`, `diskutil apfs list`, free space, top-level sizes (`du -xd1` on the mount point); nothing is deleted or written.
-
-| Finding | Outcome |
-|-|-|
-| APFS, encrypted | keep: the unlock job applies |
-| APFS unencrypted | keep; the unlock job is a no-op, a Decision only if the owner wants it encrypted |
-| HFS+, exFAT, MBR | Decision: copy the data to a HomeLab share first (`hl`), then the owner decides the reformat |
+**Docker.** The mini runs no Docker VM; one started by hand (`colima/AGENTS.md`) keeps its disk and named volumes internal. No path of this volume goes into `colima/mounts.mini.txt`: a VM start would then depend on the volume.
 
 ## Proving absent and locked tolerance on the real drive
 

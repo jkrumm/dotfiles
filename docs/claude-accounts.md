@@ -60,8 +60,8 @@ ratios: 20x/5x ≈ 3.7× per session and ≈ 2.0× per week (mulletiq regression
   two homes sharing one refresh-token family invalidate each other (caam,
   ClaudeBar).
 - **User-scope MCP servers** live in `.claude.json`, so a registration loop would run once per enabled
-  account (`CLAUDE_CONFIG_DIR=… claude mcp add-json …`). None is registered today (`docs/browser.md`
-  §MCP servers), and `make setup` only removes a leftover registration per account.
+  account (`CLAUDE_CONFIG_DIR=… claude mcp add-json …`). None is registered (`docs/browser.md`); `make setup` only
+  removes a leftover registration per account.
 - Same for every other `~/.claude.json` writer: `_claude_theme_auto`
   (`claude.zsh`) loops over the registry.
 
@@ -86,7 +86,7 @@ lanes, `loginBrowser`, enabled flags, `platform` blocks). Field semantics and va
 
 - `enabled` stays false until an account's login exists, so a new account ships dark (§Operate, Adding an account).
 - `host`: this setup's two machines. The mini reaches the MacBook over `ssh iumac` (gate verbs), the MacBook the
-  mini over `ssh mini`, both preferring the herdr-core. `reloginAsk` runs `scripts/claude-relogin.sh`, `wake` notifies, `afterAdd` runs `make claude-accounts-setup`.
+  mini over `ssh mini`. `health` tries the herdr-core first, the quota import ssh first and the core from the third failed run in a row. `reloginAsk` runs `scripts/claude-relogin.sh`, `push` sends an ntfy message (§Push), `wake` notifies, `afterAdd` runs `make claude-accounts-setup`.
 - `platform`: read by the agent-workflows gateway only (§Operate, Platform).
 
 ### Fable mode
@@ -110,7 +110,7 @@ every call; a dated override without a commit is `claude-account mode`. The rule
 |-|-|
 | bare `claude` in an interactive zsh (`claude()` in `claude-auth.zsh`; what a terminal in the core runs when you type `claude`) | `claude-account pick --lane ${USAGE_LANE:-interactive}` unless `CLAUDE_ACCOUNT_PICKED` is set (see Account marker; research picks anyway, see Purpose); `--resume` and `--continue` pin; non-interactive shells, `-p`, info flags and subcommands (`auth`, `mcp`, …) never pick |
 | `c` / `ch` / `cs` / `cf` (`claude.zsh` `_claude_launch`) | `claude-account pick --lane interactive` (`cf` skips it: always the Fable account, `claude-account fable`, §Fable mode); `--account <id>` override (strips the flag, runs in a subshell; a failing pick answers `iu` and says so on stderr); sets the marker for the `claude` it calls |
-| `rd work` (`remote-dev.sh` `pick_account`, `spawn_env`) | pick before spawn and pass `CLAUDE_CONFIG_DIR` (absent for iu) and `CLAUDE_ACCOUNT_PICKED=<id>` in the spawn's `env` (iu included; the core's own env is every terminal's, so nothing is inherited and no typed `export` can race the shell); `USAGE_LANE` rides along. When no account has room `rd` pauses the spawn (no IU spill) |
+| `rd work` (`remote-dev.sh` `pick_account`, `spawn_env`) | pick before spawn and pass `CLAUDE_CONFIG_DIR` (absent for iu) and `CLAUDE_ACCOUNT_PICKED=<id>` in the spawn's `env` (iu included; the core's own env is every terminal's, so nothing is inherited and no typed `export` can race the shell). When no account has room `rd` pauses the spawn (no IU spill) |
 | `claude-auth.zsh` token fallback (mini; `_claude_auth_run`, called by `claude()` after the pick) | `op://mini/claude/oauth-token` is injected **only** when `CLAUDE_CONFIG_DIR` is unset (`iu`) and its `claude auth status` fails. For any other dir the wrapper never injects a token: a dead login prints a `/login` hint on stderr and `claude` runs normally (the IU token on `me` runs the session on IU). Never export it otherwise (#37512: the env token deletes the Keychain entry on exit) |
 | `hc-reap.py`, `remote-dev.sh` `claude agents --json` | query once per enabled account and merge |
 
@@ -223,13 +223,12 @@ are never written):
 | `me` dir without credentials | `claude auth status` loggedIn=false; `refresh` marks it auth-failed; `bulk` never picks it |
 
 **Quota poller + login keepalive.** `com.jkrumm.claude-accounts-poll` (**a KeepAlive agent, on both machines**, not under
-jobrun) runs `claude-account poll --daemon`. An account a statusline fed in the last hour is attempted every 10 min, an idle
-one every 30 min, each wait ±20 %, with the 429 backoff, the auth cooldown and the 5 min claim holding; at start and every
-60 min it does what `refresh --all` does. `make claude-accounts-poll-setup` (part of `make setup`) installs it and restarts a poller older than the `claude-account` it runs; it needs
+jobrun) runs `claude-account poll --daemon` (cadence: package docs §The poller). `make claude-accounts-poll-setup` (part of `make setup`) installs it, retires the
+former hourly `claude-accounts-keepalive` job and restarts a poller older than the `claude-account` it runs; it needs
 `~/.local/bin/claude-account` and fails loudly without it. A new release restarts it too: on the mini the factory's
 post-deploy hook, on the MacBook a `claude-account-sync` that swapped the copy. The mini's heartbeat watches it for a
 restart loop. Each machine keeps its own cache, so each polls its own (the peer import tops up an idle account): the
-MacBook's picks route on the MacBook's samples. Log: `~/Library/Logs/claude-accounts-poll.log`. The cadence, what an attempt
+MacBook's picks route on the MacBook's samples. Log: `~/Library/Logs/claude-accounts-poll.log`. What an attempt
 calls and when it asks for a re-login: the package docs.
 
 **Health on wake.** `claude-account health [--json] [--wake]` grades this machine and its peer; the rows, the transport and
@@ -290,7 +289,7 @@ claude-relogin me --dry-run    # print exactly what would run, run nothing
      on any exit of the login process), so the repeated call opens the same page again in the account's browser, notifies the
      MacBook (approve; in the code fallback also where the code goes) and exits 0 with the same words. A terminal with no URL file
      (its login is over: a failed one left at its shell) is closed (`hc kill`, `hc rm`) and replaced by a fresh login; if it will not
-     close the call refuses and names `hc kill relogin-<id>`. A finished terminal is removed first. `launchctl print` checks the core runs before
+     close the call refuses and names `hc kill relogin-<id>`. A finished terminal is removed first. `core_up` (`scripts/lib/core-up.sh`: the default socket answers and a launchd-born core exists) runs before
      any `hc` call (an `hc` call starts a stray core otherwise); with no core it stops and says so. From the MacBook the hop is still one ssh to the
      mini, where this script then talks to the local core.
    - *Waiting for the terminal:* the opener polls for a result file (`mktemp`, owner-checked, never a symlink) and for
@@ -364,7 +363,7 @@ started. One account's failure never stops the others; a second account due in t
 3. `claude-relogin <id>` on the mini and `claude-relogin <id> --machine macbook` (logins are per machine; a disabled account is allowed).
 4. `claude-account expiry --ids <id>` on each machine: `plan_detected` must show the plan you registered.
 5. Set `"enabled": true`.
-6. `make setup` (merges `settings.json` per account), then `make claude-accounts-verify`.
+6. `make claude-accounts-setup` once more on both machines (folder trust needs the account's `.claude.json`, written by the login), then `make claude-accounts-verify`.
 
 **Platform (API credit) block**
 
@@ -374,14 +373,7 @@ The credit: one per subscription (Ultra $200 `iu`, Max $100 `me`, `me2`), grante
 
 The gateway (`127.0.0.1:7794`, `com.jkrumm.agent-workflows-gateway`) holds one API key per enabled pool plus the personal IU key. A Claude request from agw, its OpenCode server, Hermes, `oc` or modelpick goes to the soonest-expiring eligible pool, else to IU; a Claude-Code-shaped request never goes to a pool. Each request is one `usage.records` row `source='gateway'` (`billing='api_credit'`, `account` = the pool, on credit) plus a `usage.gateway_picks` row. usage-tracker's credit pass fills `usage.platform_cost` from the Admin API and closes `usage.credit_cycles` per cycle (metered, reconciled, unspent); Argo's usage page shows the payers `iu-credit`, `me-credit`, `me2-credit` and a Credits tab.
 
-| Field | Meaning |
-|-|-|
-| `creditUsd` | monthly credit of the plan (200 / 100) |
-| `cycleDay` | the credit's **expiry** day (1–31) from Console → Billing, not the subscription's payment day. The cycle runs from the expiry day of the previous month to the expiry day, and the meter resets there. `null` = unknown: the gateway meters a rolling 31-day window (the sum of the pool's own rows over the last 31 days), which can never under-count the real cycle; the pool stays usable |
-| `headroomUsd` | a pool counts as full at `meter + headroom ≥ credit`: a buffer against a mid-session "credit balance is too low" refusal, not a guarantee (concurrent requests can overrun it). The hard stop is the org's own refusal, because no payment method is on file |
-| `enabled` | pool switch, independent of the account's own `enabled` |
-| `apiKeyRef` | `op://` ref of the org's API key; the gateway resolves it through `secrets-run` |
-| `adminKeyRef` | `op://` ref of the org's Admin key, for reconciling the meter against the cost API |
+Field meanings: `agent-workflows/docs/gateway.md` §Picking a pool. `enabled` here is the pool's own switch, independent of the account's `enabled`. `cycleDay` is the credit's expiry day from Console → Billing, not the payment day.
 
 **Enable rule.** A pool is used only when `platform.enabled` is true and its `apiKeyRef` resolves through `secrets-run` (so the ref must also be in the mini's `headless.refs`, sealed by `make secrets-seed`). A ref that does not resolve disables that pool and logs why; the gateway still starts. Refs live in `op://mini/claude-platform/` (`API_KEY_<ID>`, `ADMIN_KEY_<ID>`). The gateway reads this file only at start, so every edit to it needs `launchctl kickstart -k gui/$(id -u)/com.jkrumm.agent-workflows-gateway` (a gateway deploy does not restart it when its build is unchanged); `curl -s 127.0.0.1:7794/health` lists the pools with their `eligible` state.
 

@@ -60,26 +60,27 @@ which validates geometry before it delivers.
 | `hermes-agent` | Hermes gateway — the narrate / answer / route front door (`docs/agent-platform.md`); files work as a GitHub issue (nothing works it automatically) and runs a cron layer | see [[agent-platform]] |
 | `warden` | **Switched off** — reference only, no LaunchAgent, port or caller. Unattended work is a factory Issue | docs: `warden/DESIGN.md`, `warden/STATE.md`; final ledger backup in `homelab:hdd/backups/warden-final/` |
 | `agent-workflows` | The agent platform (public repo; concept in its `docs/concept.md`): host (`127.0.0.1:7791`), audio process (`:7792`) and inference gateway (`:7794`). `GET /health` is unauthenticated (200 `ok` / 503 `degraded`), everything else bearer-gated; only the gateway holds provider keys (§Secrets flow) | runs natively from a release dir `~/.agent-workflows/releases/<sha>` (`make deploy`, never the main checkout); Postgres database `agent_workflows`; CLI `~/.local/bin/agw` |
-| `iris` | Voice-memo server: a phone memo is uploaded as segments, transcribed, routed to Hermes, summarized and notified. Swift apps follow under `apple/` | runs natively here (`com.jkrumm.iris{,-deploy}`, deploy clone `~/.iris/app`, data `~/.iris/data`, `iris.mini.jkrumm.com`) |
-| `walkingpad-mac` | Go host daemon for the KingSmith WalkingPad P1 (BLE to the pad, loopback API on `127.0.0.1:7706` for the Kuma probe; a token-guarded remote listener on `127.0.0.1:7708` behind the tailnet door `https://walkingpad.mini.jkrumm.com` (`config/Caddyfile`), SQLite, sessions synced to Argo). Its planned client is a Swift menu bar app for the MacBook that talks to the host over the same API (proposal in its `docs/spec.md`, not built) | the factory project `walkingpad-mac`; `make deploy` installs the host into `/Applications` and restarts `com.jkrumm.walkingpad` |
+| `iris` | Voice-memo server: a phone memo is uploaded as segments, transcribed, routed to Hermes, summarized and notified. The Swift apps (iPhone and Mac) are under `apple/` | runs natively here (`com.jkrumm.iris{,-deploy}`, deploy clone `~/.iris/app`, data `~/.iris/data`, `iris.mini.jkrumm.com`) |
+| `walkingpad-mac` | Go host daemon for the KingSmith WalkingPad P1 (BLE to the pad, loopback API on `127.0.0.1:7706` for the Kuma probe; a token-guarded remote listener on `127.0.0.1:7708` behind the tailnet door `https://walkingpad.mini.jkrumm.com` (`config/Caddyfile`), SQLite, sessions synced to Argo). Its client is the Swift menu bar app `WalkingPad.app` (`apple/`) on the MacBook, which talks to the host over the same API (install: its `docs/app-install.md`) | the factory project `walkingpad-mac`; `make deploy` installs the host into `/Applications` and restarts `com.jkrumm.walkingpad` |
 | `ntfy-mac` | Native macOS client for ntfy servers, a public product (Swift, CLI-first). A factory project, `deploy.mode none`: users get it from its manual Release workflow | no server here; the mini builds it, the owner runs it on the MacBook (`make install-macbook`) |
 | `shutterflow` | The photography app (Tauri desktop app on a Rust core, plus the share server at `shutterflow.app`); photo-flow is discontinued. A factory project | developed, gated and released here, with a lab of sample photos in `~/ShutterflowLab`; the owner's library and his installed app live on the MacBook only (shutterflow `docs/decisions/0059`, `docs/engineering/dev-host.md`) |
 | `email-gateway` | The gateway for all personal mail — Proton via the homelab's Bridge, Resend, later Gmail; send, sync, classify, read. Renamed from `bun-email-api` 2026-09-27; target in its `docs/vision.md` | container on the VPS (RollHook) |
 | `basalt-ui-obsidian` | Obsidian plugin building the brain reader | |
 | `basalt-ui-mail` | Mail client frontend on basalt-ui (public npm package, demo on invented mail); argo mounts it over its mail core. A factory project | no server here |
 | `home` | Apple Home control + diagnostics via HomeClaw (`homeclaw-cli`), plus TVs and audio. See the [home skill](../skills/home/SKILL.md) for commands. | HomeClaw in `/Applications` must run in the GUI session; MacBook reaches it over SSH |
-| `free-planning-poker`, `jkrumm.com`, `kobo-mods`, `rollhook`, `rollhook-action`, `modelpick`, `rb`, `usage-tracker`, `linewatch` | see each repo's own `AGENTS.md` | |
+| `free-planning-poker`, `jkrumm.com`, `kobo-mods`, `rollhook`, `rollhook-action`, `modelpick`, `rb`, `usage-tracker`, `linewatch`, `basalt-native-lab`, `basalt-ui-draw`, `sy-serendipity`, `jkrumm`, `mother-website`, `confluence-toolbelt` | see each repo's own `AGENTS.md` (`confluence-toolbelt`: `README.md`) | `finances` is archived: its code is `apps/finances` in `argo` |
 | `weatherorb` | weather/wave service; its jobs are declared in its `mini-services.yaml` and listed below | |
-| `dispatch-scratch` | disposable dispatch test target | by design |
+| `dispatch-scratch`, `factory-gameday` | disposable dispatch test target and factory drills | by design |
 | `homelab`, `homelab-private`, `vps` | server stacks, reached over Tailscale SSH | |
+| `software-factory` | The factory: server, `factory` CLI, Console and alert door | runs natively here (`com.jkrumm.software-factory`, `com.jkrumm.factory-door`) from `~/.software-factory/releases/<sha>` |
+| `basalt-server` | Public monorepo for the backend standard: the npm packages `basalt-config` and `basalt-server` (published by CI through `make release`) and a reference app, deployed on the mini as `com.jkrumm.basalt-reference`. A factory project shipped by pull request | |
+| `basalt-ui` | The design system for his React apps, a public npm package; every consumer pins the published version | dev doors `basalt.test` and `basalt-playground.test` |
 
-### MacBook-only
+### Run on the MacBook (checkout on the mini too)
 
 | Repo | Purpose |
 |-|-|
 | `image-gateway` | the Tauri studio — a GUI app belongs on the machine with a human at it; it generates through agw's image door on the mini (the VPS gateway is retired) |
-| `basalt-server` | Public monorepo for the backend standard: the npm packages `basalt-config` and `basalt-server` and a reference app. A factory project shipped by pull request; nothing published or deployed yet |
-| `basalt-ui` | followed image-gateway when the studio consumed it as a `file:` dependency; every consumer now pins the published npm version, so this placement is convenience, not a requirement |
 | `tinycast-extensions` | the personal Tinycast extension (TickTick, Claude usage, Netgear M2) — Tinycast and the router's LAN both live here |
 
 ## LaunchAgents — mini (gui/501 unless noted)
@@ -130,7 +131,7 @@ row and `scripts/lib/brew-service.sh` resolves whichever exists.
 | `com.jkrumm.macwhisper-export` | every 10 minutes, rung early by MacWhisper's webhook | MacWhisper meetings on the MacBook into the vault's `Records/Meetings/`; a recording with no transcript gets no webhook and waits for the poll; rules in the header of `scripts/macwhisper-export.ts` |
 | `com.jkrumm.browser-reap` | 1800s | ends orphaned test-browser Chrome trees, never the owner's Chrome or a persistent profile (`scripts/browser-reap.py`) |
 | `com.jkrumm.shared-chrome` | on demand (`shared-chrome ensure`) | the one headless Chrome of the browse path, DevTools on `127.0.0.1:9223` (`scripts/shared-chrome.ts`, `make shared-chrome-status`) |
-| `com.jkrumm.jobrun-canary` | 300s | end-to-end probe for the job → ntfy chain; exits 1 unless `config/jobrun-canary.json` is healthy |
+| `com.jkrumm.jobrun-canary` | 300s | end-to-end probe for the job → factory signal chain; exits 1 unless `config/jobrun-canary.json` is healthy |
 | `com.jkrumm.hc-events` | KeepAlive | herdr-core event record into `~/.local/share/herdr-events/` (data: never rotated); `make hc-events-setup` |
 | `com.jkrumm.hc-resume` | KeepAlive | restores Claude sessions and `jk.resume.cmd` tabs in kept terminals (header of `scripts/hc-resume.ts`, `docs/herdr-core.md`) |
 | `com.jkrumm.herdr-core` | RunAtLoad (starter, mini only) | a starter, not the core: starts `Herdr Core.app`, whose detached one-shot job is the core, in the GUI session; `make herdr-core-setup` / `herdr-core-update`, `docs/herdr-core.md`, `docs/tcc.md` |
@@ -199,7 +200,7 @@ Registry: `hermes-agent/docs/scheduled-jobs.md`; model: [[agent-platform]].
 | `com.jkrumm.iris-deploy` | iris | 120s — deploy-on-push poller (CI-green and idle gated) |
 | `com.jkrumm.iris-testflight-crashes` | iris | 3600s — `scripts/testflight-crashes.ts` from the deploy clone under `jobrun`: reads new TestFlight crash reports from App Store Connect and files one factory Issue per crash signature (`factory issue new --repo iris`) |
 | `com.jkrumm.finances` | argo | KeepAlive — `apps/finances` of the release `~/.finances/current`, started through its `scripts/launch.sh`; the four finances plists are `launchd/` here, installed once by `make finances-setup` (the argo deploy swaps the release) |
-| `com.jkrumm.finances-market` | argo | 86400s — `jobrun` runs `bin/fin.ts market sync --json` from `~/.finances/current/apps/finances`, log `~/Library/Logs/finances-market.log` |
+| `com.jkrumm.finances-market` | argo | 22:15 and 07:00 daily — `jobrun` runs `bin/fin.ts market sync --json` from `~/.finances/current/apps/finances`, log `~/Library/Logs/finances-market.log` |
 | `com.jkrumm.epos-import-dashboard-athena-publish` | epos-import-dashboard-athena | 04:00 and 06:00 daily — `jobrun` runs the import-dashboard nightly runner from `~/.local/libexec/import-dashboard-nightly`, log `~/Library/Logs/epos-import-dashboard-athena-publish.log`; tier on-demand, registered in the repo's `mini-services.yaml` (row `import-dashboard-publish`) |
 | `com.jkrumm.soloist` | home | KeepAlive — the audio tool `tools/audio/soloist.sh` under `secrets-run` |
 | `com.jkrumm.soloist-oben` | home | KeepAlive — the second Soloist instance (Spotify device Oben), same script with `SOLOIST_INSTANCE=oben` |
@@ -256,7 +257,7 @@ rows to the list below (original text: this file's git history), and un-hide the
 `com.jkrumm.opbackup` (hourly guard; runs through `~/.local/libexec/herdr-core-launcher`, the Full Disk Access umbrella for `op`) ·
 `com.jkrumm.smb-keepalive` (60 s +
 network change, `jobrun`, remounts a stale HomeLab Samba share) · `com.jkrumm.tailnet-sshd`
-(KeepAlive, :2222 door) · `com.jkrumm.docker-ondemand` · `sh.brew.sleepwatcher` ·
+(KeepAlive, :2222 door) · `sh.brew.colima` (the always-on Docker VM, `colima/AGENTS.md`) · `sh.brew.sleepwatcher` ·
 `sh.brew.ntfy-mac` (push notifications) · `cc.chlc.batt` (root daemon, the
 charge limiter). The machine is MDM-managed — Jamf, Okta, Adobe and the cancom
 hardening daemons are corporate, not mapped; `architecture-check.sh` asserts only
@@ -282,7 +283,7 @@ heartbeat component `check_registry` fail on a loaded job the registry does not 
 
 ## Doors (inbound)
 
-Every dev app's own `<name>.test` / `<name>.mini.jkrumm.com` door (23 of them —
+Every dev app's own `<name>.test` / `<name>.mini.jkrumm.com` door (
 argo, weatherorb, rollhook, …) is one row in `config/Caddyfile`, the single
 registry — not repeated here. This table is everything else: the fixed,
 non-Caddy doors.
@@ -298,11 +299,13 @@ The agent-workflows host (`:7791`) has the same kind of door for the image studi
 | `https://argo.jkrumm.com` | mini Caddy extra FQDN door (machine-local `~/.config/caddy-tailnet.hosts`, `docs/remote-dev.md`) → 127.0.0.1:7737 | tailnet, DNS-only A record → the mini's tailnet IP; `tag:mac/tag:phone/tag:tablet` on 443; the homelab and VPS get 403 from the source guard |
 | `https://mail.jkrumm.com` | mini Caddy extra FQDN door (`~/.config/caddy-tailnet.hosts`) → 127.0.0.1:7742 | tailnet; `tag:mac/tag:phone/tag:tablet` on 443; the homelab and VPS get 403 from the source guard; 502 until the mail core is deployed. Its DNS-only A record still points at the VPS container's door (email-gateway's `/app`, `/api`, `/mcp`, `MAIL_HOST` gate): row mail-core repoints it to the mini's tailnet IP at the cutover; until then the mini's door answers at `mail.mini.jkrumm.com` |
 | `:7730` (`rb`) | `tailscale serve` → 127.0.0.1:4050 | tailnet only |
-| `:8081` (weatherorb tiles) | `tailscale serve` → 127.0.0.1:8081 | tailnet only |
+| `:8082` (weatherorb public app) | `tailscale serve` → 127.0.0.1:8082 | tailnet, ACL `tag:vps → tag:devhost` on `tcp:8082` |
+| `:8796` (factory door) | `tailscale serve` → 127.0.0.1:8796 | tailnet, ACL `tag:homelab`, `tag:vps` → `tag:devhost` on `tcp:8796`; POST only, a bearer token per source |
+| `:8797` (mail core) | `tailscale serve` → 127.0.0.1:7742 | tailnet, ACL `tag:vps → tag:devhost` on `tcp:8797`; a bearer per caller |
 | `:8795` (Kuma door) | `tailscale serve` → 127.0.0.1:8795 | tailnet, ACL `tag:homelab → tag:devhost` on `tcp:8795`; GET `/h/<name>` only, registry-mapped health URLs |
-| `tcp:22` → mini | OpenSSH, key-only | tailnet `tag:mac → tag:mac` |
+| `tcp:22` → mini | OpenSSH, key-only | tailnet `tag:mac → tag:mac`, and `tag:phone → tag:devhost` (Herdr on the phone) |
 | `tcp:5900` → mini | macOS Screen Sharing (VNC) | tailnet `tag:mac → tag:mac`, MacBook → mini only |
-| `tcp:8642` → mini | Hermes's OpenAI-compatible API (iris is its consumer; Argo's chat route was removed 2026-10-30 with its `tag:vps → tag:mac` grant) | no tailnet grant — the API server is currently off, port closed |
+| `tcp:8642` → mini | Hermes's OpenAI-compatible API (iris is its consumer; Argo's chat route was removed 2026-10-30 with its `tag:vps → tag:mac` grant) | no tailnet grant: it binds the mini's tailnet IP, bearer-gated, and its only consumer (iris) runs on the mini |
 | `tcp:2222` → `<peer-host>` | userland sshd behind `tailscale serve --tcp` | tailnet `tag:mac → tag:mac` |
 | `ssh homelab` / `ssh vps` | Tailscale SSH (keyless) | tailnet ACL |
 | `tcp:445` (SMB `~/Shuttle`) | macOS smbd | tailnet `tag:mac → tag:mac` |
@@ -340,7 +343,7 @@ rule: `docs/ops-signals.md`. Its one exception: the heartbeat restarts a factory
 |-|-|-|-|-|-|-|
 | `com.jkrumm.devhost-health` liveness (`MacMini Dev Host - Push`) | push, **first** act of the run | the dead-machine checks only: tailnet Running, sshd listening, herdr-core socket answering (~15 s). Slow or hung components, swap pressure and a spent budget are WARN text, never DOWN | Kuma → factory door and ntfy (watcher) | the owner: the mini is unreachable or its core is dead | dotfiles | kept |
 | `com.jkrumm.devhost-health` detail (`MacMini Dev Host Detail - Push`, opt-in URL file) | push, second | the 23 components (services, disk, memory, auth, jobs WARN, the service registry, quota, ...) | Kuma → the factory door, not the owner | a lead, through the door | dotfiles | kept; bounded (`jobrun --timeout 270`, per-component timeouts, 200 s budget) |
-| Heartbeat side monitors: `MacMini Secret Seed - Push`, factory monitor | push (same scheduler, own monitors, pushed before the composite) | secrets-cache freshness, the factory's `GET /health` relay (tick and queue movement) | Kuma → factory door | the owner | dotfiles / software-factory (the `/health` source) | kept |
+| Heartbeat side monitors: `MacMini Secret Seed - Push`, factory monitor | push (same scheduler, own monitors, pushed before the composite) | secrets-cache freshness, the factory's `GET /health` relay (tick and queue movement) | Kuma → factory door; the factory monitor also ntfy | the owner | dotfiles / software-factory (the `/health` source) | kept |
 | `MacMini Drift - Push` | push | pins, brew-upgrade recency, pending macOS update, the Herdr core | Kuma → factory door (2-day interval) | the owner applies by hand (`make brew-upgrade`, `make mini-macos-update`); `make herdr-core-update` in a quiet window (an agent may run it) | dotfiles | merged into the heartbeat as a daily bounded side job |
 | Kuma door monitors (`Local / Mac mini door`) | pull (Kuma through `:8795`) | mini service health: agent-workflows host, audio and gateway, brain-web, walkingpad, argo, ... from `kuma-door/registry.json` | Kuma → factory door | the owner | dotfiles (door, registry) / homelab (monitors) | kept; replaces the heartbeat's four duplicated service probes (agw host/audio, brain-web, walkingpad); the audio-vs-host version-mismatch comparison was dropped with them on purpose (the door proves liveness only; agent-workflows' own `make verify` covers release parity) |
 | Host agent (`com.jkrumm.host-agent`) | push (OTLP/HTTP, outbound) | mini CPU, memory, load, paging, network, disk, filesystem, process counts; power, SoC and GPU temperature, thermal state, memory pressure, GPU and core usage (from mactop) | ClickStack on the VPS (dashboards and the "host silent" alert live in the vps repo) | the vps lead, through the factory door | dotfiles (agent), vps (registry, alerts) | runs beside the heartbeat |
@@ -354,7 +357,7 @@ rule: `docs/ops-signals.md`. Its one exception: the heartbeat restarts a factory
 | `com.jkrumm.linewatch-watchdog`, `com.jkrumm.linewatch-heartbeat` | push (`Home Line - Push`, `Home Line - Watchdog` latch) | the home internet line, the collector | Kuma → factory door and ntfy (watchers) | the owner | linewatch | kept; see Open below |
 | `com.iu.prometheus-vpn-watcher` | in-process self-heal ladder (IuRoot, read-only mention) | the VPN | a desktop notification per the retired warden-era background-jobs note (git history) | unspecified | IuRoot | not reviewed here |
 
-**`fseventsd` leak (2026-11-06):** the system daemon (pid 551, up 5 days) grew to 61 GiB, 55 GiB compressed, filled the 64 GiB swap and held `MacMini Dev Host - Push` DOWN. The heartbeat's memory component now names it above 10 GiB (WARN). The restart is `sudo killall fseventsd` (launchd respawns it at a few MiB; run it through `ask-human`, the mini's sudo password is MacBook-only). `launchctl kickstart -k system/com.apple.fseventsd` does **not** work: SIP refuses it. It recurred (2026-11-12: 2.1 GB, 260 % CPU, 5 days up, swapouts 5 GB per 300 s), so `com.jkrumm.fseventsd-watch` now restarts it hourly when its memory is above 1.5 GB or its CPU stays at 150 % for 10 min, through its line of the passwordless root list (`scripts/sudoers.d/factory-host`, installed by the owner with `make sudoers-install`: every line, who runs it and what it grants in `docs/global-reference.md` §Root commands without a password; until it is installed the job logs that and exits 0). Whether worktree churn feeds the leak is unproven: only 6 worktrees exist now, too few to implicate them.
+**`fseventsd` leak:** `com.jkrumm.fseventsd-watch` restarts the daemon (row above). By hand it is `sudo killall fseventsd`; `launchctl kickstart -k system/com.apple.fseventsd` is refused by SIP.
 
 **kern.maxvnodes trial (issue 1059, 2026-11-14):** `kern.num_vnodes` sat at its ceiling, 263168 of 263168, on the 32 GiB mini (~760 processes, 20+ worktrees, bun test, Playwright, two Colima VMs on virtiofs mounts of `$HOME`); every new file open then recycles a vnode, which shows up as kernel CPU, not memory: factory class `system` 1.82 cores, 6538 CPU s over the previous hour, the largest class. The trial raises the ceiling to 526336 (2x) through the root daemon `com.jkrumm.maxvnodes` (`launchd/com.jkrumm.maxvnodes.plist.template`, `make maxvnodes-install` through `ask-human`; deliberately not in `make setup`). Judged on the same 24 h before and after: class `system` cores and footprint, host CPU idle p50, pressure minutes, and `make maxvnodes-status` showing `num_vnodes` below its ceiling. Keep it only if the measure improves; roll back (`make maxvnodes-teardown`, same route) if the `system` footprint grows by more than the CPU falls. Before: `num_vnodes` 263168 = `maxvnodes` 263168 (100 %), class `system` 1.82 cores.
 
@@ -385,8 +388,7 @@ The mini and the MacBook report host metrics to the estate's ClickStack through 
 | `Brain Backup - Push` | brain-backup agent | 25 h |
 | `Hermes Agent - Push` | hermes-liveness | 6 min |
 | `Hermes Backup - Push` | hermes-backup agent | 25 h |
-| `WeatherOrb Watchdog - Push` | weatherorb watchdog | 35 min |
-| `WeatherOrb Watchdog - Degraded` | weatherorb watchdog (degraded-state beat) | 35 min |
+| `WeatherOrb Watchdog - Push`, `WeatherOrb Watchdog Degraded - Push` | weatherorb V1 watchdog | paused (`active: false`) while V1 is frozen |
 | `Home Line - Push` | linewatch | 4 min |
 | `Home Line - Watchdog` | linewatch watchdog latch | 10 min, 2 retries |
 | `1Password Backup - Push` | opbackup (MacBook) | weekly |

@@ -12,5 +12,5 @@ Never edit the skill in place without saving the patch. Everything goes through 
 
 - Upstream bump: `make archify-update` (stable manifest) or `ARCHIFY_REF=v3.3.5 make archify-update`. It replaces the tree, re-applies the patch and exits 1 naming what failed if the patch no longer applies. Then redo the change by hand in `skills/archify`, run `make archify-patch-save`, and `make archify-test`.
 - A change to the preset: edit the skill, `make archify-patch-save`. `make archify-test` (part of `make check`) fails when the tree and the patch differ, or when a basalt architecture or workflow stops rendering.
-- `assets/basalt-tokens.css` is a copy of basalt-ui's `src/css/tokens.css` (3.0.0, unreleased when copied). Refresh it from the installed `basalt-ui/tokens.css` and re-save the patch. The `[data-preset="basalt"]` block is hand-mapped: replace it with the block from basalt-ui's generated `archify.css` once that ships.
+- `assets/basalt-tokens.css` is an old copy of basalt-ui's `src/css/tokens.css`. Refresh it from the installed `basalt-ui/tokens.css` and re-save the patch. The `[data-preset="basalt"]` block is hand-mapped; basalt-ui now ships its own as `basalt-ui/archify.css` (it picks other colours): replace ours with it at the next refresh.
 - An inline SVG on a page that already loads the tokens needs only `data-preset="basalt"` on the SVG or a wrapper.

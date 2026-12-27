@@ -1,7 +1,7 @@
 # Which suites `make check` runs
 
 `make check` skips a suite whose recorded inputs are unchanged since a green run of it (`scripts/check-select.py`,
-called by `scripts/check-run.sh`). `ALL=1` or `CI` runs every suite, and so does a suite with no record, a record
+called by `scripts/check-run.sh` and, for the Linux suites, `scripts/check-linux.sh`). `ALL=1` or `CI` runs every suite, and so does a suite with no record, a record
 older than 14 days, a red last run, or a place in `CHECK_ALWAYS` (Makefile: suites that read outside the repo or
 walk it through git's index).
 
@@ -28,7 +28,7 @@ The store is `check-record/` in the repo's common git dir, shared by all worktre
 
 ## The nightly run
 
-`com.jkrumm.check-record` (02:30, mini; `make check-record` runs it now, `SUITES="a-test b-test"` for some) runs
+`com.jkrumm.check-record` (02:30, mini; `make check-record` runs it now without the signal, `SUITES="a-test b-test"` for some) runs
 every suite one at a time under `nice` in a private clone of the main checkout's HEAD
 (`~/.local/state/dotfiles-check/clone`), so no other process moves an access time. It renews the records, stamps the
 green suites and files one signal when a suite is red. A red suite keeps its previous record, widened by the files and directories its red run read (a red

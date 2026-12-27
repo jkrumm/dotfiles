@@ -2,7 +2,7 @@
 
 The core is upstream's `Herdr Core.app`, installed by the official installer and **not Homebrew**: a brew core has no bundle
 identity and `hc update` refuses it. The Herdr app (MacBook) updates itself. Neither is part of `brew upgrade`, and `make
-herdr-core-update` is the only core updater. Facts, measurements and the changelog triage examples: `docs/herdr-core.md`
+herdr-core-update` is the only core updater. Facts and measurements: `docs/herdr-core.md`
 (the Updates paragraph and Reading the changelogs).
 
 Done when both machines report the same `hc --version`, `core_up` is silent, `make tcc-probe` passes and every changelog item

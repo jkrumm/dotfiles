@@ -149,8 +149,7 @@ GRANT SELECT ON ALL SEQUENCES IN SCHEMA <schema> TO <schema>_ro;
 - Settings: `ALTER SYSTEM`, compared against `postgresql.auto.conf`. A restart-only setting is
   reported as pending.
 - Address (`port`, `listen_addresses`, the socket directories) and `pg_hba.conf` / `pg_ident.conf`
-  change only with `--address`: without it an unplanned restart could take a port another server
-  still holds. The new files are checked by the server
+  change only with `--address`. The new files are checked by the server
   (`pg_hba_file_rules`); a rejected file is put back.
 - Undeclared roles and databases are reported, never dropped.
 
@@ -240,8 +239,8 @@ Postgres's smart shutdown, which waits for every client while launchd starts a s
 
 `pg_stat_statements` is preloaded (`shared_preload_libraries` in `cluster.yaml`, with `compute_query_id auto`), so every
 statement of every database is counted and timed. The extension, which gives a database the view, is declared in the databases
-that apps use: `postgres`, `shared`, `agent_workflows`, `weatherorb`, `weatherorb_dbos` and `fpp`. `athena` (retired),
-`spike_s1` and `weatherorb_accounts_test` have none; their statements are still counted. The VPS server takes the same later.
+whose `extensions` list it in `cluster.yaml`: `postgres`, `shared`, `agent_workflows`, `weatherorb`, `weatherorb_dbos` and `fpp`. The others
+(`mail`, `finances`, `basalt_reference`, `athena`, `spike_s1`, `weatherorb_accounts_test`) have none; their statements are still counted. The VPS server preloads it too (vps `docs/postgres-schema-model.md` §Statement statistics).
 
 | Setting | Value | Why |
 |-|-|-|
@@ -283,8 +282,7 @@ container keep the UTC they had there as a database setting.
 
 ### Revert signal for `shared_buffers`
 
-512 MB holds what is left on the server: the databases `shared` (1.1 GB), `agent_workflows` (1.4 GB)
-and `athena` (115 MB) with about 20 connections; the OS page cache carries the rest. It was 2 GB
+512 MB is enough for what runs today; the OS page cache carries the rest. It was 2 GB
 (4 GB before that) for weatherorb's nearest-spot p95 (31–38 ms at 4 GB, 81–104 ms at the stock 128 MB),
 and its nine launchd jobs are disabled while V2 is built. Two signals move it back:
 
@@ -324,6 +322,4 @@ Check: `ps -o pri= -p $(head -1 /opt/homebrew/var/postgresql@18/postmaster.pid)`
 ## Data placement
 
 Internal disk: this server's data directory, Docker and the Colima VM disk, swap, everything the
-factory and the boot path need. External SSD: bulk data only, first weatherorb's raw data (its
-`data/` and `products/` directories and `~/orb`, about 184 GB), behind the volume contract of the
-plan rows `ssd-prep` and `ssd-adopt` (`docs/plan.yaml`).
+factory and the boot path need. External SSD: bulk data only (weatherorb's raw data, the HomeLab mirror), behind the volume contract in `docs/external-ssd.md`.

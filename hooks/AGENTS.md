@@ -14,7 +14,7 @@ The Bash and Write|Edit guards also run under OpenCode (`config/opencode/plugins
 
 ## herdr-core-guard
 
-`hooks/herdr-core-guard.ts` denies, in every session, restarting, stopping, updating or starting the core (`hc server restart|stop|start`, `hc update`, `hc machine update`, `launchctl` on its label), reboot, shutdown and halt, killing herdr-core and its wrappers at `~/.local/bin/{hc,herdr-core}`, and `make herdr-core-update` with a `FORCE=` assignment, `MAKEFLAGS`/`MFLAGS`, or a make argument that could carry FORCE once dequoted. The one update path is `make herdr-core-update`, which an agent may run in a quiet window (`docs/incident-2026-11-13-mini-panic.md`).
+`hooks/herdr-core-guard.ts` denies, in every session, restarting, stopping, updating or starting the core (`hc server restart|stop|start`, `hc update`, `hc machine update`, `launchctl` on its label, `make herdr-core-{setup,teardown,clean-restart}`), reboot, shutdown and halt, killing herdr-core, writing anything at `~/.local/bin/{hc,herdr-core}` (Write, Edit, a redirection, `cp`, `ln`, …), and `make herdr-core-update` with a `FORCE=` assignment, `MAKEFLAGS`/`MFLAGS`, or a make argument that could carry FORCE once dequoted. The one update path is `make herdr-core-update`, which an agent may run in a quiet window (`docs/incident-2026-11-13-mini-panic.md`).
 
 ## launchd-env-guard
 

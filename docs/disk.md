@@ -104,7 +104,7 @@ Claude Code prunes its own transcripts (`cleanupPeriodDays` 7, `config/settings.
 
 bun installs with clonefile, so a cache entry and every `node_modules` cloned from it are one copy on disk. The sweep (`scripts/bun-cache-prune.ts`) removes only the entries nothing clones, an hour or more after they arrived: those are the only bytes removing the cache would free.
 
-It replaced the removal of the whole cache over 5 GB, which ran almost daily. Measured 2026-12-11, seven hours after such a removal: the cache read 5.7 GiB in `du`, 2.4 GiB of it unshared and 3.3 GiB shared with installed trees. Removing all of it freed no more than pruning does, and the next day's installs downloaded a second copy of every shared package: argo's worktrees held 4.6 GiB where one generation is about 2.2.
+The sweep never removes the whole cache: that frees no more than pruning, and later installs download a second copy of every shared package.
 
 `du` on `~/.bun` therefore grows with what is installed on the machine; its budget row counts the unshared bytes only. `bun scripts/bun-cache-prune.ts ~/.bun/install/cache --dry-run` says what the next sweep would remove. `make clean` still removes the whole cache.
 
@@ -113,16 +113,14 @@ It replaced the removal of the whole cache over 5 GB, which ran almost daily. Me
 The alert is ClickStack's `Infra mini filesystem >= 90% (30m)` (vps, the mini disk note: 90 % for 30 minutes, set 2026-12-25). The heartbeat's `disk` check stays at 93 %, the second, louder line. If the disk stands above 90 % for days again, the ClickStack alert goes back to 93 %: issue 1026 panicked the mini at 94 % with thin swap.
 
 1. `jq '.rows[] | select(.over)' ~/.local/state/disk-budget/status.json`, or `make disk-budget-run` for a fresh read. An over-cap row has an owner and a signal; the owner trims it.
-2. No row over: a live build is the transient. A blend round in flight is three rounds (~73 GB) for ~2 h: `du -xsk ~/SourceRoot/weatherorb/products/weatherorb_blend/.building-*` grows ~7 MB/s; act only if it outlives its round.
-3. Regenerable levers, in order: `make disk-sweep-run` (9 min; `fstrim` is the big one); `du -xsh ~/cache/*/seed/*` for a seed no `lsof` line names; `du -xsh ~/.software-factory/data/hygiene/*` for dirs `ps` does not name; `target/` of a closed Issue's worktree (`factory issue show`).
+2. No row over: a live build is the transient (a lead's `target/`). Read `unknown` and the rows with `measured_gib: null` in the same file.
+3. Regenerable levers, in order: `make disk-sweep-run` (its `docker` and `colima-trim` steps skip while the Docker VM is stopped, the normal state); `du -xsh ~/cache/*/seed/*` for a seed no `lsof` line names; `du -xsh ~/.software-factory/data/hygiene/*` for dirs `ps` does not name; `target/` of a closed Issue's worktree (`factory issue show`).
 4. Never remove a live lead's `target/`, a named Docker volume, or anything on EXT.
 5. A page that repeats means a cap is wrong or an enforcer is missing. Fix the row or its owner's rule, not the pager.
 
 ## Where things live
 
 - **HomeLab:** the 2026-10 sweep moved personal media there; `hl copy homelab:ssd/Dokumente/mindsera_memos ~/Downloads/mindsera_memos` restores the memos. weatherorb's archive is the bucket `weatherorb-archive` (its ADR 0009).
-- **Android SDK and emulator** (weatherorb `apps/mobile`) were removed; reinstall steps are in its README.
 - **`~/.Trash`, `~/Library/{Mail,Messages,Biome}` and `MobileSync` need Full Disk Access**, which only a core terminal or `hc exec` has (`du` skips them silently elsewhere, and the Trash once held 246 GiB): `hc exec -- du -xhd1 ~/.Trash`.
 - `docker system df` overstates reclaimable image space; the host only gets space back after `fstrim`.
 - Agent transcripts older than a week: packed on the HomeLab (`docs/storage.md` §Agent history); `~/.local/state/transcript-archive` is the one-off copy, never deleted.
-- The mini's Photos library is gone and the nightly export is retired (`docs/storage.md`).

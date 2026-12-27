@@ -5,7 +5,8 @@ commands) are in git history: `git show 4437d84c:docs/kiri-trial.md`.
 
 ## Verdict
 
-**Stay on Colima, at a fixed 2 GiB. Move nothing to kiri; Apple's container takes no always-on container.**
+**No kiri** (trial ended 2026-11-16). Since then the mini runs no Docker VM (`colima/AGENTS.md`), and its one always-on container runs
+under Apple's `container` (`docs/mini-registry.md`).
 
 - **kiri gives no memory back to macOS while containers keep running.** The VM's footprint stays where its peak left
   it, so an always-on kiri VM costs as much as Colima's.

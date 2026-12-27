@@ -23,8 +23,7 @@ Adding a brew package: edit `Brewfile` by hand → `brew bundle install` → com
 `make brew-diff` shows what is installed and missing from the file. Source of truth
 is the **file**, not the machine.
 
-**Hardening** lives in `config/zsh/brew.zsh`: `HOMEBREW_REQUIRE_TAP_TRUST=1`
-(refuse untrusted third-party taps). `_setup-packages` auto-runs `brew trust` on exactly
+**Hardening** lives in `config/zsh/brew.zsh`. Homebrew refuses untrusted third-party taps by default (do not set `HOMEBREW_REQUIRE_TAP_TRUST`: Homebrew 7 warns on every call). `_setup-packages` auto-runs `brew trust` on exactly
 the taps the Brewfile declares **before** `brew bundle` — otherwise a declared-but-untrusted
 tap makes bundle refuse and abort the whole manifest on a fresh machine (this once silently
 skipped colima/docker). Self-maintaining: trust follows the vetted manifest, no hardcoded list.
@@ -33,16 +32,7 @@ off`). Auto-*update* (metadata refresh) stays on.
 
 ## Upgrading — `make brew-upgrade`
 
-Auto-*upgrade* (unattended `brew upgrade`) stays off, but **not for the reason
-this file claimed for months**. It said "auto-upgrade is the npm-style risk",
-which is a dependency-hygiene rule applied to the wrong ecosystem: a
-homebrew/core formula is a reviewed PR built into a bottle by Homebrew's own
-CI, not a maintainer publishing a tarball straight to a registry with a
-`postinstall` hook. Nothing on either machine has ever come from outside
-homebrew/core, homebrew/cask, or the four vetted taps. So the cooldown
-argument, which is the whole defence in npm, buys almost nothing here — while
-sitting on unpatched `libssh2`/`libarchive`/`sqlite` point releases costs
-something real.
+Auto-*upgrade* (unattended `brew upgrade`) stays off. Not for supply-chain reasons: homebrew/core formulae are reviewed PRs built by Homebrew's CI, so a cooldown buys little there.
 
 **The actual hazard is silent config revert.**
 Each of these has local machinery bolted on top that an upgrade destroys with

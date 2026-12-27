@@ -62,13 +62,13 @@ so neither the server's own watchdog nor launchd can act. Code: `scripts/lib/fac
 ## 2. Kuma's role
 
 Kuma is the calm, outside-in backstop. It watches what only an outside observer can see:
-- **The mini and the heartbeat are alive** — `MacMini Dev Host - Push` (liveness), `Agent Gateway`. If the
+- **The mini and the heartbeat are alive** — `MacMini Dev Host - Push` (liveness), `MacMini Door - HTTP`, `Software Factory - Push`. If the
   mini is dark, nothing local can report it.
 - **A user-facing symptom** — `Hermes Agent`, `WeatherOrb Watchdog`, `Home Line`.
 - **Data left the box** — the backup push monitors (`Brain Backup`, `Hermes Backup`, `1Password
   Backup`); only the receiving side can confirm an off-site copy.
 
-Push monitors use `maxretries ≥ 1`; page only on what is urgent and actionable, batch-job and backup
+Push monitors use `maxretries: 1`; an exception carries its reason in homelab's `uptime-kuma/monitors.yaml`. Page only on what is urgent and actionable, batch-job and backup
 failures are tickets, not pages.
 
 ## 3. Tiers
@@ -93,9 +93,9 @@ human reading the alert, plus `human-queue` (`ask-human`) for physical, biometri
 
 | Situation | Example | Who detects it | How |
 |-|-|-|-|
-| Ran, failed | rc≠0, deadline hit | `jobrun` (T0) → grade | `consecutive_fail`, `last_rc` |
+| Ran, failed | rc≠0, deadline hit | `jobrun` (T0) → grade | `consecutive_fail`, `rc` |
 | Ran, "succeeded" while a step failed | a backup rotation | the job: each step must propagate rc | Wrapper-level detection is impossible; this is the owner repo's bug |
-| Didn't run: plist unloaded, exit 78, binary gone, a launchd firing missed | — | **The grader, not the job.** `jobs-grade` flags `now − last_started > every + grace` and cross-checks `launchctl print gui/501/<label>` | Run by the heartbeat (WARN, plus the signal of §1) |
+| Didn't run: plist unloaded, exit 78, binary gone, a launchd firing missed | — | **The grader, not the job.** `jobs-grade` flags a job whose last start is older than its window (3 × `every`, at least 30 min; daily or slower: `every` + 2 h) and cross-checks `launchctl print gui/501/<label>` | Run by the heartbeat (WARN there, a factory signal after two not-ok grades) |
 | Machine dark or heartbeat dead | — | **Kuma** (outside-in) | The only layer that survives the mini being off |
 | Hung, still running | a deadlocked run | `jobrun --timeout` (TERM, then KILL); KeepAlive services through `/health` | launchd skips `StartInterval` firings while the job runs, so a hang otherwise looks exactly like "didn't run" |
 | Crash-looping service | KeepAlive restart storm | `check_launchd_restarts` | launchd has no `StartLimitBurst` equivalent: it retries forever at the 10 s throttle, so this check is the start limiter |

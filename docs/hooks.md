@@ -5,7 +5,7 @@
 There are no desktop notifications — the Herdr app's native agent-state notifications
 (Claude reports to the core over OSC 7501) cover "input required" and "done". `~/.claude/hooks/session-env.ts` (which replaced
 the osascript-based `notify.ts`) runs on `SessionStart` and does exactly one thing:
-it logs a `session_env` entry (`ANTHROPIC_BASE_URL`, `USAGE_LANE`), which is what
+it logs a `session_env` entry (`ANTHROPIC_BASE_URL`, `USAGE_LANE`, the account id, `FACTORY_ROLE`, `FACTORY_SESSION`), which is what
 usage-tracker uses to bill each launcher.
 
 ## Registration
@@ -40,6 +40,7 @@ live from `dotfiles/hooks/`, so an edit takes effect on the next tool call (a *n
 | `nested-agents.ts` | PreToolUse (Write, Edit, MultiEdit, NotebookEdit) + SessionStart (compact) | returns every nested `AGENTS.md` between the edited file and the repo root (the nearest `.git`; the root file is already loaded) as `additionalContext`, nearest last, once per session and per subagent; a changed file is returned again. Claude Code loads a nested file only on a Read, so an Edit or Write without one never saw it. At most about 9,500 bytes a call (Claude Code caps `additionalContext` at 10,000 characters); the files that do not fit are named with "Read it". State: `~/.claude/cache/nested-agents/<session>.json`, cleared on `compact`. Never denies a call itself; its 60 s timeout is the one way it refuses one |
 | `permission-allow.ts` | PermissionRequest | answers every permission dialog that survives `bypassPermissions` (an `ask` rule, a tool wanting confirmation) with allow, so an unattended session never stalls; `rm` on a critical path (the root, a top-level directory, a home directory, the working directory or a parent, a path that is only a variable followed by `/` or `*`) is denied at once with a rewrite hint, instead of the built-in 2-minute wait; every other command is approved. PreToolUse denies and `permissions.deny` still win. Cannot answer: MCP tools that require user interaction, MCP elicitation |
 | `model-discipline.ts` | PreToolUse (Agent) | denies a worker on `model: fable` outright, and `subagent_type: fork` whenever the caller (read from its own transcript) is Fable/Opus |
+| `web-fetch-route.ts` | PreToolUse (WebFetch, WebSearch) | where agw is installed: denies the call and names `agw web read <url> --ask <question>`, `agw web youtube <url>` or `agw web search <query>`; private and tailnet hosts, other schemes and a machine without agw pass |
 | `iu-model-guard.ts` | UserPromptSubmit + PreToolUse (Agent) | on a metered `ANTHROPIC_BASE_URL` (IU), blocks an Opus/Fable main model (resolved from the process's `--model` → `ANTHROPIC_MODEL` → settings, aliases through `ANTHROPIC_DEFAULT_*`) and an Opus/Fable worker; its settings command skips the script when no `ANTHROPIC_BASE_URL` is set — runs inside every child `claude` process too, so a hand-rolled IU runner is caught (no launcher sets IU any more; this is the backstop) |
 | `machine-role.ts` | SessionStart | injects this machine's secrets backend and the one command to use |
 | `hermes-notify.ts` | Stop + Notification | only when `RD_STARTED_BY=hermes` (a session Hermes started, set by `rd` from its own environment into the spawn's env; the settings command tests it, so no `bun` starts otherwise): posts kind `waits` (Stop: the last 200 characters of the turn's final message, `last_assistant_message`) or `needs-you` (Notification: its message cut to 200 characters) to Iris's `POST /v1/notify` as `{title, body, key}` with the tab name (`FACTORY_SESSION`); the transcript file is never read. Base URL and bearer token come from `secrets-run` refs (`op://mini/iris/notify-url`, `op://mini/iris/agent-notify-token`). At most one post per session id and event per 120 s (a timestamp file under `~/.claude/hermes-notify/`); exit 0 always, errors to stderr |
@@ -58,7 +59,7 @@ and `SessionEnd`. Each runs
 with `<event>` = `session-start`, `user-prompt-submit`, `stop`, `stop-failure`, `session-end`.
 `rd work` sets `FACTORY_SESSION=<agent name>` at spawn (`docs/remote-dev.md`), so without it nothing runs and
 the owner's own sessions never see the hooks; without `factory` on `PATH`, or when it fails, the command still
-exits 0, so a session is never blocked. The source is the software-factory repo,
+exits 0. The one exception is `Stop`: a return of 2 from `factory hook stop` becomes exit 2 and sends the session back to work. The source is the software-factory repo,
 `integrations/claude-code/hooks.json` (the contract lives in that directory's README); this repo carries no copy.
 `_render-settings` syncs each event's entries into the rendered `settings.json` after the template merge, via the jq
 merge in the Makefile (`FACTORY_DIR`, default `~/SourceRoot/software-factory`): every entry carrying a `factory hook`
@@ -77,16 +78,3 @@ Run `make hooks-test` (`bun test hooks/`) after any hook edit.
 ## Under OpenCode
 
 `oc` runs the Bash dispatcher and the Write/Edit guard: `config/opencode/plugins/claude-guards.js` feeds each hook the Claude Code payload from the PreToolUse groups of `~/.claude/settings.json` and throws on a deny. A hook added to a Bash or Write|Edit matcher in the template reaches OpenCode on the next call; `claude-guards.test.ts` fails until the new hook is named there. What does not run, and why: `docs/opencode.md` §Parity.
-
-## Debug Logs
-
-`session-env.ts` writes structured JSONL to `~/.claude/logs/YYYY-MM-DD.jsonl`,
-with a 3-day cleanup on every invocation.
-`jq 'select(.event == "session_env")'` for launcher/billing context,
-
-## Exit Codes
-
-| Code | Meaning |
-|-|-|
-| 0 | Normal — session ends |
-| non-zero | Hook error — shown in Claude UI |

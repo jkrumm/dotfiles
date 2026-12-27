@@ -10,8 +10,7 @@ Measured on 2026-11-14; the B2 figures, the restic figures and the link were re-
 
 The four disks, their roles and the copy jobs that read them are declared in `docs/storage.yaml` (`disks:`); measured sizes: the SSD share 466 GiB (164 used), the HDD share 14 TiB (about 4.2 used, 2026-12-06), EXT 931 GiB (526 used), B2 503 GiB stored (2026-11-16; the latest snapshot restores to 425 GiB).
 
-The MacBook and the phone are clients. Nothing lives on them that is not also somewhere above,
-with one exception: the Shutterflow library, which syncs its finals to B2 itself.
+The MacBook and the phone are clients. Nothing lives on them that is not also somewhere above, with two exceptions: the Shutterflow library, which syncs its finals to B2 itself, and phone photos taken after 2026-11-21, which only iCloud and the phone hold (§iCloud Photos export).
 
 ## What lives where
 
@@ -106,10 +105,7 @@ shows the sum beside each skill description.
 | Status | `EXT/mirror/.status.json`: `started`, `finished`, `ok`, `free_gib`, per source `files`, `bytes`, `transferred`, `transferred_bytes`, `moved_to_deleted`, `errors`, `ok`, and `check` (`finished`, `seed`, `ok`, per source `sampled`, `matched`, `differ`, `missing_in_mirror`, `errors`). `make storage-status` reads it and warns past 36 h; `make ext-mirror-status` prints it and the grade |
 | Restore | a mistake at home is in `.deleted/<date>/` for 30 days; copy it back through the share. A file edited on the mirror is overwritten the next night |
 
-Adoption (2026-11-15): the volume held a hand copy of `HDD/fuji` as `Bilder/RAWs` and `Videos/Videos`. Compared with the HomeLab by
-name and size first (6,320 and 418 files, nothing the HomeLab lacked but a `.DS_Store`), then renamed on the same volume to
-`mirror/fuji/RAWs` and `mirror/fuji/Videos`; the copy's modification times were set to the HomeLab's, so the first sync verified instead of
-copying 280 GiB. Manual runs: `make ext-mirror-run ARGS=--dry-run`.
+Manual runs: `make ext-mirror-run ARGS=--dry-run`.
 
 The path from the mini to the HomeLab carried about 9 MiB/s on average on 2026-11-16 (the live catch-up pulled 67 GiB over `hl` with 16 streams in 2 h 3 min; the rate swings between 0 and 20 MiB/s with the file sizes, 6 MiB/s over the last half hour) at 7 to 20 ms round trip (`ping`, 5 packets, average 14 ms). The 2026-11-15 sample of 2 MiB/s at 92 ms no longer holds; measure again before planning around either. The SSD share is now 221 GiB with the iCloud export, so a first copy takes about 7 h at that rate, and a catch-up after days away takes the same order. `EXT_MIRROR_TRANSFERS` (16) keeps small files from queueing behind large ones. Every byte also costs `tailscaled` WireGuard CPU (0.45 core at 5 MiB/s, measured 2026-11-16), so `--bwlimit` holds the copy and the monthly check to `EXT_MIRROR_BWLIMIT` (default `07:00,4M 23:00,off`: 4 MiB/s from 07:00 to 23:00, unlimited from 23:00 to 07:00; empty = no limit; issue 1744, `docs/host-waste.md`). It is a deliberate slowdown: a catch-up that takes 7 h at 9 MiB/s takes about 15 h by day, and the 05:00 run is unlimited only until 07:00. A run already going keeps the limit it started with. The job's timeout is 12 h; a night that ends at the timeout is graded failing and the next trigger resumes where it stopped, so a night after the first copy is minutes.
 
@@ -127,9 +123,9 @@ or on the next network change (`docs/macbook.md` §HomeLab Samba). Shares are de
 | home folder with `~/Shuttle` | mini (macOS file sharing) | `/Volumes/<mini user>`, automount | local disk |
 
 Agents on the mini read and write HomeLab files with `hl` (S3). The SMB mounts are for bulk
-copies and for people. **A launchd job cannot read an SMB mount**: macOS answers `Operation not
+copies and for people. **On the mini a launchd job cannot read an SMB mount**: macOS answers `Operation not
 permitted`, or hangs on a prompt nobody sees, unless its program holds the Network Volumes grant,
-and that grant is keyed on a versioned binary path. Jobs use `hl`; the keepalive itself reads nothing from a mount (`stat` of a name that cannot exist, `docs/macbook.md`) and mounts through a transient job outside `jobrun`'s chain; terminals in the Herdr core
+and that grant is keyed on a versioned binary path. Jobs there use `hl`; the mini's keepalive reads nothing from a mount and mounts through a transient job outside `jobrun`'s chain (the probe per host: `docs/macbook.md` §HomeLab Samba); terminals in the Herdr core
 read the mounts through its Full Disk Access.
 
 ## Status
@@ -164,7 +160,7 @@ absent or null. Consumers must branch on `available`, never on a missing key.
 | `shares[].state` | `healthy`, `stale`, `not_mounted`, `unreachable`, `unprobeable` | `stale` = mounted but a probe hung or failed; `not_mounted` = reachable on 445, nothing mounted; `unreachable` = not mounted and no answer on 445; `unprobeable` = macOS refused the probe (`Operation not permitted`), neither healthy nor stale |
 | `shares[].mounted`, `reachable` | boolean | From the mount table; from `nc` on 445 |
 | `shares[].mount_point` | string or null | Absolute path while mounted |
-| `shares[].healthy` | boolean or null | `null` only for `unprobeable` |
+| `shares[].healthy` | boolean or null | `true` or `false` for a mounted share that was probed; `null` for `unprobeable`, `not_mounted` and `unreachable`: branch on `state` |
 | `shares[].free_bytes`, `total_bytes` | number or null | From `df` of the mounted share; null unless `healthy` |
 | `shares[].reason` | string or null | Why it is not healthy |
 | `shares_reason` | string or null | Why `shares` is empty |
@@ -176,21 +172,6 @@ absent or null. Consumers must branch on `available`, never on a missing key.
 
 Exit 0 whenever a status was produced, warnings included; 1 on a missing dependency; 2 on a bad flag. `make storage-status-test`
 holds the same contract as a `jq` predicate, plus a hanging-`stat` fixture.
-
-Example, trimmed (`"…"` marks omitted fields):
-
-```json
-{"schema":1,"host":"mini",
- "shares":[{"name":"SSD","state":"healthy","mount_point":"/Users/me/HomeLab/SSD","free_bytes":189631221760,"total_bytes":499694788608,"…":"…"}],
- "keepalive":{"available":true,"grade":"ok","last_run_age_seconds":42,"…":"…"},
- "external_volume":{"available":false,"state":"unattached","reason":"not adopted yet (attached=false in config/external-volume.json)"},
- "mirror":{"available":false,"reason":"the external volume is unattached"},
- "backup":{"available":true,"age_seconds":56618,"…":"…"},
- "warnings":[]}
-```
-
-Measured on the mini, 2026-11-14: both shares `healthy`, the volume `unattached`, the mirror not built, restic 15 h old, the
-keepalive `unloaded` with 378 failures in a row (issue 1106 owns that).
 
 ## Decided by the owner, 2026-11-14
 
@@ -223,13 +204,7 @@ Content hashes over the SSD share, `HDD/fuji` and the personal folders on EXT.
 The duplication the many iterations were suspected of is small. The real gap was the opposite:
 data with one copy.
 
-## Rules (moved from the root AGENTS.md)
-
-**Storage** — which disk is the home of which data, every copy and the job that makes it, the mounts per
-Mac: `docs/storage.md`. One home per class; a second copy is made by a job, never by hand.
-
-
-### HomeLab files
+## HomeLab files
 
 **HomeLab files** — agents on the mini use **`hl`** (S3 against the HomeLab
 VersityGW, buckets `ssd` and `hdd` = the same roots as SMB: `hl lsd homelab:hdd/fuji`,
