@@ -36,8 +36,6 @@ Security properties (validated 2026-04-02):
     encrypted data, so exposure risk is nil
   - Secrets (passwords, tokens) are captured from op stdout, never passed as
     subprocess argv — not visible in `ps`
-  - Minor: Uptime Kuma push URL is passed as curl argv (visible in ps briefly);
-    acceptable since it is a low-privilege heartbeat token, not account credentials
   - Item fetch failures propagate immediately and abort the backup (no silent
     partial exports)
   - No traceback ever reaches stdout/stderr (see main() guard). This matters
@@ -221,6 +219,15 @@ def prune_remote() -> None:
     )
     print(f"  Pruned {len(doomed)}: {', '.join(doomed)}")
 
+def kuma_curl_config(push_url):
+    """curl config line carrying the push URL. Its token sits in the path, so it goes
+    to curl on stdin (-K -), never on argv where ps lists it. Quotes, backslashes and
+    line breaks are escaped for curl's quoted-string syntax."""
+    escaped = (push_url.replace("\\", "\\\\").replace('"', '\\"')
+               .replace("\n", "\\n").replace("\r", "\\r"))
+    return f'url = "{escaped}"\n'.encode()
+
+
 def main():
     # Auth check — triggers biometric if 1Password desktop is unlocked
     try:
@@ -291,8 +298,9 @@ def main():
         push_url = subprocess.check_output(
             ["op", "read", "op://homelab/config/1PASSWORD_BACKUP_PUSH_URL"] + OP_ACCOUNT
         ).decode().strip()
-        subprocess.run(["curl", "-fsS", "--max-time", str(CURL_MAX_TIME), push_url],
-                       capture_output=True, check=True, timeout=CURL_MAX_TIME + 10)
+        subprocess.run(["curl", "-fsS", "--max-time", str(CURL_MAX_TIME), "-K", "-"],
+                       input=kuma_curl_config(push_url), capture_output=True, check=True,
+                       timeout=CURL_MAX_TIME + 10)
         write_last_count(total)
 
         size_kb = os.path.getsize(tmp_path) // 1024

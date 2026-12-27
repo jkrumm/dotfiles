@@ -69,6 +69,7 @@ class FakeHost:
     def __init__(self, fail_read=None, short_read=None, fail_prune=False):
         self.fail_read, self.short_read, self.fail_prune = fail_read, short_read, fail_prune
         self.argvs, self.exported, self.uploaded, self.size = [], None, False, 0
+        self.curl_argv, self.curl_config = None, None
 
     def check_output(self, argv, **_):
         self.argvs.append(argv)
@@ -103,6 +104,14 @@ class FakeHost:
             self.size = out.stat().st_size
         elif argv[0] == "rsync":
             self.uploaded = True
+        elif argv[0] == "curl":
+            self.curl_argv, self.curl_config = argv, kw["input"]
+
+
+class KumaCurlConfig(unittest.TestCase):
+    def test_quote_backslash_and_line_breaks_are_escaped(self):
+        self.assertEqual(bp.kuma_curl_config('https://h/api/push/a"b\\c\nd'),
+                         b'url = "https://h/api/push/a\\"b\\\\c\\nd"\n')
 
 
 class Export(unittest.TestCase):
@@ -135,6 +144,14 @@ class Export(unittest.TestCase):
                 self.run_main(host)
             self.assertIsNone(host.exported)
             self.assertFalse(host.uploaded)
+
+    def test_push_url_reaches_curl_on_stdin_not_argv(self):
+        host = FakeHost()
+        self.run_main(host)
+        self.assertIsNotNone(host.curl_argv)
+        self.assertNotIn("kuma.example.com", " ".join(host.curl_argv))
+        self.assertIn("-K", host.curl_argv)
+        self.assertEqual(host.curl_config, b'url = "https://kuma.example.com/push"\n')
 
     def test_failed_prune_exits_with_its_own_code_after_the_upload(self):
         host = FakeHost(fail_prune=True)
