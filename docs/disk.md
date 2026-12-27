@@ -27,9 +27,9 @@ Caps are ceilings set above what each path measures today. `system_gib` (34) is 
 | `~/SourceRoot/agent-workflows` | agent-workflows | 4 | build | sweep: worktrees (node_modules of a closed Issue's worktree; source stays); the main checkout's node_modules is ~1.5 GiB and a lead's is a clone of it, which du counts in full (~5.6 GiB read with live leads) and the budget once |
 | `~/.software-factory` | software-factory | 5 | build | deploy.sh keeps 3 releases (~1.1 GiB); the hygiene loop removes its throwaway checkouts under data/hygiene after a pass and at boot (they make the peak) |
 | `~/.iris` | iris | 6 | build | the owner: release-hooks worktrees under release-src (one per hook); no sweep step yet |
-| `~/.colima` | dotfiles | 57 | cache | sweep: docker, colima-trim; named volumes are data |
-| `~/Library` | dotfiles | 70 | cache | sweep: sim-runtimes, simulators, lima-cache, bun-transpiler-cache; app state |
-| `~/.cache` | dotfiles | 14 | cache | sweep: pkg-caches (gh run logs over 2 days), scratch |
+| `~/.colima` | dotfiles | 45 | cache | sweep: docker, colima-trim; named volumes are data |
+| `~/Library` | dotfiles | 82 | cache | sweep: sim-runtimes, simulators, lima-cache, bun-transpiler-cache, scratch (sccache over 17 GiB, its server caps itself at 15); app state |
+| `~/.cache` | dotfiles | 11 | cache | sweep: pkg-caches (gh run logs over 2 days), scratch |
 | `~/.claude` | dotfiles | 8 | history | Claude Code: cleanupPeriodDays 7; sweep: claude-spills |
 | `~/.hermes` | hermes-agent | 10 | data | the app |
 | `~/.local/share/factory` | software-factory | 7 | history | the factory (archive, spikes) |
@@ -37,15 +37,15 @@ Caps are ceilings set above what each path measures today. `system_gib` (34) is 
 | `~/.local/share/opencode` | dotfiles | 8 | history | the owner: OpenCode's session store (opencode.db, 3.3 GiB, with snapshot/ and log/); no sweep step |
 | `~/.local/state/agent-workflows` | agent-workflows | 7 | history | the owner: no sweep step yet (opencode, review-jobs, artifacts) |
 | `~/.local/state/basalt-upgrade-rehearsal` | basalt-ui | 2 | build | the owner: rehearsal trees and tarballs from the upgrade; no sweep step |
-| `~/.npm` | dotfiles | 3 | cache | sweep: pkg-caches (_cacache over 3 GB; _npx installs over 7 days old) |
+| `~/.npm` | dotfiles | 3 | cache | sweep: pkg-caches (_cacache over 2 GiB; _npx installs over 7 days old) |
 | `~/.bun` | dotfiles | 3 | cache | sweep: pkg-caches (bun cache entries no tree clones); counts unshared bytes only, the rest belongs to the rows of the trees that clone it |
 | `~/go` | dotfiles | 1 | cache | sweep: pkg-caches (module cache over 512 MB); make caddy-dns-build clears the module cache after its build; bin/ is a few MB |
 | `~/tmp` | dotfiles | 6 | cache | the owner's scratch |
 | `~/IuRoot` | dotfiles | 46 | build | sweep: idle-worktrees (node_modules, .venv under worktrees/ untouched 14 days); the owner: .archive, clones. Build for the measure: the worktrees' node_modules are APFS clones, which du counts in full |
-| `/opt/homebrew` | dotfiles | 45 | data | sweep: pkg-caches; Postgres data ~28.5 (postgresql@18 28.4 GiB, postgresql@16 0.04 GiB, both under /opt/homebrew/var), the rest is Homebrew's own |
+| `/opt/homebrew` | dotfiles | 50 | data | sweep: pkg-caches; Postgres data ~31.5 (postgresql@18 under /opt/homebrew/var: databases shared, mostly the factory's test_results, weatherorb and mail), the rest is Homebrew's own |
 | `/private/var` | dotfiles | 50 | cache | sweep: tmpdir, bun-tmp, ktrace, node-cache; log-rotate; the user TMPDIR inside it has its own line (tmpdir_cap_gib) |
 | `/private/tmp` | dotfiles | 18 | cache | sweep: tmpdir (entries over 3 days); leads and runs write ~4 GiB a day of scratch trees, so 3 days of churn peaks near 16 GiB |
-| `/Applications` | dotfiles | 18 | data | the owner |
+| `/Applications` | dotfiles | 16 | data | the owner |
 | `/Library` | dotfiles | 10 | data | macOS |
 
 Caps 725.0 + system 34.0 = 759.0 GiB; the limit is 85 % of 894 GiB = 759.9 GiB.
@@ -87,7 +87,7 @@ So `du -sh` on a build or private row reads higher than the budget does. A clone
 | `bun-tmp` | bun's abandoned extraction dirs in `$TMPDIR` (`.<hex>-<n>.<name>`) over an hour old that nothing holds open. bun 1.4.2 leaves one per warm install of a local tarball (Issue 3993: ~67 GiB in 29 h) |
 | `ktrace` | Instruments traces at the top of `$TMPDIR` (`instruments*.ktrace`, `*.trace` bundles) over an hour old that nothing holds open; basalt-native-lab's sessions wrote 197 GiB of them on 2026-12-21, inside the tmpdir step's 3-day rule |
 | `bun-transpiler-cache` | Bun's transpiler cache (`~/Library/Caches/bun`, `.pile` files) not written for a day; 262k files and 16.5 GiB on 2026-12-21, with no step before; a 3-day cut still held 7.6 GiB on 2026-12-23 |
-| `pkg-caches` | uv prune (forced when a `uv run` holds the lock), `brew cleanup -s`, npm over 3 GB, npx installs (`~/.npm/_npx`) over 7 days old, gh's run logs (`~/.cache/gh/run-log-*.zip`) over 2 days old, the Go module cache (`~/go/pkg/mod`) over 512 MB, bun cache entries no tree clones (§The bun cache) |
+| `pkg-caches` | uv prune (forced when a `uv run` holds the lock), `brew cleanup -s`, npm (`_cacache`) over 2 GiB, npx installs (`~/.npm/_npx`) over 7 days old, gh's run logs (`~/.cache/gh/run-log-*.zip`) over 2 days old, the Go module cache (`~/go/pkg/mod`) over 512 MB, bun cache entries no tree clones (§The bun cache) |
 | `lima-cache`, `sim-runtimes`, `simulators` | Lima IPSWs a day old; all but the newest simulator runtime per platform, except one a simulator device is on (a repo's pinned simulator); then the devices without a runtime |
 | `worktrees` | `target/`, `node_modules/`, `.venv/` and SwiftPM `.build/` (beside a `Package.swift`) of a closed Issue's factory worktree (source stays) |
 | `idle-worktrees` | `node_modules/` and `.venv/` of a `~/IuRoot/worktrees/*` worktree where nothing changed in 14 days, no process holds a file and no LaunchAgent or LaunchDaemon plist names it (source stays; reinstall with the repo's install command) |

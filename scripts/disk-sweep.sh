@@ -40,7 +40,8 @@ BUILDCACHE_MAX="${DISK_SWEEP_BUILDCACHE_MAX:-5GB}"
 STOPPED_VM_MAX_GB="${DISK_SWEEP_STOPPED_VM_MAX_GB:-15}"
 IMAGE_MAX_AGE="${DISK_SWEEP_IMAGE_MAX_AGE:-48h}"
 CONTAINER_MAX_AGE_DAYS="${DISK_SWEEP_CONTAINER_MAX_AGE_DAYS:-7}"
-NPM_MAX_GB="${DISK_SWEEP_NPM_MAX_GB:-3}"
+# _cacache only: the ~/.npm row (3 GiB) also holds a week of _npx installs, ~1 GiB.
+NPM_MAX_GB="${DISK_SWEEP_NPM_MAX_GB:-2}"
 GO_MAX_MB="${DISK_SWEEP_GO_MAX_MB:-512}"
 # The sccache cap in GiB, above the server's own (SCCACHE_CACHE_SIZE 15G, com.jkrumm.sccache.plist.template): a full cache
 # measures a little over the server's cap (5,319,792 KiB at 5G, 2026-12-25), and a cap under that threw the whole cache away, so every Rust build started cold.
