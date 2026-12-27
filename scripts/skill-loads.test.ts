@@ -1,6 +1,6 @@
 import { describe, expect, test, setDefaultTimeout } from "bun:test"
 setDefaultTimeout(30_000)
-import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { scratchTmp } from "./lib/test-tmp.ts"
@@ -81,6 +81,15 @@ describe("skill loads", () => {
     await run()
     const record = readFileSync(join(state, "skill-loads.json"), "utf8")
     for (const leaked of [BODY, home, "secret-project", ".jsonl", "/"]) expect(record).not.toContain(leaked)
+  })
+
+  test("an unreadable transcript is reported and the others are still counted", async () => {
+    const { home, state, put } = fixture()
+    put(".claude/projects/p/a.jsonl", [load("review")])
+    put(".claude/projects/p/locked.jsonl", [load("otel")])
+    chmodSync(join(home, ".claude/projects/p/locked.jsonl"), 0o000)
+    await expect(collect({ state, home, now: NOW })).rejects.toThrow("1 transcripts unreadable")
+    expect(Object.fromEntries(loads({ state, now: NOW })!)).toEqual({ review: 1 })
   })
 
   test("no record is null, not an empty count", () => {

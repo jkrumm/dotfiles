@@ -101,14 +101,16 @@ function readRecord(state: string): Record30 | null {
 export async function collect({ state = stateDir(), home = process.env.HOME ?? homedir(), now = Date.now() } = {}) {
   const oldest = day(now - DAYS * DAY_MS)
   const record = readRecord(state) ?? { transcripts: {} }
+  const unreadable: string[] = []
   for (const [path, mtimeMs] of transcripts(home)) {
     if (day(mtimeMs) < oldest) continue
     let counts: Record<string, number>
     try {
       counts = await count(path)
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === "ENOENT") continue // deleted during the run
-      throw e
+      // ENOENT: deleted during the run. Any other failure keeps the last entry and is reported once the rest is written.
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT") unreadable.push((e as Error).message)
+      continue
     }
     const key = createHash("sha256").update(path).digest("hex")
     record.transcripts[key] = { day: day(mtimeMs), counts }
@@ -120,6 +122,7 @@ export async function collect({ state = stateDir(), home = process.env.HOME ?? h
   const path = recordPath(state)
   writeFileSync(`${path}.tmp`, JSON.stringify(record), { mode: 0o600 })
   renameSync(`${path}.tmp`, path)
+  if (unreadable.length) throw new Error(`${unreadable.length} transcripts unreadable, the rest counted; first: ${unreadable[0]}`)
 }
 
 /** Loads per skill name over the last 30 days; null where no record exists yet. */
