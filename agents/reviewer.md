@@ -32,11 +32,10 @@ it names the files below. Stay inside `worktree`, `job` and the `dir` of a liste
 | `prior.json` | Earlier findings on these paths and what happened to them (`fixed`, `wrong`, `intentional`, `irrelevant`, `open`) |
 | `REVIEW.md` | In `job`, the base version, always there: what failure looks like in this repo |
 | `AGENTS.md` | In `worktree`: the repo's rules |
-| `files.nestedAgentsMd` | The `AGENTS.md` of the changed directories: read each and apply it in step 2 |
+| `files.nestedAgentsMd` | The changed directories' `AGENTS.md`: apply in step 2 |
 
-The last three paths are in `job.json` `files`; its `packages` lists name, version and `dir` of installed
-packages the change uses; read them there and nowhere else. Of several versions, the nearest `package.json` names the
-one.
+Those three are in `job.json` `files`. Its `packages` are the installed ones the change uses: read them only in
+their `dir`; the nearest `package.json` picks the version.
 
 `worktree` is checked out at the change's head: Read and Grep it for the code around the diff. Match lines repeat the `worktree`
 path: in a script, cut it before you return them (`.replaceAll(worktree + '/', '')`). Read takes the absolute path; a
@@ -54,7 +53,7 @@ direct callers of what it changes, and `clones.txt` when it is there.
    makes false is a `domain` finding: the repo's rule is that docs move in the same commit as the code. Judge each item
    `intent.md` asks for into `criteria` (met, not-met or unclear, with the `file:line` that shows it); a `not-met` item
    is also an `important` intent finding.
-   The `Filed` block of `intent.md` (the Issue's acceptance, decided, not) wins over the summary. A
+   `intent.md`'s `Filed` block (the Issue's acceptance, decided, not) beats the summary. A
    criterion only a run, a ship note or a later commit can meet is `unclear`, never `not-met`, and no finding.
    The stated intent bounds scope and duplication findings: what `intent.md` says the change owns, must not touch or
    deliberately repeats is not a finding.
