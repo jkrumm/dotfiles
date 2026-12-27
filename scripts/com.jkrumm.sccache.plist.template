@@ -9,7 +9,9 @@
        taskpolicy -b put every Rust compile of every repo on the efficiency cores (24 Dec 2026). The server runs in the
        foreground (SCCACHE_START_SERVER and SCCACHE_NO_DAEMON), so launchd owns the process and KeepAlive restarts it after
        sccache --stop-server. SCCACHE_IDLE_TIMEOUT=0: it never idle-exits. The environment is this list and nothing else:
-       no session variables, no tokens. -->
+       no session variables, no tokens. SoftResourceLimits: a LaunchAgent starts with 256 open files, and the server, which
+       hashes the sources of every build at once, failed a cold build with "Too many open files" (27 Dec 2026); the limit is
+       also inherited by the rustc it runs. -->
   <key>ProgramArguments</key>
   <array>
     <string>/opt/homebrew/bin/sccache</string>
@@ -17,6 +19,8 @@
   <key>ProcessType</key><string>Interactive</string>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
+  <key>SoftResourceLimits</key>
+  <dict><key>NumberOfFiles</key><integer>65536</integer></dict>
   <key>EnvironmentVariables</key>
   <dict>
     <key>PATH</key><string>/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
