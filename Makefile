@@ -144,7 +144,6 @@ setup:
 	@$(MAKE) --no-print-directory browser-reap-setup
 	@$(MAKE) --no-print-directory photos-analysis-off
 	@$(MAKE) --no-print-directory host-churn-setup
-	@$(MAKE) --no-print-directory vps-steps-trim-setup
 	@$(MAKE) --no-print-directory ext-mirror-setup
 	@$(MAKE) --no-print-directory hl-manifest-setup
 	@$(MAKE) --no-print-directory agent-history-setup
@@ -855,7 +854,7 @@ _setup-git-headless:
 # runs every selected suite and lists all the failures. A suite joins CHECK_SLOW when it runs past ~30 s; every one is hermetic
 # (its own mktemp dir), which is what makes the parallel lane and the early stop safe. A later section adds its suite
 # with `CHECK_SERIAL += <target>`.
-CHECK_SERIAL := mini-registry-lint cli-refs-check architecture-check-test colima-mounts-test colima-dns-test colima-ondemand-test colima-mounts-check-test secrets-lint opbackup-seed-test brain-backup-test pg-process-type-test agent-refresh-test caddy-tailnet-test tailscale-serve-test rd-test log-rotate-test doctor-test fseventsd-watch-test sudoers-test spotlight-test disk-sweep-test disk-budget-test ui-sdk-watch-test presence-sync-test doctor-signals-test browser-reap-test opencode-agents-test herdr-glance-sync-test claude-account-sync-test herdr-app-keys-test lenses-test archify-test tcc-check-test bun-bin-test bun-move-test planned-restart-test host-waste-test host-churn-test vps-steps-trim-test steps-host-check-test github-config-test secrets-rotate-test secrets-seed-test secrets-reseal-request-test op-service-account-test opbackup-auto-test agent-note-test rollhook-test paper-link-test macbook-sync-test authorized-keys-sync-test deploy-guard-test colima-socket-test volume-gate-test cargo-target-seed-test check-run-test check-linux-test
+CHECK_SERIAL := mini-registry-lint cli-refs-check architecture-check-test colima-mounts-test colima-dns-test colima-ondemand-test colima-mounts-check-test secrets-lint opbackup-seed-test brain-backup-test pg-process-type-test agent-refresh-test caddy-tailnet-test tailscale-serve-test rd-test log-rotate-test doctor-test fseventsd-watch-test sudoers-test spotlight-test disk-sweep-test disk-budget-test ui-sdk-watch-test presence-sync-test doctor-signals-test browser-reap-test opencode-agents-test herdr-glance-sync-test claude-account-sync-test herdr-app-keys-test lenses-test archify-test tcc-check-test bun-bin-test bun-move-test planned-restart-test host-waste-test host-churn-test steps-host-check-test github-config-test secrets-rotate-test secrets-seed-test secrets-reseal-request-test op-service-account-test opbackup-auto-test agent-note-test rollhook-test paper-link-test macbook-sync-test authorized-keys-sync-test deploy-guard-test colima-socket-test volume-gate-test cargo-target-seed-test check-run-test check-linux-test
 CHECK_ALONE :=
 CHECK_SLOW := devhost-heartbeat-test claude-launcher-test ext-mirror-test smb-keepalive-test jobs-test iumac-gate-test brew-upgrade-test storage-status-test human-queue-test drift-check-test
 # GNU make's idiom for "was -k given": the single-letter flags are the first word of MAKEFLAGS.
@@ -3607,25 +3606,6 @@ host-churn-test:
 	@shellcheck -S warning $(DOTFILES_DIR)/scripts/host-churn.sh $(DOTFILES_DIR)/scripts/host-churn.test.sh
 	@/bin/bash $(DOTFILES_DIR)/scripts/host-churn.test.sh
 
-# The VPS's step caches (issue 4595): its disk read 81 %. The mini trims bun's install cache there over ssh when the disk is over 75 %.
-.PHONY: vps-steps-trim vps-steps-trim-setup vps-steps-trim-teardown vps-steps-trim-test
-vps-steps-trim: ## Trim the VPS's step caches now if its disk is over 75 % (ARGS=--dry-run says what it would remove)
-	@bash $(DOTFILES_DIR)/scripts/vps-steps-trim.sh $(ARGS)
-vps-steps-trim-setup: ## Dev host: install the hourly job that trims the VPS's step caches over 75 % disk
-	@BACKEND=$$(tr -d '[:space:]' < "$(HOME)/.config/secrets/backend" 2>/dev/null || echo ""); \
-	if [ "$$BACKEND" != "cache" ]; then echo "    · not the dev host (backend=$$${BACKEND:-unset}) — vps-steps-trim skipped"; exit 0; fi; \
-	mkdir -p "$(LAUNCHAGENTS)" "$(HOME)/Library/Logs"; \
-	$(MAKE) --no-print-directory _render-plists PLISTS="com.jkrumm.vps-steps-trim" PLIST_DIR="$(DOTFILES_DIR)/scripts" || exit 1; \
-	echo "    ↳ hourly → ~/factory-steps/.cache/bun on the VPS is emptied when its disk is over 75 % and no bun runs; log: ~/Library/Logs/vps-steps-trim.log"
-vps-steps-trim-teardown:
-	@PLIST="$(LAUNCHAGENTS)/com.jkrumm.vps-steps-trim.plist"; \
-	launchctl unload "$$PLIST" 2>/dev/null || true; \
-	rm -f "$$PLIST" "$(JOBRUN_STATE_DIR)/com.jkrumm.vps-steps-trim.json"; \
-	echo "  ✓ vps-steps-trim torn down (unloaded, plist and jobrun state removed)"
-vps-steps-trim-test:
-	@shellcheck -S warning $(DOTFILES_DIR)/scripts/vps-steps-trim.sh $(DOTFILES_DIR)/scripts/vps-steps-trim.test.sh
-	@/bin/bash $(DOTFILES_DIR)/scripts/vps-steps-trim.test.sh
-
 # The MacBook's steps folder and VM disk (issue 4595): read-only, run by runner-mode-setup, WARN lines never fail.
 .PHONY: steps-host-check steps-host-check-test
 steps-host-check: ## MacBook: Spotlight off on the volume of ~/.factory-steps, the steps VM's disk, the folder's size (WARN only)
@@ -4783,7 +4763,6 @@ help:
 	@echo "  make photos-analysis-off       Dev host: disable Photos analysis (mediaanalysisd, photoanalysisd); make setup runs it"
 	@echo "  make host-cpu SECS=300         The host daemons' CPU in cores over a window (Photos analysis, Spotlight, XProtect, tailscaled, rclone, kernel_task)"
 	@echo "  make host-churn MINUTES=60     System CPU share, fseventsd cores and the busiest processes from the recorder's rows; host-churn-setup installs it (docs/remote-dev.md File churn)"
-	@echo "  make vps-steps-trim            Empty the VPS step bun cache if its disk is over 75 %; ARGS=--dry-run; vps-steps-trim-setup runs it hourly"
 	@echo "  make steps-host-check          MacBook: Spotlight off for ~/.factory-steps, the steps VM's disk, the folder's size (read-only)"
 	@echo "  make ext-mirror-setup           Load the 05:00 mirror of the HomeLab onto the external volume (mini; -run, -status, -test, -teardown)"
 	@echo "  make hl-manifest-setup          Load the daily 05:30 HomeLab file manifest for hl find (mini; -run, -test, -teardown)"

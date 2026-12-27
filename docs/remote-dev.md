@@ -949,14 +949,11 @@ volume or a disk image do not lower the cost.
   and in `runner-mode-setup` on the MacBook): load, system/user/idle CPU, `fseventsd` cores, the
   number of `claude` processes, the busiest processes with their parents.
 - **Photos analysis stays off** (`make photos-analysis-off`, in `make setup`; `docs/host-waste.md`).
-- **The VPS's bun step cache is emptied** when its disk is over 75 % and no bun runs
-  (`make vps-steps-trim`; `vps-steps-trim-setup`, hourly). The slot copies under
-  `~/factory-steps` are the factory's and stay.
 - **Cannot be stopped:** `fseventsd` (`launchctl kickstart -k` is refused by SIP; the hourly
   `fseventsd-watch` restarts it for the leak case), `mds` and `corespotlightd` (indexing is off on
   every volume, `docs/spotlight.md`; the root or SIP-protected daemons stay at a small residue,
   `make host-cpu`), `photolibraryd` (the Download Originals sync needs it).
-- **Rollback.** `make host-churn-teardown`, `make vps-steps-trim-teardown`;
+- **Rollback.** `make host-churn-teardown`;
   `launchctl enable gui/$(id -u)/com.apple.photoanalysisd` and `kill -CONT <pid>` for Photos analysis.
 
 ## Verification

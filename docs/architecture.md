@@ -112,7 +112,6 @@ row and `scripts/lib/brew-service.sh` resolves whichever exists.
 | `com.jkrumm.log-rotate` | 900s | copytruncate at 16 MB, list derived from our plists, plus the bounded Chrome clone sweep (`scripts/log-rotate.sh`) |
 | `com.jkrumm.fseventsd-watch` | hourly at :10 | restarts a leaking `fseventsd` (memory > 1.5 GB, or CPU >= 150 % for 10 min) through the passwordless root list (`make sudoers-install`); `make fseventsd-watch-dry` |
 | `com.jkrumm.host-churn` | 600 s | one row every 10 min of CPU share, `fseventsd` cores and busiest processes (`scripts/host-churn.sh`, `make host-churn`, `docs/remote-dev.md` §File churn) |
-| `com.jkrumm.vps-steps-trim` | hourly | empties the bun cache of `~/factory-steps` on the VPS when its disk is over 75 % and no bun runs (`scripts/vps-steps-trim.sh`) |
 | `com.jkrumm.photos-analysis-stop` | 300s | holds Photos analysis stopped (SIGSTOP on `mediaanalysisd`); `make photos-analysis-off`, `docs/host-waste.md` §mediaanalysisd |
 | `com.jkrumm.smb-keepalive` | 60 s + network change | mounts and heals the HomeLab Samba shares (`docs/macbook.md` §HomeLab Samba) |
 | `com.jkrumm.sccache` | KeepAlive | the one sccache server on 127.0.0.1:4226, reached through `RUSTC_WRAPPER`; limits and why in `scripts/com.jkrumm.sccache.plist.template`, `make sccache-setup` |
