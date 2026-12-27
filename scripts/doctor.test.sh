@@ -208,6 +208,50 @@ assert_eq "--verify never starts worktree-audit.sh" no "$([ -e "$TMP/wta/ran" ] 
 doctor worktrees DOTFILES_DIR="$TMP/wta" >/dev/null
 assert_eq "a plain run starts it" yes "$([ -e "$TMP/wta/ran" ] && echo yes || echo no)"
 
+# host-agent: what was thrown away in the last 24 h (the rotated log too) against a failure that is retried
+mkdir -p "$TMP/ha/Library/Logs" "$TMP/ha/agents"
+: > "$TMP/ha/agents/com.jkrumm.host-agent.plist"
+printf '#!/bin/sh\necho "state = running"\n' > "$TMP/bin/launchctl"
+printf '#!/bin/sh\ncase "$*" in *4417*) printf 200 ;; esac\n' > "$TMP/bin/curl"
+chmod +x "$TMP/bin/launchctl" "$TMP/bin/curl"
+errlog="$TMP/ha/Library/Logs/host-agent.err"
+ago() { # <seconds>: a collector timestamp that long ago
+  local t=$(( $(date +%s) - $1 ))
+  date -r "$t" '+%Y-%m-%dT%H:%M:%S.000%z' 2>/dev/null || date -d "@$t" '+%Y-%m-%dT%H:%M:%S.000%z'
+}
+line() { # <seconds ago> <message> <error> [dropped_items]
+  printf '%s\terror\tinternal/x.go:1\t%s\t{"error": "%s"%s}\n' "$(ago "$1")" "$2" "$3" "${4:+, \"dropped_items\": $4}"
+}
+gone='responded with HTTP Status Code 404'
+host_agent() { doctor host_agent HOME="$TMP/ha" LAUNCHAGENTS_DIR="$TMP/ha/agents"; }
+row() { printf '%s\n' "$1" | grep "$2 "; }
+
+line 72000 'Exporting failed. Dropping data.' "$gone" 11 > "$errlog"
+out=$(host_agent)
+assert_eq "host-agent: a drop 20 h ago warns with the count, status and first time" 1 \
+  "$(row "$out" 'host-agent drops' | grep -c "11 items in 1 batches .*HTTP status 404), first $(ago 72000 | cut -c1-16)")"
+
+mv "$errlog" "$errlog.1"
+line 3600 'Exporting failed. Dropping data.' 'responded with HTTP Status Code 400' 5 > "$errlog"
+out=$(host_agent)
+assert_eq "host-agent: the rotated log counts too" 1 "$(row "$out" 'host-agent drops' | grep -c '16 items in 2 batches .*HTTP status 404, 400)')"
+rm "$errlog.1"
+
+line 108000 'Exporting failed. Dropping data.' "$gone" 11 > "$errlog"
+out=$(host_agent)
+assert_eq "host-agent: a drop 30 h ago is not counted" 1 "$(row "$out" 'host-agent drops' | grep -c 'nothing thrown away')"
+
+line 120 'Exporting failed. Will retry the request after interval.' 'responded with HTTP Status Code 502' > "$errlog"
+out=$(host_agent)
+assert_eq "host-agent: a retried failure is no drop" 1 "$(row "$out" 'host-agent drops' | grep -c 'nothing thrown away')"
+assert_eq "host-agent: a retried failure still going on warns" 1 "$(row "$out" 'host-agent export' | grep -c 'failing within the last 10 min')"
+
+line 120 'Exporting failed. Dropping data.' 'interrupted due to shutdown: failed to make an HTTP request' 136 > "$errlog"
+out=$(host_agent)
+assert_eq "host-agent: a shutdown keeps the batch, no drop" 1 "$(row "$out" 'host-agent drops' | grep -c 'nothing thrown away')"
+assert_eq "host-agent: a shutdown is no failure still going on" 1 "$(row "$out" 'host-agent export' | grep -c 'no export failure')"
+rm -f "$TMP/bin/launchctl" "$TMP/bin/curl"
+
 echo
 if [ "$fail" -ne 0 ]; then echo "$fail failed, $pass passed"; exit 1; fi
 echo "all $pass passed"

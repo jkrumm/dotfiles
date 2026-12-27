@@ -164,9 +164,9 @@ section_launchagents() {
 }
 
 # --- host-agent (both machines) ------------------------------------------------
-# The OpenTelemetry collector (agent/, make agent-setup): loaded and running, its loopback OTLP receiver answering, no
-# export failure in the last 10 minutes (a failing export retries from the disk queue forever, so the log is the signal),
-# and the queue small. Not installed is a WARN: the MacBook gets it through make agent-setup, and a machine without it
+# The OpenTelemetry collector (agent/, make agent-setup): loaded and running, its loopback OTLP receiver answering, nothing
+# thrown away in the last 24 hours, no retried export failure in the last 10 minutes (the log is the only signal of
+# both), and the queue small. Not installed is a WARN: the MacBook gets it through make agent-setup, and a machine without it
 # only lacks ClickStack metrics.
 section_host_agent() {
   hdr "host-agent"
@@ -193,13 +193,47 @@ section_host_agent() {
   done
   if [ "$code" = "200" ]; then ok "host-agent receiver" "127.0.0.1:4417 answers"; else bad "host-agent receiver" "127.0.0.1:4417 answered '${code:-nothing}' — check $errlog"; fi
 
+  # Thrown away for good: a refusal the exporter does not retry (a 404, a 400). Every such line of the last 24 h counts, in
+  # the rotated log too (log-rotate keeps one). A batch "interrupted due to shutdown" stays in the persistent queue.
+  local dropped logs=("$errlog")
+  [ -f "$errlog.1" ] && logs=("$errlog.1" "$errlog")
+  dropped=$(cat "${logs[@]}" | grep 'Dropping data' | grep -v 'interrupted due to shutdown' \
+    | awk -v since="$(( $(date +%s) - 86400 ))" '
+      # seconds since 1970 of 2026-11-17T22:37:40.855+0100
+      function epoch(t,  y, m, d, era, yoe, doy, off) {
+        y = substr(t, 1, 4) + 0; m = substr(t, 6, 2) + 0; d = substr(t, 9, 2) + 0
+        if (m <= 2) y--
+        era = int(y / 400); yoe = y - era * 400
+        doy = int((153 * (m > 2 ? m - 3 : m + 9) + 2) / 5) + d - 1
+        off = substr(t, length(t) - 4)
+        return (era * 146097 + yoe * 365 + int(yoe / 4) - int(yoe / 100) + doy - 719468) * 86400 \
+          + substr(t, 12, 2) * 3600 + substr(t, 15, 2) * 60 + substr(t, 18, 2) \
+          - (substr(off, 1, 1) == "-" ? -1 : 1) * (substr(off, 2, 2) * 3600 + substr(off, 4, 2) * 60)
+      }
+      $1 ~ /^[0-9]+-[0-9]+-[0-9]+T/ && epoch($1) >= since {
+        batches++
+        if (first == "") first = substr($1, 1, 19)
+        if (match($0, /"dropped_items": *[0-9]+/)) { n = substr($0, RSTART, RLENGTH); sub(/.*: */, "", n); items += n }
+        s = match($0, /HTTP Status Code [0-9]+/) ? substr($0, RSTART + 17, RLENGTH - 17) : "none"
+        if (!(s in seen)) { seen[s] = 1; status = status (status == "" ? "" : ", ") s }
+      }
+      END { if (batches) printf "%d items in %d batches thrown away in the last 24 h (HTTP status %s), first %s", items, batches, status, first }')
+  if [ ! -r "$errlog" ]; then
+    warn "host-agent drops" "cannot read $errlog"
+  elif [ -n "$dropped" ]; then
+    warn "host-agent drops" "$dropped — not sent again, see $errlog"
+  else
+    ok "host-agent drops" "nothing thrown away in the last 24 h"
+  fi
+
+  # Still going on: a failure the exporter retries from the disk queue, in the last 10 minutes.
   local last ts epoch
-  last=$(grep -E 'Exporting failed|export failed|Dropping data' "$errlog" 2>/dev/null | tail -n 1 || true)
+  last=$(grep -E 'Exporting failed|export failed' "$errlog" 2>/dev/null | grep -v 'Dropping data' | tail -n 1 || true)
   # the collector logs local time with a numeric offset: 2026-11-17T22:37:40.855+0100
   ts=$(printf '%s' "$last" | sed -n 's/^\([0-9T:-]*\)\.[0-9]*\([+-][0-9]\{4\}\).*/\1\2/p')
   epoch=$([ -n "$ts" ] && date -j -f '%Y-%m-%dT%H:%M:%S%z' "$ts" +%s 2>/dev/null || true)
   if [ -n "$epoch" ] && [ $(( $(date +%s) - epoch )) -lt 600 ]; then
-    warn "host-agent export" "failing within the last 10 min (queued on disk, retried): $(printf '%s' "$last" | cut -c1-140)"
+    warn "host-agent export" "failing within the last 10 min (retried, the data waits in the disk queue): $(printf '%s' "$last" | cut -c1-140)"
   else
     ok "host-agent export" "no export failure in the last 10 min"
   fi
