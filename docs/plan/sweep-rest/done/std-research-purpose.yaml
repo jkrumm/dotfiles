@@ -1,5 +1,7 @@
 title: "Sweeps and lens runs pick their account as research, and a refused one does not start"
 kind: feature
+issue: 11958
+outcome: done
 facts:
   why: |-
     software-factory holds research first in a short week (issue_11949, live since 1b58238): claude-account pick --purpose research answers spill with exit 3 and says why on stderr. No launcher passes the flag, so a sweep or a lens run still counts as the owner or as a lead and is never held. One night of research took 27 percent of a week.
