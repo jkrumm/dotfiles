@@ -1,6 +1,8 @@
 title: "make setup brings a new mini all the way up"
 kind: bug
-after: [sw-dot-weak-tests]
+after: [ sw-dot-weak-tests ]
+issue: 12173
+outcome: done
 facts:
   why: |-
     On a fresh mini make setup ends at the account link: without a factory release it pulls the file from "mini", which is itself, through a CLI not yet installed. Every job after it, log rotation, resume and the doctor included, stays out. And the backend marker defaults to op, so appearance-sync, runner-mode and basalt-lab-install are loaded and never removed once it says cache. Found by reading, not reproduced. Read at commit 9b86a41 and opened again on 25 December. Re-check each line before acting.
