@@ -25,7 +25,7 @@ it names the files below. Stay inside `worktree` and `job`.
 |-|-|
 | `diff.patch` | The change (round ≥ 2: only what changed since the last reviewed head) |
 | `stat.txt` | Files and +/- per file |
-| `deleted.txt` | Whole-file deletions: paths only, not in `stat.txt` |
+| `deleted.txt` | Whole-file deletions: tab-separated `git diff --numstat` rows (added, deleted, path), not in `stat.txt`; `added` is always 0 |
 | `clones.txt` | Clone groups the change touches; missing when there are none |
 | `intent.md` | What the change was asked to do: PR title and body, the brief, the plan step |
 | `history.txt` | Recent commits on the touched paths: subject and body |
