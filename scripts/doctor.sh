@@ -235,7 +235,7 @@ section_host_agent() {
   if [ -n "$epoch" ] && [ $(( $(date +%s) - epoch )) -lt 600 ]; then
     warn "host-agent export" "failing within the last 10 min (retried, the data waits in the disk queue): $(printf '%s' "$last" | cut -c1-140)"
   else
-    ok "host-agent export" "no export failure in the last 10 min"
+    ok "host-agent export" "no retried export failure in the last 10 min"
   fi
 
   local kb

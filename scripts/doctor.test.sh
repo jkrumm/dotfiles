@@ -249,7 +249,7 @@ assert_eq "host-agent: a retried failure still going on warns" 1 "$(row "$out" '
 line 120 'Exporting failed. Dropping data.' 'interrupted due to shutdown: failed to make an HTTP request' 136 > "$errlog"
 out=$(host_agent)
 assert_eq "host-agent: a shutdown keeps the batch, no drop" 1 "$(row "$out" 'host-agent drops' | grep -c 'nothing thrown away')"
-assert_eq "host-agent: a shutdown is no failure still going on" 1 "$(row "$out" 'host-agent export' | grep -c 'no export failure')"
+assert_eq "host-agent: a shutdown is no failure still going on" 1 "$(row "$out" 'host-agent export' | grep -c 'no retried export failure')"
 rm -f "$TMP/bin/launchctl" "$TMP/bin/curl"
 
 echo
