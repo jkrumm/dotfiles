@@ -1,10 +1,12 @@
 title: "The doctor counts telemetry that was thrown away, not only a failure of the last ten minutes"
 kind: bug
 prio: 10
-after: [sw-dot-weak-tests]
+after: [ sw-dot-weak-tests ]
 paths:
   - "scripts/doctor.sh"
   - "scripts/doctor.test.sh"
+issue: 12174
+outcome: done
 facts:
   why: |-
     The mini's collector threw away 10,488 items in seven windows from 11 to 23 December, and the doctor said "no export failure in the last 10 min" each morning. It reads the last matching line only, and its text says a failure is queued and sent again, which is false for a permanent refusal.
