@@ -38,6 +38,7 @@ stub colima 'case "$1" in
   stop) echo "colima $*" >>"$CALLS"; rm -f "$W/vm" ;;
   ssh) echo "$*" >>"$CALLS.ssh"
        case "$*" in
+         *"bash -s -- "*) cat >/dev/null; [ -f "$W/clock-dead" ] && { echo "no route"; exit 255; }; cat "$W/clock" 2>/dev/null || echo unchanged ;;
          *"bash -s"*) cat >/dev/null; [ -f "$W/stale-dns" ] && { rm -f "$W/stale-dns" "$W/no-dns"; echo changed; exit 0; }; echo unchanged ;;
          *getent*) [ ! -f "$W/no-dns" ] || exit 2 ;;
        esac ;;
@@ -122,6 +123,20 @@ eq "lid closed, three days without input: still serving 8" '["serving",8]' "$(fi
 echo "Battery Power" >"$W/power"; eq "the dummy on battery: off" '["off",["battery"]]' "$(field '[.state,.reasons]')"
 echo "AC Power" >"$W/power"; rm_ off >/dev/null; eq "off wins over the dummy" '"off"' "$(field .state)"
 rm_ auto >/dev/null; echo 5 >"$W/idle"; rm -f "$W/displays"; eq "the dummy pulled away from home: off" '["off",["away"]]' "$(field '[.state,.reasons]')"
+
+echo "the clock rule"
+clocked() { touch "$CALLS.ssh"; grep -c -- "^ssh -p $1 -- sudo bash -s -- [0-9]" "$CALLS.ssh" | tr -d ' '; }
+world; rm_ home set >/dev/null; tick; echo 8 >"$W/other"; echo changed >"$W/clock"; NOW=$((NOW + 61)); tick
+eq "put on the steps VM" 1 "$(clocked steps)"
+eq "and on the bigstep VM" 1 "$(clocked bigstep)"
+eq "never on the default VM" 0 "$(clocked default)"
+eq "a change is logged for each" 2 "$(grep -c 'vm clock .*: changed' "$TMP/tick.log")"
+NOW=$((NOW + 30)); tick; eq "not again within the minute" 1 "$(clocked steps)"
+NOW=$((NOW + 31)); tick; eq "the same outcome is not logged twice" 0 "$(grep -c 'vm clock' "$TMP/tick.log")"
+touch "$W/clock-dead"; NOW=$((NOW + 61)); tick
+eq "a VM that does not answer is named" 1 "$(grep -c 'vm clock steps: failed: no route' "$TMP/tick.log")"
+world; rm_ home set >/dev/null; echo 8 >"$W/other"; echo Stopped >"$W/other-status"; tick
+eq "a stopped VM is not asked" 0 "$(clocked bigstep)"
 
 echo "names in the steps VM"
 world; rm_ home set >/dev/null; tick; tick

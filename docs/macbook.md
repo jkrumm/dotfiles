@@ -128,6 +128,8 @@ The size changes only with a restart, because Virtualization.framework returns n
 
 **Other Colima VMs.** The Mac's memory is shared with the other Colima profiles: the owner's `default` and the Big Step lab's `bigstep` (8 GiB). The large size needs room: the Mac's memory, minus every other running profile's memory, minus 18 GiB, must leave at least 8 GiB (`MEMORY_FREE_GIB`, for macOS and the owner's apps). Without the room a start is small, and `status` names `memory-shared` once input has been idle 30 min. A large VM that another profile starts beside drains and restarts small, like a returning owner; when that profile stops, the grow returns after the idle time, under the hourly limit. The loop starts, stops and resizes only the `steps` profile.
 
+**The VMs' clock** (`colima/vm-clock-guest.sh`, every 60 s on each running VM of `steps` and `bigstep`): Lima's guest agent set the guest clock backwards about every 40 s under load (about 100 ms each, lima-vm/lima issue 5543, no released fix), so a test comparing timestamps failed at random. Once `systemd-timesyncd` is synchronised the agent loses `CAP_SYS_TIME` and timesyncd alone owns the clock, polling at most every 64 s; a guest more than 5 s behind the Mac (after a sleep) is set forward, never back. The agent then logs `SyncTime: failed to set system time` instead of stepping. A change or a failure is one line `vm clock <profile>: …` in `runner-mode.log`. Remove it once a Lima release fixes 5543.
+
 **No root.** A closed lid keeps the Mac awake only where macOS does so itself: docked (`ioreg`'s
 `AppleClamshellCausesSleep = No`), but that key also answers
 `Yes` while the owner works on an external display (2026-12-22). So the proof is the loop itself: a lid closed for 2 min with no gap

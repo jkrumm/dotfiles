@@ -55,6 +55,8 @@ POWER_SETTLE=60         # auto: mains power must have held this long after a str
 WEAK_WATTS=60           # auto: a charger below this drops out under a step's load (20 W did, 2026-12-22)
 VM_RETRY=300            # pause after a failed VM start
 DNS_EVERY=60            # how often the steps VM's resolver is looked at
+CLOCK_EVERY=60          # how often the clock rule is put on each running VM of CLOCK_PROFILES
+CLOCK_PROFILES="steps bigstep" # the VMs that run tests; never the owner's default VM, whose NTP does not answer
 BLOCKED_NOTIFY_AFTER=120
 NOTIFY_EVERY=86400
 FACTORY_UNSEEN_AFTER=900
@@ -203,6 +205,9 @@ vm_read() {
     read -r status VM_CPUS_NOW VM_MEMORY_NOW VM_ARCH <<<"$line"
     [ "$status" = Running ] && VM_RUNNING=true
   fi
+  VM_CLOCK=""
+  [ -n "$list" ] && VM_CLOCK=$(printf '%s\n' "$list" | jq -r --arg names "$CLOCK_PROFILES" \
+    'select(.status == "Running" and (.name as $n | $names | split(" ") | index($n))) | .name' 2>/dev/null)
   large_room
   return 0
 }
@@ -287,6 +292,25 @@ check_dns() {
   else
     write_file "$STATE/vm-no-dns" "$(now)"
   fi
+}
+
+# Lima's guest agent steps a VM's clock backwards under load (lima-vm/lima issue 5543), which fails any test that compares
+# timestamps: colima/vm-clock-guest.sh leaves the clock to the guest's NTP client, and sets it forward after a host sleep.
+# Every running VM of CLOCK_PROFILES, so a recreated one gets the rule too. A changed outcome is logged once. The tick only.
+check_clock() {
+  local age here out p
+  age=$(age_of "$STATE/clock-at")
+  [ -n "$age" ] && [ "$age" -lt "$CLOCK_EVERY" ] && return 0
+  write_file "$STATE/clock-at" "$(now)"
+  here=$(perl -MCwd=realpath -MFile::Basename -e 'print dirname(realpath(shift))' "$0")/../colima
+  for p in $VM_CLOCK; do
+    [ "$p" = "$PROFILE" ] && [ -n "$JOB" ] && continue
+    out=$(bounded "$VM_BOUND" colima ssh -p "$p" -- sudo bash -s -- "$(date +%s)" <"$here/vm-clock-guest.sh" 2>&1) \
+      || out="failed: $(printf '%s' "$out" | tail -n 1)"
+    [ "$out" = unchanged ] && continue
+    [ "$out" = "$(read_file "$STATE/clock-$p")" ] || log "vm clock $p: $out"
+    write_file "$STATE/clock-$p" "$out"
+  done
 }
 
 vm_start() {
@@ -600,6 +624,7 @@ tick() {
   track_power
   observe
   check_dns
+  check_clock
   # Idle sleep only: no root, so nothing here holds a closed, undocked lid.
   if [ "$ELIGIBLE" = true ]; then
     caffeinate_on

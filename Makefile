@@ -3966,6 +3966,11 @@ MINI_APPS_IDLE_LABEL := com.jkrumm.mini-apps-idle
 CHECK_SERIAL += mini-apps-test
 # runner mode: hermetic, every system tool stubbed
 CHECK_SERIAL += runner-mode-test
+.PHONY: vm-clock-test
+vm-clock-test: ## The clock rule of the Colima test VMs (colima/vm-clock-guest.sh) against temp files and stubs
+	@shellcheck -S warning $(DOTFILES_DIR)/colima/vm-clock-guest.sh $(DOTFILES_DIR)/colima/vm-clock.test.sh
+	@/bin/bash $(DOTFILES_DIR)/colima/vm-clock.test.sh
+CHECK_SERIAL += vm-clock-test
 CHECK_SERIAL += basalt-lab-install-test
 mini-apps-test: ## bun test for the apps page endpoint and the idle stop
 	@bun test $(DOTFILES_DIR)/mini-apps/
