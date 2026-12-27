@@ -1,8 +1,8 @@
 title: "The docs agents act on match the code (pages other rows change first)"
 kind: docs
 prio: 0
-seat: {role: lead, moveUp: true}
-after: ["sw-dot-agent-text", "sw-dot-docs-cut", "sw-dot-brain-stash", "sw-dot-make-slice", "sw-dot-dead-make", "sw-dot-heartbeat-registry", "sw-dot-disk-caps", "sw-dot-session-start", "sw-dot-hook-timeout", "sw-dot-finder-events", "sw-dot-idle-probe", "sw-dot-statusline", "agent-workflows:sw-hist-archive", "sw-dot-archify-core", "agent-workflows:sw-hist-listing"]
+seat: { role: lead, moveUp: true }
+after: [ "sw-dot-agent-text", "sw-dot-docs-cut", "sw-dot-brain-stash", "sw-dot-make-slice", "sw-dot-dead-make", "sw-dot-heartbeat-registry", "sw-dot-disk-caps", "sw-dot-session-start", "sw-dot-hook-timeout", "sw-dot-finder-events", "sw-dot-idle-probe", "sw-dot-statusline", "agent-workflows:sw-hist-archive", "sw-dot-archify-core", "agent-workflows:sw-hist-listing" ]
 paths:
   - "docs/agent-platform.md"
   - "AGENTS.md"
@@ -32,6 +32,8 @@ paths:
   - "hooks/AGENTS.md"
   - "skills/AGENTS.md"
   - "docs/writing-for-agents.md"
+issue: 12278
+outcome: done
 facts:
   why: |-
     Agents take these pages for the truth. 166 passages are wrong, repeated or needless; 14 of them make an agent act wrongly. docs/remote-dev.md:289-290 and :763-766 describe port rules and a log list that work otherwise; docs/architecture.md:55-83 leaves four repos out of the map that says it lists all, and calls two published libraries unpublished.
