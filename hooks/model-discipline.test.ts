@@ -82,3 +82,41 @@ describe("callerModel — reads the last assistant turn from the transcript", ()
     await rm(dir, { recursive: true, force: true });
   });
 });
+
+describe("the hook process", () => {
+  const HOOK = `${import.meta.dir}/model-discipline.ts`;
+  const run = (stdin: string) => Bun.spawnSync([HOOK], { stdin: Buffer.from(stdin), stdout: "pipe", stderr: "pipe" });
+  const agent = (tool_input: object, extra: object = {}) => JSON.stringify({ tool_name: "Agent", tool_input, ...extra });
+  const denial = (r: ReturnType<typeof run>) => JSON.parse(r.stdout.toString()).hookSpecificOutput;
+
+  async function transcript(model: string): Promise<string> {
+    const path = join(await mkdtemp(join(tmpdir(), "model-discipline-")), "session.jsonl");
+    await writeFile(path, JSON.stringify({ type: "assistant", message: { model } }));
+    return path;
+  }
+
+  test("a Fable worker is denied", () => {
+    const out = denial(run(agent({ model: "claude-fable-5-1" })));
+    expect(out.permissionDecision).toBe("deny");
+    expect(out.permissionDecisionReason).toContain("A worker on Fable is blocked");
+  });
+
+  test.each(["claude-fable-5-1", "claude-opus-5-5"])("a fork from %s is denied", async (model) => {
+    const out = denial(run(agent({ subagent_type: "fork" }, { transcript_path: await transcript(model) })));
+    expect(out.permissionDecision).toBe("deny");
+    expect(out.permissionDecisionReason).toContain(`A fork from ${model} is blocked`);
+  });
+
+  test("silent: a Sonnet worker, a fork from Sonnet, another tool and a broken payload", async () => {
+    const quiet = [
+      agent({ model: "sonnet" }),
+      agent({ subagent_type: "fork" }, { transcript_path: await transcript("claude-sonnet-5") }),
+      JSON.stringify({ tool_name: "Bash", tool_input: { model: "fable" } }),
+      "not json",
+    ];
+    for (const stdin of quiet) {
+      const r = run(stdin);
+      expect([r.exitCode, r.stdout.toString()]).toEqual([0, ""]);
+    }
+  });
+});

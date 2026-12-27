@@ -8,6 +8,7 @@
 
 import { describe, expect, test, setDefaultTimeout } from "bun:test";
 setDefaultTimeout(30_000);
+import { mkdtempSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -99,5 +100,46 @@ describe("transcriptModel — the mid-session /model signal", () => {
   test("missing transcript is unresolved, not a throw", () => {
     expect(transcriptModel("/nonexistent/t.jsonl")).toBeUndefined();
     expect(transcriptModel(undefined)).toBeUndefined();
+  });
+});
+
+describe("the hook process", () => {
+  const HOOK = `${import.meta.dir}/iu-model-guard.ts`;
+  // A HOME without settings.json and a PID that is no process: only env and stdin decide.
+  const home = mkdtempSync(join(tmpdir(), "iu-guard-home-"));
+  const run = (stdin: string, env: Record<string, string>) =>
+    Bun.spawnSync([HOOK], {
+      stdin: Buffer.from(stdin),
+      stdout: "pipe",
+      stderr: "pipe",
+      env: { PATH: process.env.PATH!, HOME: home, CLAUDE_PID: "999999999", ...env },
+    });
+  const prompt = JSON.stringify({ hook_event_name: "UserPromptSubmit" });
+  const worker = (model: string) => JSON.stringify({ hook_event_name: "PreToolUse", tool_name: "Agent", tool_input: { model } });
+
+  test("a premium main model on a metered endpoint blocks the prompt", () => {
+    const out = JSON.parse(run(prompt, { ...IU, ANTHROPIC_MODEL: "claude-opus-5-5" }).stdout.toString());
+    expect(out.decision).toBe("block");
+    expect(out.reason).toContain("claude-opus-5-5 on a metered endpoint is blocked");
+  });
+
+  test("a premium worker on a metered endpoint is denied", () => {
+    const out = JSON.parse(run(worker("opus"), IU).stdout.toString()).hookSpecificOutput;
+    expect(out.permissionDecision).toBe("deny");
+    expect(out.permissionDecisionReason).toContain("A opus worker on a metered endpoint is blocked");
+  });
+
+  test("silent: Max, a cheap model, a cheap worker and a broken payload", () => {
+    const quiet: [string, Record<string, string>][] = [
+      [prompt, { ANTHROPIC_MODEL: "claude-opus-5-5" }],
+      [worker("opus"), {}],
+      [prompt, { ...IU, ANTHROPIC_MODEL: "claude-sonnet-5" }],
+      [worker("sonnet"), IU],
+      ["not json", IU],
+    ];
+    for (const [stdin, env] of quiet) {
+      const r = run(stdin, env);
+      expect([r.exitCode, r.stdout.toString()]).toEqual([0, ""]);
+    }
   });
 });

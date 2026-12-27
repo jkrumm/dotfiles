@@ -1041,9 +1041,11 @@ STUB
     oid="$(HUMAN_QUEUE_ERRANDS=0 bash "$AH" ask "off switch" 2>/dev/null)"
     [[ "$oid" =~ ^[0-9]{8}T ]] && ok "HUMAN_QUEUE_ERRANDS=0: queue file" || bad "HUMAN_QUEUE_ERRANDS=0: queue file" "got [$oid]"
     assert_eq "HUMAN_QUEUE_ERRANDS=0: factory never called" "0" "$(grep -c . "$FXDIR/calls")"
+    : > "$TMP/errands.done"
   ) 2>&1 | sed 's/^/  /' > "$TMP/errands.out"
   # The subshell's ok/bad counters are lost, so fold its printed lines back in.
   cat "$TMP/errands.out"
+  [[ -e "$TMP/errands.done" ]] || bad "errand section did not finish"
   pass=$((pass + $(grep -c '\[32mok' "$TMP/errands.out")))
   fail=$((fail + $(grep -c 'FAIL' "$TMP/errands.out")))
 fi
@@ -1255,8 +1257,10 @@ STUB
     assert_eq "same key twice: one send under the key" "1" "$(calls 'errand request' | grep -c -- '--key same')"
     : >"$LX/done"; bash "$AH" reap >/dev/null 2>&1
     assert_contains "same key twice: the replaced asker hears how the newer one ends" "session note lead-77-1 " "$(calls 'session note')"
+    : >"$TMP/lead.done"
   ) 2>&1 | sed 's/^/  /' >"$TMP/lead.out"
   cat "$TMP/lead.out"
+  [[ -e "$TMP/lead.done" ]] || bad "lead section did not finish"
   pass=$((pass + $(grep -c '\[32mok' "$TMP/lead.out")))
   fail=$((fail + $(grep -c 'FAIL' "$TMP/lead.out")))
 fi

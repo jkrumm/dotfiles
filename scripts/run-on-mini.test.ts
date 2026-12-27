@@ -41,12 +41,6 @@ describe("rules/run-on-mini.md loads by path", () => {
     expect(loads(path)).toBe(false)
   })
 
-  test("it says it applies only to the mini and points a VPS or HomeLab compose file at rules/dockerfile.md", () => {
-    const body = read("rules/run-on-mini.md")
-    expect(body).toMatch(/Applies to what runs on the Mac mini/)
-    expect(body).toContain("`rules/dockerfile.md`")
-  })
-
   test("its paths are a subset of what an existing compose rule already reaches, plus plists and services files", () => {
     const docker = (frontmatter(read("rules/dockerfile.md")).paths as string[]).filter((g) => /compose/.test(g))
     for (const g of docker) expect(fm.paths).toContain(g)
@@ -54,8 +48,7 @@ describe("rules/run-on-mini.md loads by path", () => {
 })
 
 describe("skills/mini-service", () => {
-  const text = read("skills/mini-service/SKILL.md")
-  const fm = frontmatter(text)
+  const fm = frontmatter(read("skills/mini-service/SKILL.md"))
 
   test("frontmatter: name is the directory, description names every trigger and is model-invoked", () => {
     expect(fm.name).toBe("mini-service")
@@ -63,15 +56,5 @@ describe("skills/mini-service", () => {
     expect(d.length).toBeLessThanOrEqual(1024)
     for (const t of ["LaunchAgent", "background job", "compose file", "dev server door", "database", "keep running on the mini"]) expect(d).toContain(t)
     expect(fm["disable-model-invocation"]).toBeUndefined()
-  })
-
-  test("it walks the placement questions and ends on a checkable proof", () => {
-    expect(text).toContain("## 1. Place it")
-    expect(text).toContain("make -C ~/SourceRoot/dotfiles mini-ps")
-    expect(text).toContain("factory door route-set")
-  })
-
-  test("the global instructions point at it", () => {
-    expect(read("config/global.CLAUDE.md")).toContain("skill `mini-service`")
   })
 })

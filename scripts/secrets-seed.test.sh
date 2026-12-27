@@ -187,6 +187,7 @@ case "${1:-}" in
     fi
     # Cases 14-16: authfail/authread = the access path breaks (op names no ref problem);
     # badref = a genuine unknown item.
+    if [[ "$ref" == *slowread* ]]; then sleep 30; exit 0; fi
     if [[ "$ref" == *authfail* || "$ref" == *authread* ]]; then
       echo "[ERROR] 2026/10/17 00:00:00 could not read secret '$ref': authorization prompt dismissed" >&2
       exit 1
@@ -243,7 +244,7 @@ run_seed() {
   PATH="$TESTREPO/bin:$PATH" SECRETS_PRIVATE_REPO="$TESTREPO" \
     SECRETS_SEED_BACKEND_MARKER="${SECRETS_SEED_BACKEND_MARKER:-$TESTREPO/backend-cache}" SECRETS_SEED_AGE_KEY_FILE="$TESTREPO/key.txt" \
     SECRETS_SEED_OP_BATCH="${SECRETS_SEED_OP_BATCH:-1}" \
-    SECRETS_SEED_OP_BATCH_TIMEOUT="${SECRETS_SEED_OP_BATCH_TIMEOUT:-$MARK_BATCH_S}" SECRETS_SEED_OP_READ_TIMEOUT="$MARK_READ_S" \
+    SECRETS_SEED_OP_BATCH_TIMEOUT="${SECRETS_SEED_OP_BATCH_TIMEOUT:-$MARK_BATCH_S}" SECRETS_SEED_OP_READ_TIMEOUT="${SECRETS_SEED_OP_READ_TIMEOUT:-$MARK_READ_S}" \
     "$SEED" ${SEED_ARGS[@]+"${SEED_ARGS[@]}"} >/dev/null 2>"$errf"
   SEED_CODE=$?
   SEED_ERR="$(cat "$errf")"
@@ -501,6 +502,7 @@ assert_fda_abort() {  # $1=label prefix
   assert_contains "$1: names the exact resolved op path" "$OP_REAL" "$SEED_ERR"
   assert_contains "$1: points at Full Disk Access" "Full Disk Access" "$SEED_ERR"
   assert_contains "$1: says Allow does not persist" "Allow button does NOT persist" "$SEED_ERR"
+  assert_contains "$1: names the locked or signed-out case" "op signin --account tkrumm" "$SEED_ERR"
   assert_contains "$1: states the cache was left alone" "cache untouched" "$SEED_ERR"
   assert_cache_absent "$1: nothing sealed or delivered"
 }
@@ -816,6 +818,58 @@ assert_eq "24. a new IU ref is missing" "0" "$(needed)"
 SEED_ARGS=(--new-only); run_seed
 assert_accepted "24. incremental seal"
 assert_eq "24. after the incremental seal nothing is missing" "1" "$(needed)"
+
+# === 25. a hang on one ref: the watchdog ends it, no retry, no next ref ========
+reset_case
+write_refs headless.refs "op://test/slowread/x" "op://test/other/field"
+started=$SECONDS
+SECRETS_SEED_OP_BATCH=0 SECRETS_SEED_OP_READ_TIMEOUT=2 run_seed
+elapsed=$(( SECONDS - started ))
+assert_fda_abort "25. hang per ref"
+assert_contains "25. hang per ref: reported as the watchdog kill" "killed by the watchdog" "$SEED_ERR"
+assert_eq "25. hang per ref: one read, no retry, no next ref" "0 1" "$(count_op inject) $(count_op read)"
+if (( elapsed < 20 )); then ok "25. hang per ref: time-bounded"; else bad "25. hang per ref: time-bounded" "took ${elapsed}s"; fi
+
+# === 26. op is never wrapped in coreutils timeout (the TCC grant sits on bash) ===
+assert_eq "26. no 'timeout -k' or 'gtimeout -k' in the seed" "0" "$(grep -cE '(^|[^-[:alnum:]])(g?timeout)[[:space:]]+-k' "$SEED" || true)"
+
+# === 27. the ref-vs-access classifier, table-driven ============================
+# The function is taken out of the shipped seed, never copied here.
+CLASSIFIER="$TESTREPO/classifier.sh"
+sed -n '/^op_failure_is_ref_problem() {/,/^}/p' "$SEED" > "$CLASSIFIER"
+# shellcheck source=/dev/null
+. "$CLASSIFIER"
+rerr="$TESTREPO/rerr"
+classify() {  # $1=exit status  $2=stderr text  → "ref" or "access"
+  printf '%s\n' "$2" > "$rerr"
+  if op_failure_is_ref_problem "$1"; then echo ref; else echo access; fi
+}
+while IFS= read -r phrase_line; do
+  assert_eq "27. ref problem: $phrase_line" "ref" "$(classify 1 "$phrase_line")"
+done <<'PHRASES'
+[ERROR] 2026/10/17 00:00:00 "x" isn't an item in the "v" vault. Specify the item with its UUID, name, or domain.
+[ERROR] 2026/10/17 00:00:00 "x" isn't a vault in this account. Specify the vault with its ID or name.
+[ERROR] 2026/10/17 00:00:00 could not read secret 'op://v/i/f': "f" isn't a field in the "i" item
+[ERROR] 2026/10/17 00:00:00 More than one item matches "x". Try again and specify the item by its ID:
+[ERROR] 2026/10/17 00:00:00 invalid secret reference 'op://v': it needs a vault, an item and a field
+[ERROR] 2026/10/17 00:00:00 invalid character in secret reference: '!' in token "op://v/i!/f"
+PHRASES
+assert_eq "27. access: a ref-error phrase inside the echoed ref" "access" "$(classify 1 "[ERROR] could not read secret 'op://v/isn't an item/x': authorization prompt dismissed")"
+assert_eq "27. access: handshake error" "access" "$(classify 1 "[ERROR] error initializing client: response: promptError")"
+assert_eq "27. access: an unknown error" "access" "$(classify 1 "[ERROR] something op has never said before")"
+assert_eq "27. access: a line without op's [ERROR] prefix" "access" "$(classify 1 "\"x\" isn't an item in the \"v\" vault")"
+assert_eq "27. access: a timeout" "access" "$(classify 124 "[ERROR] \"x\" isn't an item in the \"v\" vault")"
+assert_eq "27. access: a SIGKILL" "access" "$(classify 137 "[ERROR] \"x\" isn't an item in the \"v\" vault")"
+
+# === 28. the abort text when op is not on PATH =================================
+ABORT="$TESTREPO/abort.sh"
+sed -n '/^abort_op_access() {/,/^}/p' "$SEED" > "$ABORT"
+printf '[ERROR] boom\n' > "$rerr"
+out="$(PATH=/usr/bin:/bin bash -c 'die() { echo "DIE: $*" >&2; exit 1; }; indent() { sed "s/^/      /"; }
+  OP_ACCOUNT=tkrumm; rerr="$2"; . "$1"; abort_op_access testing 1 tkrumm' _ "$ABORT" "$rerr" 2>&1)"
+assert_contains "28. missing op is named" "op is not on PATH" "$out"
+assert_not_contains "28. missing op prints no Full Disk Access path" "Full Disk Access" "$out"
+assert_contains "28. missing op still gets the signed-out hint" "op signin --account tkrumm" "$out"
 
 # --- guards deliberately NOT covered here (documented, not silently skipped) --
 # - a LIVE ssh target: case 23 drives deliver_remote_cache and the remote read-back of the

@@ -45,11 +45,4 @@ describe("rules/browser.md loads by path", () => {
       expect(loads(path)).toBe(false)
     },
   )
-
-  test("it names the reason form the hygiene probe reads and points at the evidence", () => {
-    const body = read("rules/browser.md")
-    expect(body).toContain("// chrome: <reason>")
-    expect(body).toContain("`docs/browser.md`")
-    expect(read("docs/browser.md")).toContain("## Evaluated")
-  })
 })

@@ -180,6 +180,26 @@ out=$(verify_registry); rc=$?
 assert_eq "registry: --verify fails this repo's unloaded service" 1 "$rc"
 rm -f "$TMP/bin/bun"
 
+# launchagents: a broken agent whose plist points into this checkout fails make verify, another repo's only warns
+command -v git >/dev/null || { echo "git missing"; exit 1; }
+own=$(cd "$TMP" && pwd -P)/own; agents="$TMP/agents"; mkdir -p "$own" "$agents" "$TMP/elsewhere"
+git init -q "$own"
+printf '#!/bin/sh\nexit 0\n' > "$TMP/bin/launchctl"; chmod +x "$TMP/bin/launchctl"
+agent() { # <label> <program>
+  printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>Label</key><string>%s</string><key>Program</key><string>%s</string></dict></plist>\n' "$1" "$2" > "$agents/com.jkrumm.$1.plist"
+}
+verify_agents() { env PATH="$TMP/bin:$PATH" XDG_CONFIG_HOME="$TMP/cfg" DOCTOR_SECTIONS=launchagents DOTFILES_DIR="$own" LAUNCHAGENTS_DIR="$agents" bash "$HERE/doctor.sh" --local --verify 2>&1; }
+printf 'x' > "$TMP/cfg/secrets/backend"
+agent outside "$TMP/elsewhere/gone.sh"
+out=$(verify_agents); rc=$?
+assert_eq "launchagents: --verify passes another repo's broken agent" 0 "$rc"
+assert_eq "launchagents: --verify counts it as a warning" "0 passed, 1 warnings, 0 info." "$(last "$out")"
+agent inside "$own/gone.sh"
+out=$(verify_agents); rc=$?
+assert_eq "launchagents: --verify fails this checkout's broken agent" 1 "$rc"
+assert_eq "launchagents: one failure and one warning" "0 passed, 1 FAILED, 1 warnings, 0 info." "$(last "$out")"
+rm -f "$TMP/bin/launchctl"
+
 # worktrees: the scan is make doctor's, never make verify's
 mkdir -p "$TMP/wta/scripts"
 printf '#!/bin/bash\ntouch "%s"\necho "worktrees: none reclaimable"\n' "$TMP/wta/ran" > "$TMP/wta/scripts/worktree-audit.sh"
