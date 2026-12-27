@@ -49,6 +49,7 @@ case ${1-} in
     lane=""; why=0
     while (( $# )); do [[ $1 == --lane ]] && lane=$2; [[ $1 == --why ]] && why=1; shift; done
     echo "$lane" >> "$STUB_PICKS"
+    [[ -n ${STUB_PICK_ERR-} ]] && echo "$STUB_PICK_ERR" >&2
     [[ -n ${STUB_PICK_SILENT-} ]] && exit "${STUB_PICK_RC:-1}"
     echo "${STUB_PICK_LINE:-unset CLAUDE_CONFIG_DIR}"
     (( why )) && echo "# picked=${STUB_PICK_ID:-iu} reason=${STUB_PICK_REASON:-test} stale=false"
@@ -69,7 +70,7 @@ EOF
 chmod +x "$TMP/bin/"*
 
 # The harness may itself run inside a picked session: scrub everything the contract reads.
-unset FACTORY_TOKEN FACTORY_SESSION FACTORY_ROLE CLAUDE_CONFIG_DIR CLAUDE_ACCOUNT_PICKED CLAUDE_ACCOUNT_REASON USAGE_LANE CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_AUTH_TOKEN ANTHROPIC_API_KEY
+unset FACTORY_TOKEN FACTORY_SESSION FACTORY_ROLE CLAUDE_CONFIG_DIR CLAUDE_ACCOUNT_PICKED CLAUDE_ACCOUNT_REASON USAGE_LANE USAGE_PURPOSE CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_AUTH_TOKEN ANTHROPIC_API_KEY
 export STUB_PICKS="$PICKS" STUB_CALLS="$CALLS"
 
 reset() { : > "$PICKS"; : > "$CALLS"; }
@@ -293,6 +294,44 @@ for case_ in "export CLAUDE_CONFIG_DIR='$ME':me" "unset CLAUDE_CONFIG_DIR:iu"; d
   assert_eq "rd terminal ($id): exactly ONE pick-log line (rd's), none from a wrapper" 1 "$(picks)"
   assert_eq "rd pick lane" interactive "$(head -1 "$PICKS")"
 done
+
+echo "USAGE_PURPOSE: the pick carries it; a held research launch starts nothing"
+HELD="claude-account: short week, research is stopped"
+reset; zrun interactive 'c' >/dev/null
+assert_not_contains "without USAGE_PURPOSE: no --purpose" "--purpose" "$(cat "$CALLS")"
+for l in c claude; do
+  reset; out=$(USAGE_PURPOSE=research zrun interactive "$l")
+  assert_contains "research $l: the pick says research" "--purpose research" "$(cat "$CALLS")"
+  assert_contains "research $l: starts when an account has room" "RAN " "$out"
+  assert_eq "research $l: exactly one pick" 1 "$(picks)"
+done
+reset; out=$(USAGE_PURPOSE=research CLAUDE_ACCOUNT_PICKED=iu zrun interactive 'claude')
+assert_eq "research ignores an inherited marker and picks" 1 "$(picks)"
+reset; out=$(USAGE_PURPOSE=research STUB_PICK_ERR="jq: parse error" STUB_PICK_LINE="export CLAUDE_CONFIG_DIR='$ME'" STUB_PICK_ID=me zrun interactive 'c')
+assert_contains "research: foreign stderr noise does not move the account" "cfg=$ME picked=me" "$out"
+for l in c claude 'c --account me' 'c --resume 1234-abcd' cf; do
+  reset; out=$(USAGE_PURPOSE=research STUB_SESSION=me STUB_PICK_LINE=spill STUB_PICK_RC=3 STUB_PICK_ERR="$HELD" zrun interactive "$l; echo rc=\$?")
+  assert_not_contains "held research '$l' starts nothing" "RAN " "$out"
+  assert_contains "held research '$l' prints the picker's reason" "$HELD" "$out"
+  assert_contains "held research '$l' exits 3" "rc=3" "$out"
+done
+reset; out=$(USAGE_PURPOSE=building STUB_PICK_LINE=spill STUB_PICK_RC=3 zrun interactive 'c')
+assert_contains "another purpose keeps the default-account fallback" "cfg=unset picked=iu" "$out"
+
+rd_research() { # extra env for the stub as KEY=VALUE words
+  reset
+  rm -rf "${HCSTATE:?}"/*; echo '[]' > "$HCSTATE/terminals.json"
+  echo cache > "$TMP/xdg/secrets/backend"
+  out=$(env HOME="$TMP/home" XDG_CONFIG_HOME="$TMP/xdg" PATH="$TMP/bin:$PATH" STATE="$HCSTATE" RD_NO_FACTORY=1 \
+    USAGE_PURPOSE=research "$@" bash "$RD" work myrepo "task" 2>&1)
+  echo "not-cache" > "$TMP/xdg/secrets/backend"
+}
+rd_research STUB_PICK_ID=me STUB_PICK_LINE="export CLAUDE_CONFIG_DIR='$ME'"
+assert_contains "rd research: the pick says research" "--purpose research" "$(cat "$CALLS")"
+assert_eq "rd research: the spawn env carries the purpose" research "$(sed -n 1p "$HCSTATE/runs.jsonl" | jq -r '.env.USAGE_PURPOSE // "missing"')"
+rd_research STUB_PICK_LINE=spill STUB_PICK_RC=3 STUB_PICK_ERR="$HELD"
+assert_contains "rd held research prints the picker's reason" "short week, research is stopped" "$out"
+if [[ -s $HCSTATE/runs.jsonl ]]; then bad "rd held research starts nothing" "$out"; else ok "rd held research starts nothing"; fi
 
 echo "mini token fallback composes with the pick (backend=cache)"
 echo cache > "$TMP/xdg/secrets/backend"

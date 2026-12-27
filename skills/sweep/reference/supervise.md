@@ -21,10 +21,11 @@ Ships round: `bun out/ships/pack.ts` prints the units, ships.js takes `{units}`,
 ## Start and watch
 
 ```bash
-bash <dir>/load-wait.sh && hc run --bg --json --name <tag>-<part> --cwd <repo> --no-parent --keep -- zsh -ic "c --account <id> --effort medium 'Read <dir>/sessions/<part>.md and begin.'"
+bash <dir>/load-wait.sh && hc run --bg --json --name <tag>-<part> --cwd <repo> --no-parent --keep -- zsh -ic "export USAGE_PURPOSE=research; c --account <id> --effort medium 'Read <dir>/sessions/<part>.md and begin.'"
 bash <dir>/watch.sh        # under a Monitor of 30 minutes; re-arm while parts run
 ```
 
+- Every worker starts as research: the `export` sits inside `zsh -ic`, because `hc run` forwards no environment. A refused start prints `claude: research is not started` with the reason in its terminal and starts no session, so read the new terminal (`hc read`). It ends the wave: start nothing until the reset the message names.
 - Two starts, then ten minutes. `load-wait.sh` holds each start while the load is over the factory's ceiling (exit 75: run it again). Stop starting at free memory under 40 %.
 - Tell the session that watches throughput before the first start, and agree on the leads' share.
 - Read the first rows of each part against the code before you let it land by itself.

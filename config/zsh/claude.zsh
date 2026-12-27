@@ -63,12 +63,19 @@ _claude_resume_id() {
   done
 }
 
+# $1 = the output of a pick that answered spill, stderr mixed in: print the picker's reason.
+_claude_research_refused() {
+  local why=${(F)${(M)${(f)1}:#claude-account: *}}
+  print -ru2 -- "claude: research is not started. ${why:-claude-account: no Claude account has room}"
+}
+
 # Account for an interactive launch (docs/claude-accounts.md). $1 = forced account id ("" = pick),
 # $2 = pick lane (default interactive), $3 = session id being resumed (pins its account unless $1 is set).
 # Prints three lines: an eval-safe env line (the picker's, or the forced account's), the account id for
 # CLAUDE_ACCOUNT_PICKED and the routing reason for CLAUDE_ACCOUNT_REASON (the picker's `reason=`; `forced` /
 # `resume` for an explicit or session-pinned account; empty when unknown). Any pick failure answers `unset CLAUDE_CONFIG_DIR` (account iu); an explicit
-# override that fails answers nothing (rc 1).
+# override that fails answers nothing (rc 1). USAGE_PURPOSE goes to the pick as `--purpose`; a `research` launch the
+# picker answers with spill answers nothing (rc 3) and says why on stderr.
 _claude_account_line() {
   local forced=$1 lane=${2:-interactive} resume_id=${3:-} out line id reason="" rc=0
   # A resumed session stays on the account it ran on: the other account would re-send the whole
@@ -78,11 +85,25 @@ _claude_account_line() {
     [[ -n $forced ]] && reason=resume
   fi
   if [[ -n $forced ]]; then
+    # A forced or resumed account makes no pick, so research asks first: the short-week hold covers every account.
+    if [[ ${USAGE_PURPOSE-} == research ]]; then
+      out=$(claude-account pick --lane "$lane" --purpose research --dry 2>&1) || rc=$?
+      (( rc != 3 )) || { _claude_research_refused "$out"; return 3 }
+      rc=0
+    fi
     line=$(claude-account env "$forced") || return 1
     id=$forced
     reason=${reason:-forced}
   else
-    out=$(claude-account pick --lane "$lane" --why 2>/dev/null) || rc=$?
+    local -a purpose=()
+    [[ -n ${USAGE_PURPOSE-} ]] && purpose=(--purpose "$USAGE_PURPOSE")
+    if [[ ${USAGE_PURPOSE-} == research ]]; then
+      out=$(claude-account pick --lane "$lane" "${purpose[@]}" --why 2>&1) || rc=$?
+      (( rc != 3 )) || { _claude_research_refused "$out"; return 3 }
+      out=${(F)${(M)${(f)out}:#(unset *|export *|spill|\# *)}} # the picker's own stdout lines, as in rd's pick_account
+    else
+      out=$(claude-account pick --lane "$lane" "${purpose[@]}" --why 2>/dev/null) || rc=$?
+    fi
     line=${out%%$'\n'*}
     id=${${(M)${(f)out}:#\# picked=*}#\# picked=}; id=${id%% *}
     reason=${${(M)${(f)out}:#\# picked=*reason=*}#*reason=}; reason=${reason%% *}
@@ -106,12 +127,14 @@ _claude_account_line() {
 }
 
 # Enter an account chosen by `_claude_account_line` (call inside a subshell: it exports). The marker says
-# "the account for this session is decided" — inherited by children, so neither `claude` nor `c` picks again;
+# "the account for this session is decided" — inherited by children, so neither `claude` nor `c` picks again
+# (a `claude` under USAGE_PURPOSE=research does, claude-auth.zsh).
 # `rd` sets the same variable in its panes (remote-dev.sh agent_pane_setup). $1 = env line, $2 = account id,
 # $3 = routing reason (CLAUDE_ACCOUNT_REASON, read by the statusline; unset when empty, never inherited).
 _claude_enter_account() {
   eval "$1"
   export CLAUDE_ACCOUNT_PICKED=$2
+  typeset -g _CLAUDE_PICKED_HERE=1 # not exported: the `claude` this subshell calls does not pick a second time
   if [[ -n ${3-} ]]; then export CLAUDE_ACCOUNT_REASON=$3; else unset CLAUDE_ACCOUNT_REASON; fi
   # A non-default account must not inherit credentials meant for the default one.
   [[ $1 == "unset CLAUDE_CONFIG_DIR" ]] || unset CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_AUTH_TOKEN ANTHROPIC_API_KEY
@@ -169,7 +192,7 @@ _claude_launch() {
 
   local out line id reason
   local -a parts
-  out=$(_claude_account_line "$account" interactive "$(_claude_resume_id "${args[@]}")") || return 1
+  out=$(_claude_account_line "$account" interactive "$(_claude_resume_id "${args[@]}")") || return $?
   parts=("${(@f)out}"); line=$parts[1]; id=$parts[2]; reason=$parts[3]
   (
     _claude_enter_account "$line" "$id" "$reason"

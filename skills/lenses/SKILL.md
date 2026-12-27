@@ -57,7 +57,9 @@ became a plan of 37 rows, six spikes and nine owner decisions.
    and correct any lead an earlier memo refuted.
 5. **One session per lens, in a Herdr tab.** The `herdr` skill has the placement labels. The prompt names the lens
    file and nothing else, because the shell that starts the session expands the prompt. Start one, look at its
-   screen, then the rest. Five at once at most. Which launcher and model is the user's word for this run.
+   screen, then the rest. Five at once at most. Which launcher and model is the user's word for this run. Every lens and challenger session starts as research:
+   `zsh -ic "export USAGE_PURPOSE=research; c … '<prompt>'"` (the `export` inside, `hc run` forwards no environment). A terminal that says
+   `claude: research is not started` ran nothing: the wave ends there, until the reset the message names.
 6. **Wait on the file, not on the session.** A session reports done between turns while its explorers run. The memo's
    frontmatter turns `status: done` as its last act: a `Monitor` loop that greps for it emits one line per memo and
    one line for a terminal that left `working`.

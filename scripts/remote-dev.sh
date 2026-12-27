@@ -381,6 +381,7 @@ spawn_env() { # <agent> <role> <usage lane>
     printf 'FACTORY_SESSION=%s\n' "$1"
     [[ -n $2 ]] && printf 'FACTORY_ROLE=%s\n' "$2"
     [[ -n $3 ]] && printf 'USAGE_LANE=%s\n' "$3"
+    [[ -n ${USAGE_PURPOSE:-} ]] && printf 'USAGE_PURPOSE=%s\n' "$USAGE_PURPOSE"
     [[ -n ${RD_STARTED_BY:-} ]] && printf 'RD_STARTED_BY=%s\n' "$RD_STARTED_BY" # hooks/hermes-notify.ts speaks only for a Hermes start
     [[ -n ${MCP_NAMES:-} ]] && printf 'CLAUDE_MCP_ALLOW=%s\n' "$MCP_NAMES"
     (( ${#PICK_ENV[@]} )) && printf '%s\n' "${PICK_ENV[@]}"
@@ -591,8 +592,18 @@ parse_kind() {
 pick_account() {
   local lane=$1 out line why
   PICK_ENV=(); PICK_SPILL=0; PICK_NOTE="default account (picker unavailable)"; PICK_ID=iu; PICK_REASON=""
-  local rc=0
-  out=$(host_run "PATH=\"\$HOME/.local/bin:/opt/homebrew/bin:\$PATH\" claude-account pick --lane '$lane' --why" 2>/dev/null) || rc=$?
+  local rc=0 cmd held=""
+  cmd="PATH=\"\$HOME/.local/bin:/opt/homebrew/bin:\$PATH\" claude-account pick --lane '$lane' --why"
+  [[ -z ${USAGE_PURPOSE:-} ]] || cmd+=" --purpose $(printf '%q' "$USAGE_PURPOSE")"
+  if [[ ${USAGE_PURPOSE:-} == research ]]; then
+    # stderr carries the picker's reason for a held research pick; keep only the picker's own lines of both streams.
+    out=$(host_run "$cmd" 2>&1) || rc=$?
+    held=$(sed -n 's/^claude-account: //p' <<<"$out")
+    out=$(sed -n '/^unset /p;/^export /p;/^spill$/p;/^# /p' <<<"$out")
+    (( rc != 3 )) || out=spill
+  else
+    out=$(host_run "$cmd" 2>/dev/null) || rc=$?
+  fi
   line=$(sed -n 1p <<<"$out"); why=$(sed -n 2p <<<"$out")
   PICK_ID=$(sed -n 's/^# picked=\([a-z][a-z0-9-]*\).*/\1/p' <<<"$why"); PICK_ID=${PICK_ID:-iu}
   PICK_REASON=$(sed -n 's/^# picked=[a-z][a-z0-9-]* reason=\([a-z][a-z0-9-]*\).*/\1/p' <<<"$why")
@@ -600,7 +611,7 @@ pick_account() {
   (( rc == 4 )) && { why="# reason=registry-error"; PICK_REASON=registry-error; }
   case $line in
     spill)
-      PICK_SPILL=1; PICK_NOTE="no Claude account has room (${why#\# })" ;;
+      PICK_SPILL=1; PICK_NOTE=${held:-"no Claude account has room (${why#\# })"} ;;
     "export CLAUDE_CONFIG_DIR="*)
       local dir=${line#export CLAUDE_CONFIG_DIR=}; dir=${dir#\'}; dir=${dir%\'}
       PICK_ENV=("CLAUDE_CONFIG_DIR=$dir"); PICK_NOTE="${why#\# }" ;;

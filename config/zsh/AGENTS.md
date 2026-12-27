@@ -5,7 +5,7 @@ startup — `source ~/.zshrc` after editing.
 
 | Command | Backend | Model |
 |-|-|-|
-| `claude` (bare, interactive zsh) | Max subscription, account from `claude-account pick --lane ${USAGE_LANE:-interactive}` unless `CLAUDE_ACCOUNT_PICKED` is set | what the resume hook types into a terminal; `-p`, subcommands and non-interactive shells never pick |
+| `claude` (bare, interactive zsh) | Max subscription, account from `claude-account pick --lane ${USAGE_LANE:-interactive}` unless `CLAUDE_ACCOUNT_PICKED` is set (research picks anyway, below) | what the resume hook types into a terminal; `-p`, subcommands and non-interactive shells never pick |
 | `c` / `ch` | Max subscription | Opus, effort medium / high |
 | `cs` / `cf` | Max subscription (`cf` never picked: on the registry's `fable` account, which every other pick holds back as the last resort — `docs/claude-accounts.md` §Fable mode) | Sonnet medium / Fable medium; the four fill the app's + menu |
 | `oc` | OpenCode — the local inference gateway on the mini (door token of caller `oc`), IU direct on the MacBook; OpenAI route (`iu-responses/…`, the rows the config declares) + Anthropic route (`iu-anthropic/…`) | default model and effort: `config/opencode/opencode.json`; `-m <provider/model>` (a declared row; another id needs its row in `config/opencode/opencode.json` first) |
@@ -17,6 +17,7 @@ Model-choice rationale for every row: `brain/wiki/engineering/model-routing.md`.
 `CLAUDE_ACCOUNT_PICKED=<id>` marks "account already chosen" (set by `c`/`ch`/`cs`/`cf` and `rd`, inherited by children;
 iu is `unset CLAUDE_CONFIG_DIR`, so the marker says it was decided; it only counts while it agrees with `CLAUDE_CONFIG_DIR`): one pick-log line per spawn. `CLAUDE_ACCOUNT_REASON` (the picker's reason, display-only) travels with it for the statusline.
 `make claude-accounts-setup` pre-trusts `$HOME` in every account's `.claude.json` (`scripts/claude-pretrust.sh`) and copies the default account's trusted folders into the extra ones (`scripts/claude-trust-sync.sh`, never loosens).
+`USAGE_PURPOSE=research` (sweep and lens workers) starts nothing on a spill, also with a forced account.
 Contract and tests: `docs/claude-accounts.md` §Spawn integration, `make claude-launcher-test`.
 
 **Orchestrator principal (mini).** An interactive `claude` session start (so `c`/`ch`/`cs`/`cf` too) with no `FACTORY_TOKEN`,

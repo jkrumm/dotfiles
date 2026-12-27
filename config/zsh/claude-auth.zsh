@@ -243,11 +243,15 @@ _claude_effort_args() {
 claude() {
   # Per-model default effort for an interactive session start (rd panes already pass --effort, so they keep theirs).
   [[ -o interactive ]] && _claude_starts_session "$@" && set -- "$@" ${(f)"$(_claude_effort_args "$@")"}
-  if [[ -o interactive ]] && ! _claude_marker_valid && (( $+functions[_claude_account_line] )) && _claude_starts_session "$@"; then
-    local out
+  # A research session picks for itself: an inherited marker would skip the pick and with it the short-week hold.
+  if [[ -o interactive ]] && { ! _claude_marker_valid || [[ ${USAGE_PURPOSE-} == research && -z ${_CLAUDE_PICKED_HERE-} ]] } \
+    && (( $+functions[_claude_account_line] )) && _claude_starts_session "$@"; then
+    local out rc=0
     local -a parts
-    # A failing forced/session lookup is the only rc 1; fall through to the plain run rather than block.
-    if out=$(_claude_account_line "" "${USAGE_LANE:-interactive}" "$(_claude_resume_id "$@")"); then
+    # rc 3: research is held, start nothing. rc 1, a failing forced/session lookup: fall through to the plain run.
+    out=$(_claude_account_line "" "${USAGE_LANE:-interactive}" "$(_claude_resume_id "$@")") || rc=$?
+    (( rc != 3 )) || return 3
+    if (( rc == 0 )); then
       parts=("${(@f)out}")
       (
         _claude_enter_account "$parts[1]" "$parts[2]" "$parts[3]"

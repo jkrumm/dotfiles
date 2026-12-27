@@ -110,7 +110,7 @@ every call; a dated override without a commit is `claude-account mode`. The rule
 
 | Spawner | What it does |
 |-|-|
-| bare `claude` in an interactive zsh (`claude()` in `claude-auth.zsh`; what a terminal in the core runs when you type `claude`) | `claude-account pick --lane ${USAGE_LANE:-interactive}` unless `CLAUDE_ACCOUNT_PICKED` is set (see Account marker); `--resume` and `--continue` pin; non-interactive shells, `-p`, info flags and subcommands (`auth`, `mcp`, …) never pick |
+| bare `claude` in an interactive zsh (`claude()` in `claude-auth.zsh`; what a terminal in the core runs when you type `claude`) | `claude-account pick --lane ${USAGE_LANE:-interactive}` unless `CLAUDE_ACCOUNT_PICKED` is set (see Account marker; research picks anyway, see Purpose); `--resume` and `--continue` pin; non-interactive shells, `-p`, info flags and subcommands (`auth`, `mcp`, …) never pick |
 | `c` / `ch` / `cs` / `cf` (`claude.zsh` `_claude_launch`) | `claude-account pick --lane interactive` (`cf` skips it: always the Fable account, `claude-account fable`, §Fable mode); `--account <id>` override (strips the flag, runs in a subshell; a failing pick answers `iu` and says so on stderr); sets the marker for the `claude` it calls |
 | `rd work` (`remote-dev.sh` `pick_account`, `spawn_env`) | pick before spawn and pass `CLAUDE_CONFIG_DIR` (absent for iu) and `CLAUDE_ACCOUNT_PICKED=<id>` in the spawn's `env` (iu included; the core's own env is every terminal's, so nothing is inherited and no typed `export` can race the shell); `USAGE_LANE` rides along. When no account has room `rd` pauses the spawn (no IU spill) |
 | `claude-auth.zsh` token fallback (mini; `_claude_auth_run`, called by `claude()` after the pick) | `op://mini/claude/oauth-token` is injected **only** when `CLAUDE_CONFIG_DIR` is unset (`iu`) and its `claude auth status` fails. For any other dir the wrapper never injects a token: a dead login prints a `/login` hint on stderr and `claude` runs normally (the IU token on `me` ran the session on IU, verified live). Never export it otherwise (#37512: the env token deletes the Keychain entry on exit) |
@@ -126,15 +126,21 @@ hook log's 3-day retention (a `--continue` into a session older than that re-pic
 The hook line carries no cwd, which is why the transcript directory, not the log, answers "which session". `--account` overrides.
 A running session never changes account: `CLAUDE_CONFIG_DIR` is fixed at spawn and subagents inherit it.
 
+**Purpose (`USAGE_PURPOSE=research|building|you`).** Set, it goes to every pick of the launchers and of `rd work` as
+`--purpose` (`rd` also hands it to the spawn's `env`). `research` (sweep and lens workers) starts nothing when the pick
+answers spill: the launcher prints the picker's reason and returns 3. Because `c --account`, `cf` and a resume make no
+pick, they ask `pick --purpose research --dry` first; a bare `claude` picks despite an inherited marker. A failing
+picker still launches on `iu`. Workflow agents inside a session make no pick and are never held.
+
 **Account marker (`CLAUDE_ACCOUNT_PICKED=<id>`).** An iu pick is `unset CLAUDE_CONFIG_DIR`, indistinguishable
 from "nobody chose", so the decision travels in this variable instead:
 
 - every chooser sets it: `c`/`ch`/`cs`/`cf` (in their subshell, with `--account`/resume pins), `rd work`
-  (the spawn's `env`, from `pick_account`'s `# picked=` line). Children inherit it, so a nested `claude` never re-picks.
+  (the spawn's `env`, from `pick_account`'s `# picked=` line). Children inherit it, so a nested `claude` never re-picks, research excepted (see Purpose).
 - the routing reason rides with it as `CLAUDE_ACCOUNT_REASON=<reason>` (the picker's `reason=`, `forced` for `--account`, `resume`
   for a session pin; unset when unknown), set and unset together with the marker by `_claude_enter_account` and by `pick_account`'s
   spawn `env`. It is display-only (kept for Tinycast and later displays; the statusline does not render it); nothing routes on it.
-- bare `claude` in an interactive zsh picks unless the marker is set **and consistent**: the marked account's registry dir
+- bare `claude` in an interactive zsh picks under `USAGE_PURPOSE=research`, else unless the marker is set **and consistent**: the marked account's registry dir
   must equal the current `CLAUDE_CONFIG_DIR` (iu = unset; one `jq` read, only when the marker is set). A stale marker
   inherited from a long-lived parent (a core's env, an old shell) fails that check and is ignored, so it cannot
   silently skip the pick; every chooser sets marker and dir together. An unreadable registry lets the marker stand. It
@@ -199,7 +205,7 @@ exits 1 on any FAIL; `make doctor` runs it on the mini. Over plain ssh the login
 | `login/<id>` | `claude-account expiry`: the Keychain item's `claudeAiOauth.refreshTokenExpiresAt` (epoch ms; the refresh token ends 30 days after the login and rotation does not extend it). Only the two timestamps are read, never a token | PASS > 7 d left, WARN <= 7 d, FAIL <= 2 d or already past for the default account (`iu`); any other account is capped at WARN, like `auth/<id>`. An unreadable item (locked Keychain, foreign format) is a WARN, never a FAIL. Fix: `claude-relogin <id>` (§Re-login) |
 | `plan/<id>` | `claude-account expiry` `plan_detected` (parsed from the Keychain item's `rateLimitTier`) equals the registry's `plan`. The picker's default units hang on that plan | WARN only: a mismatch (fix: set `"plan"` in `config/claude-accounts.json`) or an undetectable tier |
 | `quota/<id>`, `statusline/<id>` | the `cachedUsageUtilization` the binary keeps in `.claude.json` still has `five_hour`/`seven_day` `utilization` + `resets_at` (its age is informational: only sessions refresh it now); the statusline fed the cache in the last 24 h if sessions ran | field renamed by an update (quota); WARN for a silent statusline |
-| `launcher/*` | static: `c cs cf` reach `claude-account pick --lane interactive` and set the marker; bare `claude` picks unless the marker is set; `rd` exports the marker; `claude_iu` and the other retired IU launchers (`ca cap cdf cdp`) must stay gone; `rd work` calls `pick_account` | someone rewired a launcher past the picker |
+| `launcher/*` | static: `c cs cf` reach `claude-account pick --lane interactive` and set the marker; bare `claude` picks unless the marker is set (research always); `rd` exports the marker; `claude_iu` and the other retired IU launchers (`ca cap cdf cdp`) must stay gone; `rd work` calls `pick_account` | someone rewired a launcher past the picker |
 | `pick/<lane>` | `claude-account pick --dry` (no pick-log line, no refresh) for interactive, bulk, headless: account + reason | the picker errors or stops explaining itself |
 | `attribution/*` | last 24 h: every Claude `session_env` line carries a registered account; no `billing='max'` usage row without an account; `account='me'` rows exist once `me` sessions ran (WARN for the first 2 h: ingest lag). Reads `usage.records` in usage-tracker's Postgres (`USAGE_TRACKER_PG`, default `host=/tmp dbname=shared`), not the retired SQLite archive; an unreachable cluster is a WARN, a failed query a FAIL | the hook or the usage-tracker join lost the account |
 
