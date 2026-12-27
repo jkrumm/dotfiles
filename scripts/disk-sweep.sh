@@ -620,6 +620,19 @@ step_pkg-caches() {
     if [ "$bunrc" -eq 0 ]; then parts+="$(tail -n 1 <<<"$bunout"), "; else parts+="bun cache prune FAILED: $(head -n 1 <<<"$bunout"), "; rc=1; fi
   fi
 
+  # gh keeps the log archive of every CI run an agent reads (~/.cache/gh/run-log-*.zip) and nothing else removes it: a run log
+  # last changed over two days ago goes. Only the top level of gh's cache is listed, so nothing else in it is a candidate.
+  local gh_dir="$HOME/.cache/gh" gh_old gh_rc=0 gh_n
+  if [ -d "$gh_dir" ]; then
+    gh_old=$(with_timeout "$TOOL_TIMEOUT" find "$gh_dir" -maxdepth 1 -type f -name 'run-log-*.zip' -mmin +2880 -print -delete 2>&1) || gh_rc=$?
+    if [ "$gh_rc" -eq 0 ]; then
+      gh_n=$(printf '%s' "$gh_old" | awk 'NF {n++} END {print n + 0}')
+      parts+="gh run logs over 2 days removed ($gh_n), "
+    else
+      parts+="gh run-log removal FAILED: $(tail -n 1 <<<"$gh_old"), "; rc=1
+    fi
+  fi
+
   after=$(free_kb "$HOME")
   [ -n "$parts" ] || { skip pkg-caches "no package manager found"; return 0; }
   echo "pkg-caches: ${parts}$(delta "$before" "$after")"

@@ -677,6 +677,15 @@ old 10 "$HOME/.npm/_npx/old-install/f" "$HOME/.npm/_npx/old-install"
 out8=$(PATH=/usr/bin:/bin /bin/bash "$HERE/disk-sweep.sh" pkg-caches 2>&1); rc8=$?
 check "pkg-caches: npx install over 7 days old removed, fresh one kept, exit 0" sh -c '[ "$1" -eq 0 ] && [ ! -e "$2/.npm/_npx/old-install" ] && [ -e "$2/.npm/_npx/fresh-install/f" ] && printf "%s" "$3" | grep -q "npx installs trimmed"' _ "$rc8" "$HOME" "$out8"
 
+# (f2) pkg-caches gh run logs: a run log two days old goes; a fresh one, a nested one and any other file in gh's cache stay.
+GHC="$HOME/.cache/gh"; mkdir -p "$GHC/sub"
+echo x > "$GHC/run-log-1-1.zip"; echo x > "$GHC/run-log-2-2.zip"; echo x > "$GHC/sub/run-log-3-3.zip"; echo x > "$GHC/config.yml"
+old 3 "$GHC/run-log-1-1.zip" "$GHC/sub/run-log-3-3.zip" "$GHC/config.yml"
+out_gh=$(PATH=/usr/bin:/bin /bin/bash "$HERE/disk-sweep.sh" pkg-caches 2>&1); rc_gh=$?
+check "pkg-caches gh: exit 0, old run log removed, one counted" sh -c '[ "$1" -eq 0 ] && [ ! -e "$2/run-log-1-1.zip" ] && printf "%s" "$3" | grep -q "gh run logs over 2 days removed (1)"' _ "$rc_gh" "$GHC" "$out_gh"
+check "pkg-caches gh: a fresh run log stays" test -f "$GHC/run-log-2-2.zip"
+check "pkg-caches gh: nested run log and other gh files stay" sh -c '[ -f "$1/sub/run-log-3-3.zip" ] && [ -f "$1/config.yml" ]' _ "$GHC"
+
 # claude-spills: only a tool-results file over a day old goes; transcripts, fresh spills and other dirs stay.
 CL="$TMP/claude"; P="$CL/projects/-proj/sess"
 mkdir -p "$P/tool-results" "$P/subagents" "$CL/projects/-proj/memory"

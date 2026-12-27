@@ -27,7 +27,7 @@ Caps are ceilings set above what each path measures today. `system_gib` (34) is 
 | `~/.iris` | iris | 6 | build | the owner: release-hooks worktrees under release-src (one per hook); no sweep step yet |
 | `~/.colima` | dotfiles | 57 | cache | sweep: docker, colima-trim; named volumes are data |
 | `~/Library` | dotfiles | 70 | cache | sweep: sim-runtimes, simulators, lima-cache, bun-transpiler-cache; app state |
-| `~/.cache` | dotfiles | 14 | cache | sweep: pkg-caches, scratch |
+| `~/.cache` | dotfiles | 14 | cache | sweep: pkg-caches (gh run logs over 2 days), scratch |
 | `~/.claude` | dotfiles | 8 | history | Claude Code: cleanupPeriodDays 7; sweep: claude-spills |
 | `~/.hermes` | hermes-agent | 10 | data | the app |
 | `~/.local/share/factory` | software-factory | 7 | history | the factory (archive, spikes) |
@@ -85,7 +85,7 @@ So `du -sh` on a build or private row reads higher than the budget does. A clone
 | `bun-tmp` | bun's abandoned extraction dirs in `$TMPDIR` (`.<hex>-<n>.<name>`) over an hour old that nothing holds open. bun 1.4.2 leaves one per warm install of a local tarball (Issue 3993: ~67 GiB in 29 h) |
 | `ktrace` | Instruments traces at the top of `$TMPDIR` (`instruments*.ktrace`, `*.trace` bundles) over an hour old that nothing holds open; basalt-native-lab's sessions wrote 197 GiB of them on 2026-12-21, inside the tmpdir step's 3-day rule |
 | `bun-transpiler-cache` | Bun's transpiler cache (`~/Library/Caches/bun`, `.pile` files) not written for a day; 262k files and 16.5 GiB on 2026-12-21, with no step before; a 3-day cut still held 7.6 GiB on 2026-12-23 |
-| `pkg-caches` | uv prune (forced when a `uv run` holds the lock), `brew cleanup -s`, npm over 3 GB, npx installs (`~/.npm/_npx`) over 7 days old, the Go module cache (`~/go/pkg/mod`) over 512 MB, bun cache entries no tree clones (§The bun cache) |
+| `pkg-caches` | uv prune (forced when a `uv run` holds the lock), `brew cleanup -s`, npm over 3 GB, npx installs (`~/.npm/_npx`) over 7 days old, gh's run logs (`~/.cache/gh/run-log-*.zip`) over 2 days old, the Go module cache (`~/go/pkg/mod`) over 512 MB, bun cache entries no tree clones (§The bun cache) |
 | `lima-cache`, `sim-runtimes`, `simulators` | Lima IPSWs a day old; all but the newest simulator runtime per platform, except one a simulator device is on (a repo's pinned simulator); then the devices without a runtime |
 | `worktrees` | `target/`, `node_modules/` and `.venv/` of a closed Issue's factory worktree (source stays) |
 | `idle-worktrees` | `node_modules/` and `.venv/` of a `~/IuRoot/worktrees/*` worktree where nothing changed in 14 days, no process holds a file and no LaunchAgent or LaunchDaemon plist names it (source stays; reinstall with the repo's install command) |
