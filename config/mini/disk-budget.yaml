@@ -17,7 +17,9 @@ unknown_gib: 5
 scan_depth: 4
 # tmpdir_cap_gib: the user TMPDIR (inside /private/var, so no row of its own): measured each run and signalled over this line.
 # Not part of the commit sum: it is a share of the /private/var row.
-tmpdir_cap_gib: 40
+# 65: du counts APFS clones in full (bun installs in scratch trees), and the 3 days the tmpdir step keeps of leads' and test
+# runs' scratch trees and test dirs read ~45-57 GiB (2026-12-27, Issue 12136).
+tmpdir_cap_gib: 65
 scan: ["~", /private, /opt, /Applications, /Library]
 
 rows:

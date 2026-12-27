@@ -14,7 +14,7 @@ bun evals/review/score.ts <result.json>...
 1. Run `build` (the first command). It prints the path of a filled `run.js` outside the repo and a job count. `--case id,..` narrows the cases; `--aw` names the `agent-workflows` checkout and `--repos` the folder holding the case checkouts.
 2. Run that file with the Workflow tool (`scriptPath`) in a session on the subscription. Never use `claude -p` or a paid call.
 3. Save the returned array to a file outside the repo.
-4. Score it with the second command.
+4. Score it with the second command. It then deletes the build's directory in `$TMPDIR` (the replay repositories, several GiB); the saved result file is all a later score reads. A build left unscored goes at the next `build` after 12 hours.
 5. Search the agent transcripts for reads of `evals/review`: agents start in the session's working directory, and `cases.jsonl` there holds the answers.
 
 ## Cases

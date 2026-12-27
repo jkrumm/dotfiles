@@ -9,9 +9,9 @@
 //   bun evals/review/score.ts <result.json>...
 //     Prints recall, false findings and unparsed replies per arm and repeat.
 import { execFileSync } from 'node:child_process'
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 
 interface Case {
@@ -125,6 +125,7 @@ function score(files: string[]) {
     }
   }
   console.log(`\nmissed runs per defect case: ${[...missed].sort((a, b) => b[1] - a[1]).map(([id, n]) => `${id} ${n}`).join(', ')}`)
+  removeScoredBuilds(results)
 }
 
 /** The body of the reviewer agent file at a ref, without its frontmatter. */
@@ -200,6 +201,33 @@ function layOut(c: Case, dir: string, prepared: Awaited<ReturnType<typeof prepar
   return { worktree, line: `job=${jobDir} worktree=${worktree} tier=${c.tier} round=1` }
 }
 
+// One build is a copy of a case repository per job, several GiB in all, so none outlives its use: `score` removes the
+// build it scored, and `build` removes one left unscored for STALE_HOURS (a run takes about half an hour).
+const BUILD_PREFIX = 'review-cases-'
+const STALE_HOURS = 12
+
+function removeStaleBuilds() {
+  const root = realpathSync(tmpdir())
+  for (const name of readdirSync(root)) {
+    if (!name.startsWith(BUILD_PREFIX)) continue
+    const dir = join(root, name)
+    try {
+      if (Date.now() - statSync(dir).mtimeMs > STALE_HOURS * 3_600_000) rmSync(dir, { recursive: true, force: true })
+    } catch (error) {
+      console.error(`could not remove ${dir}: ${error}`)
+    }
+  }
+}
+
+function removeScoredBuilds(results: Result[]) {
+  const root = realpathSync(tmpdir())
+  // A job's worktree is <build>/jNNN/repo. The path comes from a file, so only a build directly in tmpdir goes.
+  for (const dir of new Set(results.map((r) => dirname(dirname(r.worktree))))) {
+    if (dirname(dir) !== root || !basename(dir).startsWith(BUILD_PREFIX)) continue
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
 async function build(args: string[]) {
   const { values } = parseArgs({
     args,
@@ -228,7 +256,8 @@ async function build(args: string[]) {
     return name
   })
 
-  const out = realpathSync(mkdtempSync(join(tmpdir(), 'review-cases-')))
+  removeStaleBuilds()
+  const out = realpathSync(mkdtempSync(join(tmpdir(), BUILD_PREFIX)))
   const prepared = new Map<string, Awaited<ReturnType<typeof prepareCase>>>()
   for (const c of picked) {
     const checkout = join(resolve(values.repos!), c.repo)
