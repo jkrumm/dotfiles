@@ -41,6 +41,13 @@
  * the command runs as written. A factory server that is down is handled by `factory slot run`
  * itself: it runs the command anyway with one line on stderr.
  *
+ * A lead's typed `tsc`, `tsgo`, `oxlint`, `stylelint`, `vitest`, `bun lint`, `bun check` and a `make` target that runs
+ * only those leave for the box, in a project that had box runs this week: one slot call for that stage, named
+ * `<repo> <tool>`, never `--quick`; the rest of the line, its pipe and its redirections stay here. A project's own
+ * slot does not cover a typed tool. Where Bun runs a package script of the name (`bun lint` without `--no-script`,
+ * `bun run vitest`), the script itself must run box tools and nothing else. A watch, a fix, a path outside the tree or a stage that cannot be taken apart
+ * runs as it would without this path.
+ *
  * In a chain of `&&` / `;` / newline segments only the segment that runs a test takes the slot
  * (`vite build && factory slot run … -c 'bun test x'`); the build is not queued behind other tests,
  * and a `cd <dir>` segment stays outside so the session's cwd still follows it. A chain that cannot
@@ -48,7 +55,7 @@
  * such as `PORT=4000;` or `set -o pipefail;`) takes one slot whole.
  */
 
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { cpus } from "node:os";
 import { resolve } from "node:path";
 import { makeInvocation, splitIntoCommands, splitWrappers, unwrapWrappers } from "./docker-makefile.ts";
@@ -306,6 +313,234 @@ function projectHasSlot(dir: string): boolean {
   return false;
 }
 
+// ── The box path: a lead's typed tools run where the project's warm box is ───
+
+/** The tools a lead types by hand that a warm box runs. `bun lint` and `bun check` are named apart from a step `check`. */
+const BOX_BINARIES = new Set(["tsc", "tsgo", "oxlint", "stylelint", "vitest"]);
+const BUN_BOX_COMMANDS = new Set(["lint", "check"]);
+/** Wrappers that feed the tool from this line, or act on this machine. */
+const LOCAL_WRAPPERS = new Set(["command", "xargs", "sudo", "doas", "nohup", "caffeinate"]);
+/** Reaches something only this machine has. */
+const MINI_WORDS = /localhost|127\.0\.0\.1|op:\/\//;
+
+/** Is this simple command one of those tools, run once and writing no source? Its step's word, else null. */
+function boxTool(simple: string[]): string | null {
+  const { prefix, command: tokens } = splitWrappers(simple);
+  if (prefix.some((t) => /^FACTORY_SLOT_ACTIVE=./.test(t) || LOCAL_WRAPPERS.has(basename(t)))) return null;
+  const [program = "", ...args] = tokens;
+  const name = basename(program);
+  if (name === "bun" && BUN_BOX_COMMANDS.has(args[0] ?? "")) return runsOnce(args) ? `bun-${args[0]}` : null;
+  if (name === "bun" && (args[0] === "x" || args[0] === "run")) return boxTool(args.slice(1));
+  if (name === "bun" && BOX_BINARIES.has(args[0] ?? "")) return boxTool(args);
+  if (RUNNERS.has(name)) return boxTool(fromProgram(args));
+  if (name === "pnpm" && args[0] === "exec") return boxTool(args.slice(1));
+  if (!BOX_BINARIES.has(name) || !runsOnce(args)) return null;
+  if ((name === "tsc" || name === "tsgo") && args.some((a) => TSC_NO_CHECK.has(a))) return null;
+  if (name === "vitest" && ["watch", "dev"].includes(args[0] ?? "")) return null;
+  return name;
+}
+
+/**
+ * The package script Bun runs in place of the program these words name (`bun lint`, `bun run vitest`), or null for
+ * Bun's own command and for a name the package does not declare.
+ */
+function scriptInPlace(simple: string[], dir: string, env: Record<string, string | undefined>): string | null {
+  const call = managerCall(splitWrappers(simple).command);
+  if (!call || call.manager !== "bun") return null;
+  const { script, ran, flags, rest } = call;
+  if (!ran && (script === "x" || (BUN_BOX_COMMANDS.has(script) && [...flags, ...rest].includes("--no-script")))) return null;
+  const packageDir = packageDirOf(call, dir, env);
+  return packageDir === null ? null : packageScriptBody(packageDir, script);
+}
+
+/** Neither watching, fixing nor only asking the tool about itself. */
+function runsOnce(args: string[]): boolean {
+  return !args.some((a) => /^(-w|-u|-b)$/.test(a) || /^--(watch|fix|write|update|build|outDir|declarationDir|ui$|version|help)/.test(a));
+}
+
+/** The checkout or worktree holding `dir`, or null outside one. */
+function treeRoot(dir: string): string | null {
+  for (let at = resolve(dir); ; at = resolve(at, "..")) {
+    if (existsSync(`${at}/.git`)) return at;
+    if (at === resolve(at, "..")) return null;
+  }
+}
+
+/** Does every path these words name lie in the tree? Only the worktree travels to a box. */
+function staysInTree(words: string[], dir: string, root: string): boolean {
+  return words.every((word) => {
+    const value = word.slice(word.indexOf("=") + 1);
+    if (value.startsWith("~")) return false;
+    if (!value.startsWith("/") && !value.split("/").includes("..")) return true;
+    const full = resolve(dir, value);
+    return full === "/dev/null" || full === root || full.startsWith(`${root}/`);
+  });
+}
+
+/** Does this recipe line only run a box tool, or print? */
+function boxRecipeLine(line: string, dir: string, root: string): boolean {
+  if (/[$`|<>]/.test(line) || MINI_WORDS.test(line)) return false;
+  return splitIntoCommands(line).every(
+    (simple) => simple[0] === "echo" || (boxTool(simple) !== null && staysInTree(simple, dir, root)),
+  );
+}
+
+/**
+ * Does `make <target>` in `dir` run box tools and nothing else? Read off the Makefile, prerequisites included: a
+ * target that also builds, deploys or calls a script stays where it is.
+ */
+function targetRunsOnlyTools(makefile: string, target: string, dir: string, root: string, seen = new Set<string>()): boolean {
+  seen.add(target);
+  const lines = makefile.replace(/\\\n/g, " ").split("\n");
+  const rules = lines.filter((l) => /^[^\t#=]*:(?!=)/.test(l) && l.split(":")[0].trim().split(/\s+/).includes(target));
+  // a second rule of the name adds to it: read neither rather than half
+  if (rules.length !== 1) return false;
+  const at = lines.indexOf(rules[0]);
+  const [head, ...recipe] = lines[at].slice(lines[at].indexOf(":") + 1).split("#")[0].split(";");
+  for (let i = at + 1; i < lines.length; i++) {
+    const line = lines[i];
+    if (line.startsWith("\t")) recipe.push(line);
+    // make reads on past a comment, and past a conditional it may or may not take
+    else if (/^\s*(ifn?(def|eq)|else|endif|include|define)\b/.test(line)) return false;
+    else if (line.trim() !== "" && !line.trim().startsWith("#")) break;
+  }
+  const commands = recipe.map((l) => l.trim().replace(/^[@+-]+/, "")).filter((l) => l !== "" && !l.startsWith("#"));
+  const needs = head.trim().split(/\s+/).filter(Boolean);
+  if (commands.length + needs.length === 0) return false;
+  return (
+    commands.every((l) => boxRecipeLine(l, dir, root)) &&
+    needs.every((n) => seen.has(n) || targetRunsOnlyTools(makefile, n, dir, root, seen))
+  );
+}
+
+/** The make targets step, for a call of one target whose recipe is box tools only. */
+function boxMake(simple: string[], dir: string, root: string): { dir: string; word: string } | null {
+  const [program = "", ...args] = splitWrappers(simple).command;
+  if (!["make", "gmake"].includes(basename(program))) return null;
+  if (args.some((a) => a.includes("=") || /^(-f|--file|--makefile|-n|--dry-run)/.test(a))) return null;
+  const { targets } = makeInvocation(args);
+  const target = runDir(simple, dir, {});
+  if (targets.length !== 1 || projectHasSlot(target)) return null;
+  let makefile: string;
+  try {
+    makefile = readFileSync(`${target}/Makefile`, "utf8");
+  } catch {
+    return null; // no Makefile to read: nothing says what the target runs
+  }
+  return targetRunsOnlyTools(makefile, targets[0], target, root) ? { dir: target, word: `make ${targets[0]}` } : null;
+}
+
+/** Redirections and nothing else: what may stay behind the slot call. */
+const REDIRECTS = /^(\s*(\d*>>?(&\d|\s*[^\s<>|&;'"$`]+)|&>>?\s*[^\s<>|&;'"$`]+|\d*<\s*[^\s<>|&;'"$`]+))*\s*$/;
+
+/** A segment cut at its pipes, each stage with the index its redirections start at; null when a quote stays open. */
+function pipeStages(text: string): { text: string; redirect: number }[] | null {
+  const stages: { text: string; redirect: number }[] = [];
+  let start = 0;
+  let redirect = -1;
+  let quote = "";
+  for (let i = 0; i <= text.length; i++) {
+    const c = text[i];
+    if (quote) {
+      if (c === "\\" && quote === '"') i++;
+      else if (c === quote) quote = "";
+      else if (c === undefined) return null;
+    } else if (c === "\\") i++;
+    else if (c === "'" || c === '"') quote = c;
+    else if (c === undefined || c === "|") {
+      const stage = text.slice(start, i);
+      stages.push({ text: stage, redirect: redirect === -1 ? stage.length : redirect - start });
+      start = i + 1;
+      redirect = -1;
+    } else if (redirect === -1 && (c === ">" || c === "<" || (c === "&" && text[i + 1] === ">"))) {
+      // the descriptor in `2>&1` belongs to the redirection
+      let at = i;
+      while (/\d/.test(text[at - 1] ?? "")) at--;
+      redirect = /\s/.test(text[at - 1] ?? " ") ? at : i;
+    }
+  }
+  return stages;
+}
+
+interface BoxOpts {
+  env: Record<string, string | undefined>;
+  cores: number;
+  boxProjects: () => ReadonlySet<string>;
+}
+
+/**
+ * The segment with its one box tool stage put into a slot that may leave the mini, or null when it holds none, or
+ * cannot be taken apart. The rest of the pipe and the redirections stay here: a box returns no ignored log file.
+ * No `--quick`: the quick lane is the mini only.
+ */
+function boxSegment(body: string, dir: string, opts: BoxOpts): { command: string; runner: string } | null {
+  if (!opts.env.FACTORY_SESSION?.startsWith("lead-")) return null;
+  // a substitution runs on this line and hides pipes of its own from the split
+  const stages = /\$\(|`/.test(body) ? null : pipeStages(body);
+  if (!stages) return null;
+  let found: { at: number; dir: string; root: string; word: string; inner: string; rest: string } | null = null;
+  for (const [at, stage] of stages.entries()) {
+    const inner = stage.text.slice(0, stage.redirect).trim();
+    const rest = stage.text.slice(stage.redirect);
+    const simples = splitIntoCommands(inner);
+    if (simples.length !== 1) continue;
+    const root = treeRoot(dir);
+    if (!root) return null;
+    // a script of that name can do anything: it goes only where it runs box tools and nothing else
+    const script = scriptInPlace(simples[0], dir, opts.env);
+    if (script !== null && !boxRecipeLine(script, dir, root)) continue;
+    const tool = boxTool(simples[0]);
+    const hit = tool ? { dir, word: tool } : boxMake(simples[0], dir, root);
+    if (!hit) continue;
+    // two tools in one pipe would hold one slot each and wait on the other
+    if (found || /[$`]/.test(inner) || MINI_WORDS.test(inner) || !REDIRECTS.test(rest)) return null;
+    if (!staysInTree(simples[0], dir, root)) return null;
+    found = { at, inner, rest, root, ...hit };
+  }
+  if (!found || !opts.boxProjects().has(repoName(found.root))) return null;
+  const { at, inner, rest, word } = found;
+  // the project is the checkout, not the subdirectory the tool runs in
+  const wrapped = slotWrap(inner, { dir: found.root, runner: word, quick: false, cores: opts.cores });
+  const lead = stages[at].text.match(/^\s*/)?.[0] ?? "";
+  const space = stages[at].text.match(/\s*$/)?.[0] ?? "";
+  const tail = rest.trim() ? ` ${rest.trim()}${space}` : space;
+  const command = stages.map((s, i) => (i === at ? `${lead}${wrapped}${tail}` : s.text)).join("|");
+  return { command, runner: word };
+}
+
+const BOX_CACHE_MS = 60 * 60_000;
+
+/**
+ * The projects whose steps ran in a warm box in the last week: what the step hosts admit and box. The answer is kept
+ * for an hour. A read that fails is not kept and boxes nothing, so the command runs as it did without this path.
+ */
+export function readBoxProjects(env: Record<string, string | undefined>): ReadonlySet<string> {
+  const dir = `${env.XDG_CACHE_HOME ?? `${env.HOME}/.cache`}/test-slot`;
+  const cache = `${dir}/box-projects.json`;
+  try {
+    if (Date.now() - statSync(cache).mtimeMs < BOX_CACHE_MS) return new Set(JSON.parse(readFileSync(cache, "utf8")));
+  } catch {
+    // no cache yet, or an unreadable one: ask the factory
+  }
+  try {
+    const read = Bun.spawnSync(["factory", "read", "machine-use", "--format", "json"], {
+      env,
+      timeout: 3000,
+      stdout: "pipe",
+      stderr: "ignore",
+    });
+    if (read.exitCode !== 0) return new Set();
+    const answer: { machines: { boxRuns: { project: string }[] }[] } = JSON.parse(read.stdout.toString());
+    const projects = [...new Set(answer.machines.flatMap((m) => m.boxRuns.map((r) => r.project)))];
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(cache, JSON.stringify(projects));
+    return new Set(projects);
+  } catch {
+    // an answer of another shape or an unwritable cache: a throw here would drop the whole rewrite
+    return new Set();
+  }
+}
+
 /** `cd <dir> && rest` with a plain directory word: the part that must stay outside the wrapper. */
 const LEADING_CD = /^cd\s+((?:"[^"$`\\]+"|'[^']+'|[\w@%+=:,./~-]+))\s*&&\s*([\s\S]+)$/;
 
@@ -336,17 +571,26 @@ export const QUICK_NOTE =
  */
 export function rewrite(
   command: string,
-  opts: { cwd: string; env: Record<string, string | undefined>; cores: number; hasFactory: boolean },
+  opts: {
+    cwd: string;
+    env: Record<string, string | undefined>;
+    cores: number;
+    hasFactory: boolean;
+    boxProjects?: () => ReadonlySet<string>;
+  },
 ): Rewrite | null {
   if (!opts.hasFactory || opts.env.FACTORY_SLOT_ACTIVE) return null;
+  const box: BoxOpts = { env: opts.env, cores: opts.cores, boxProjects: opts.boxProjects ?? (() => new Set()) };
 
   const simples = splitIntoCommands(command);
   if (simples.some(takesOwnSlot)) return null;
 
-  if (!simples.some((simple) => testRunner(simple) !== null)) return null;
-
   const segments = splitChain(command);
-  if (segments && segments.length > 1) return rewriteSegments(segments, opts);
+  if (segments) {
+    const cut = rewriteSegments(segments, opts.cwd, box);
+    if (cut || segments.length > 1) return cut;
+  }
+  if (!simples.some((simple) => testRunner(simple) !== null)) return null;
 
   // One segment, or a chain that cannot be split safely: the whole command takes the slot.
   let prefix = "";
@@ -593,11 +837,8 @@ export function splitChain(command: string): Segment[] | null {
 const CD_ONLY = /^cd\s+((?:"[^"$`\\]+"|'[^']+'|[\w@%+=:,./~-]+))$/;
 
 /** A chain of `&&`/`;` segments: each test segment takes its own slot, the rest run as written. */
-function rewriteSegments(
-  segments: Segment[],
-  opts: { cwd: string; env: Record<string, string | undefined>; cores: number },
-): Rewrite | null {
-  let dir = opts.cwd;
+function rewriteSegments(segments: Segment[], cwd: string, opts: BoxOpts): Rewrite | null {
+  let dir = cwd;
   let first: string | null = null;
   let anyQuick = false;
   const parts: string[] = [];
@@ -607,7 +848,14 @@ function rewriteSegments(
     const body = text.trim();
     const cd = CD_ONLY.exec(body);
     if (cd) dir = resolveDir(cd[1], dir, opts.env);
-    const run = needsSlot(body, dir, opts.env);
+    const boxed = boxSegment(body, dir, opts);
+    if (boxed) {
+      first ??= boxed.runner;
+      parts.push(lead + boxed.command + trail + sep);
+      continue;
+    }
+    // a lone segment is judged whole below, its leading `cd` kept outside
+    const run = segments.length > 1 ? needsSlot(body, dir, opts.env) : null;
     if (!run) {
       parts.push(text + sep);
       continue;
@@ -631,6 +879,7 @@ export function check(input: HookInput): Record<string, unknown> | null {
       env: process.env,
       cores: cpus().length,
       hasFactory: Bun.which("factory") !== null,
+      boxProjects: () => readBoxProjects(process.env),
     });
     if (!result) return null;
     return {

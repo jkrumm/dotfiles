@@ -9,7 +9,7 @@ import { describe, expect, test, setDefaultTimeout } from "bun:test";
 setDefaultTimeout(30_000);
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { isQuick, rewrite, splitChain, testRunner } from "./test-slot";
+import { isQuick, readBoxProjects, rewrite, splitChain, testRunner } from "./test-slot";
 import { scratchTmp } from "../scripts/lib/test-tmp";
 
 scratchTmp("slot");
@@ -672,5 +672,126 @@ describe("hook process", () => {
     const o = JSON.parse(out).hookSpecificOutput;
     expect(o.updatedInput.command).toContain("factory slot run --quick");
     expect(o.additionalContext).toContain("factory slot run -- sh -c '<command>'");
+  });
+});
+
+describe("a lead's typed tools leave for the box", () => {
+  const repo = mkdtempSync(`${tmpdir()}/box-`);
+  mkdirSync(`${repo}/.git`);
+  mkdirSync(`${repo}/web`);
+  writeFileSync(
+    `${repo}/Makefile`,
+    [
+      "lint:\t## lint",
+      "\t@bunx oxlint src",
+      "types: lint",
+      "\tbunx tsc --noEmit && echo ok",
+      "fix:",
+      "\tbunx oxlint --fix src",
+      "ship:",
+      "\tbunx tsc --noEmit",
+      "\t./deploy.sh",
+      "",
+    ].join("\n"),
+  );
+  const name = repo.split("/").pop()!;
+  const boxed = (command: string, over: { env?: Record<string, string>; projects?: string[] } = {}) =>
+    rewrite(command, {
+      ...base,
+      cwd: repo,
+      env: over.env ?? { FACTORY_SESSION: "lead-1-1" },
+      boxProjects: () => new Set(over.projects ?? [name]),
+    })?.command ?? null;
+  const slot = (tool: string) => `factory slot run --name '${name} ${tool}' -- env FACTORY_SLOT_ACTIVE=1`;
+
+  test.each([
+    ["bunx tsc --noEmit", "tsc"],
+    ["tsgo -p tsconfig.json", "tsgo"],
+    ["bunx oxlint src", "oxlint"],
+    ["bun lint --no-script src", "bun-lint"],
+    ["bun check --no-script", "bun-check"],
+    ["bunx vitest run src/a.test.ts", "vitest"],
+    ["bun x vitest run", "vitest"],
+    ["./node_modules/.bin/stylelint 'src/**/*.css'", "stylelint"],
+    ["make lint", "make lint"],
+    ["make types", "make types"],
+    [`bunx oxlint ${repo}/web`, "oxlint"],
+  ])("%s", (cmd, tool) => {
+    const out = boxed(cmd)!;
+    expect(out).toStartWith(slot(tool));
+    expect(out).not.toContain("--quick");
+  });
+
+  test("a mixed line keeps git, rg, the pipe and the redirections on this machine", () => {
+    const out = boxed("git status && bun lint src 2>&1 | tail -5; cd web && bunx vitest run > .test.log 2>&1 && rg x src")!;
+    expect(out).toStartWith(`git status && ${slot("bun-lint")}`);
+    expect(out).toContain("-c 'bun lint src' 2>&1 | tail -5; cd web && factory slot run");
+    expect(out).toEndWith("-c 'bunx vitest run' > .test.log 2>&1 && rg x src");
+  });
+
+  test.each(["bunx oxlint --watch", "bun lint --fix", "bunx stylelint --fix 'src/*.css'", "make fix"])(
+    "watch and fix run as typed: %s",
+    (cmd) => expect(boxed(cmd)).toBeNull(),
+  );
+
+  test.each(["oxlint /etc", "bunx oxlint ../elsewhere", "bun lint --config=/opt/x.json", "stylelint ~/a.css"])(
+    "a path outside the tree runs as typed: %s",
+    (cmd) => expect(boxed(cmd)).toBeNull(),
+  );
+
+  test.each([
+    "bunx oxlint $(git diff --name-only)",
+    "git ls-files | xargs oxlint",
+    "bun lint || true",
+    "DB=postgres://localhost/x bun check",
+    "make ship",
+    "make lint FIX=1",
+  ])("what cannot be taken apart or belongs here runs as typed: %s", (cmd) => expect(boxed(cmd)).toBeNull());
+
+  test("a package script of the name goes only when it runs box tools and nothing else", () => {
+    writeFileSync(`${repo}/web/package.json`, JSON.stringify({ scripts: { lint: "oxlint src", check: "vitest run && ./deploy.sh" } }));
+    expect(boxed("cd web && bun lint")).toContain(slot("bun-lint"));
+    expect(boxed("cd web && bun check")).toBeNull();
+    expect(boxed("cd web && bun check --no-script")).toContain(slot("bun-check"));
+  });
+
+  test("a substitution is left as typed", () => expect(boxed("echo $(git ls-files | bunx oxlint)")).toBeNull());
+
+  test("a run that writes files is not named as a box tool", () => {
+    expect(boxed("bunx vitest run -u a.test.ts")).toContain("--quick");
+    expect(boxed("bunx tsc -b")).toContain(slot("static"));
+  });
+
+  test("a recipe is read past its comments, and a conditional stops it", () => {
+    writeFileSync(
+      `${repo}/web/Makefile`,
+      "a:\n\tbunx tsc\n# then\n\t./deploy.sh\nb:\n\tbunx tsc\nifdef CI\n\t./deploy.sh\nendif\n",
+    );
+    expect(boxed("make -C web a")).toBeNull();
+    expect(boxed("make -C web b")).toBeNull();
+  });
+
+  test("another session and a project with no box keep the hook's old answer", () => {
+    expect(boxed("bun lint", { env: {} })).toBeNull();
+    expect(boxed("bun lint", { projects: [] })).toBeNull();
+    expect(boxed("bunx vitest run a.test.ts", { env: {} })).toContain("--quick");
+  });
+
+  test("a project that takes its own slot still sends a typed tool, never its make target", () => {
+    writeFileSync(`${repo}/web/Makefile`, "lint:\n\tbunx oxlint\ncheck:\n\tfactory slot run -- make lint\n");
+    expect(boxed("cd web && bunx vitest run")).toContain(slot("vitest"));
+    expect(boxed("make -C web lint")).toBeNull();
+  });
+
+  test("the box projects come from the factory, are kept for an hour, and a failed read boxes none", () => {
+    const home = mkdtempSync(`${tmpdir()}/box-home-`);
+    const bin = (body: string) => writeFileSync(`${home}/factory`, `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    const env = { XDG_CACHE_HOME: `${home}/cache`, PATH: `${home}:/usr/bin:/bin` };
+    bin("exit 3");
+    expect([...readBoxProjects(env)]).toEqual([]);
+    bin(`echo '{"machines":[{"boxRuns":[{"project":"argo"}]},{"boxRuns":[]}]}'`);
+    expect([...readBoxProjects(env)]).toEqual(["argo"]);
+    bin("exit 3");
+    expect([...readBoxProjects(env)]).toEqual(["argo"]);
   });
 });
