@@ -723,9 +723,10 @@ step_simulators() {
 }
 
 # A factory worktree outlives its Issue (the factory reaps processes, not directories), and its build dirs
-# are regenerable: target/ (Rust, 15-60 GB per live lead), node_modules/ (~1.3 GB each) and .venv/ (Python, ~280 MB each). 2026-11-21: 38 GiB
+# are regenerable: target/ (Rust, 15-60 GB per live lead), node_modules/ (~1.3 GB each), .venv/ (Python, ~280 MB each) and .build/ (SwiftPM, ~1.5 GB each). 2026-11-21: 38 GiB
 # across closed worktrees (Issue 2756). Only a worktree whose Issue the factory reports as closed is touched,
-# and only its build dirs go: the source, the git checkout and a target/ with no sibling Cargo.toml stay.
+# and only its build dirs go: the source, the git checkout, a target/ with no sibling Cargo.toml and a .build/ with no
+# sibling Package.swift stay.
 # An Issue the factory cannot show is kept.
 step_worktrees() {
   local factory=${DISK_SWEEP_FACTORY:-factory}
@@ -744,8 +745,9 @@ step_worktrees() {
     closed=$((closed + 1))
     while IFS= read -r -d '' dir; do
       if [ "${dir##*/}" = target ] && [ ! -f "$(dirname "$dir")/Cargo.toml" ]; then continue; fi
+      if [ "${dir##*/}" = .build ] && [ ! -f "$(dirname "$dir")/Package.swift" ]; then continue; fi
       printf '%s\0' "$dir" >> "$list"
-    done < <(find "$wt" -type d \( -name node_modules -o -name target -o -name .venv \) -prune -print0 2>/dev/null)
+    done < <(find "$wt" -type d \( -name node_modules -o -name target -o -name .venv -o -name .build \) -prune -print0 2>/dev/null)
   done
   drop_unterminated "$list" || { echo "worktrees: FAILED: could not trim the list — nothing removed"; return 1; }
   total=$(count_listed "$list")
@@ -758,7 +760,7 @@ step_worktrees() {
     echo "worktrees: FAILED: $removed of $total build dirs of $closed closed Issue(s) removed ($left could not be), $(delta "$before" "$after")"
     return 1
   fi
-  echo "worktrees: $total target/node_modules/.venv dir(s) of $closed closed Issue(s) removed, $(delta "$before" "$after")"
+  echo "worktrees: $total target/node_modules/.venv/.build dir(s) of $closed closed Issue(s) removed, $(delta "$before" "$after")"
 }
 
 # A hand-made work worktree under ~/IuRoot/worktrees belongs to no Issue, so the worktrees step never reaches it, and each one

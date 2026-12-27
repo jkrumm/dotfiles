@@ -367,6 +367,7 @@ chmod +x "$FAKE/factory"
 W="$HOME/SourceRoot/app/.claude/worktrees"
 mkdir -p "$W/factory-7001-1/src" "$W/factory-7001-1/node_modules/pkg" "$W/factory-7001-1/web/node_modules/x" "$W/factory-7001-1/py/.venv/lib" \
   "$W/factory-7001-1/core/target/debug" "$W/factory-7001-1/docs/target" \
+  "$W/factory-7001-1/Packages/Kit/.build/debug" "$W/factory-7001-1/docs/.build" "$W/factory-7002-1/.build" \
   "$W/factory-7002-1/node_modules" "$W/factory-7003-1/target" "$W/scratch-1/node_modules"
 echo x > "$W/factory-7001-1/src/main.ts"
 echo x > "$W/factory-7001-1/core/Cargo.toml"
@@ -374,6 +375,11 @@ echo x > "$W/factory-7001-1/core/target/debug/bin"
 echo x > "$W/factory-7001-1/node_modules/pkg/index.js"
 echo x > "$W/factory-7001-1/docs/target/keep.md"
 echo x > "$W/factory-7002-1/node_modules/keep"
+echo x > "$W/factory-7001-1/Packages/Kit/Package.swift"
+echo x > "$W/factory-7001-1/Packages/Kit/.build/debug/bin"
+echo x > "$W/factory-7001-1/docs/.build/keep.md"
+echo x > "$W/factory-7002-1/Package.swift"
+echo x > "$W/factory-7002-1/.build/keep"
 echo x > "$W/factory-7003-1/target/keep"
 echo x > "$W/scratch-1/node_modules/keep"
 out13=$(DISK_SWEEP_FACTORY="$FAKE/factory" bash "$HERE/disk-sweep.sh" worktrees 2>&1); rc13=$?
@@ -381,12 +387,15 @@ check "worktrees: exit 0" test "$rc13" -eq 0
 check "closed Issue: node_modules gone, nested too" sh -c '[ ! -e "$1/factory-7001-1/node_modules" ] && [ ! -e "$1/factory-7001-1/web/node_modules" ]' _ "$W"
 check "closed Issue: Rust target/ beside Cargo.toml gone" test ! -e "$W/factory-7001-1/core/target"
 check "closed Issue: Python .venv gone" test ! -e "$W/factory-7001-1/py/.venv"
+check "closed Issue: Swift .build/ beside Package.swift gone" test ! -e "$W/factory-7001-1/Packages/Kit/.build"
+check "closed Issue: .build/ without Package.swift kept" test -f "$W/factory-7001-1/docs/.build/keep.md"
+check "working Issue: .build/ kept" test -f "$W/factory-7002-1/.build/keep"
 check "closed Issue: source kept" test -f "$W/factory-7001-1/src/main.ts"
 check "closed Issue: target/ without Cargo.toml kept" test -f "$W/factory-7001-1/docs/target/keep.md"
 check "working Issue kept" test -f "$W/factory-7002-1/node_modules/keep"
 check "unknown Issue kept" test -f "$W/factory-7003-1/target/keep"
 check "non-factory worktree kept" test -f "$W/scratch-1/node_modules/keep"
-check "worktrees: counts 4 dirs of 1 closed Issue" sh -c 'printf "%s" "$1" | grep -qF "worktrees: 4 target/node_modules/.venv dir(s) of 1 closed Issue(s) removed"' _ "$out13"
+check "worktrees: counts 5 dirs of 1 closed Issue" sh -c 'printf "%s" "$1" | grep -qF "worktrees: 5 target/node_modules/.venv/.build dir(s) of 1 closed Issue(s) removed"' _ "$out13"
 out14=$(DISK_SWEEP_FACTORY="$TMP/no-factory" bash "$HERE/disk-sweep.sh" worktrees 2>&1); rc14=$?
 check "no factory CLI: skipped, exit 0, nothing removed" sh -c '[ "$1" -eq 0 ] && printf "%s" "$2" | grep -q "skipped" && [ -f "$3/factory-7002-1/node_modules/keep" ]' _ "$rc14" "$out14" "$W"
 
