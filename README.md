@@ -24,13 +24,13 @@ make setup              # idempotent — safe to re-run after any change
 `make setup` handles: symlinks, Homebrew tools (from `Brewfile`), 1Password
 auth, Keychain API-key caching, `settings.json` merge.
 
-A new mini (dev host), after the clone, in this order:
+After `git clone`, set up the new mini in this order:
 
-1. `make secrets-backend-cache` first: it prints the age-key step to do before the next line.
-2. `make setup`: skips `claude-account` and its poller until a factory release exists.
-3. `make herdr-core-setup remote-access git-headless`.
+1. Run `make secrets-backend-cache` and do the age-key step it prints before step 2.
+2. Run `make setup`. It skips `claude-account` and its poller until a factory release exists.
+3. Run `make herdr-core-setup remote-access git-headless`.
 4. Deploy `software-factory`, then run `make setup` again.
-5. `make devhost-health-setup lock-at-boot-setup obsidian-autostart brain-backup-setup brain-web-refresh-setup kuma-door-setup`.
+5. Run `make devhost-health-setup lock-at-boot-setup obsidian-autostart brain-backup-setup brain-web-refresh-setup kuma-door-setup`.
 
 ## Everyday commands
 
