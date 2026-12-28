@@ -153,8 +153,9 @@ export IUMAC_GATE_IOREG="$TMP/bin/ioreg" CLAUDE_RELOGIN_ASK_POLL_S=1 CLAUDE_RELO
 export TMP_DIR="$TMP" PATH="$TMP/bin:$PATH" PS_BIN="$TMP/bin/ps"
 mkdir -p "$TMP/space-repo"; export CLAUDE_RELOGIN_SPACE_DIR="$TMP/space-repo"
 export CLAUDE_LOGIN_MSG_FILE="$TMP/msgs" CLAUDE_RELOGIN_STATE_DIR="$TMP/state"
+# The idle watchdog is long (30 s real) so a loaded host never kills a healthy stub; the cases that hang set it to 6.
 # workers run inline (never a stray detached process), no waits, a scratch log
-export CLAUDE_RELOGIN_FOREGROUND=1 CLAUDE_RELOGIN_POLL_S=1 CLAUDE_RELOGIN_CLOSE_DELAY_S=0 CLAUDE_RELOGIN_BG_IDLE_S=6 CLAUDE_RELOGIN_LOG="$TMP/relogin.log" CLAUDE_RELOGIN_ABSENT_N=2 CLAUDE_RELOGIN_MAX_WAIT_S=4 CLAUDE_RELOGIN_TERM_GRACE_S=1
+export CLAUDE_RELOGIN_FOREGROUND=1 CLAUDE_RELOGIN_POLL_S=1 CLAUDE_RELOGIN_CLOSE_DELAY_S=0 CLAUDE_RELOGIN_BG_IDLE_S=200 CLAUDE_RELOGIN_LOG="$TMP/relogin.log" CLAUDE_RELOGIN_ABSENT_N=2 CLAUDE_RELOGIN_MAX_WAIT_S=4 CLAUDE_RELOGIN_TERM_GRACE_S=1
 # Safety net: every external command the scripts reach must be one of our stubs, never the real hc/ssh/claude.
 for c in ssh open hc osascript claude claude-account launchctl nc; do
   [[ "$(PATH="$PATH:$HOME/.local/bin:/opt/homebrew/bin" command -v "$c")" == "$TMP/bin/$c" ]] || { echo "✗ $c does not resolve to the test stub"; exit 2; }
@@ -426,7 +427,7 @@ assert_contains "...failure notification with the log path" "Claude login me fai
 reset; STUB_LOGIN_RC=1 STUB_WIN_EXISTS=false bash "$RELOGIN" me --machine macbook >/dev/null; rc=$?
 assert_eq "window closed by the user before the result: rc 1, nothing closed" "1/0" "$rc/$(count 'osascript:close')"
 assert_contains "...a closed window is reported, never silent" "osascript:notify[-][Claude login me][Claude login me: the login window was closed before the login finished" "$(calls)"
-reset; STUB_CLAUDE_HANG=1 STUB_WIN_EXISTS=false bash "$RELOGIN" me --machine macbook >/dev/null 2>&1
+reset; CLAUDE_RELOGIN_BG_IDLE_S=6 STUB_CLAUDE_HANG=1 STUB_WIN_EXISTS=false bash "$RELOGIN" me --machine macbook >/dev/null 2>&1
 assert_contains "a stuck background login (no output for the idle window) falls back to Terminal" "osascript:open" "$(calls)"
 assert_contains "...and says so in the log" "background login failed (rc 3)" "$(cat "$CLAUDE_RELOGIN_LOG")"
 reset; bash "$RELOGIN" me --machine macbook --visible >/dev/null
@@ -617,7 +618,7 @@ assert_contains "core dry run: sweep" "'hc' 'rm'" "$out"
 
 echo "idle watchdog: per-run output, SIGKILL after the grace period"
 as macbook; reset; : > "$CLAUDE_RELOGIN_LOG"; rm -f "$TMP/claude.pid"
-STUB_CLAUDE_HANG=trap STUB_WIN_EXISTS=false bash "$RELOGIN" me --machine macbook >/dev/null 2>&1
+CLAUDE_RELOGIN_BG_IDLE_S=6 STUB_CLAUDE_HANG=trap STUB_WIN_EXISTS=false bash "$RELOGIN" me --machine macbook >/dev/null 2>&1
 cp_=$(cat "$TMP/claude.pid" 2>/dev/null)
 [[ -n "$cp_" ]] && ! kill -0 "$cp_" 2>/dev/null && ok "a login that ignores SIGTERM is SIGKILLed" || bad "a login that ignores SIGTERM is SIGKILLed" "pid [$cp_]"
 assert_contains "...and counted as stuck, falling back" "background login failed (rc 3)" "$(cat "$CLAUDE_RELOGIN_LOG")"
