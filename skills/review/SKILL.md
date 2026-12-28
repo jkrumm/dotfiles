@@ -27,7 +27,7 @@ Args: `[scope (default uncommitted; head, <ref>, <a>..<b>) | --pr N | --branch B
    - `ready`: the reviewer runs. The Agent call returns when the reviewer has started, not when it is done: end the turn or wait with `Poll` for its completion notification, and only then do step 3. In OpenCode start it with the `subagent` tool, `agent: reviewer` and prepare's `prompt` verbatim; ignore `seat`. No reviewer agent to call: report `needs-human`. A review you write yourself does not count.
    - `skipped`: nothing to review; report the `rule`.
    - `held`: report the `reason` and stop. Never lower the tier.
-   - `needs-human`: the fourth round is refused. Rethink the approach, then review the range on the thread `<thread>-redesign`.
+   - `needs-human`: three rounds in a row ended with an important finding. If they are plain fixes, fix and `dispose` each `fixed`, then prepare again on the thread: one verify round reads the fix. Refused or `needs-human` again: rethink the approach, then review the range on the thread `<thread>-redesign`.
    Report a `note` whatever the status: a REVIEW.md ignored as malformed means its sensitive globs are off, so fix it.
 3. **Submit, in one script.** The reply goes from the reviewer's transcript into a file, never through your own typing.
    ```
@@ -43,6 +43,6 @@ Args: `[scope (default uncommitted; head, <ref>, <a>..<b>) | --pr N | --branch B
 
 - `outcome: clean` ends the review: go on to land. Its nits get no commit, because every new commit needs another round; fix one only when a caller or user can hit the wrong result, or a document now says something false. A test title, a comment, a name, a duplicate or a size is no reason.
 - `actionable`: check each `important` finding in the code, fix it, then `agw review dispose <jobId> <findingId> fixed|wrong|intentional|irrelevant [--reason '…'] --commit`; the last three need a reason you would defend. `pre-existing` never blocks. Then `/review` again on the same scope and thread: the next round reads only what changed.
-- `stepBack` (round 3 with `important` left): stop fixing, reconsider the approach, report it.
+- `stepBack` (round 3 with `important` left): reconsider the approach and report it. A plain fix still gets its verify round (step 2, `needs-human`); a verify round that does not hold ends the thread.
 
 `agw review covered --cwd <dir> --range a..b --format json` says whether every commit of a range is reviewed. `status`, `cancel` and `stats`: `--help`.
