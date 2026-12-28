@@ -107,7 +107,7 @@ const LOCK_NAME = /^[A-Za-z0-9._-]+$/
 
 /** Process start time, the pid-reuse guard: after a reboot a recorded pid can belong to a stranger. */
 function startTime(pid: number): string | null {
-  const r = spawnSync("/bin/ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8" })
+  const r = spawnSync("/bin/ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", env: { ...process.env, LC_ALL: "C" } })
   return r.status === 0 ? r.stdout.trim() || null : null
 }
 
