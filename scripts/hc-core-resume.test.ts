@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, setDefaultTimeout } from "bun:test"
 setDefaultTimeout(30_000)
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { releasePlace, takePlace } from "./hc-core-resume"
@@ -13,11 +13,13 @@ const held = () => readdirSync(dir).filter((n) => n.endsWith(".place")).length
 
 test("five resumes at once: three start, the others as places free; never more than three", async () => {
   const started: number[] = []
+  const granted: number[] = [] // the stamps the stagger is enforced on: a loaded loop delays `started`, not these
   let peak = 0
   const t0 = Date.now()
   await Promise.all([1, 2, 3, 4, 5].map(async (i) => {
     await takePlace(`s${i}`, process.pid, { dir, max: 3, staggerMs: 20 })
     started.push(Date.now() - t0)
+    granted.push(statSync(join(dir, "last-start")).mtimeMs)
     peak = Math.max(peak, held())
     await Bun.sleep(1000)
     releasePlace(`s${i}`, dir)
@@ -25,8 +27,9 @@ test("five resumes at once: three start, the others as places free; never more t
   expect(started).toHaveLength(5)
   expect(peak).toBe(3)
   started.sort((a, b) => a - b)
+  granted.sort((a, b) => a - b)
   expect(started[3]).toBeGreaterThanOrEqual(990)
-  for (let i = 1; i < 3; i++) expect(started[i] - started[i - 1]).toBeGreaterThanOrEqual(15)
+  for (let i = 1; i < 3; i++) expect(granted[i] - granted[i - 1]).toBeGreaterThanOrEqual(15)
   expect(readFileSync(join(dir, "places.log"), "utf8").match(/ start /g)).toHaveLength(5)
   expect(existsSync(join(dir, "lock"))).toBe(false)
 })
