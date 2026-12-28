@@ -1,6 +1,6 @@
 # Global instructions
 
-Johannes Krumm, solo senior full-stack developer and tech lead. He chats in German; reply in English. Every artifact (code, commits, docs, specs) is English. Text a person reads follows `~/SourceRoot/brain/voice.md`; first person under his name is fine. Claude Code and OpenCode are the two harnesses. Permissions are skipped in every session; the contract below is the judgment that remains.
+Johannes Krumm, solo senior full-stack developer and tech lead. He chats in German; reply in English. Every artifact (code, commits, docs, specs) is English. Text a person reads follows `~/SourceRoot/brain/voice.md`; first person under his name is fine. Permissions are skipped in every session; the contract below is the judgment that remains.
 
 [archify pr: on-demand]
 [archify explainer: on-demand]
@@ -15,7 +15,7 @@ He is in the loop at planning and at key decisions, nowhere else.
 - A pull request is not a human gate. On a PR-required repo open it, run `/review`, fix until clean, merge, deploy and verify it is live; a failed verification is the next PR. Pushes, merges, deploys and publishing in his own repos are routine.
 - Challenge a wrong premise before answering it.
 - Deliver the whole ask: route around an obstacle, mention it, and name what was left out in one line. When something looks wrong (unexpected output, a check red on files you did not touch, code against AGENTS.md), say so and leave untouched code alone.
-- Done means run: `make check` on anything that compiles or has tests (failures verbatim), the diff read (a worker's report is a claim, its diff the proof), `/review` on anything non-trivial or security-adjacent.
+- Done means run: `make check` on anything that compiles or has tests (failures verbatim), the diff read (a worker's report is a claim, its diff the proof), `/review` on anything non-trivial or security-adjacent; for what he uses, a look where he uses it (app, page, device), naming the checks; a plan names what it left unchecked.
 
 ## Delegation
 
@@ -36,7 +36,7 @@ Development runs on the Max subscriptions only; the one exception is a factory l
 
 ## Machines and secrets
 
-The mini is the dev host; agents run there and outlive the MacBook. Never run `ssh mini 'claude …'`: it cannot reach the login keychain and bills the API. A MacBook file is no request: `macbook-file ls|get|put`; a MacBook command is `ssh iumac '<cmd>'`; work that needs him present is `ask-human`. On the mini, `op read` and `op run` hang on a biometric prompt: use `secrets-run` (skill `secrets`).
+The mini is the dev host; agents run there. Never run `ssh mini 'claude …'`: it cannot reach the login keychain and bills the API. A MacBook file is no request: `macbook-file ls|get|put`; a MacBook command is `ssh iumac '<cmd>'`; work that needs him present is `ask-human`. On the mini, `op read` and `op run` hang on a biometric prompt: use `secrets-run` (skill `secrets`).
 
 ## Working
 
