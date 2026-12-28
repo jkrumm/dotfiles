@@ -547,7 +547,7 @@ async function startDaemonIfAbsent(): Promise<number> {
   // replace it. One started before this Chrome did is stale however it answers; otherwise one that does not answer
   // in time is busy with someone's trace, not dead, and only a real failure counts.
   if (d.kind === "ours") {
-    const chromeStart = Date.parse(spawnSync("/bin/ps", ["-o", "lstart=", "-p", String(listenerPid() ?? 0)], { encoding: "utf8" }).stdout)
+    const chromeStart = Date.parse(spawnSync("/bin/ps", ["-o", "lstart=", "-p", String(listenerPid() ?? 0)], { encoding: "utf8", env: { ...env, LC_ALL: "C" } }).stdout)
     const stale = d.startedAt < chromeStart - 2000
     const probe = stale ? null : devtools(["list_pages"], CONFIG.probeMs)
     if (stale || (probe && !probe.error && probe.status !== 0)) {
