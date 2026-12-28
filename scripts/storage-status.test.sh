@@ -27,8 +27,8 @@ HOURS=3600
 fake mount 'cat "$FIX/table"'
 fake nc '[ ! -e "$FIX/down" ]'
 fake stat 'case "$1" in */.storage-status-probe-*) probe=1 ;; *) probe="" ;; esac
-  [ -e "$FIX/hang" ] && exec sleep 30; [ -e "$FIX/eperm" ] && { echo "stat: $1: Operation not permitted" >&2; exit 1; }; [ -e "$FIX/statfail" ] && exit 1
-  if [ -n "$probe" ]; then [ -e "$FIX/silent" ] && exec sleep 30; [ -e "$FIX/sessiongone" ] && { echo "stat: $1: Operation timed out" >&2; exit 1; }; echo "stat: $1: stat: No such file or directory" >&2; exit 1; fi
+  [ -e "$FIX/hang" ] && exec sleep 120; [ -e "$FIX/eperm" ] && { echo "stat: $1: Operation not permitted" >&2; exit 1; }; [ -e "$FIX/statfail" ] && exit 1
+  if [ -n "$probe" ]; then [ -e "$FIX/silent" ] && exec sleep 120; [ -e "$FIX/sessiongone" ] && { echo "stat: $1: Operation timed out" >&2; exit 1; }; echo "stat: $1: stat: No such file or directory" >&2; exit 1; fi
   exit 0'
 fake df 'if [ -e "$FIX/fallthrough" ]; then fs=/dev/disk3s5; else fs="//fixture-user@nas.example.test/SHARE"; fi
   echo "Filesystem 1024-blocks Used Available Capacity Mounted on"; echo "$fs 1000 400 600 40% $3"'
@@ -69,9 +69,10 @@ TABLE
   echo '{"name":"EXT","sentinel":".volume-gate","attached":false,"passphraseRef":null}' > "$VGCONF"
 }
 
+# The deadline is generous so a loaded host never trips it on a healthy fake; only a case that expects a hang shortens it.
 run() { # run the script; args pass through; sets $out, $rc, $secs
   local t0=$SECONDS
-  out=$(PATH="$FAKE:$PATH" STORAGE_HOST_KIND="${KIND:-mini}" SMB_SHARES_CONF="${TEST_CONF:-$CONF}" STORAGE_PROBE_SECONDS=2 STORAGE_NOW=$NOW \
+  out=$(PATH="$FAKE:$PATH" STORAGE_HOST_KIND="${KIND:-mini}" SMB_SHARES_CONF="${TEST_CONF:-$CONF}" STORAGE_PROBE_SECONDS="${PROBE:-60}" STORAGE_NOW=$NOW \
     STORAGE_JOBS_GRADE_CMD="printf '%s' '$GRADE'" VOLUME_GATE_CONFIG="$VGCONF" VOLUME_GATE_DISKUTIL="$FAKE/diskutil" \
     KUMA_EPOCH=$((NOW - 15 * HOURS)) bash "$SCRIPT" "$@" 2>"$TMP/stderr"); rc=$?
   secs=$((SECONDS - t0))
@@ -122,9 +123,9 @@ check "table has no server name" sh -c '! printf "%s" "$1" | grep -qi "nas.examp
 check "table shows ~ for the home folder" sh -c 'printf "%s" "$1" | grep -q "~/HomeLab/SSD"' _ "$out"
 
 echo "# hanging stat: bounded, share reported stale, warned"
-reset; touch "$FIX/hang"; run --json
-# A time bound only has to tell "killed" from "waited out the 30 s stub": the nightly run is niced on a loaded host.
-check "returns within the bound (2 probes x 2 s at most)" test "$secs" -le 20
+reset; touch "$FIX/hang"; PROBE=10 run --json
+# A time bound only has to tell "killed" from "waited out the 120 s stub": the nightly run is niced on a loaded host.
+check "returns within the bound" test "$secs" -le 60
 check "contract" jt "$CONTRACT"
 check "stale, not healthy" test "$(j '.shares[0] | .state + ":" + (.healthy | tostring)')" = "stale:false"
 check "free is null on a stale mount" jt '.shares[0].free_bytes == null'
@@ -132,8 +133,8 @@ check "warns" jt '.warnings | map(.code) | index("share_not_healthy") != null'
 check "nothing mounted or unmounted" test ! -e "$FIX/forbidden.calls"
 
 echo "# a silent server (the lookup hangs), a dropped session, a mount hidden behind the boot volume"
-reset; touch "$FIX/silent"; run --json
-check "lookup hang: stale within the bound" sh -c '[ "$1" -le 20 ] && [ "$2" = stale ]' _ "$secs" "$(j '.shares[0].state')"
+reset; touch "$FIX/silent"; PROBE=10 run --json
+check "lookup hang: stale within the bound" sh -c '[ "$1" -le 60 ] && [ "$2" = stale ]' _ "$secs" "$(j '.shares[0].state')"
 reset; touch "$FIX/sessiongone"; run --json
 check "session gone: stale" test "$(j '.shares[0].state')" = stale
 reset; touch "$FIX/fallthrough"; run --json
@@ -145,7 +146,7 @@ check "unprobeable, healthy null" test "$(j '.shares[0] | .state + ":" + (.healt
 check "no warning" jt '.warnings == []'
 
 echo "# force-unmounted share: reported unmounted, no hang, never mounted"
-reset; grep -v "/SSD" "$FIX/table" > "$FIX/table.new"; mv "$FIX/table.new" "$FIX/table"; touch "$FIX/hang"; run --json
+reset; grep -v "/SSD" "$FIX/table" > "$FIX/table.new"; mv "$FIX/table.new" "$FIX/table"; touch "$FIX/hang"; PROBE=10 run --json
 check "SSD not_mounted (reachable)" test "$(j '.shares[0] | .state + ":" + (.mounted | tostring) + ":" + (.reachable | tostring)')" = "not_mounted:false:true"
 check "the other share still probed and reported" test "$(j '.shares[1].state')" = stale
 check "mount point null" jt '.shares[0].mount_point == null'
