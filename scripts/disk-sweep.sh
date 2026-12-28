@@ -728,12 +728,13 @@ step_simulators() {
 # across closed worktrees (Issue 2756). Only a worktree whose Issue the factory reports as closed is touched,
 # and only its build dirs go: the source, the git checkout, a target/ with no sibling Cargo.toml and a .build/ with no
 # sibling Package.swift stay.
-# An Issue the factory cannot show is kept.
+# An Issue the factory cannot show is kept, and so is one closed under an hour ago: the factory removes that worktree
+# itself at the close, and the two removers race (2026-12-28: a FAILED run over an Issue that closed during the step).
 step_worktrees() {
   local factory=${DISK_SWEEP_FACTORY:-factory}
   command -v "$factory" >/dev/null 2>&1 || { skip worktrees "$factory not on PATH"; return 0; }
   command -v jq >/dev/null 2>&1 || { skip worktrees "jq not installed"; return 0; }
-  local before after wt base dir issue state list total removed left closed=0
+  local before after wt base dir issue state list total removed left names closed=0
   before=$(free_kb "$HOME")
   list=$(mktemp) || { echo "worktrees: FAILED: mktemp"; return 1; }
   for wt in "$HOME"/SourceRoot/*/.claude/worktrees/factory-* "$HOME"/IuRoot/*/.claude/worktrees/factory-*; do
@@ -741,8 +742,8 @@ step_worktrees() {
     base=${wt##*/}
     [[ $base =~ ^factory-([0-9]+)-[0-9]+$ ]] || continue
     issue=${BASH_REMATCH[1]}
-    state=$(with_timeout 30 "$factory" issue show "issue_$issue" 2>/dev/null | with_timeout 10 jq -r '.state // empty' 2>/dev/null) || state=""
-    [ "$state" = closed ] || continue
+    state=$(with_timeout 30 "$factory" issue show "issue_$issue" 2>/dev/null | with_timeout 10 jq -r 'if .state == "closed" and (.closedAt | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) < now - 3600 then "reap" else empty end' 2>/dev/null) || state=""
+    [ "$state" = reap ] || continue
     closed=$((closed + 1))
     while IFS= read -r -d '' dir; do
       if [ "${dir##*/}" = target ] && [ ! -f "$(dirname "$dir")/Cargo.toml" ]; then continue; fi
@@ -754,11 +755,15 @@ step_worktrees() {
   total=$(count_listed "$list")
   xargs -0 rm -rf -- < "$list" || true # judged by the re-test below, not by rm's exit
   removed=$(count_gone "$list")
+  names=""
+  while IFS= read -r -d '' dir; do
+    [ ! -e "$dir" ] && [ ! -L "$dir" ] || names+="${names:+, }${dir#"$HOME"/}"
+  done < "$list"
   rm -f "$list"
   after=$(free_kb "$HOME")
   left=$((total - removed))
   if [ "$left" -gt 0 ]; then
-    echo "worktrees: FAILED: $removed of $total build dirs of $closed closed Issue(s) removed ($left could not be), $(delta "$before" "$after")"
+    echo "worktrees: FAILED: $removed of $total build dirs of $closed closed Issue(s) removed ($left could not be: $names), $(delta "$before" "$after")"
     return 1
   fi
   echo "worktrees: $total target/node_modules/.venv/.build dir(s) of $closed closed Issue(s) removed, $(delta "$before" "$after")"
