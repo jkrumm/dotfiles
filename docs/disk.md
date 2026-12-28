@@ -60,6 +60,7 @@ Every size is allocated blocks in GiB, on one volume. The rows differ by class a
 - **`data`, `cache`, `history`** and the uncovered-path scan: `du -xk`. Hardlinks count once, every APFS clone counts in full.
 - **`build`**: each APFS clone family counts once (`scripts/lib/clone-size.ts`: a file's private bytes in full, its shared bytes once per clone id). bun installs with clonefile and the cargo seeds are `cp -c` clones, so `du` reads space the volume never spends (a fresh argo `node_modules`: 1.7 GiB in `du`, 0 private).
 - **`measure: private`** (`~/.bun`): only the bytes no other file shares, what removing the path would free. The shared ones are counted by the rows of the trees that clone them.
+- **A walked row that holds the user TMPDIR** (`/private/var`) skips it and adds the TMPDIR's `du -xk` figure. The walk of the TMPDIR alone took 383 s against a row's 300 s (`du`: 157 s, 2026-12-28).
 
 So `du -sh` on a build or private row reads higher than the budget does. A clone that was written to gets a new id, and the blocks it still shares count twice: the figure errs high. Clones made from different copies of one package are different families, so a package keeps one copy only while bun's cache keeps it (§The bun cache).
 

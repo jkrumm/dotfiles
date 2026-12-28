@@ -24,7 +24,7 @@
 // DISK_BUDGET_FACTORY (default factory), DISK_BUDGET_DOC, DISK_BUDGET_HC (default hc), DISK_BUDGET_CORE_UP (default
 // scripts/lib/core-up.sh), DISK_BUDGET_TMPDIR (default: getconf DARWIN_USER_TEMP_DIR). HOME is read as is.
 import { spawnSync } from "node:child_process"
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs"
 import { setPriority } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { cloneAwareKib } from "./lib/clone-size.ts"
@@ -169,6 +169,9 @@ function coreDown(): string | null {
   return r.status === 0 ? null : (r.stdout || r.stderr || "core-up.sh failed").trim()
 }
 
+// The user TMPDIR and its du figure; no kib when du did not finish.
+interface Tmp { path: string | null; kib: number | undefined }
+
 // ok = du ran to its end; `path` itself is missing from sizes when du may not read it.
 function du(depth: number, path: string, timeoutMs: number): Du {
   const sizes = new Map<string, number>()
@@ -223,8 +226,19 @@ export function findUnknown(sizes: Map<string, number>, rows: Row[], minKib: num
 
 // Build rows and private rows hold clones (bun installs and cache, cargo seeds), so they are walked instead of read from du.
 // A stalled du is transient (a healthy ~/Library takes under a minute), so a row gets a second attempt before it counts as unmeasured.
-function measureRow({ path, clones, privateOnly, runDeadline }: { path: string; clones: boolean; privateOnly: boolean; runDeadline: number }): number | undefined {
-  if (clones) return cloneAwareKib({ root: path, deadline: Math.min(Date.now() + ROW_TIMEOUT_MS, runDeadline), privateOnly })
+// A walked row that holds the user TMPDIR (/private/var) skips it and takes its du figure: the TMPDIR is hundreds of
+// thousands of files, and walking it took 383 s, past a row's limit (2026-12-28). du counts clones in full, so it errs high.
+function measureRow({ path, clones, privateOnly, runDeadline, tmp }: { path: string; clones: boolean; privateOnly: boolean; runDeadline: number; tmp: Tmp }): number | undefined {
+  if (clones) {
+    const deadline = Math.min(Date.now() + ROW_TIMEOUT_MS, runDeadline)
+    // Resolved, because getconf names it under /var and the row names /private/var.
+    const root = realpathSync(path)
+    const inner = tmp.path && existsSync(tmp.path) ? realpathSync(tmp.path) : null
+    if (!inner?.startsWith(root + "/")) return cloneAwareKib({ root: path, deadline, privateOnly })
+    if (tmp.kib === undefined) return undefined
+    const rest = cloneAwareKib({ root, deadline, privateOnly, exclude: inner })
+    return rest === undefined ? undefined : rest + tmp.kib
+  }
   for (let attempt = 0; attempt < 2; attempt++) {
     const left = runDeadline - Date.now()
     if (left <= 0) return undefined
@@ -351,7 +365,7 @@ async function check(file: string): Promise<number> {
     let kib = clones ? undefined : sizes.get(path)
     let present = existsSync(path)
     if (kib === undefined && present) {
-      kib = measureRow({ path, clones, privateOnly, runDeadline })
+      kib = measureRow({ path, clones, privateOnly, runDeadline, tmp: { path: tmpPath, kib: tmpKib } })
       if (kib === undefined) {
         console.error(`disk-budget: could not measure ${row.path} (du or the clone walk stalled, or the run budget is spent); no value this run, not a failure`)
         keep(row.path)

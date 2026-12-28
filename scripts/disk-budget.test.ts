@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test, setDefaultTimeout } from "bun:test"
 setDefaultTimeout(30_000)
-import { chmodSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { commit, findUnknown, lint, parseBudget, renderTable } from "./disk-budget.ts"
@@ -257,6 +257,36 @@ describe("the user TMPDIR", () => {
     expect(out).toContain("GiB (du -xk")
     expect(status().tmpdir.signal).toBeNull()
     expect(logged().some((c) => c.includes("user TMPDIR"))).toBe(false)
+  })
+})
+
+describe("a walked row that holds the user TMPDIR", () => {
+  const rowDir = () => join(tmp, "var")
+  const privateRow = () => yaml(`  - { path: ${rowDir()}, owner: other, cap_gib: 5, class: cache, measure: private, enforced_by: the app }`)
+  const measuredMib = () => status().rows[0].measured_gib * 1024
+
+  beforeAll(() => {
+    bytes(join(rowDir(), "log", "system.log"), 2 * 1048576)
+    bytes(join(rowDir(), "folders", "T", "scratch"), 4 * 1048576)
+    // getconf names the TMPDIR through a symlink (/var/folders/…), the row through its target (/private/var).
+    symlinkSync(join(rowDir(), "folders"), join(tmp, "folders-link"))
+  })
+
+  test("counts it once, from its du figure", () => {
+    resetState()
+    expect(run(privateRow(), { DISK_BUDGET_TMPDIR: join(tmp, "folders-link", "T") }).rc).toBe(0)
+    expect(status().tmpdir.measured_gib * 1024).toBeCloseTo(4, 0)
+    expect(measuredMib()).toBeCloseTo(6, 0)
+  })
+
+  test("has no figure when du of the TMPDIR has none", () => {
+    resetState()
+    const bin = join(tmp, "no-du")
+    mkdirSync(bin, { recursive: true })
+    writeFileSync(join(bin, "du"), "#!/bin/sh\nexit 1\n")
+    chmodSync(join(bin, "du"), 0o755)
+    run(privateRow(), { DISK_BUDGET_TMPDIR: join(rowDir(), "folders", "T"), PATH: bin + ":" + (process.env.PATH ?? "") })
+    expect(status().rows[0]).toMatchObject({ measured_gib: null, unmeasured_runs: 1 })
   })
 })
 

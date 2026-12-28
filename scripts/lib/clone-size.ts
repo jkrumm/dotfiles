@@ -45,8 +45,9 @@ export function openCloneInfo(): CloneInfo {
 
 let cloneInfo: CloneInfo | undefined
 
-// KiB the tree at root keeps, or undefined when the deadline passes or root cannot be read.
-export function cloneAwareKib({ root, deadline, privateOnly = false }: { root: string; deadline: number; privateOnly?: boolean }): number | undefined {
+// KiB the tree at root keeps, or undefined when the deadline passes or root cannot be read. `exclude` is a directory below root
+// that the caller measured itself: neither it nor anything in it is counted.
+export function cloneAwareKib({ root, deadline, privateOnly = false, exclude }: { root: string; deadline: number; privateOnly?: boolean; exclude?: string }): number | undefined {
   cloneInfo ??= openCloneInfo()
   const shared = new Map<bigint, number>() // clone id -> shared bytes already counted
   const links = new Set<number>()
@@ -94,6 +95,7 @@ export function cloneAwareKib({ root, deadline, privateOnly = false }: { root: s
     }
     for (const entry of entries) {
       const path = join(dir, entry.name)
+      if (path === exclude) continue
       let stat: Stats
       try {
         stat = lstatSync(path)
