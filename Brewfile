@@ -15,6 +15,7 @@ tap "oven-sh/bun"
 tap "satococoa/tap"
 tap "jkrumm/tap"
 tap "openselena/tap"
+tap "anomalyco/tap"
 # Simple, modern, secure file encryption
 brew "age"
 # Editor of encrypted files (paired with age for the headless secrets cache)
@@ -197,6 +198,8 @@ cask "free-ruler"
 # ~/Applications: the MacBook account is not an admin, so the cask cannot write /Applications.
 # The app updates itself (Sparkle), so `brew upgrade` leaves it alone.
 cask "forklift", args: { appdir: "~/Applications" } if (File.read(File.expand_path("~/.config/secrets/backend")).strip == "op" rescue false)
+# Local dictation and screen annotation (MacBook only, ~/Applications as for ForkLift)
+cask "anomalyco/tap/hex", args: { appdir: "~/Applications" } if (File.read(File.expand_path("~/.config/secrets/backend")).strip == "op" rescue false)
 # Keep your computer awake
 cask "jiggler"
 # Music streaming service
