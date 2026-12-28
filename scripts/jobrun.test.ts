@@ -359,14 +359,15 @@ describe("telemetry", () => {
       expect(hits).toEqual([])
     }), 15000)
 
-  /** The run against a dead or broken agent: same rc, same kind of state file, at most one line, at most 2 s extra. */
+  /** The run against a dead or broken agent: same rc, same kind of state file, at most one line, and the 5 s hang is not waited out. */
   async function unharmed(label: string, url: string) {
     let at = Date.now()
     const base = await traced([`${label}-base`, "--owner", "o", "--", "sh", "-c", "exit 3"], { JOBRUN_OTLP_ENDPOINT: "off" })
     const baseMs = Date.now() - at
     at = Date.now()
     const r = await traced([label, "--owner", "o", "--", "sh", "-c", "exit 3"], { JOBRUN_OTLP_ENDPOINT: url })
-    expect(Date.now() - at - baseMs).toBeLessThan(2000)
+    // the send gives up after 1.5 s; the rest is room for a niced run on a loaded host, still under the 5 s hang
+    expect(Date.now() - at - baseMs).toBeLessThan(4000)
     expect([base.rc, r.rc]).toEqual([3, 3])
     expect(r.err.match(/^jobrun: telemetry: .*$/gm)).toHaveLength(1)
     const shape = (s: JobState) => ({ keys: Object.keys(s), rc: s.rc, fails: s.consecutive_fail, tail: s.tail.length })

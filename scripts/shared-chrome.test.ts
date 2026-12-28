@@ -351,7 +351,7 @@ esac
     const r = cli("devtools")
     expect(r.exitCode).toBe(0)
     expect(daemonText()).toContain("--browser-url=")
-    expect(daemonText()).not.toContain("pid=778")
+    expect(daemonText()).not.toContain("pid=778 ") // the space: the new daemon's real pid may start with 778
     expect(stopVerdict()).toBe("stopped")
   })
 
