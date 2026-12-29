@@ -64,6 +64,12 @@ Cut a row to the light checklist (one repo, 1 to 5 paths, a check command, no op
 
 Give every filing a `--key` when a retry could run it twice. State every edge you know when filing.
 
+## The name
+
+Give every filing `--name` (a plan row: `name:`): at most 60 characters, the thing or the effect, as pages show it. Good:
+"Mail settings save on the phone". Bad: "fix(mail): apps/web/settings.tsx, three bugs". Without one the factory cuts it from
+the title and says so; `factory issue name <id> "…"` changes it.
+
 ## After filing
 
 Nothing polls: the factory wakes a waiting lead, and the owner reads Needs you. Correct a filed Issue by amending its facts, not with a restating note or by closing and filing again.
