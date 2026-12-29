@@ -114,12 +114,10 @@ count_stale_left() {
 # made before the removal. A directory's mtime is no proof: rm moves it by unlinking a child. Written again means born since
 # the marker, or holding a file written since; an entry that cannot be read counts as left.
 count_stuck() {
-  local p n=0 start born
-  start=$(stat -f %m -- "$2")
+  local p n=0
   while IFS= read -r -d '' p; do
     [ -e "$p" ] || [ -L "$p" ] || continue
-    born=$(stat -f %B -- "$p" 2>/dev/null) || born=0
-    [ "$born" -lt "$start" ] || continue
+    [ -z "$(find "$p" -maxdepth 0 -newerBm "$2" -print 2>/dev/null)" ] || continue
     [ -z "$(find "$p" ! -type d -newer "$2" -print -quit 2>/dev/null)" ] || continue
     n=$((n + 1))
   done < "$1"

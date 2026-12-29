@@ -122,13 +122,16 @@ check "bun-tmp: no open set: step fails, nothing removed" sh -c '[ "$1" -ne 0 ] 
 # tmpdir: an entry written again while rm works through the list is in use, not a failure; a stuck one still is.
 T7="$TMP/tmproot7"; RW="$TMP/tmp-rewrite-bin"; mkdir -p "$T7" "$RW"
 for f in rewritten stuck gone; do echo x > "$T7/$f"; done
-old 5 "$T7/rewritten" "$T7/gone"
+# An old directory a live process writes into while rm works through it is in use too.
+mkdir "$T7/written-into"; echo x > "$T7/written-into/goes"
+old 5 "$T7/rewritten" "$T7/gone" "$T7/written-into/goes" "$T7/written-into"
 cat > "$RW/rm" <<'RM'
 #!/bin/sh
 for a in "$@"; do
   case $a in
     -rf|--) ;;
     *half-stuck) /bin/rm -f -- "$a/goes" ;;
+    *written-into) /bin/rm -f -- "$a/goes"; echo x > "$a/new" ;;
     *stuck) echo "rm: $a: Operation not permitted" >&2 ;;
     *) /bin/rm -rf -- "$a"; case $a in *rewritten) echo x > "$a" ;; esac ;;
   esac
@@ -138,7 +141,7 @@ RM
 chmod +x "$RW/rm"
 printf '#!/bin/sh\necho p1; echo "n/not/under/root"; exit 0\n' > "$FAKE/lsof-none"; chmod +x "$FAKE/lsof-none"
 out_w=$(PATH="$RW:$PATH" DISK_SWEEP_TMPDIR="$T7" DISK_SWEEP_SHARED_TMP="" DISK_SWEEP_LSOF="$FAKE/lsof-none" bash "$HERE/disk-sweep.sh" tmpdir 2>&1); rc_w=$?
-check "tmpdir: a rewritten entry is named as skipped, the step stays green" sh -c '[ "$1" -eq 0 ] && printf "%s" "$2" | grep -q "^tmpdir: skipped: 1 entr(ies) of .* written again"' _ "$rc_w" "$out_w"
+check "tmpdir: a rewritten entry is named as skipped, the step stays green" sh -c '[ "$1" -eq 0 ] && printf "%s" "$2" | grep -q "^tmpdir: skipped: 2 entr(ies) of .* written again"' _ "$rc_w" "$out_w"
 old 5 "$T7/rewritten" "$T7/stuck"
 # A directory rm empties in part before it fails has a new mtime and nothing written in it: it is left, not rewritten.
 mkdir "$T7/half-stuck"; echo x > "$T7/half-stuck/goes"; echo x > "$T7/half-stuck/stays"
