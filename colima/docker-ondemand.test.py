@@ -54,7 +54,11 @@ if [ "$1" = start ]; then
   sleep 0.5
   "$PYTHON" "$HOME/engine.py" "$HOME/.colima/default/docker.sock" >/dev/null 2>&1 &
   echo $! >"$pid"
-  sleep 0.3
+  # like colima, return only once the socket answers to its name (the daemon renames it to engine.sock at once)
+  until [ -S "$HOME/.colima/default/docker.sock" ] || [ -S "$HOME/.colima/default/engine.sock" ]; do
+    kill -0 $! 2>/dev/null || exit 1
+    sleep 0.05
+  done
 else
   [ -f "$pid" ] && kill "$(cat "$pid")" 2>/dev/null
   rm -f "$pid" "$HOME/.colima/default/docker.sock"

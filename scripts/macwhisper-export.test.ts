@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite"
 import { afterAll, describe, expect, test, setDefaultTimeout } from "bun:test"
-setDefaultTimeout(90_000) // a hang still fails; a niced run on a loaded host can pass 30 s
+setDefaultTimeout(300_000) // a hang still fails; a niced run on a loaded host takes 90 s for the tests of 15 runs
 import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -301,23 +301,30 @@ describe("macwhisper-export", () => {
     expect(rung.commits()).toBe(2)
   })
 
+  /** An edit and its bell just now, then the run: 10 s is what the run may take to start and still find the meeting settling. */
+  const runJustAfterEdit = (w: ReturnType<typeof world>, n: string) => {
+    const db = new Database(w.db)
+    db.run("UPDATE session SET dateUpdated = ? WHERE recordedMeetingID = unhex(?)", [ago(0), n.repeat(32)])
+    db.close()
+    w.ring(Date.now() + 1)
+    return w.run({ MACWHISPER_BELL_SETTLE_MS: "10000" })
+  }
+
   test("a bell that comes seconds after the last edit waits out the rest of the 60 s in its own run", () => {
-    const w = world([{ n: "a", date: ago(3 * 60 * MINUTE), updated: ago(200) }])
-    w.ring()
-    const r = w.run({ MACWHISPER_BELL_SETTLE_MS: "1200" })
+    const w = world([{ n: "a", date: ago(3 * 60 * MINUTE) }])
+    const r = runJustAfterEdit(w, "a")
     expect(r.rc).toBe(0)
-    expect(r.out).toContain("waiting 1s for a rung meeting to settle")
+    expect(r.out).toMatch(/waiting \d+s for a rung meeting to settle/)
     expect(w.commits()).toBe(2)
   })
 
   test("the bell wait does not depend on an old meeting that is due and cannot be exported", () => {
     const w = world([
       { n: "c", date: ago(30 * 60 * MINUTE), silent: true },
-      { n: "d", date: ago(3 * 60 * MINUTE), updated: ago(200) },
+      { n: "d", date: ago(3 * 60 * MINUTE) },
     ])
-    w.ring()
-    const r = w.run({ MACWHISPER_BELL_SETTLE_MS: "1200" })
-    expect(r.out).toContain("waiting 1s for a rung meeting to settle")
+    const r = runJustAfterEdit(w, "d")
+    expect(r.out).toMatch(/waiting \d+s for a rung meeting to settle/)
     expect(w.commits()).toBe(2)
   })
 
