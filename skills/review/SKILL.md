@@ -9,19 +9,23 @@ Args: `[scope (default uncommitted; head, <ref>, <a>..<b>) | --pr N | --branch B
 
 ## Flow
 
-1. **Prepare and start the reviewer, in one script.** `--context` is always there: the intent (Issue, plan step, PR body) with its scope limits, which bound the reviewer's scope and duplication findings. Free text goes through `.env({...})`, never into the template. In a factory lead's session the script puts the Issue's filed facts ahead of yours. `flags` holds only what you were given, never an empty, undefined or invented value: `--scope`, `--thread`, `--min`, `--pr`, `--branch`.
+1. **Prepare and start the reviewer, in one script.** `--context` is always there: the intent (Issue, plan step, PR body) with its scope limits, which bound the reviewer's scope and duplication findings. Free text goes through `.env({...})`, never into the template. In a factory lead's session the script puts the Issue's filed lines ahead of yours: its facts and, for one filed from a signal, the signal's text. A failed read is written into the context and returned as `filedError`: report it. `flags` holds only what you were given, never an empty, undefined or invented value: `--scope`, `--thread`, `--min`, `--pr`, `--branch`.
    ```
    const flags = ['--scope', scope, '--thread', thread];
-   let context = intent;
+   let context = intent, filedError;
    const lead = /^lead-(\d+)-\d+$/.exec(await $`printf %s "$FACTORY_SESSION"`.text());
    if (lead) try {
-     const { facts } = JSON.parse(await $`factory issue show ${lead[1]} --format json`.text());
-     const filed = facts.filter(f => ['acceptance', 'decided', 'not'].includes(f.name)).map(f => `${f.name}:\n${f.value}`);
+     const { facts = [], triage = [] } = JSON.parse(await $`factory issue show ${lead[1]} --format json`.text());
+     const signals = [...new Set(triage.map(t => t.text).filter(text => /\b(acceptance|decided|not):/i.test(text)))];
+     const filed = [...signals, ...facts.filter(f => ['acceptance', 'decided', 'not'].includes(f.name)).map(f => `${f.name}:\n${f.value}`)];
      if (filed.length) context = ['## Filed', ...filed, '## Intent', intent].join('\n\n');
-   } catch {}
+   } catch (error) {
+     filedError = String(error.stderr || error.message).trim();
+     context = ['## Filed', `Not read, factory issue show failed: ${filedError}`, '## Intent', intent].join('\n\n');
+   }
    const p = JSON.parse(await $`set --; [ -n "$FACTORY_SESSION" ] && set -- --session "$FACTORY_SESSION"; agw review prepare --cwd "$(git rev-parse --show-toplevel)" ${flags} --account "$(claude-account account)" --context "$INTENT" "$@" --commit --format json`.env({INTENT: context}).text());
    const rep = p.status === 'ready' ? await tools.Agent({subagent_type: 'reviewer', description: 'Review', model: p.seat.model, effort: p.seat.effort, prompt: p.prompt}) : null;
-   ({status: p.status, reason: p.reason, rule: p.rule, note: p.note, jobId: p.jobId, jobDir: p.jobDir, model: rep?.resolvedModel})
+   ({filedError, status: p.status, reason: p.reason, rule: p.rule, note: p.note, jobId: p.jobId, jobDir: p.jobDir, model: rep?.resolvedModel})
    ```
 2. **By `status`:**
    - `ready`: the reviewer runs. The Agent call returns when the reviewer has started, not when it is done: end the turn or wait with `Poll` for its completion notification, and only then do step 3. In OpenCode start it with the `subagent` tool, `agent: reviewer` and prepare's `prompt` verbatim; ignore `seat`. No reviewer agent to call: report `needs-human`. A review you write yourself does not count.
