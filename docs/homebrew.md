@@ -24,7 +24,7 @@ Adding a brew package: edit `Brewfile` by hand → `brew bundle install` → com
 is the **file**, not the machine.
 
 **Hardening** lives in `config/zsh/brew.zsh`. Homebrew refuses untrusted third-party taps by default (do not set `HOMEBREW_REQUIRE_TAP_TRUST`: Homebrew 7 warns on every call). `_setup-packages` auto-runs `brew trust` on exactly
-the taps the Brewfile declares **before** `brew bundle` — otherwise a declared-but-untrusted
+the taps the Brewfile declares for this machine (`brew bundle list --taps`, which applies its `if` gates) **before** `brew bundle` — otherwise a declared-but-untrusted
 tap makes bundle refuse and abort the whole manifest on a fresh machine (this once silently
 skipped colima/docker). Self-maintaining: trust follows the vetted manifest, no hardcoded list.
 Other hardening: `HOMEBREW_NO_INSECURE_REDIRECT=1`, `HOMEBREW_NO_ANALYTICS=1` (also `brew analytics

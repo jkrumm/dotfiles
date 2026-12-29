@@ -236,8 +236,9 @@ _setup-packages:
 	@# HOMEBREW_REQUIRE_TAP_TRUST=1 (config/zsh/brew.zsh) makes `brew bundle` REFUSE any
 	@# declared third-party tap that isn't trusted yet — which aborts the ENTIRE bundle on
 	@# a fresh machine (silently skipping colima/docker/etc.). Trust exactly the taps the
-	@# Brewfile declares first — self-maintaining, no hardcoded list, only the vetted manifest.
-	@grep -E '^tap "' $(DOTFILES_DIR)/Brewfile | sed -E 's/^tap "([^"]+)".*/\1/' | while read -r t; do \
+	@# Brewfile declares for this machine first (brew evaluates its machine gates) — self-maintaining,
+	@# no hardcoded list, only the vetted manifest.
+	@brew bundle list --taps --file=$(DOTFILES_DIR)/Brewfile | while read -r t; do \
 		brew trust "$$t" >/dev/null 2>&1 && echo "    · trusted tap $$t" || true; \
 	done
 	@brew bundle install --file=$(DOTFILES_DIR)/Brewfile --no-upgrade \
