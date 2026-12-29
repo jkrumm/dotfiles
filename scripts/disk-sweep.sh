@@ -110,6 +110,22 @@ count_stale_left() {
   echo "$n"
 }
 
+# Over a NUL-separated path list ($1): how many entries are still on disk without having been written again since the marker file $2,
+# made before the removal. A directory's mtime is no proof: rm moves it by unlinking a child. Written again means born since
+# the marker, or holding a file written since; an entry that cannot be read counts as left.
+count_stuck() {
+  local p n=0 start born
+  start=$(stat -f %m -- "$2")
+  while IFS= read -r -d '' p; do
+    [ -e "$p" ] || [ -L "$p" ] || continue
+    born=$(stat -f %B -- "$p" 2>/dev/null) || born=0
+    [ "$born" -lt "$start" ] || continue
+    [ -z "$(find "$p" ! -type d -newer "$2" -print -quit 2>/dev/null)" ] || continue
+    n=$((n + 1))
+  done < "$1"
+  echo "$n"
+}
+
 # Stopped containers nobody named: the auto-generated adjective_surname of a bare `docker run`, exited (or never started) for
 # CONTAINER_MAX_AGE_DAYS. Removed by id, without -v. The name test cannot tell a `--name a_b` container from a generated one, so
 # two more gates keep a deliberate one: a restart policy, or any anonymous (64-hex) volume, leaves the container alone. A compose
@@ -246,7 +262,7 @@ open_names() {
 # One tmp root against the lsof output in $2. Counts into TMP_TOTAL and TMP_REMOVED; a failure is appended to
 # TMP_REASONS. Always returns 0, so one root's failure never stops the other.
 tmp_sweep_root() {
-  local root raw=$2 open cand_list list find_err errs entry name total removed stale owner_args="" uid held skipped=""
+  local root raw=$2 open cand_list list find_err errs marker entry name total removed stale owner_args="" uid held skipped=""
   uid=$(id -u)
   # "owned" (the shared /private/tmp) limits the sweep to this user's entries: it also holds root's. $TMPDIR keeps its reach.
   if [ "${3:-}" = owned ]; then owner_args="-user $uid"; fi
@@ -290,17 +306,18 @@ tmp_sweep_root() {
   total=$(count_listed "$list")
   # A read-only tree (a Go module cache writes its directories 0555) cannot be emptied as it is: make the entries writable first.
   xargs -0 chmod -R u+w -- < "$list" 2>/dev/null || true
+  marker=$(mktemp) || { rm -f "$cand_list" "$list"; TMP_REASONS+="${TMP_REASONS:+; }mktemp"; return 0; }
   errs=$(xargs -0 rm -rf -- < "$list" 2>&1) || true # judged by the re-test below, not by rm's exit
   removed=$(count_gone "$list")
   stale=0
   if [ "$removed" -lt "$total" ]; then
     # An entry written again while rm was still working through the list is in use, not left behind (25 of 16913
-    # failed a night this way, 2026-12-29). One that stays stale is named with what rm said about it.
-    stale=$(count_stale_left "$list")
+    # failed a night this way, 2026-12-29). One left as it was fails the step, with what rm said.
+    stale=$(count_stuck "$list" "$marker")
     [ "$((total - removed - stale))" -eq 0 ] || echo "tmpdir: skipped: $((total - removed - stale)) entr(ies) of $root written again while sweeping"
     [ "$stale" -eq 0 ] || head -n 10 <<<"$errs" | sed 's/^/tmpdir: rm: /'
   fi
-  rm -f "$cand_list" "$list"
+  rm -f "$cand_list" "$list" "$marker"
   TMP_TOTAL=$((TMP_TOTAL + total)); TMP_REMOVED=$((TMP_REMOVED + removed))
   if [ "$stale" -gt 0 ]; then
     TMP_REASONS+="${TMP_REASONS:+; }$removed of $total stale entries removed from $root ($stale could not be)"

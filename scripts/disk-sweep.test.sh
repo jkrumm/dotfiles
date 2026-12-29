@@ -128,6 +128,7 @@ cat > "$RW/rm" <<'RM'
 for a in "$@"; do
   case $a in
     -rf|--) ;;
+    *half-stuck) /bin/rm -f -- "$a/goes" ;;
     *stuck) echo "rm: $a: Operation not permitted" >&2 ;;
     *) /bin/rm -rf -- "$a"; case $a in *rewritten) echo x > "$a" ;; esac ;;
   esac
@@ -139,8 +140,11 @@ printf '#!/bin/sh\necho p1; echo "n/not/under/root"; exit 0\n' > "$FAKE/lsof-non
 out_w=$(PATH="$RW:$PATH" DISK_SWEEP_TMPDIR="$T7" DISK_SWEEP_SHARED_TMP="" DISK_SWEEP_LSOF="$FAKE/lsof-none" bash "$HERE/disk-sweep.sh" tmpdir 2>&1); rc_w=$?
 check "tmpdir: a rewritten entry is named as skipped, the step stays green" sh -c '[ "$1" -eq 0 ] && printf "%s" "$2" | grep -q "^tmpdir: skipped: 1 entr(ies) of .* written again"' _ "$rc_w" "$out_w"
 old 5 "$T7/rewritten" "$T7/stuck"
+# A directory rm empties in part before it fails has a new mtime and nothing written in it: it is left, not rewritten.
+mkdir "$T7/half-stuck"; echo x > "$T7/half-stuck/goes"; echo x > "$T7/half-stuck/stays"
+old 5 "$T7/half-stuck/goes" "$T7/half-stuck/stays" "$T7/half-stuck"
 out_w2=$(PATH="$RW:$PATH" DISK_SWEEP_TMPDIR="$T7" DISK_SWEEP_SHARED_TMP="" DISK_SWEEP_LSOF="$FAKE/lsof-none" bash "$HERE/disk-sweep.sh" tmpdir 2>&1); rc_w2=$?
-check "tmpdir: a stale survivor fails the step, counted alone, with what rm said" sh -c '[ "$1" -ne 0 ] && printf "%s" "$2" | grep -q "(1 could not be)" && printf "%s" "$2" | grep -q "^tmpdir: rm: .*stuck: Operation not permitted"' _ "$rc_w2" "$out_w2"
+check "tmpdir: a stale survivor and a half-removed directory fail the step, the rewritten one not counted, with what rm said" sh -c '[ "$1" -ne 0 ] && printf "%s" "$2" | grep -q "(2 could not be)" && printf "%s" "$2" | grep -q "^tmpdir: rm: .*stuck: Operation not permitted"' _ "$rc_w2" "$out_w2"
 
 # node-cache: no age pass: a file not written for days stays while the directory is under its cap; directories stay.
 NC="$TMP/nodecache-root"; mkdir -p "$NC/node-compile-cache/sub"
