@@ -3,6 +3,7 @@
 Run on the server under `op run`, fed over stdin (the command is in SKILL.md):
   insert HOSTNAME SERVICE_URL  add one host before the catch-all, keeping every other entry
   init   HOSTNAME SERVICE_URL  first list of a tunnel that holds no hostname entry yet
+  remove HOSTNAME              drop the one entry of a host, keeping every other entry
 """
 
 import json
@@ -47,9 +48,13 @@ def entry(host, service):
 
 
 def main(argv):
-    if len(argv) != 3 or argv[0] not in ("insert", "init") or not argv[1] or "://" not in argv[2]:
-        die("usage: insert|init HOSTNAME SERVICE_URL")
-    mode, host, service = argv
+    mode = argv[0] if argv else None
+    if mode == "remove" and len(argv) == 2 and argv[1]:
+        host, service = argv[1], None
+    elif mode in ("insert", "init") and len(argv) == 3 and argv[1] and "://" in argv[2]:
+        host, service = argv[1], argv[2]
+    else:
+        die("usage: insert|init HOSTNAME SERVICE_URL, or remove HOSTNAME")
     missing = [n for n in ("CLOUDFLARE_MANAGE_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_TUNNEL_ID") if not os.environ.get(n)]
     if missing:
         die(f"not set: {', '.join(missing)}")
@@ -66,12 +71,20 @@ def main(argv):
         config["ingress"] = [entry(host, service), {"service": "http_status:404"}]
     else:
         listed = [e for e in ingress if e.get("hostname") == host]
-        if listed:
+        if mode == "insert" and listed:
             print(f"{host} is already listed -> {listed[0]['service']}, nothing was PUT")
+            return
+        if mode == "remove" and not listed:
+            print(f"{host} is not listed, nothing was PUT")
             return
         if not ingress or ingress[-1].get("hostname") or ingress[-1].get("path"):
             die("the list has no catch-all as its last entry")
-        config["ingress"] = ingress[:-1] + [entry(host, service), ingress[-1]]
+        if mode == "insert":
+            config["ingress"] = ingress[:-1] + [entry(host, service), ingress[-1]]
+        elif len(listed) > 1:
+            die(f"{host} is listed {len(listed)} times, remove drops only a single entry")
+        else:
+            config["ingress"] = [e for e in ingress if e.get("hostname") != host]
 
     done = call("PUT", url, {"config": config})
     print(f"OK version {done.get('version')}")

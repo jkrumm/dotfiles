@@ -156,6 +156,17 @@ SERVER=vps HOST=HOSTNAME SERVICE=https://traefik:443   # HomeLab: SERVER=homelab
 ssh "$SERVER" "CLOUDFLARE_MANAGE_TOKEN=op://common/cloudflare/MANAGE_API_TOKEN CLOUDFLARE_ACCOUNT_ID=op://common/cloudflare/ACCOUNT_ID op run --env-file=\$HOME/$SERVER/.env.tpl -- python3 - insert '$HOST' '$SERVICE'" < ~/SourceRoot/dotfiles/skills/cloudflare/tunnel-ingress.py
 ```
 
+### Remove one ingress entry (either server)
+
+`remove` drops the one entry of a host and keeps every other. It PUTs nothing when the GET fails, the list has no
+catch-all, or the host is listed more than once or not at all. It does not touch DNS: delete the CNAME with *Delete a
+DNS record* above.
+
+```bash
+SERVER=vps HOST=HOSTNAME   # HomeLab: SERVER=homelab
+ssh "$SERVER" "CLOUDFLARE_MANAGE_TOKEN=op://common/cloudflare/MANAGE_API_TOKEN CLOUDFLARE_ACCOUNT_ID=op://common/cloudflare/ACCOUNT_ID op run --env-file=\$HOME/$SERVER/.env.tpl -- python3 - remove '$HOST'" < ~/SourceRoot/dotfiles/skills/cloudflare/tunnel-ingress.py
+```
+
 ### First-time setup of an empty tunnel
 
 Only for a new tunnel (fresh provisioning): `init` GETs first and writes `HOST` plus the `http_status:404` catch-all only

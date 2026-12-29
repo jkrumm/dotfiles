@@ -91,6 +91,43 @@ describe("insert", () => {
   });
 });
 
+describe("remove", () => {
+  test("drops the one entry of a listed host and keeps everything else", async () => {
+    expect((await run("remove", "second-zone.test")).code).toBe(0);
+    const before = filled.result.config.ingress;
+    expect(puts).toEqual([
+      { config: { "warp-routing": { enabled: false }, ingress: before.filter((e) => e.hostname !== "second-zone.test") } },
+    ]);
+    expect(puts[0].config.ingress.at(-1)).toEqual({ service: "http_status:404" });
+  });
+
+  test("a host that is not listed PUTs nothing", async () => {
+    const result = await run("remove", "new.test");
+    expect(result.code).toBe(0);
+    expect(result.out).toContain("not listed");
+    expect(puts).toEqual([]);
+  });
+
+  const listing = (...ingress: object[]) => ({ success: true, result: { config: { ingress } } });
+  const one = { hostname: "example.com", service: "http://a:1" };
+
+  test.each([
+    ["a refused GET", 200, failed],
+    ["an HTTP error", 403, failed],
+    ["a list without a catch-all", 200, listing(one)],
+    ["a host listed twice", 200, listing(one, { ...one, path: "/api" }, { service: "http_status:404" })],
+  ])("PUTs nothing on %s", async (_, status, body) => {
+    answer = { status, body };
+    expect((await run("remove", "example.com")).code).not.toBe(0);
+    expect(puts).toEqual([]);
+  });
+
+  test("a service argument is refused", async () => {
+    expect((await run("remove", "example.com", "http://a:1")).code).not.toBe(0);
+    expect(puts).toEqual([]);
+  });
+});
+
 describe("init", () => {
   test("writes the first list of an empty tunnel", async () => {
     answer = { status: 200, body: { success: true, result: { config: null } } };
