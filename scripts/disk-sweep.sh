@@ -53,7 +53,7 @@ TOOL_TIMEOUT=600
 UV_LOCK_WAIT="${DISK_SWEEP_UV_LOCK_TIMEOUT:-20}"
 
 # Cheap independent steps first, so a wedged Docker daemon cannot starve them of the job timeout.
-STEPS=(tmpdir git-lock bun-tmp ktrace node-cache bun-transpiler-cache claude-spills pkg-caches lima-cache sim-runtimes simulators worktrees idle-worktrees incremental seeds scratch docker colima-trim)
+STEPS=(tmpdir git-lock bun-tmp ktrace node-cache fallow-cache bun-transpiler-cache claude-spills pkg-caches lima-cache sim-runtimes simulators worktrees idle-worktrees incremental seeds scratch docker colima-trim)
 
 # Free KB on the volume holding $1; 0 when df cannot say, so the arithmetic below never breaks.
 free_kb() {
@@ -246,7 +246,7 @@ open_names() {
 # One tmp root against the lsof output in $2. Counts into TMP_TOTAL and TMP_REMOVED; a failure is appended to
 # TMP_REASONS. Always returns 0, so one root's failure never stops the other.
 tmp_sweep_root() {
-  local root raw=$2 open cand_list list find_err entry name total removed owner_args="" uid held skipped=""
+  local root raw=$2 open cand_list list find_err errs entry name total removed stale owner_args="" uid held skipped=""
   uid=$(id -u)
   # "owned" (the shared /private/tmp) limits the sweep to this user's entries: it also holds root's. $TMPDIR keeps its reach.
   if [ "${3:-}" = owned ]; then owner_args="-user $uid"; fi
@@ -290,12 +290,20 @@ tmp_sweep_root() {
   total=$(count_listed "$list")
   # A read-only tree (a Go module cache writes its directories 0555) cannot be emptied as it is: make the entries writable first.
   xargs -0 chmod -R u+w -- < "$list" 2>/dev/null || true
-  xargs -0 rm -rf -- < "$list" || true # judged by the re-test below, not by rm's exit
+  errs=$(xargs -0 rm -rf -- < "$list" 2>&1) || true # judged by the re-test below, not by rm's exit
   removed=$(count_gone "$list")
+  stale=0
+  if [ "$removed" -lt "$total" ]; then
+    # An entry written again while rm was still working through the list is in use, not left behind (25 of 16913
+    # failed a night this way, 2026-12-29). One that stays stale is named with what rm said about it.
+    stale=$(count_stale_left "$list")
+    [ "$((total - removed - stale))" -eq 0 ] || echo "tmpdir: skipped: $((total - removed - stale)) entr(ies) of $root written again while sweeping"
+    [ "$stale" -eq 0 ] || head -n 10 <<<"$errs" | sed 's/^/tmpdir: rm: /'
+  fi
   rm -f "$cand_list" "$list"
   TMP_TOTAL=$((TMP_TOTAL + total)); TMP_REMOVED=$((TMP_REMOVED + removed))
-  if [ "$removed" -lt "$total" ]; then
-    TMP_REASONS+="${TMP_REASONS:+; }$removed of $total stale entries removed from $root ($((total - removed)) could not be)"
+  if [ "$stale" -gt 0 ]; then
+    TMP_REASONS+="${TMP_REASONS:+; }$removed of $total stale entries removed from $root ($stale could not be)"
   fi
   return 0
 }
@@ -319,6 +327,20 @@ step_tmpdir() {
     return 1
   fi
   echo "tmpdir: $TMP_REMOVED entries older than 3 days removed from $root${shared:+ and $shared}, $(delta "$before" "$after")"
+}
+
+# `fallow audit` keeps a checked-out base snapshot (~60 MiB) for every root it audits in $TMPDIR, and its own GC waits
+# 30 days: 20 GiB of them on 2026-12-29, most younger than the tmpdir step's 3 days. A snapshot is rebuilt on the next audit,
+# so one unused for a day goes. Its own prune does it: it holds the caches' locks and keeps other live projects' entries.
+step_fallow-cache() {
+  command -v fallow >/dev/null 2>&1 || { skip fallow-cache "fallow not installed"; return 0; }
+  local root=${DISK_SWEEP_TMPDIR:-$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null || true)}
+  local before after out
+  before=$(free_kb "$HOME")
+  out=$(with_timeout "$TOOL_TIMEOUT" fallow audit-cache prune --max-age-days 1 --root "${root:-/tmp}" 2>&1) \
+    || { echo "fallow-cache: FAILED: $(tail -n 1 <<<"$out")"; return 1; }
+  after=$(free_kb "$HOME")
+  echo "fallow-cache: $(awk '/reclaim/ {sub(/^[[:space:]]+/, ""); line=$0} END {print line ? line : "pruned"}' <<<"$out"), $(delta "$before" "$after")"
 }
 
 # Bun extracts a package into $TMPDIR/.<hex>-<hex>.<name> and moves it into its cache. When the cache already

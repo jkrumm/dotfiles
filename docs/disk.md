@@ -45,7 +45,7 @@ Caps are ceilings set above what each path measures today. `system_gib` (34) is 
 | `~/tmp` | dotfiles | 6 | cache | the owner's scratch |
 | `~/IuRoot` | dotfiles | 46 | build | sweep: idle-worktrees (node_modules, .venv under worktrees/ untouched 14 days); the owner: .archive, clones. Build for the measure: the worktrees' node_modules are APFS clones, which du counts in full |
 | `/opt/homebrew` | dotfiles | 50 | data | sweep: pkg-caches; Postgres data ~31.5 (postgresql@18 under /opt/homebrew/var: databases shared, mostly the factory's test_results, weatherorb and mail), the rest is Homebrew's own |
-| `/private/var` | dotfiles | 50 | cache | sweep: tmpdir, bun-tmp, ktrace, node-cache; log-rotate; the user TMPDIR inside it has its own line (tmpdir_cap_gib) |
+| `/private/var` | dotfiles | 50 | cache | sweep: tmpdir, bun-tmp, ktrace, node-cache, fallow-cache (audit snapshots unused for a day); log-rotate; the user TMPDIR inside it has its own line (tmpdir_cap_gib) |
 | `/private/tmp` | dotfiles | 18 | cache | sweep: tmpdir (entries over 3 days); leads and runs write ~4 GiB a day of scratch trees, so 3 days of churn peaks near 16 GiB |
 | `/Applications` | dotfiles | 16 | data | the owner |
 | `/Library` | dotfiles | 10 | data | macOS |
@@ -89,6 +89,7 @@ So `du -sh` on a build or private row reads higher than the budget does. A clone
 | `git-lock` | `.git/objects/maintenance.lock` of a main checkout under `~/SourceRoot` or `~/IuRoot` over a day old, while no git maintenance, gc or repack runs (a lock a killed run left stops git's automatic maintenance: basalt-ui held 372,719 loose objects on 2026-12-25; the step starts no gc) |
 | `bun-tmp` | bun's abandoned extraction dirs in `$TMPDIR` (`.<hex>-<n>.<name>`) over an hour old that nothing holds open. bun 1.4.2 leaves one per warm install of a local tarball (Issue 3993: ~67 GiB in 29 h) |
 | `ktrace` | Instruments traces at the top of `$TMPDIR` (`instruments*.ktrace`, `*.trace` bundles) over an hour old that nothing holds open; basalt-native-lab's sessions wrote 197 GiB of them on 2026-12-21, inside the tmpdir step's 3-day rule |
+| `fallow-cache` | `fallow audit` base snapshots in `$TMPDIR` unused for a day (`fallow audit-cache prune --max-age-days 1`; its own default is 30 days, and 20 GiB sat there on 2026-12-29). The next audit of that root rebuilds its snapshot |
 | `bun-transpiler-cache` | Bun's transpiler cache (`~/Library/Caches/bun`, `.pile` files) not written for a day; 262k files and 16.5 GiB on 2026-12-21, with no step before; a 3-day cut still held 7.6 GiB on 2026-12-23 |
 | `pkg-caches` | uv prune (forced when a `uv run` holds the lock), `brew cleanup -s`, npm (`_cacache`) over 2 GiB, npx installs (`~/.npm/_npx`) over 7 days old, gh's run logs (`~/.cache/gh/run-log-*.zip`) over 2 days old, the Go module cache (`~/go/pkg/mod`) over 512 MB, bun cache entries no tree clones (§The bun cache) |
 | `lima-cache`, `sim-runtimes`, `simulators` | Lima IPSWs a day old; all but the newest simulator runtime per platform, except one a simulator device is on (a repo's pinned simulator); then the devices without a runtime |

@@ -119,6 +119,29 @@ printf '#!/bin/sh\nexit 1\n' > "$FAKE/lsof-bun-dead"; chmod +x "$FAKE/lsof-bun-d
 DISK_SWEEP_TMPDIR="$BT" DISK_SWEEP_LSOF="$FAKE/lsof-bun-dead" bash "$HERE/disk-sweep.sh" bun-tmp >/dev/null 2>&1; rc_bt2=$?
 check "bun-tmp: no open set: step fails, nothing removed" sh -c '[ "$1" -ne 0 ] && [ -d "$2/.1111222233334444-1.kept" ]' _ "$rc_bt2" "$BT"
 
+# tmpdir: an entry written again while rm works through the list is in use, not a failure; a stuck one still is.
+T7="$TMP/tmproot7"; RW="$TMP/tmp-rewrite-bin"; mkdir -p "$T7" "$RW"
+for f in rewritten stuck gone; do echo x > "$T7/$f"; done
+old 5 "$T7/rewritten" "$T7/gone"
+cat > "$RW/rm" <<'RM'
+#!/bin/sh
+for a in "$@"; do
+  case $a in
+    -rf|--) ;;
+    *stuck) echo "rm: $a: Operation not permitted" >&2 ;;
+    *) /bin/rm -rf -- "$a"; case $a in *rewritten) echo x > "$a" ;; esac ;;
+  esac
+done
+exit 0
+RM
+chmod +x "$RW/rm"
+printf '#!/bin/sh\necho p1; echo "n/not/under/root"; exit 0\n' > "$FAKE/lsof-none"; chmod +x "$FAKE/lsof-none"
+out_w=$(PATH="$RW:$PATH" DISK_SWEEP_TMPDIR="$T7" DISK_SWEEP_SHARED_TMP="" DISK_SWEEP_LSOF="$FAKE/lsof-none" bash "$HERE/disk-sweep.sh" tmpdir 2>&1); rc_w=$?
+check "tmpdir: a rewritten entry is named as skipped, the step stays green" sh -c '[ "$1" -eq 0 ] && printf "%s" "$2" | grep -q "^tmpdir: skipped: 1 entr(ies) of .* written again"' _ "$rc_w" "$out_w"
+old 5 "$T7/rewritten" "$T7/stuck"
+out_w2=$(PATH="$RW:$PATH" DISK_SWEEP_TMPDIR="$T7" DISK_SWEEP_SHARED_TMP="" DISK_SWEEP_LSOF="$FAKE/lsof-none" bash "$HERE/disk-sweep.sh" tmpdir 2>&1); rc_w2=$?
+check "tmpdir: a stale survivor fails the step, counted alone, with what rm said" sh -c '[ "$1" -ne 0 ] && printf "%s" "$2" | grep -q "(1 could not be)" && printf "%s" "$2" | grep -q "^tmpdir: rm: .*stuck: Operation not permitted"' _ "$rc_w2" "$out_w2"
+
 # node-cache: no age pass: a file not written for days stays while the directory is under its cap; directories stay.
 NC="$TMP/nodecache-root"; mkdir -p "$NC/node-compile-cache/sub"
 echo x > "$NC/node-compile-cache/old-entry"; echo x > "$NC/node-compile-cache/sub/old2"; echo x > "$NC/node-compile-cache/fresh-entry"
@@ -745,6 +768,15 @@ out_gx=$(DISK_SWEEP_PGREP="$FAKE/pgrep-broken" bash "$HERE/disk-sweep.sh" git-lo
 check "git-lock: a pgrep that gives no answer removes nothing and fails the step" sh -c '[ "$1" -ne 0 ] && [ -f "$2" ] && printf "%s" "$3" | grep -q "git-lock: FAILED: pgrep"' _ "$rc_gx" "$GB/maintenance.lock" "$out_gx"
 DISK_SWEEP_PGREP="$FAKE/pgrep-none" bash "$HERE/disk-sweep.sh" git-lock >/dev/null 2>&1; rc_gz=$?
 check "git-lock: once git is quiet the held lock goes" sh -c '[ "$1" -eq 0 ] && [ ! -e "$2" ]' _ "$rc_gz" "$GB/maintenance.lock"
+
+# (l) fallow-cache: fallow's own prune, one day old; its "reclaimed" line is the summary, a failure fails the step.
+FL="$TMP/fallow-bin"; mkdir -p "$FL"
+printf '#!/bin/sh\necho "$@" > "%s"\necho "reclaimed 13.3 GiB across 316 of 589 entries"\necho "<hint/>"\n' "$TMP/fallow.args" > "$FL/fallow"; chmod +x "$FL/fallow"
+out_f=$(PATH="$FL:$PATH" bash "$HERE/disk-sweep.sh" fallow-cache 2>&1); rc_f=$?
+check "fallow-cache: prunes at one day and reports what it reclaimed" sh -c '[ "$1" -eq 0 ] && grep -q "^audit-cache prune --max-age-days 1 " "$3" && printf "%s" "$2" | grep -q "^fallow-cache: reclaimed 13.3 GiB across 316 of 589 entries, free space"' _ "$rc_f" "$out_f" "$TMP/fallow.args"
+printf '#!/bin/sh\necho "cache lock held" >&2\nexit 2\n' > "$FL/fallow"
+out_f2=$(PATH="$FL:$PATH" bash "$HERE/disk-sweep.sh" fallow-cache 2>&1); rc_f2=$?
+check "fallow-cache: a failing prune fails the step and says why" sh -c '[ "$1" -ne 0 ] && printf "%s" "$2" | grep -q "^fallow-cache: FAILED: cache lock held"' _ "$rc_f2" "$out_f2"
 
 # (m) docker, VM stopped: a ~/.colima over the cap is named on one line; under it the step still only skips.
 mkdir -p "$TMP/stopped" "$HOME/.colima/default"
