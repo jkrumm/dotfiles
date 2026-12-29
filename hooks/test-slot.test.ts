@@ -79,6 +79,36 @@ describe("playwright typed in a project whose make targets take a slot", () => {
   ])("left alone: %s", (cmd) => left(cmd, { cwd: dir }));
 });
 
+describe("bun test over whole directories in a project whose make targets take a slot", () => {
+  const root = mkdtempSync(`${tmpdir()}/slot-bun-`);
+  writeFileSync(`${root}/Makefile`, "test:\n\tfactory slot run -- bun test\n");
+  for (const d of ["apps/server/test/read", "packages", "scripts", "x/apps/server/test/read", "x/only-in-x"]) mkdirSync(`${root}/${d}`, { recursive: true });
+  writeFileSync(`${root}/x/Makefile`, "test:\n\tfactory slot run -- bun test\n");
+  writeFileSync(`${root}/apps/server/a.test.ts`, "");
+  test.each([
+    "bun test apps packages scripts --parallel=4",
+    "bun test",
+    "bun test ./apps/server/test/read",
+    "bun test --timeout 5000 apps",
+    "bun test --max-concurrency 4 apps",
+    "bun test --shard 1/3 apps",
+    "bun test --reporter-junit-suites flat apps",
+    "bun test --rerun-each 2 --max-concurrency 4",
+    "cd x; bun test ./apps/server/test/read > log 2>&1",
+    "cd x; bun test ./only-in-x",
+  ])("the whole directory run is wrapped: %s", (cmd) => expect(run(cmd, { cwd: root })).not.toBeNull());
+  test.each([
+    "bun test apps/server/a.test.ts",
+    "bun test -t 'a b'",
+    "bun test apps -t 'a b'",
+    "bun test --test-name-pattern=one apps",
+    "bun test only-in-x",
+    "bun test --bail 1 apps/server/a.test.ts",
+    "FACTORY_SLOT_ACTIVE=1 bun test apps",
+    "factory slot run -- bun test apps",
+  ])("left alone: %s", (cmd) => left(cmd, { cwd: root }));
+});
+
 describe("commands left alone", () => {
   test.each([
     "bun install",

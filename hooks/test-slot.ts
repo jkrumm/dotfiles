@@ -34,7 +34,8 @@
  *     (software-factory's `make test` and the like). The project is the directory the run
  *     executes in, make's `-C` and a package manager's `--cwd` or `--prefix` included; that directory also names the slot. This covers the
  *     repo's make targets and test runs, not a static command typed beside them, nor a typed
- *     `playwright test` over the whole suite: those are always wrapped.
+ *     `playwright test` over the whole suite, or a `bun test` with no test file, name pattern or filter (only directories,
+ *     or none): those are always wrapped.
  *   - the command itself sets `FACTORY_SLOT_ACTIVE` in front of the run.
  *
  * Fail open: no `factory` binary on PATH (the MacBook, CI) or an unparseable payload means
@@ -81,10 +82,12 @@ const MAKE_TARGET = /^([a-z0-9]+[-_])?(check|test|tests|e2e)([-:_].+)?$/;
 const STATIC_TARGET = /^(([a-z0-9]+[-_])?type-?check([-_].+)?|static)$/;
 /** A package script that typechecks or checks the whole project (`check` alone is a test script). */
 const STATIC_SCRIPT = /^(type-?check([-:_].+)?|check[-:_].+|tsc|pre|pre:static|lint-everything)$/;
+/** `bun test` flags that take a required value as the next word (`--shard 1/3`), from `bun test --help`. Optional-value ones (`--bail`, `--changed`, `--parallel`, `--isolate`) are left out: the word after them is still read as a word of the run. */
+const BUN_TEST_VALUE_FLAGS = ["--timeout", "--rerun-each", "--retry", "--seed", "--coverage-reporter", "--coverage-dir", "--test-name-pattern", "--reporter", "--reporter-outfile", "--reporter-junit-suites", "--max-concurrency", "--path-ignore-patterns", "--parallel-delay", "--files-from", "--shard", "--timings", "--environment", "--globals", "-t", "--test-name-pattern"];
 const COMMON_VALUE_FLAGS = ["--cwd", "--dir", "-C", "--prefix", "--filter", "-F", "--workspace", "--env-file", "--loglevel", "--registry", "--userconfig"];
 /** Package manager flags before the script name that take the next word, per manager: pnpm's `-w` and `-r` are boolean. */
 const MANAGER_VALUE_FLAGS = new Map([
-  ["bun", new Set([...COMMON_VALUE_FLAGS, "-r", "--preload", "--require", "--import", "-c", "--config", "--shell", "--elide-lines", "--tsconfig-override", "-d", "--define", "-l", "--loader", "--conditions", "--port"])],
+  ["bun", new Set([...COMMON_VALUE_FLAGS, "-r", "--preload", "--require", "--import", "-c", "--config", "--shell", "--elide-lines", "--tsconfig-override", "-d", "--define", "-l", "--loader", "--conditions", "--port", ...BUN_TEST_VALUE_FLAGS])],
   ["npm", new Set([...COMMON_VALUE_FLAGS, "-w", "--script-shell", "--cache"])],
   ["pnpm", new Set([...COMMON_VALUE_FLAGS, "--filter-prod", "--workspace-concurrency", "--reporter", "--test-pattern", "--changed-files-ignore-pattern", "--store-dir", "--state-dir"])],
   ["yarn", new Set(COMMON_VALUE_FLAGS)],
@@ -100,8 +103,10 @@ export interface TestRun {
   runner: string;
   /** The words after the runner, for a unit runner that may take the quick lane; null for one that never does. */
   args: string[] | null;
-  /** A static command or a whole browser suite typed as is: a project that takes its own slot in its make targets does not cover it. */
+  /** A static command, a whole browser suite or a whole `bun test` typed as is: a project that takes its own slot in its make targets does not cover it. */
   raw?: true;
+  /** The words a typed `bun test` names that no flag claims: when every one is a directory, the run is the whole suite under them (checked where it runs). */
+  dirs?: string[];
 }
 
 /** `args` from the first word that is no flag: the command a package runner runs, with that command's own flags. */
@@ -114,6 +119,27 @@ const fromProgram = (args: string[]): string[] => {
 function scriptRun(runner: string, { script, rest }: ManagerCall): TestRun {
   const unit = /^(t|tests?([-:_].+)?)$/.test(script) && !script.includes("e2e");
   return { runner, args: unit ? rest : null };
+}
+
+/** Flags that pick tests by name: a run with one is a selection, never the whole suite. */
+const BUN_NAME_PICKS = new Set(["-t", "--test-name-pattern", "--testNamePattern", "--only"]);
+/**
+ * A typed `bun test`: the whole suite when it names no test file, filter or name pattern (`raw`, as a whole
+ * `playwright test`). Words it names that no flag claims are checked in needsSlot: directories only are the whole suite.
+ */
+function bunTest(args: string[]): TestRun {
+  const words: string[] = [];
+  let byName = false;
+  for (let i = 0; i < args.length; i++) {
+    const word = args[i];
+    if (word === "#") break;
+    if (word.startsWith("-")) {
+      if (BUN_NAME_PICKS.has(word.split("=")[0])) byName = true;
+      if (MANAGER_VALUE_FLAGS.get("bun")?.has(word)) i++;
+    } else words.push(word);
+  }
+  if (byName) return { runner: "bun test", args };
+  return words.length === 0 ? { runner: "bun test", args, raw: true } : { runner: "bun test", args, dirs: words };
 }
 
 /** Does a static check name the source files it looks at? Then it is a small run and stays outside the slot. */
@@ -168,7 +194,7 @@ function managerRun(call: ManagerCall): TestRun | null {
   if (ran && TEST_SCRIPT.test(script)) return scriptRun(`${manager} run ${script}`, call);
   if (manager === "bun") {
     if (ran) return testRun([script, ...rest]);
-    if (script === "test") return { runner: "bun test", args: rest };
+    if (script === "test") return bunTest(rest);
     return script === "x" ? testRun(fromProgram(rest)) : null;
   }
   if (ran) return null;
@@ -651,6 +677,15 @@ function runDir(simple: string[], dir: string, env: Record<string, string | unde
   return directories.reduce((from, value) => resolveDir(value, from, env), dir);
 }
 
+/** Is this path a directory now? A path that does not exist is not one. */
+function isDirectory(path: string): boolean {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Where the first run in `body` that takes no slot of its own executes, with its runner; null when
  * every run takes its own. A slot run nested in the wrapper reuses its slot, so wrapping a mix is safe.
@@ -661,7 +696,8 @@ function needsSlot(body: string, dir: string, env: Record<string, string | undef
     if (!run) continue;
     if (run.raw && isBunStaticScript(simple, dir, env)) continue;
     const target = runDir(simple, dir, env);
-    if (run.raw || !existsSync(target) || !projectHasSlot(target)) return { dir: target, runner: run.runner };
+    const whole = run.raw || (run.dirs !== undefined && run.dirs.every((word) => isDirectory(resolve(target, word))));
+    if (whole || !existsSync(target) || !projectHasSlot(target)) return { dir: target, runner: run.runner };
   }
   return null;
 }
