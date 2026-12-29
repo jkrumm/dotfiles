@@ -183,6 +183,7 @@ Registry: `hermes-agent/docs/scheduled-jobs.md`; model: [[agent-platform]].
 | `com.jkrumm.linewatch-app` | linewatch | KeepAlive (:7731, loopback) — API and pollers; door `linewatch.test`; `make -C ~/SourceRoot/linewatch app-stop` |
 | `com.jkrumm.linewatch-heartbeat` | linewatch | 60s |
 | `com.jkrumm.rb` | rb | KeepAlive (127.0.0.1:4050, health `/api/health`), release dir `~/.rb/releases/<sha>`; tier core; doors `rb.test` and `tailscale serve` :7730 |
+| `com.jkrumm.startpage` | basalt-ui-startpage | KeepAlive (127.0.0.1:7750) — start page server, release dir `~/.startpage/releases/<sha>`; tailnet-only door `start.test`, whose names its `env.tpl` allows (comment in `config/Caddyfile`) |
 | `com.jkrumm.basalt-native-lab-outbox` | basalt-native-lab | 600s — pushes Mac zips left in the deploy outbox once the MacBook answers (`basalt-native-lab/docs/delivery.md`) |
 | `com.jkrumm.basalt-reference` | basalt-server | KeepAlive (127.0.0.1:7741) — reference app; door `basalt-reference.test`; plist installed unloaded by `make basalt-reference-setup`, the basalt-server deploy loads it |
 | `com.jkrumm.mail-core` | argo | KeepAlive (127.0.0.1:7742) — mail core; doors `mail.test`, `mail.mini.jkrumm.com`, `mail.jkrumm.com`, `tailscale serve` :8797 for the VPS; plist installed unloaded, the argo deploy loads it (comment above `MAIL_CORE_ENV` in the Makefile, `docs/mail-secrets.md`) |

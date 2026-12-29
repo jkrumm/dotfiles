@@ -313,6 +313,15 @@ mail.test {
 	reverse_proxy localhost:7742
 }
 
+# start — the start page (com.jkrumm.startpage, :7750, loopback; ~/SourceRoot/basalt-ui-startpage), tailnet and .test only.
+# No `header_up Host`: the server demands that an Origin names the request's host, and a rewritten Host would refuse the
+# page's own scripts. Both door names stand in STARTPAGE_ALLOWED_HOSTS in the host's ~/.config/basalt-startpage/env.tpl;
+# without them the door answers 403. /api/events is server-sent events: Caddy flushes them, add no buffering here.
+start.test {
+	import local
+	reverse_proxy localhost:7750
+}
+
 # brain — the Obsidian vault reader (basalt-ui-obsidian demo app). Reads
 # ~/SourceRoot/brain at build time and serves it as an offline-first PWA.
 # Tailnet-only by design: the vault carries private health data and there is
