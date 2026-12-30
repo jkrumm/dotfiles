@@ -40,7 +40,15 @@ A run's memos are Records: `brain/Records/Lenses/<domain>-<yyyy-mm>/` (a Records
 ## Seam form
 
 First run (software-factory, 2026-11-26): 19 lenses in five waves, about 95 minutes of wall-clock. About 160 proposals
-became a plan of 37 rows, six spikes and nine owner decisions.
+became a plan of 37 rows, six spikes and nine owner decisions. Second run (the same system from the inside, 2026-12-30): 14 lenses, two
+challengers, three further lenses in about two hours; lessons:
+
+- **Draft the rows after the challengers.** The first 55 rows landed before *Simplicity* had read them: it cut 21 of about 95 and
+  shrank 20, six filed Issues were cancelled, and one row would have stopped a whole repo.
+- **"Angles nobody took" found the most urgent fact:** a nightly backup 86 seconds from its deadline. Run the three further lenses.
+- **A day's figures need one check for what was unusual about the day.** Two forgotten tabs made two thirds of the requests that
+  six memos built on.
+- **Replay a proposed message or alarm on 14 past days** before it becomes a row: one would have rung on 11 of 14.
 
 1. **A confirmed concept first.** The lenses hold each area against one model the owner has confirmed (his pictures,
    his thesis). Put its text in the run folder. Without it every lens invents its own yardstick.
