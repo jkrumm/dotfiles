@@ -382,7 +382,6 @@ spawn_env() { # <agent> <role> <usage lane>
     [[ -n $2 ]] && printf 'FACTORY_ROLE=%s\n' "$2"
     [[ -n $3 ]] && printf 'USAGE_LANE=%s\n' "$3"
     [[ -n ${USAGE_PURPOSE:-} ]] && printf 'USAGE_PURPOSE=%s\n' "$USAGE_PURPOSE"
-    [[ -n ${RD_STARTED_BY:-} ]] && printf 'RD_STARTED_BY=%s\n' "$RD_STARTED_BY" # hooks/hermes-notify.ts speaks only for a Hermes start
     [[ -n ${MCP_NAMES:-} ]] && printf 'CLAUDE_MCP_ALLOW=%s\n' "$MCP_NAMES"
     (( ${#PICK_ENV[@]} )) && printf '%s\n' "${PICK_ENV[@]}"
   } | jq -Rn '[inputs | select(length > 0) | capture("^(?<k>[^=]+)=(?<v>.*)$") | {(.k): .v}] | add // {}'

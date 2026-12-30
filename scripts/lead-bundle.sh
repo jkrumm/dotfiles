@@ -8,7 +8,7 @@ set -euo pipefail
 
 # Hooks that need the mini: its secrets backend, hc, secrets-run. Their files and settings entries are left out, and so
 # are the settings entries of claude-appearance.sh (a script outside the bundle) and the status line.
-DROP_HOOKS="machine-role hc-session-label hermes-notify"
+DROP_HOOKS="machine-role hc-session-label"
 DROP_ENTRIES="$DROP_HOOKS claude-appearance"
 
 die() { echo "lead-bundle: $*" >&2; exit 1; }

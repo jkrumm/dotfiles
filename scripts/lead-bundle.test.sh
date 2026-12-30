@@ -20,8 +20,7 @@ cp "$repo/Makefile" "$src/"
 cp "$repo/scripts/lead-bundle.sh" "$repo/scripts/lead-link-account.sh" "$src/scripts/"
 cp "$repo/config/settings.template.json" "$src/config/"
 for f in config/global.CLAUDE.md config/output-styles/Direct.md skills/demo/SKILL.md skills/AGENTS.md agents/a.md \
-  rules/attribution.md hooks/bash-guard.ts hooks/bash-guard.test.ts hooks/machine-role.ts hooks/hc-session-label.ts \
-  hooks/hermes-notify.ts; do
+  rules/attribution.md hooks/bash-guard.ts hooks/bash-guard.test.ts hooks/machine-role.ts hooks/hc-session-label.ts; do
   echo "$f" >"$src/$f"
 done
 chmod 700 "$src/hooks/bash-guard.ts"
@@ -36,7 +35,7 @@ bundle="$out/claude"
 ok "bundle builds" bash "$src/scripts/lead-bundle.sh" "$out" --factory "$factory"
 ok "an untracked skill file is left out" absent "$bundle/skills/demo/untracked.md"
 ok "a hook test is left out" absent "$bundle/hooks/bash-guard.test.ts"
-for h in machine-role hc-session-label hermes-notify; do ok "the $h hook is left out" absent "$bundle/hooks/$h.ts"; done
+for h in machine-role hc-session-label; do ok "the $h hook is left out" absent "$bundle/hooks/$h.ts"; done
 for f in CLAUDE.md rules/attribution.md output-styles/Direct.md skills/demo/SKILL.md agents/a.md; do
   ok "holds $f" test -f "$bundle/$f"
 done
@@ -47,7 +46,7 @@ ok "settings.json parses" jq -e . "$settings"
 ok "settings.json names bash-guard.ts" jq -e 'any(.. | strings; contains("bash-guard.ts"))' "$settings"
 ok "settings.json holds factory hook stop" jq -e 'any(.. | strings; contains("factory hook stop"))' "$settings"
 ok "no dropped name in any string" jq -e '[.. | strings, (objects | keys[])
-  | select(test("hermes-notify|machine-role|hc-session-label|claude-appearance|statusline"; "i"))] == []' "$settings"
+  | select(test("machine-role|hc-session-label|claude-appearance|statusline"; "i"))] == []' "$settings"
 
 account="$tmp/account"
 ok "link-account into an empty dir" "$bundle/link-account" "$account"

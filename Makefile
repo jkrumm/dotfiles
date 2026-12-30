@@ -1441,9 +1441,8 @@ _setup-hooks:
 	@$(MAKE) --no-print-directory _link \
 		SRC="$(DOTFILES_DIR)/hooks/hc-session-label.ts" \
 		DST="$(CLAUDE_DIR)/hooks/hc-session-label.ts"
-	@$(MAKE) --no-print-directory _link \
-		SRC="$(DOTFILES_DIR)/hooks/hermes-notify.ts" \
-		DST="$(CLAUDE_DIR)/hooks/hermes-notify.ts"
+	@# hermes-notify.ts (a phone banner for a session Hermes started) is gone: drop its left-over link.
+	@[ -L $(CLAUDE_DIR)/hooks/hermes-notify.ts ] && rm -f $(CLAUDE_DIR)/hooks/hermes-notify.ts || true
 	@$(MAKE) --no-print-directory _link \
 		SRC="$(DOTFILES_DIR)/hooks/bash-guard.ts" \
 		DST="$(CLAUDE_DIR)/hooks/bash-guard.ts"
@@ -2282,7 +2281,6 @@ status:
 	@echo "  Hooks"
 	@$(MAKE) --no-print-directory _check DST="$(CLAUDE_DIR)/hooks/session-env.ts"
 	@$(MAKE) --no-print-directory _check DST="$(CLAUDE_DIR)/hooks/hc-session-label.ts"
-	@$(MAKE) --no-print-directory _check DST="$(CLAUDE_DIR)/hooks/hermes-notify.ts"
 	@$(MAKE) --no-print-directory _check DST="$(CLAUDE_DIR)/hooks/bash-guard.ts"
 	@$(MAKE) --no-print-directory _check DST="$(CLAUDE_DIR)/hooks/protect-branches.ts"
 	@$(MAKE) --no-print-directory _check DST="$(CLAUDE_DIR)/hooks/docker-makefile.ts"

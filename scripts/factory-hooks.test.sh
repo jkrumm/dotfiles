@@ -60,11 +60,6 @@ PERM_FILTER='[.permissions.defaultMode, (.permissions.deny|length), (.permission
 is "stale: permissions come from the template, the live allow list is dropped" "$(jq -r "$PERM_FILTER" "$TMP/stale/settings.json")" "$(jq -r "$PERM_FILTER" "$ROOT/config/settings.template.json")"
 is "stale: template hooks replace the stale ones" "$(jq -r '[.hooks.Stop[].hooks[].command] | map(select(. == "echo stale")) | length' "$TMP/stale/settings.json")" "0"
 is "stale: a factory event hooks.json dropped leaves no factory entry behind" "$(jq -r '[.hooks.Notification[]?.hooks[]?.command | select(contains("factory hook"))] | length' "$TMP/stale/settings.json")" "0"
-for d in fresh stale; do
-  for ev in Stop Notification; do
-    is "$d: the template's hermes-notify entry survives on $ev" "$(jq -r --arg ev "$ev" '[.hooks[$ev][]?.hooks[]?.command | select(endswith("hermes-notify.ts"))] | length' "$TMP/$d/settings.json")" "1"
-  done
-done
 
 # 2. Every factory event, in both renders.
 for d in fresh stale; do

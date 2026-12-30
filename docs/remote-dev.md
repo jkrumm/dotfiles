@@ -208,7 +208,7 @@ two editing agents in one tree still race. Without `--tab` any agent in the repo
 
 **Factory session key.** `rd work` also passes `FACTORY_SESSION=<agent name>` in the spawn's `env`
 (`spawn_env` in `scripts/remote-dev.sh`; the name is the terminal's name). The software-factory hooks (source: software-factory `integrations/claude-code/hooks.json`, rendered into settings by `_render-settings`, `docs/hooks.md`) run
-only when it is set. `RD_STARTED_BY` is copied into the same `env` when it is set in `rd`'s own environment (Hermes's session skill prefixes every start with `RD_STARTED_BY=hermes`): `hooks/hermes-notify.ts` pushes a session's Stop and Notification to the owner's phone only when it is `hermes`, so his own sessions stay silent. Covered by `scripts/remote-dev-factory-env.test.sh`.
+only when it is set. Covered by `scripts/remote-dev-factory-env.test.sh`.
 
 **Contracts.** What `rd` calls on the factory (`health`, `role get`, `session note`) are documented in software-factory `integrations/rd/README.md`.
 
@@ -317,7 +317,7 @@ page's own `/_up` probes, which keep their 502.
 
 ## Phone
 
-`hooks/hermes-notify.ts` pushes to the phone when a session Hermes started stops or needs input; no other session's hook pushes. An open `ask-human` request does, through ntfy (*Human queue notifications*, below).
+No session's hook pushes to the phone. An open `ask-human` request does, through ntfy (*Human queue notifications*, below).
 
 Claude Remote Control is not used: it was spiked on 2026-12-09 (it connected on `me2` and `me`) and removed at the owner's call; on the phone, work goes through Herdr mobile, Hermes and Iris.
 
