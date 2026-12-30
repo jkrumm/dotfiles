@@ -46,7 +46,16 @@ stub colima 'case "$1" in
        esac ;;
 esac
 exit 0'
-stub docker 'cat "$W/containers" 2>/dev/null; exit 0'
+# $W/containers: one running container per line (its id and name). A factory-box-* idles unless $W/busy-<name> exists.
+stub docker 'case "$3" in
+  ps) while read -r c; do echo "$c $c"; done 2>/dev/null <"$W/containers" ;;
+  top) [ ! -f "$W/top-dead" ] || exit 1
+       echo "PID COMMAND"
+       echo "11 /sbin/docker-init -- bun /factory/agent.js serve /w /factory/state /tmp/box.sock"
+       echo "12 bun /factory/agent.js serve /w /factory/state /tmp/box.sock"
+       [ ! -f "$W/busy-$4" ] || echo "13 sh -c make check" ;;
+esac
+exit 0'
 # never the real collector: the body of each post is one line of $CALLS.posts
 stub curl 'echo "curl $*" >>"$CALLS.curl"; cat >>"$CALLS.posts"; [ -f "$W/collector-dead" ] && exit 7; exit 0'
 stub ntfy-mac 'echo "notify $*" >>"$CALLS"'
@@ -307,6 +316,27 @@ eq "draining" '{"offered":0,"inUse":1,"why":"draining"}' "$(field .slots)"
 NOW=$((NOW + 1801)); tick
 eq "stopped after 30 min anyway" 1 "$(calls '^colima stop --profile steps$')"
 
+echo "warm boxes"
+boxes() { for i in $(seq 17); do echo "factory-box-$i"; done >"$W/containers"; }
+world; rm_ on >/dev/null; tick; boxes
+eq "17 idle boxes: none in use" 0 "$(field .slots.inUse)"
+rm_ off >/dev/null; : >"$CALLS"; tick
+eq "17 idle boxes and no run: the VM stops on the next tick" 1 "$(calls '^colima stop --profile steps$')"
+eq "and nothing keeps the Mac awake" 0 "$(caff '^caffeinate ')"
+world; rm_ on >/dev/null; tick; boxes; touch "$W/busy-factory-box-9"; rm_ off >/dev/null; : >"$CALLS"; tick
+eq "one box with a run holds the VM" '[0,1]' "[$(calls '^colima stop'),$(field .slots.inUse)]"
+eq "and the Mac awake" 1 "$(caff '^caffeinate ')"
+world; rm_ on >/dev/null; tick; echo factory-box-1-install >"$W/containers"; echo x >"$W/busy-factory-box-1-install"
+eq "a box's install container is work" 1 "$(field .slots.inUse)"
+world; rm_ on >/dev/null; tick; boxes; touch "$W/top-dead"; rm_ off >/dev/null; : >"$CALLS"; tick
+eq "boxes that cannot be read hold the VM" 0 "$(calls '^colima stop')"
+eq "and are unknown, not 0" null "$(field .slots.inUse)"
+world; rm_ home set >/dev/null; tick; boxes; echo 1800 >"$W/idle"; : >"$CALLS"; tick
+eq "idle boxes hold no resize" 1 "$(calls '^colima stop --profile steps$')"
+world; rm_ on >/dev/null; tick; cp "$STUB/docker" "$TMP/docker.ok"; stub docker 'exit 1'; rm_ off >/dev/null; : >"$CALLS"; tick
+eq "an unreadable docker holds the VM" '[0,null]' "[$(calls '^colima stop'),$(field .slots.inUse)]"
+cp "$TMP/docker.ok" "$STUB/docker"
+
 echo "a VM that does not start"
 world; touch "$W/vm-fails"; rm_ on >/dev/null; tick
 eq "reason vm-down once the start failed" true "$(field '.reasons|index("vm-down") != null')"
@@ -332,7 +362,7 @@ cp "$STUB/docker" "$TMP/docker.ok"
 stub docker "trap '' ALRM; sleep 30" # a Go binary: the alarm does not end it
 began=$(date +%s)
 got=$(RUNNER_MODE_BOUND=1 rm_ status --json | jq -c .slots.inUse)
-eq "status answers anyway" 0 "$got"
+eq "status answers anyway, in use unknown" null "$got"
 [ $(($(date +%s) - began)) -lt 15 ] && ok "within the time limit" || bad "within the time limit"
 cp "$TMP/docker.ok" "$STUB/docker"
 

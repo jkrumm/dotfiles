@@ -156,7 +156,7 @@ and tinycast-extensions. Adding a key is compatible; renaming or removing one bu
 - `vm.memoryGiB` is 10, or 18 after a long idle where the Mac has room (see Other Colima VMs above).
 - `dummy`: the HDMI dummy is plugged in.
 - `batteryPct`: the charge in percent, `null` when unreadable.
-- `home` is `null` while no home network is recorded. `slots.inUse` counts the running containers in the steps VM.
+- `home` is `null` while no home network is recorded. `slots.inUse` counts the containers in the steps VM that do work, and is `null` when docker does not answer for them. A warm box (`factory-box-*`) holding only its `docker-init` and agent waits for a run: it counts in neither `slots.inUse` nor `runner.steps.running` and holds no resize, stop or `caffeinate`.
 
 ## Light/dark — `com.jkrumm.appearance-sync`
 

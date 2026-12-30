@@ -291,11 +291,28 @@ large_room() {
   return 0
 }
 
-# Running containers in the steps VM; empty (and false) when docker does not answer.
+# A warm box that only waits for a run (software-factory, apps/server/src/adapters/remote/boxes.ts): nothing in it but its
+# docker-init and the agent. <`docker top -eo pid,args` output>; one that lists no process is not known to be idle.
+box_idle() {
+  printf '%s\n' "$1" | awk 'NR == 1 { next }
+    { n++; sub(/^ *[0-9]+ +/, ""); sub(/^\/sbin\/docker-init -- /, ""); if (index($0, "bun /factory/agent.js serve ") != 1) busy = 1 }
+    END { exit !(n && !busy) }'
+}
+
+# The containers in the steps VM that do work: every running one but an idle warm box, which holds no resize, stop or
+# caffeinate. Empty (and false) when docker does not answer for all of them.
 vm_containers() {
-  local out
-  out=$(bounded "$VM_BOUND" docker -H "$SOCKET" ps -q 2>/dev/null) || return 1
-  if [ -z "$out" ]; then echo 0; else printf '%s\n' "$out" | wc -l | tr -d ' '; fi
+  local out id name procs count=0
+  out=$(bounded "$VM_BOUND" docker -H "$SOCKET" ps --format '{{.ID}} {{.Names}}' 2>/dev/null) || return 1
+  while read -r id name; do
+    [ -n "$id" ] || continue
+    if [[ "$name" == factory-box-* ]]; then
+      procs=$(bounded "$VM_BOUND" docker -H "$SOCKET" top "$id" -eo pid,args 2>/dev/null) || return 1
+      box_idle "$procs" && continue
+    fi
+    count=$((count + 1))
+  done <<<"$out"
+  echo "$count"
 }
 
 # start | stop while a background colima call of ours is alive, else nothing
@@ -539,11 +556,11 @@ status() {
   fi
   evaluate
   observe
-  [ "$VM_RUNNING" = true ] && { in_use=$(vm_containers) || in_use=0; }
+  [ "$VM_RUNNING" = true ] && { in_use=$(vm_containers) || in_use=null; }
   seen=$(read_file "$STATE/factory-seen") || seen=""
 
   if [ "$json" = false ]; then
-    echo "mode $MODE · state $STATE_NOW · slots $SLOTS ($SLOTS_WHY, $in_use in use)"
+    echo "mode $MODE · state $STATE_NOW · slots $SLOTS ($SLOTS_WHY, ${in_use/null/?} in use)"
     echo "home $HOME_STATE · dummy $DUMMY · power $POWER · battery ${BATTERY_PCT:-?} % (floor $FLOOR) · vm $([ "$VM_RUNNING" = true ] && echo running || echo stopped)"
     [ -z "$REASONS" ] || echo "reasons: $REASONS"
     return 0
@@ -646,7 +663,7 @@ report() {
       >/dev/null 2>&1 || true
 }
 
-# The agent's tick only, on a running VM: offer nothing until no container runs (RESIZE_DRAIN at most), then stop it; the
+# The agent's tick only, on a running VM: offer nothing until no container works (RESIZE_DRAIN at most), then stop it; the
 # next tick starts it at the new size. A step cut off goes back to the factory's line by itself.
 resize_tick() {
   local since count kind at
