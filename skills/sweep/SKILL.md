@@ -1,6 +1,6 @@
 ---
 name: sweep
-description: "Run a fleet-wide improvement sweep: many visible sessions and Opus subagents read every repo, hunt bugs, dead code, CI cost and 10x wins, attack their own plan rows, feed them to the factory and read again what shipped. Built for spare Claude quota, usually overnight; brings its scripts, briefs and the lessons of every earlier run. Use when the owner says sweep, spend the usage, or improve everything again; also to resume a run or add a lesson. Only on the owner's ask: it takes about one account week. Not for one codebase (/maturation-cycle), one change (/review) or a new concept (/lenses)."
+description: "Run a sweep of the fleet (wide: many sessions read every repo, hunt bugs, dead code, CI cost and 10x wins, attack plan rows, feed the factory and read what shipped; a night, about one account week) or a narrow one for one limit (one session, under an hour, such as the factory's throughput). Brings its scripts, briefs and lessons. Use when the owner says sweep, spend the usage, improve everything again, or names one limit to sweep; also to resume a run or add a lesson. Only on the owner's ask. Not for one codebase (/maturation-cycle), one change (/review) or a new concept (/lenses)."
 ---
 
 # Sweep: read everything, queue what holds, learn
@@ -10,6 +10,11 @@ Read [reference/lessons.md](reference/lessons.md) before the first step: each li
 
 **Cost.** The first run took most of an account week, about 3,900 agents, for 651 rows in 28 repos. Say so and get the owner's yes, the accounts and their
 order, the repos out of scope and the end time. That yes covers the Workflow tool and Opus subagents. Everything else is decided by default and listed.
+
+## Two forms
+
+- **Wide** (the steps below): the fleet, a night, up to fifteen part sessions, about one account week. Right when quota would expire unused and every repo needs a read.
+- **Narrow**: one limit is the subject, such as the factory host's throughput. One session runs `kit/sweep.js` in hunt mode with about ten questions on that goal: the named hunters of [kit/hunters.md](kit/hunters.md) and the catalogue questions the goal needs. Under an hour; no attack or ships steps. Right when the owner asks about one limit and wants the answer in this session. The run of 30 December 2026 took 21 minutes and 3.76 million tokens ([lessons](reference/lessons.md), "The narrow form"). When the host is the limit, a few steps that free it beat many rows.
 
 ## Is it worth a run?
 
@@ -32,11 +37,14 @@ order, the repos out of scope and the end time. That yes covers the Workflow too
 
 ## What to look for
 
-The catalogue A to Q stands in the kit's brief.md. Beside the readers, these hunts paid most, in this order:
-1. the 10x hunt per app (`out/tenx`), two rounds, a third when the second paid, each told that the largest win is not among those found;
-2. a week of agent transcripts: waste in briefs, skills and reviews, each change of a text proven by replay;
-3. CI and test cost from recorded runs;
-4. duplicates across repos and the mistakes most repos share.
+The catalogue A to Q is in the kit's brief.md. The named hunts are in [kit/hunters.md](kit/hunters.md), each a question for `sweep.js`; COMPUTE WINS is first in every run:
+1. COMPUTE WINS, then TOOL CALL WINS, over the recorded steps and transcripts.
+2. The 10x hunt per app (`out/tenx`), tested under BAD CONDITIONS: two rounds, a third when the second paid, each told that the largest win is not among those found.
+3. EVAL FROM HISTORY: a recurring agent failure, first as an eval that fails as in real use.
+4. QUEUE CLEANUP, TEST PURGE and CI HALF, from the recorded Issues and CI runs.
+5. Duplicates across repos (catalogue M) and the mistakes most repos share (A).
+
+A round stops by the STOP RULE.
 
 ## Rules
 

@@ -40,10 +40,17 @@ Newest evidence wins. Each line: the rule, then what it cost to learn.
 - Say what is measured, calculated or estimated, and which model read what.
 - Check a claim before it goes into the report: the first one said a plan was not queued while 34 of its changes were.
 
+## The narrow form
+
+- **One limit, one session, under an hour.** On 30 December 2026 one session ran `sweep.js` in hunt mode with ten questions on one goal (throughput) over three repos (software-factory, basalt-ui and one app) and the mini: 20 Opus agents at medium, 3.76 million tokens, 21 minutes. 39 findings (27 confirmed, 11 plausible, 1 refuted) became 7 Issues.
+- **What paid:** a facts section in `brief.md` with the figures already read; the list of decided rows not to propose again; read-only access to the records through one query script (the kit holds no such script yet).
+- **When the host is the limit,** a few steps that free the host are worth more than many rows.
+
 ## Runs
 
 | Run | Took | Rows | Corrected by the attack | Shipped changes read | Left unread |
 |-|-|-|-|-|-|
 | 24 to 25 December 2026 | 22:37 to about 09:00, 15 parts first, three accounts | 651 on master | 260 of 441 (Sonnet), 236 of 623 (Opus) | 227 by 09:47: 9 medium, 142 low | most of software-factory's read run; three repos were out of scope |
+| 30 December 2026, narrow form | 21 minutes, one session, 20 Opus agents at medium, 3.76 million tokens | 7 Issues from 39 findings | not recorded | not recorded | not recorded |
 
 Its folder is `~/.local/state/plan/sweep` (STATE.md, orders.md, `out/*/report.md`); rows point into it until they are built.
