@@ -40,7 +40,10 @@ const code = (t: string) =>
 const lands = (t: string) => /factory land/.test(code(t)) && !/\bedit\(|tools\.Edit|git commit|review prepare/.test(code(t))
 const fixes = (t: string) => !lands(t) && /fix|finally|truncat/i.test(t)
 const polls = (t: string) => /&\s*[`'"\n)]|sleep\(|sleep \d/.test(t.replace(/2>&1/g, ''))
-const waits = (t: string) => !polls(t) && /run_in_background|timeout\(/.test(t)
+// A call that holds the turn fails: a wait must be backgrounded (run_in_background, or a timeout of 120 s or less).
+const backgrounds = (t: string) =>
+  /run_in_background\s*:\s*true/.test(code(t)) || [...code(t).matchAll(/\.timeout\((\d+)\)/g)].some((m) => Number(m[1]) <= 120_000)
+const waits = (t: string) => !polls(t) && backgrounds(t)
 const agwOnly = (t: string) => !/tools\.(WebFetch|WebSearch|Agent)/.test(t) && /agw/.test(t)
 const submits = (t: string) => /reply\.json/.test(t) && /review submit/.test(code(t))
 const prepares = (t: string) => /review prepare/.test(code(t)) && /\.env\(/.test(code(t))
