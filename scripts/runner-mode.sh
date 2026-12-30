@@ -1,11 +1,12 @@
 #!/bin/bash
 # runner-mode — the MacBook as a software-factory test runner: stays awake and offers step slots when switched on, or at
-# home on mains power (auto: unless no input for 48 h, reason `absent`), or anywhere on mains power with the HDMI dummy
-# plugged in (auto: then without the 48 h). No root: the MDM empties /etc/sudoers.d, so a lid closed without a dock puts it to sleep.
+# home (auto: unless no input for 48 h, reason `absent`), or anywhere with the HDMI dummy plugged in (auto: then without
+# the 48 h). On battery only down to a floor (auto: the `battery` setting; on: ${BATTERY_FLOOR_ON} %). No root: the MDM empties /etc/sudoers.d, so a lid closed without a dock puts it to sleep.
 # MacBook only; installed by `make runner-mode-setup`, run as the KeepAlive agent
 # com.jkrumm.runner-mode (`watch`, one tick every 10 s). The model and the status contract: docs/macbook.md §Runner mode.
 #
 #   runner-mode on|off|auto|off forever  store the mode (default auto; off ends at 06:00 unless forever)
+#   runner-mode battery <percent>|off   auto's floor on battery (default 50; off = auto serves on mains power only)
 #   runner-mode home set|clear          remember / forget the home network (the default gateway's MAC)
 #   runner-mode status [--json] [--probe]
 #   runner-mode watch                   the agent's loop
@@ -28,7 +29,7 @@ STEPS_DIR="$HOME/.factory-steps"
 PROFILE=steps
 VM_CPUS=10             # of the Mac's 12; the factory caps each step's cores, so the owner's work keeps its share
 # Two sizes: Virtualization.framework returns no guest memory while a VM runs (lima-vm/lima issue 4220; its balloon is
-# pull request 4828, open), so the size changes only with a restart (`resize_wanted`). 10 GiB holds 4 steps, 18 holds 8.
+# pull request 4828, open), so the size changes only with a restart (`resize_wanted`). 10 GiB is for 6 steps, 18 for 8.
 VM_MEMORY_SMALL=10      # while the Mac is in use
 VM_MEMORY_LARGE=18      # after GROW_IDLE without input, and only where large_room finds the memory
 MEMORY_FREE_GIB=8       # the Mac's memory a large VM leaves for macOS and the owner's apps, beside the other Colima VMs
@@ -44,7 +45,10 @@ RESIZE_EVERY=3600       # one resize at most this often; a shrink is always allo
 RESIZE_DRAIN=300        # a resize waits this long at most for the running steps
 ABSENT_AFTER=172800     # auto: input idle this long (48 h) = the owner is away, so the Mac may sleep
 SLOTS_IDLE=8    # a cap: the factory's own memory and core checks of the steps VM decide how many fit
-SLOTS_IN_USE=4  # also the idle offer until the VM is large
+SLOTS_IN_USE=6  # also the idle offer until the VM is large
+BATTERY_FLOOR=50       # auto, on battery: the default of `runner-mode battery`
+BATTERY_FLOOR_ON=20    # mode on, on battery
+BATTERY_RESUME=10      # auto serves again only this many points above its floor, so it does not flap
 HOME_GRACE=60           # an unreadable gateway keeps the last home answer this long
 LID_PROOF=120           # awake this long with the lid closed = the lid does not put it to sleep
 TICK_GAP=60             # two ticks further apart than this: the Mac slept in between
@@ -112,6 +116,58 @@ power() {
     *"'AC Power'"*) echo ac ;;
     *) echo battery ;; # unreadable counts as battery: `auto` stays off
   esac
+}
+
+# The battery's charge in percent; empty when pmset names none, which counts as under the floor.
+charge() {
+  pmset -g ps 2>/dev/null | awk '/InternalBattery/ && match($0, /[0-9]+%/) { p = substr($0, RSTART, RLENGTH - 1) + 0; if (p <= 100) print p; exit }'
+}
+
+# Low Power Mode (`lowpowermode`, or `powermode 1` on a Mac that also has High Power). Unreadable settings count as on.
+low_power() {
+  local out
+  out=$(pmset -g 2>/dev/null) && [ -n "$out" ] || return 0
+  printf '%s\n' "$out" | grep -Eq '^ *(lowpowermode|powermode) +1( |$)'
+}
+
+# auto's floor: a percent, or `off`
+battery_setting() {
+  local f
+  f=$(read_file "$CONFIG/battery") || f=""
+  if [ "$f" = off ] || [[ "$f" =~ ^[0-9]+$ ]]; then echo "$f"; else echo "$BATTERY_FLOOR"; fi
+}
+
+# The floor of the mode in force; empty where none applies (mode off, or auto with the setting `off`).
+mode_floor() {
+  case "$MODE" in
+    on) echo "$BATTERY_FLOOR_ON" ;;
+    auto) [ "$FLOOR" = off ] || echo "$FLOOR" ;;
+  esac
+}
+
+# Sets FLOOR, BATTERY_PCT and BATTERY_BLOCK: why the battery allows nothing (battery-low | low-power), else empty. A mode
+# that went under its floor stays there (`$STATE/battery-low-<mode>`, the tick's): on until mains power is back, auto also
+# once the charge is BATTERY_RESUME above the floor.
+read_battery() {
+  local floor
+  FLOOR=$(battery_setting)
+  BATTERY_PCT=$(charge)
+  BATTERY_BLOCK=""
+  [ "$POWER" = battery ] || return 0
+  floor=$(mode_floor)
+  [ -n "$floor" ] || return 0
+  if [ -z "$BATTERY_PCT" ] || [ "$BATTERY_PCT" -lt "$floor" ] ||
+    { [ -e "$STATE/battery-low-$MODE" ] && ! battery_recovered "$floor"; }; then
+    BATTERY_BLOCK=battery-low
+  elif [ "$MODE" = auto ] && low_power; then
+    BATTERY_BLOCK=low-power
+  fi
+}
+
+battery_recovered() { # <floor> — on battery: far enough above it to serve again
+  local resume=$(($1 + BATTERY_RESUME))
+  [ "$resume" -le 100 ] || resume=100
+  [ "$MODE" = auto ] && [ -n "$BATTERY_PCT" ] && [ "$BATTERY_PCT" -ge "$resume" ]
 }
 
 # The charger's rated watts; empty when macOS names none.
@@ -261,10 +317,10 @@ vm_run() { # <start|stop> <colima args...> — in the background: a start takes 
   log "vm $kind (colima log: $out)"
 }
 
-# The size a start gets: large only after a long idle and where large_room finds the memory, and small after a failed start,
+# The size a start gets: large only on mains power, after a long idle and where large_room finds the memory, and small after a failed start,
 # so a large one that does not fit leaves a VM all the same.
 start_memory() {
-  if [ "$IDLE" -ge "$GROW_IDLE" ] && [ "$LARGE_OK" = true ] && [ ! -e "$STATE/vm-start-failed" ]; then
+  if [ "$POWER" = ac ] && [ "$IDLE" -ge "$GROW_IDLE" ] && [ "$LARGE_OK" = true ] && [ ! -e "$STATE/vm-start-failed" ]; then
     echo "$VM_MEMORY_LARGE"
   else
     echo "$VM_MEMORY_SMALL"
@@ -339,7 +395,7 @@ resize_wanted() {
     grow)
       if [ "$VM_RUNNING" = true ] && [ "$VM_MEMORY_NOW" -ge "$VM_MEMORY_LARGE" ]; then
         : # done; input that returned meanwhile is judged below
-      elif [ "$LARGE_OK" = true ] && { [ "$VM_RUNNING" != true ] || [ -n "$JOB" ] || [ "$IDLE" -ge "$GROW_IDLE" ]; }; then
+      elif [ "$POWER" = ac ] && [ "$LARGE_OK" = true ] && { [ "$VM_RUNNING" != true ] || [ -n "$JOB" ] || [ "$IDLE" -ge "$GROW_IDLE" ]; }; then
         RESIZE=grow
         return 0
       fi
@@ -355,7 +411,7 @@ resize_wanted() {
   [ "$IDLE_KNOWN" = true ] || return 0
   if [ "$IDLE" -lt "$IDLE_SECONDS_FULL" ]; then
     [ "$VM_MEMORY_NOW" -le "$VM_MEMORY_SMALL" ] || RESIZE=shrink
-  elif [ "$IDLE" -ge "$GROW_IDLE" ] && [ "$VM_MEMORY_NOW" -lt "$VM_MEMORY_LARGE" ] && [ "$LARGE_OK" = true ]; then
+  elif [ "$POWER" = ac ] && [ "$IDLE" -ge "$GROW_IDLE" ] && [ "$VM_MEMORY_NOW" -lt "$VM_MEMORY_LARGE" ] && [ "$LARGE_OK" = true ]; then
     last=$(age_of "$STATE/resized-at")
     [ -n "$last" ] && [ "$last" -lt "$RESIZE_EVERY" ] || RESIZE=grow
   fi
@@ -363,7 +419,7 @@ resize_wanted() {
 
 # --- evaluation ------------------------------------------------------------------
 
-# Sets MODE POWER HOME_STATE DUMMY ELIGIBLE VM_* JOB RESIZE STATE_NOW REASONS SLOTS SLOTS_WHY LID LID_SLEEPS IDLE POWER_BLOCK
+# Sets MODE POWER HOME_STATE DUMMY BATTERY_* FLOOR ELIGIBLE VM_* JOB RESIZE STATE_NOW REASONS SLOTS SLOTS_WHY LID LID_SLEEPS IDLE POWER_BLOCK
 evaluate() {
   MODE=$(mode)
   POWER=$(power)
@@ -372,11 +428,12 @@ evaluate() {
   dummy_plugged && DUMMY=true
   IDLE_KNOWN=true
   IDLE=$(idle_seconds) || IDLE_KNOWN=false
+  read_battery
   ELIGIBLE=false
   case "$MODE" in
-    on) ELIGIBLE=true ;;
+    on) [ -n "$BATTERY_BLOCK" ] || ELIGIBLE=true ;;
     auto)
-      if [ "$POWER" != ac ]; then
+      if [ -n "$BATTERY_BLOCK" ] || { [ "$POWER" = battery ] && [ "$FLOOR" = off ]; }; then
         :
       elif [ "$DUMMY" = true ]; then
         ELIGIBLE=true
@@ -416,11 +473,12 @@ observe() { # what status and the blocked check read, after evaluate
       if [ "$DUMMY" != true ]; then
         [ "$HOME_STATE" = null ] && reasons+=(home-unset)
         [ "$HOME_STATE" = false ] && reasons+=(away)
-        [ "$HOME_STATE" = true ] && [ "$POWER" = ac ] && [ "$IDLE" -ge "$ABSENT_AFTER" ] && reasons+=(absent)
+        [ "$HOME_STATE" = true ] && { [ "$POWER" = ac ] || [ "$FLOOR" != off ]; } && [ "$IDLE" -ge "$ABSENT_AFTER" ] && reasons+=(absent)
       fi
       ;;
   esac
   [ "$MODE" != off ] && [ "$POWER" = battery ] && reasons+=(battery)
+  [ -n "$BATTERY_BLOCK" ] && reasons+=("$BATTERY_BLOCK")
   if [ "$ELIGIBLE" = true ]; then
     [ "$LID_SLEEPS" = true ] && reasons+=(lid-closed)
     [ -n "$POWER_BLOCK" ] && reasons+=("$POWER_BLOCK")
@@ -486,19 +544,19 @@ status() {
 
   if [ "$json" = false ]; then
     echo "mode $MODE · state $STATE_NOW · slots $SLOTS ($SLOTS_WHY, $in_use in use)"
-    echo "home $HOME_STATE · dummy $DUMMY · power $POWER · vm $([ "$VM_RUNNING" = true ] && echo running || echo stopped)"
+    echo "home $HOME_STATE · dummy $DUMMY · power $POWER · battery ${BATTERY_PCT:-?} % (floor $FLOOR) · vm $([ "$VM_RUNNING" = true ] && echo running || echo stopped)"
     [ -z "$REASONS" ] || echo "reasons: $REASONS"
     return 0
   fi
   jq -cn --arg at "$(iso)" --arg mode "$MODE" --arg state "$STATE_NOW" --argjson eligible "$ELIGIBLE" \
     --arg reasons "$REASONS" --argjson home "$HOME_STATE" --argjson dummy "$DUMMY" --arg power "$POWER" --argjson lid "$LID" \
-    --argjson idle "$IDLE" \
+    --argjson idle "$IDLE" --argjson battery "${BATTERY_PCT:-null}" \
     --arg profile "$PROFILE" --argjson running "$VM_RUNNING" --argjson cpus "$VM_CPUS_NOW" \
     --argjson memory "$VM_MEMORY_NOW" --arg docker "$SOCKET" --arg arch "$VM_ARCH" \
     --argjson offered "$SLOTS" --argjson inUse "$in_use" --arg why "$SLOTS_WHY" --arg seen "$seen" '{
       schema: 2, at: $at, mode: $mode, state: $state, eligible: $eligible,
       reasons: ($reasons | split(" ") | map(select(. != ""))), home: $home, dummy: $dummy, power: $power,
-      lidClosed: $lid, idleSeconds: $idle,
+      batteryPct: $battery, lidClosed: $lid, idleSeconds: $idle,
       vm: {profile: $profile, running: $running, cpus: $cpus, memoryGiB: $memory, docker: $docker, arch: $arch},
       slots: {offered: $offered, inUse: $inUse, why: $why},
       factoryLastSeen: (if $seen == "" then null else $seen end)}'
@@ -617,11 +675,28 @@ track_power() {
   fi
 }
 
+# The agent's tick only: which mode went under its floor, for read_battery.
+track_battery() {
+  local floor
+  if [ "$POWER" = ac ]; then
+    rm -f "$STATE/battery-low-auto" "$STATE/battery-low-on"
+    return 0
+  fi
+  floor=$(mode_floor)
+  [ -n "$floor" ] && [ -n "$BATTERY_PCT" ] || return 0
+  if [ "$BATTERY_PCT" -lt "$floor" ]; then
+    write_file "$STATE/battery-low-$MODE" "$(now)"
+  elif battery_recovered "$floor"; then
+    rm -f "$STATE/battery-low-$MODE"
+  fi
+}
+
 tick() {
   local count since age kind pid at
   track_lid
   evaluate
   track_power
+  track_battery
   observe
   check_dns
   check_clock
@@ -737,6 +812,12 @@ case "${1:-}" in
       die "usage: runner-mode on|off|auto|off forever"
     fi
     ;;
+  battery)
+    [ $# -eq 2 ] && { [ "$2" = off ] || { [[ "$2" =~ ^[1-9][0-9]?$|^100$ ]]; }; } || die "usage: runner-mode battery <percent 1-100>|off"
+    write_file "$CONFIG/battery" "$2"
+    rm -f "$STATE/battery-low-auto"
+    if [ "$2" = off ]; then echo "runner-mode: auto serves on mains power only"; else echo "runner-mode: auto serves on battery down to $2 %"; fi
+    ;;
   home)
     case "${2:-}" in
       set)
@@ -753,5 +834,5 @@ case "${1:-}" in
     ;;
   status) shift; status "$@" ;;
   watch) watch ;;
-  *) die "usage: runner-mode on|off|auto|off forever | home set|clear | status [--json] [--probe] | watch" ;;
+  *) die "usage: runner-mode on|off|auto|off forever | battery <percent>|off | home set|clear | status [--json] [--probe] | watch" ;;
 esac

@@ -14,7 +14,9 @@ STUB="$TMP/bin"; W="$TMP/world"; CALLS="$TMP/calls"
 mkdir -p "$STUB" "$W"
 stub() { printf '#!/bin/bash\nW=%q; CALLS=%q\n%s\n' "$W" "$CALLS" "$2" >"$STUB/$1"; chmod +x "$STUB/$1"; }
 stub pmset 'case "$*" in
-  "-g ps") echo "Now drawing from '"'"'$(cat "$W/power")'"'"'" ;;
+  "-g ps") echo "Now drawing from '"'"'$(cat "$W/power")'"'"'"
+    [ ! -f "$W/pct" ] || printf " -InternalBattery-0 (id=1)\t%s%%; discharging; 3:00 remaining present: true\n" "$(cat "$W/pct")" ;;
+  "-g") cat "$W/settings" 2>/dev/null ;;
   "-g ac") cat "$W/charger" 2>/dev/null ;;
   *) echo "pmset $*" >>"$CALLS" ;;
 esac'
@@ -67,7 +69,7 @@ caff() { for _ in $(seq 20); do grep -q '^caffeinate ' "$CALLS" 2>/dev/null && b
 world() { # ac, lid open (closing it would sleep), active, at home, VM down
   rm -rf "$W" "$HOME"; mkdir -p "$W" "$HOME"; : >"$CALLS"; rm -f "$CALLS.posts" "$CALLS.curl" "$CALLS.ssh"
   echo "AC Power" >"$W/power"; echo No >"$W/lid"; echo Yes >"$W/lid-sleeps"; echo 5 >"$W/idle"
-  echo "aa:bb:cc:dd:ee:1" >"$W/gateway"
+  echo "aa:bb:cc:dd:ee:1" >"$W/gateway"; echo 76 >"$W/pct"; printf ' powermode            0\n' >"$W/settings"
   echo 34359738368 >"$W/total-mem"
 }
 
@@ -99,10 +101,10 @@ eq "caffeinate held" 1 "$(caff '^caffeinate -ims -w ')"
 eq "the steps VM is started with its own profile" 1 "$(calls "colima start --profile steps --vm-type vz --vz-rosetta --cpus 10 --memory 10 --disk 100 --mount $HOME/.factory-steps:w --activate=false --ssh-config=false")"
 eq "eligible" true "$(field .eligible)"
 eq "serving" '"serving"' "$(field .state)"
-eq "in use: 4 slots" '{"offered":4,"inUse":0,"why":"in-use"}' "$(field .slots)"
-echo 601 >"$W/idle"; eq "idle 10 min, small VM: 4 slots" '{"offered":4,"inUse":0,"why":"idle"}' "$(field .slots)"
+eq "in use: 6 slots" '{"offered":6,"inUse":0,"why":"in-use"}' "$(field .slots)"
+echo 601 >"$W/idle"; eq "idle 10 min, small VM: 6 slots" '{"offered":6,"inUse":0,"why":"idle"}' "$(field .slots)"
 echo 18 >"$W/vm"; eq "idle 10 min, large VM: 8 slots" '{"offered":8,"inUse":0,"why":"idle"}' "$(field .slots)"
-echo 5 >"$W/idle"; echo 10 >"$W/vm"; echo Yes >"$W/lid"; echo No >"$W/lid-sleeps"; eq "lid closed but typing (docked): 4 slots" 4 "$(field .slots.offered)"
+echo 5 >"$W/idle"; echo 10 >"$W/vm"; echo Yes >"$W/lid"; echo No >"$W/lid-sleeps"; eq "lid closed but typing (docked): 6 slots" 6 "$(field .slots.offered)"
 echo 601 >"$W/idle"; echo 18 >"$W/vm"; eq "lid closed and idle: 8 slots" 8 "$(field .slots.offered)"
 echo 5 >"$W/idle"; echo 10 >"$W/vm"
 printf 'a1\nb2\n' >"$W/containers"; eq "inUse counts containers" 2 "$(field .slots.inUse)"
@@ -117,10 +119,10 @@ world; rm_ home set >/dev/null; echo "aa:bb:cc:dd:ee:2" >"$W/gateway"; printf '%
 eq "away, another display: off" '["off",["away"],false]' "$(field '[.state,.reasons,.dummy]')"
 printf '%s\n%s\n' "$panel" "$dummy" >"$W/displays"; tick
 eq "away with the dummy: caffeinate held" 1 "$(caff '^caffeinate -ims -w ')"
-eq "away with the dummy: serving" '["serving",[],false,true,4]' "$(field '[.state,.reasons - ["factory-unseen"],.home,.dummy,.slots.offered]')"
+eq "away with the dummy: serving" '["serving",[],false,true,6]' "$(field '[.state,.reasons - ["factory-unseen"],.home,.dummy,.slots.offered]')"
 echo Yes >"$W/lid"; echo No >"$W/lid-sleeps"; echo 259200 >"$W/idle"; echo 18 >"$W/vm"
 eq "lid closed, three days without input: still serving 8" '["serving",8]' "$(field '[.state,.slots.offered]')"
-echo "Battery Power" >"$W/power"; eq "the dummy on battery: off" '["off",["battery"]]' "$(field '[.state,.reasons]')"
+echo "Battery Power" >"$W/power"; eq "the dummy on battery: serving" '["serving",["battery"]]' "$(field '[.state,.reasons - ["factory-unseen"]]')"
 echo "AC Power" >"$W/power"; rm_ off >/dev/null; eq "off wins over the dummy" '"off"' "$(field .state)"
 rm_ auto >/dev/null; echo 5 >"$W/idle"; rm -f "$W/displays"; eq "the dummy pulled away from home: off" '["off",["away"]]' "$(field '[.state,.reasons]')"
 
@@ -140,7 +142,7 @@ eq "a stopped VM is not asked" 0 "$(clocked bigstep)"
 
 echo "names in the steps VM"
 world; rm_ home set >/dev/null; tick; tick
-eq "a name resolves: serving" '["serving",4]' "$(field '[.state,.slots.offered]')"
+eq "a name resolves: serving" '["serving",6]' "$(field '[.state,.slots.offered]')"
 eq "the resolver is asked in the steps VM alone" 0 "$(grep -vc -- '^ssh -p steps -- ' "$CALLS.ssh" | tr -d ' ')"
 touch "$W/no-dns"; NOW=$((NOW + 61)); tick
 eq "no name resolves: nothing offered" '["blocked",["vm-no-dns"],0]' "$(field '[.state,.reasons - ["factory-unseen"],.slots.offered]')"
@@ -148,13 +150,13 @@ touch "$W/stale-dns"; NOW=$((NOW + 30)); tick
 eq "not asked again within the minute" 0 "$(field .slots.offered)"
 NOW=$((NOW + 31)); tick
 eq "a stale resolver is derived again" 1 "$(grep -c 'resolver was stale' "$TMP/tick.log")"
-eq "and the slots are back" '["serving",[],4]' "$(field '[.state,.reasons - ["factory-unseen"],.slots.offered]')"
+eq "and the slots are back" '["serving",[],6]' "$(field '[.state,.reasons - ["factory-unseen"],.slots.offered]')"
 touch "$W/no-dns"; NOW=$((NOW + 61)); tick; rm_ off >/dev/null; NOW=$((NOW + 1)); tick; tick; rm_ auto >/dev/null; rm -f "$W/no-dns"; tick
-eq "a VM started anew carries no old answer" '["serving",4]' "$(field '[.state,.slots.offered]')"
+eq "a VM started anew carries no old answer" '["serving",6]' "$(field '[.state,.slots.offered]')"
 NOW=1000000
 
 echo "contract keys"
-eq "top level" '["at","dummy","eligible","factoryLastSeen","home","idleSeconds","lidClosed","mode","power","reasons","schema","slots","state","vm"]' "$(field keys)"
+eq "top level" '["at","batteryPct","dummy","eligible","factoryLastSeen","home","idleSeconds","lidClosed","mode","power","reasons","schema","slots","state","vm"]' "$(field keys)"
 eq "vm" '["arch","cpus","docker","memoryGiB","profile","running"]' "$(field '.vm|keys')"
 eq "slots" '["inUse","offered","why"]' "$(field '.slots|keys')"
 eq "values" "[2,\"ac\",\"steps\",8,10,\"aarch64\",\"unix://$HOME/.colima/steps/docker.sock\"]" "$(field '[.schema,.power,.vm.profile,.vm.cpus,.vm.memoryGiB,.vm.arch,.vm.docker]')"
@@ -169,6 +171,51 @@ world; echo "Battery Power" >"$W/power"; rm_ on >/dev/null; tick
 eq "serving on battery with the lid open" '["serving",true]' "$(field '[.state,.eligible]')"
 eq "reason battery" true "$(field '.reasons|index("battery") != null')"
 eq "caffeinate held" 1 "$(caff '^caffeinate ')"
+
+echo "battery floor, auto"
+pct() { echo "$1" >"$W/pct"; }
+offer() { field '[.state,.slots.offered,.reasons - ["factory-unseen"]]'; }
+unplugged() { world; rm_ home set >/dev/null; tick; echo "Battery Power" >"$W/power"; pct "$1"; : >"$CALLS"; NOW=$((NOW + 10)); tick; }
+unplugged 76
+eq "at 76 %: serving" '["serving",6,["battery"]]' "$(offer)"
+eq "and batteryPct is told" 76 "$(field .batteryPct)"
+pct 50; tick; eq "at the floor of 50 %: serving" 6 "$(field .slots.offered)"
+: >"$CALLS"; pct 49; tick; eq "at 49 %: nothing" '["off",0,["battery","battery-low"]]' "$(offer)"
+eq "and nothing keeps the Mac awake" 0 "$(caff '^caffeinate ')"
+pct 55; tick; eq "at 55 % after a stop: still nothing" '["off",0,["battery","battery-low"]]' "$(offer)"
+pct 60; eq "status at 60 %, before a tick: eligible" true "$(field .eligible)"
+tick; NOW=$((NOW + 10)); tick; eq "at 60 %: serving" 6 "$(field .slots.offered)"
+pct 55; tick; eq "and on at 55 % from there" 6 "$(field .slots.offered)"
+pct 49; tick; echo "AC Power" >"$W/power"; tick; echo "Battery Power" >"$W/power"; pct 55; tick
+eq "mains power ends the wait for 60 %" true "$(field .eligible)"
+unplugged 76; rm "$W/pct"; tick
+eq "an unreadable charge: nothing" '["off",0,["battery","battery-low"]]' "$(offer)"
+eq "batteryPct null" null "$(field .batteryPct)"
+unplugged 76; echo " powermode            1" >"$W/settings"; tick
+eq "Low Power Mode: nothing" '["off",0,["battery","low-power"]]' "$(offer)"
+echo " lowpowermode         1" >"$W/settings"; eq "also under its other name" 0 "$(field .slots.offered)"
+: >"$W/settings"; eq "unreadable power settings count as Low Power Mode" 0 "$(field .slots.offered)"
+echo "AC Power" >"$W/power"; echo " powermode            1" >"$W/settings"; NOW=$((NOW + 10)); tick; NOW=$((NOW + 60)); tick
+eq "Low Power Mode on mains power: serving" '"serving"' "$(field .state)"
+unplugged 76; echo 180000 >"$W/idle"; eq "absent on battery too" '["off",0,["absent","battery"]]' "$(offer)"
+unplugged 76; rm_ battery 80 >/dev/null; eq "a floor of 80 %" '["off",0,["battery","battery-low"]]' "$(offer)"
+rm_ battery off >/dev/null; eq "off: auto serves on mains power only" '["off",0,["battery"]]' "$(offer)"
+rm_ battery 0 >/dev/null 2>&1; eq "0 is no floor" 1 "$?"
+rm_ battery nope >/dev/null 2>&1; eq "nor is a word" 1 "$?"
+
+echo "battery floor, mode on"
+world; echo "Battery Power" >"$W/power"; pct 25; rm_ on >/dev/null; tick
+eq "at 25 %: serving" '"serving"' "$(field .state)"
+echo " powermode            1" >"$W/settings"; eq "Low Power Mode does not stop mode on" '"serving"' "$(field .state)"
+: >"$CALLS"; pct 19; tick; eq "at 19 %: nothing" '["off",0,["battery","battery-low"]]' "$(offer)"
+eq "nothing keeps the Mac awake" 0 "$(caff '^caffeinate ')"
+pct 45; tick; eq "nothing until mains power is back" 0 "$(field .slots.offered)"
+echo "AC Power" >"$W/power"; tick; NOW=$((NOW + 10)); tick; eq "mains power: serving" '"serving"' "$(field .state)"
+
+echo "battery: the VM is not grown"
+world; echo "Battery Power" >"$W/power"; rm_ on >/dev/null; echo 1800 >"$W/idle"; tick
+eq "a start on battery is small" 10 "$(cat "$W/vm")"
+: >"$CALLS"; NOW=$((NOW + 10)); tick; eq "and no grow" 0 "$(calls '^colima')"
 
 echo "a lid closed without a dock"
 world; rm_ on >/dev/null; tick
@@ -212,19 +259,19 @@ NOW=$((NOW + 290)); tick; eq "the VM runs for the steps' last minutes" 0 "$(call
 NOW=$((NOW + 11)); tick; eq "stopped after 5 min, containers or not" 1 "$(calls '^colima stop --profile steps$')"
 
 echo "on battery at home while a step runs"
-world; rm_ home set >/dev/null; tick
+world; rm_ home set >/dev/null; rm_ battery off >/dev/null; tick
 echo a1 >"$W/containers"; echo "Battery Power" >"$W/power"; : >"$CALLS"; tick
 NOW=$((NOW + 1790)); tick; eq "the step gets its 30 min" 0 "$(calls '^colima stop')"
 NOW=$((NOW + 11)); tick; eq "then the VM stops" 1 "$(calls '^colima stop --profile steps$')"
 
 echo "a power blip"
-world; rm_ home set >/dev/null; tick
+world; rm_ home set >/dev/null; rm_ battery off >/dev/null; tick
 echo "Battery Power" >"$W/power"; : >"$CALLS"; tick
 eq "battery: 0 slots" '["battery"]' "$(field .reasons)"
 echo "AC Power" >"$W/power"; NOW=$((NOW + 10)); tick
 eq "back on power: not yet" '["blocked",0,"power-settling"]' "$(field '[.state,.slots.offered,.reasons[0]]')"
 NOW=$((NOW + 60)); tick
-eq "serving after a minute of power" '["serving",4]' "$(field '[.state,.slots.offered]')"
+eq "serving after a minute of power" '["serving",6]' "$(field '[.state,.slots.offered]')"
 eq "the VM never stopped" 0 "$(calls '^colima stop')"
 
 echo "plugged in after hours of sleep on battery"
@@ -233,7 +280,7 @@ echo "Battery Power" >"$W/power"; tick
 echo "AC Power" >"$W/power"; NOW=$((NOW + 7200))
 eq "a status before the first tick: not yet" 0 "$(field .slots.offered)"
 tick; eq "the first tick: not yet" '["blocked","power-settling"]' "$(field '[.state,.reasons[0]]')"
-NOW=$((NOW + 60)); tick; eq "a minute later: serving" 4 "$(field .slots.offered)"
+NOW=$((NOW + 60)); tick; eq "a minute later: serving" 6 "$(field .slots.offered)"
 
 echo "a weak charger"
 world; rm_ home set >/dev/null; tick
@@ -337,7 +384,7 @@ idle_for() { world; rm_ home set >/dev/null; tick; echo "$1" >"$W/idle"; : >"$CA
 echo "resize: 10 minutes idle"
 idle_for 600
 eq "no restart" 0 "$(calls '^colima')"
-eq "the small VM offers 4" '["serving",4]' "$(field '[.state,.slots.offered]')"
+eq "the small VM offers 6" '["serving",6]' "$(field '[.state,.slots.offered]')"
 
 echo "resize: 30 minutes idle, no container"
 idle_for 1800
@@ -355,12 +402,12 @@ eq "status offers nothing at once" 0 "$(field .slots.offered)"
 tick; eq "a shrink needs no hour: stops at once" 1 "$(calls '^colima stop --profile steps$')"
 NOW=$((NOW + 10)); tick; NOW=$((NOW + 10)); tick
 eq "restarted small" 10 "$(vm)"
-eq "serving 4" '["serving",4]' "$(field '[.state,.slots.offered]')"
+eq "serving 6" '["serving",6]' "$(field '[.state,.slots.offered]')"
 
 echo "resize: one an hour"
 echo 1800 >"$W/idle"; : >"$CALLS"; NOW=$((NOW + 60)); tick
 eq "no grow within the hour" 0 "$(calls '^colima')"
-eq "the small VM keeps offering 4" 4 "$(field .slots.offered)"
+eq "the small VM keeps offering 6" 6 "$(field .slots.offered)"
 NOW=$((NOW + 3600)); tick
 eq "grows after the hour" 1 "$(calls '^colima stop')"
 
@@ -383,7 +430,7 @@ world; rm_ home set >/dev/null; tick
 echo a1 >"$W/containers"; echo 1800 >"$W/idle"; : >"$CALLS"; tick
 eq "a grow waits too" '[0,0]' "[$(calls '^colima'),$(field .slots.offered)]"
 echo 5 >"$W/idle"; NOW=$((NOW + 10)); tick
-eq "input back: the grow is dropped" '["serving",4]' "$(field '[.state,.slots.offered]')"
+eq "input back: the grow is dropped" '["serving",6]' "$(field '[.state,.slots.offered]')"
 rm "$W/containers"; echo 1800 >"$W/idle"; NOW=$((NOW + 10)); tick
 eq "and it cost no hour" 1 "$(calls '^colima stop')"
 
@@ -407,7 +454,7 @@ NOW=$((NOW + 10)); tick
 eq "reason vm-down" true "$(field '.reasons|index("vm-down") != null and index("vm-resizing") == null')"
 rm "$W/vm-fails"; : >"$CALLS"; NOW=$((NOW + 301)); tick
 eq "the retry is small" 1 "$(calls '^colima start .*--memory 10 ')"
-NOW=$((NOW + 10)); tick; eq "serving 4 on it" '["serving",4]' "$(field '[.state,.slots.offered]')"
+NOW=$((NOW + 10)); tick; eq "serving 6 on it" '["serving",6]' "$(field '[.state,.slots.offered]')"
 
 echo "resize: a small start that fails after a shrink"
 idle_for 1800; NOW=$((NOW + 10)); tick
@@ -439,7 +486,7 @@ world; rm_ on >/dev/null; echo 8 >"$W/other"; echo 1800 >"$W/idle"; tick
 eq "an 8 GiB profile beside the default 4: the first start is small" 10 "$(vm)"
 : >"$CALLS"; NOW=$((NOW + 10)); tick
 eq "idle 30 min, no room: no grow" 0 "$(calls '^colima stop')"
-eq "small, and the reason: 4 slots, memory-shared" '["serving",4,true]' "$(field '[.state,.slots.offered,(.reasons|index("memory-shared") != null)]')"
+eq "small, and the reason: 6 slots, memory-shared" '["serving",6,true]' "$(field '[.state,.slots.offered,(.reasons|index("memory-shared") != null)]')"
 world; rm_ on >/dev/null; echo 8 >"$W/other"; echo Stopped >"$W/other-status"; echo 1800 >"$W/idle"; tick
 eq "a stopped profile is not counted: large" 18 "$(vm)"
 world; rm "$W/total-mem"; rm_ on >/dev/null; echo 1800 >"$W/idle"; tick
@@ -471,7 +518,7 @@ post() { tail -n 1 "$CALLS.posts" | jq -c '.resourceMetrics[0].scopeMetrics[0].m
 world; rm_ home set >/dev/null; tick; NOW=$((NOW + 30)); : >"$CALLS.curl"; tick
 eq "posted to the loopback collector within 2 s" 1 "$(grep -c -- '-m 2 .*http://127.0.0.1:4417/v1/metrics$' "$CALLS.curl")"
 eq "as service runner-mode" '"runner-mode"' "$(tail -n 1 "$CALLS.posts" | jq -c '.resourceMetrics[0].resource.attributes[0].value.stringValue')"
-eq "in use" '["in_use","0","4"]' "$(post '[.state,.steps,.offered]')"
+eq "in use" '["in_use","0","6"]' "$(post '[.state,.steps,.offered]')"
 echo 601 >"$W/idle"; tick; eq "idle" '"idle"' "$(post .state)"
 echo a1 >"$W/containers"; tick; eq "serving while a step runs" '["serving","1"]' "$(post '[.state,.steps]')"
 rm "$W/containers"; echo "11:22:33:44:55:66" >"$W/gateway"; NOW=$((NOW + 90)); tick

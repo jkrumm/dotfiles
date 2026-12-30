@@ -79,13 +79,23 @@ The MacBook as a test runner for the software factory: while eligible it stays a
 
 | Command | Effect |
 |-|-|
-| `runner-mode on` / `off` / `auto` / `off forever` | The mode (default `auto`: on mains power, and either at home and used within the last 48 h, or anywhere with the HDMI dummy plugged in). `off` ends at the next 06:00 local time; `off forever` stays until changed; `on` and `auto` have no expiry |
+| `runner-mode on` / `off` / `auto` / `off forever` | The mode (default `auto`: either at home and used within the last 48 h, or anywhere with the HDMI dummy plugged in; on mains power, or on battery above the floor). `off` ends at the next 06:00 local time; `off forever` stays until changed; `on` and `auto` have no expiry |
+| `runner-mode battery <percent>` / `off` | The floor of `auto` on battery (default 50, kept in `~/.config/runner-mode/battery`); `off`: `auto` serves on mains power only |
 | `runner-mode home set` / `clear` | Remember the current network as home: the default gateway's MAC address, since macOS redacts the SSID. A full-tunnel VPN hides the gateway, so `auto` then reads as away |
 | `runner-mode status [--json]` | What it offers and why not |
 
-**The HDMI dummy** (UGREEN, no screen behind it) is the owner's sign that the Mac is left to work: on mains power `auto` then serves in any network and without the 48 h limit, and the lid can be closed, since macOS counts the dummy as a display (`AppleClamshellCausesSleep = No`, read with it plugged in on 2026-12-26). The loop knows it by the maker and serial number in its EDID (`dummy_plugged`); another dummy needs its own there. Pulled out, the rules for home apply again.
+**On battery** (`batteryPct` in the status):
 
-Every 30 s the loop posts gauges to host-agent's loopback receiver (`127.0.0.1:4417`, `service.name=runner-mode`, 2 s at most, failure ignored) for Argo's Machines page: `runner.steps.running`, `runner.slots.offered` and `runner.state{state,reason}`. States: `serving` (steps run), `in_use` (no steps, the owner at the keyboard), `idle`, `off`, `away` (not at home).
+| Mode | Serves |
+|-|-|
+| `auto` | wherever it would on mains power, at or above the floor (50 %). Below it, nothing, until the charge is 10 points above the floor or mains power is back. In Low Power Mode nothing |
+| `on` | down to 20 %, then nothing until mains power is back; the `battery` setting does not move this floor |
+
+Below a floor the Mac is not eligible: `battery-low`, 0 slots, no `caffeinate`, and running steps drain as on `off`. An unreadable charge counts as under the floor, unreadable power settings as Low Power Mode. The weak-charger and settling rules apply on mains power only, and the VM is never grown on battery.
+
+**The HDMI dummy** (UGREEN, no screen behind it) is the owner's sign that the Mac is left to work: `auto` then serves in any network and without the 48 h limit, and the lid can be closed, since macOS counts the dummy as a display (`AppleClamshellCausesSleep = No`, read with it plugged in on 2026-12-26). The loop knows it by the maker and serial number in its EDID (`dummy_plugged`); another dummy needs its own there. Pulled out, the rules for home apply again.
+
+Every 30 s the loop posts gauges to host-agent's loopback receiver (`127.0.0.1:4417`, `service.name=runner-mode`, 2 s at most, failure ignored) for Argo's Machines page: `runner.steps.running`, `runner.slots.offered` and `runner.state{state,reason}`. `battery` among the reasons is information while it serves. States: `serving` (steps run), `in_use` (no steps, the owner at the keyboard), `idle`, `off`, `away` (not at home).
 
 | While | It does |
 |-|-|
@@ -95,11 +105,11 @@ Every 30 s the loop posts gauges to host-agent's loopback receiver (`127.0.0.1:4
 | not eligible, not absent | 0 slots at once; `caffeinate` is released at once on battery or away, and at home on mains power (`off`) once the steps are done. The VM stops once it has been empty and unwanted for 2 min (at once for `off`), so a short loss of power or Wi-Fi costs no VM start; with a step running after 30 min at the latest, after 5 min away from home (the factory has given that step up and runs it elsewhere) |
 | absent (`auto`, no input for 48 h, no HDMI dummy) | holds `caffeinate` while the steps drain (a container runs, 30 min at the latest), then releases it: the Mac sleeps on its own. The next keypress serves again |
 
-**Slots and VM size:** the MacBook offers 4 steps while in use and up to 8 after 10 minutes without input, once the VM is large (18 GiB, or 14 GiB with the lid closed). Both are caps: the factory grants a step only where its memory and cores fit in the VM. A `state` other than `serving` offers 0.
+**Slots and VM size:** the MacBook offers 6 steps while in use and up to 8 after 10 minutes without input, once the VM is large (18 GiB, or 14 GiB with the lid closed). Both are caps: the factory grants a step only where its memory and cores fit in the VM. A `state` other than `serving` offers 0.
 
 | While | VM |
 |-|-|
-| in use | 10 GiB (4 steps of about 2 GiB and headroom) |
+| in use | 10 GiB (up to 6 steps; the factory places what fits) |
 | 30 min without input, and the Mac has room (below) | restarts at 18 GiB, at most one resize an hour |
 | HDMI dummy in, lid closed, 10 min without input | restarts at 18 GiB, or at 14 GiB where 18 finds no room and 14 leaves the Mac 6 GiB |
 | input returns on the large VM | restarts at 10 GiB, no hourly limit |
@@ -136,15 +146,16 @@ and tinycast-extensions. Adding a key is compatible; renaming or removing one bu
 
 ```json
 {"schema":2,"at":"<ISO time>","mode":"on|off|auto","state":"serving|blocked|off","eligible":true,"reasons":["<word>"],
- "home":true,"dummy":false,"power":"ac|battery","lidClosed":false,"idleSeconds":0,
+ "home":true,"dummy":false,"power":"ac|battery","batteryPct":76,"lidClosed":false,"idleSeconds":0,
  "vm":{"profile":"steps","running":true,"cpus":10,"memoryGiB":10,"docker":"unix://<home>/.colima/steps/docker.sock","arch":"aarch64"},
  "slots":{"offered":4,"inUse":1,"why":"idle|in-use|draining|off"},"factoryLastSeen":"<ISO time>|null"}
 ```
 
 - `state`: `serving` = eligible, the VM runs with no resize under way and no closed lid is about to sleep the Mac, on power that holds; `blocked` = eligible but one of these is missing; `off` = not eligible.
-- `reasons`: `mode-off`, `away`, `absent` (`auto`, no input for 48 h), `home-unset`, `battery`, `weak-charger`, `power-settling`, `lid-closed`, `vm-down`, `vm-starting`, `vm-resizing`, `vm-no-dns` (no name resolves in the steps VM: nothing is offered; looked at every minute, and a stale resolver is derived again first with `colima/vm-dns.sh`), `memory-shared` (idle 30 min, the Mac's room taken by other Colima profiles), `factory-unseen` (information only: no probe for 15 min).
+- `reasons`: `mode-off`, `away`, `absent` (`auto`, no input for 48 h), `home-unset`, `battery` (on battery, also while serving), `battery-low`, `low-power` (Low Power Mode on battery, `auto`), `weak-charger`, `power-settling`, `lid-closed`, `vm-down`, `vm-starting`, `vm-resizing`, `vm-no-dns` (no name resolves in the steps VM: nothing is offered; looked at every minute, and a stale resolver is derived again first with `colima/vm-dns.sh`), `memory-shared` (idle 30 min, the Mac's room taken by other Colima profiles), `factory-unseen` (information only: no probe for 15 min).
 - `vm.memoryGiB` is 10, or 18 after a long idle where the Mac has room (see Other Colima VMs above).
 - `dummy`: the HDMI dummy is plugged in.
+- `batteryPct`: the charge in percent, `null` when unreadable.
 - `home` is `null` while no home network is recorded. `slots.inUse` counts the running containers in the steps VM.
 
 ## Light/dark — `com.jkrumm.appearance-sync`

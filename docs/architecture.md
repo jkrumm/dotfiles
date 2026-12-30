@@ -256,7 +256,7 @@ rows to the list below (original text: this file's git history), and un-hide the
 `com.jkrumm.host-agent` (KeepAlive, the mini's collector with `host.name=macbook`; `make agent-setup`, reloaded by `dotfiles-sync`, `docs/host-agent.md`) ·
 `com.jkrumm.mactop` (KeepAlive, `mactop --headless` for that collector, as on the mini) ·
 `com.jkrumm.basalt-lab-install` (WatchPaths on `~/Inbox/mini/basalt-lab`, every 300 s: installs pushed Basalt Lab apps, tools and rating sets; `docs/macbook.md` §Basalt Lab delivery) ·
-`com.jkrumm.runner-mode` (KeepAlive, 10 s tick: keeps the MacBook awake and offers factory step slots at home on mains or when switched on, and posts its state to host-agent every 30 s; `docs/macbook.md` §Runner mode) ·
+`com.jkrumm.runner-mode` (KeepAlive, 10 s tick: keeps the MacBook awake and offers factory step slots at home, on mains or above a battery floor, or when switched on, and posts its state to host-agent every 30 s; `docs/macbook.md` §Runner mode) ·
 `com.jkrumm.opbackup` (hourly guard; runs through `~/.local/libexec/herdr-core-launcher`, the Full Disk Access umbrella for `op`) ·
 `com.jkrumm.smb-keepalive` (60 s +
 network change, `jobrun`, remounts a stale HomeLab Samba share) · `com.jkrumm.tailnet-sshd`
