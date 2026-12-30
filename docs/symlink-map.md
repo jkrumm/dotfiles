@@ -4,6 +4,7 @@ What links where, and what is rendered or copied instead. Edit at either end of 
 
 | File here | Live path | Notes |
 |-|-|-|
+| `hooks/`, `skills/`, `agents/`, `rules/`, output styles, global CLAUDE.md, settings | a lead container's `~/.claude` and account dir | **Copied**, not linked: `scripts/lead-bundle.sh <out-dir> --factory <checkout>`, minus what needs the mini |
 | `config/global.CLAUDE.md` | `~/.claude/CLAUDE.md` | Global instructions (single source — no per-workspace layer). Claude Code and OpenCode both load it; the per-repo file is `AGENTS.md` alone, no `CLAUDE.md` — `docs/agents-md.md` |
 | `config/zshrc` | `~/.zshrc` | Thin loader — sources all modules in conf.d |
 | `config/zsh/*.zsh` | `~/.zsh/conf.d/` (dir symlink) | aliases, brew, claude, claude-auth, git, keybindings, path, prompt, remote-dev, secrets, secrets-cache, ssh-agent, tools |

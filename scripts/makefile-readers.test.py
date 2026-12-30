@@ -20,6 +20,7 @@ READERS = {
     "scripts/macbook-sync.test.sh": "macbook-sync-test",
     "scripts/makefile-readers.test.py": "makefile-readers-test",
     "scripts/agent-shell.test.sh": "agent-shell-test",
+    "scripts/lead-bundle.test.sh": "lead-bundle-test",
 }
 # They write their own Makefile, or only quote the name.
 SCRATCH = {

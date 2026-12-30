@@ -29,7 +29,7 @@ RUNNER = ("scripts/check-run.sh", "scripts/check-select.py")
 MAKEFILE = "Makefile"
 # Suites that read this repo's Makefile as data (scripts/makefile-readers.test.py finds them): the whole file counts.
 WHOLE_MAKEFILE = frozenset({"rd-test", "deploy-guard-test", "macbook-sync-test", "makefile-readers-test", "agent-shell-test",
-                            "fresh-mini-test"})
+                            "fresh-mini-test", "lead-bundle-test"})
 # The rules that start the suites: their own text counts for every suite, the targets they start do not.
 RUNNER_RULES = ("check", "check-linux", "check-linux-step")
 # Which suites there are says nothing about what one of them does.

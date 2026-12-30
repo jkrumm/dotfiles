@@ -2957,6 +2957,12 @@ rd-test:
 	@/bin/bash $(DOTFILES_DIR)/scripts/remote-dev-factory.test.sh
 	@/bin/bash $(DOTFILES_DIR)/scripts/factory-hooks.test.sh
 
+.PHONY: lead-bundle-test
+lead-bundle-test: ## Hermetic suite for scripts/lead-bundle.sh (the agent files a lead container mounts)
+	@shellcheck -S warning $(DOTFILES_DIR)/scripts/lead-bundle.sh $(DOTFILES_DIR)/scripts/lead-link-account.sh $(DOTFILES_DIR)/scripts/lead-bundle.test.sh
+	@/bin/bash $(DOTFILES_DIR)/scripts/lead-bundle.test.sh
+CHECK_SERIAL += lead-bundle-test
+
 # Hermetic suites for the `claude` function's account marker (stubbed claude / claude-account / hc), the folder-trust sync, the verify suite's login/<id> grading, the heartbeat's login-expiry grading, the claude-relogin scripts and the accounts push.
 .PHONY: claude-launcher-test
 claude-launcher-test:
