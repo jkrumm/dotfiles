@@ -11,13 +11,14 @@ printf 'x' > "$TMP/cfg/secrets/backend"   # no mini/MacBook-only sections
 pass=0; fail=0
 assert_eq() { if [ "$2" = "$3" ]; then echo "  ok  $1"; pass=$((pass + 1)); else echo "  FAIL $1 (expected [$2], got [$3])"; fail=$((fail + 1)); fi; }
 
-# stub brew: `outdated --quiet` lists $OUTDATED packages, `list --pinned` prints $PINNED
+# stub brew: `outdated --quiet` lists $OUTDATED packages, `list --pinned` prints $PINNED, plus $CASK_PINNED without --formula
 cat > "$TMP/bin/brew" <<'STUB'
 #!/bin/sh
 case "$1" in
   outdated) i=0; while [ "$i" -lt "${OUTDATED:-0}" ]; do echo "pkg$i"; i=$((i + 1)); done ;;
   list) case "$2" in
-      --pinned) for p in $PINNED; do echo "$p"; done ;;
+      --pinned) for p in $PINNED; do echo "$p"; done
+        [ "${3:-}" = --formula ] || for p in ${CASK_PINNED:-}; do echo "$p"; done ;;
       --formula) case " ${INSTALLED:-$PINNED} " in *" $4 "*) echo "$4 1.0" ;; *) exit 1 ;; esac ;;
     esac ;;
 esac
@@ -33,6 +34,9 @@ last() { printf '%s\n' "$1" | tail -n 1 | sed 's/^ *//'; }
 out=$(doctor brew PINNED="$HELD" OUTDATED=26); rc=$?
 assert_eq "zero warnings: the last line says clean" "2 passed, 1 info — clean." "$(last "$out" | sed -E 's/^[0-9]+ passed/2 passed/')"
 assert_eq "zero warnings: exit 0" 0 "$rc"
+
+out=$(doctor brew PINNED="$HELD" CASK_PINNED=tinycast)
+assert_eq "a pinned cask is no formula pin drift" "2 passed, 1 info — clean." "$(last "$out" | sed -E 's/^[0-9]+ passed/2 passed/')"
 
 # one injected warning: a pin that is not on the HELD list
 out=$(doctor brew PINNED="$HELD foo"); rc=$?

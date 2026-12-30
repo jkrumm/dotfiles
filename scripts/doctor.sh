@@ -318,7 +318,7 @@ section_brew() {
     brew list --formula --versions "$f" >/dev/null 2>&1 && held="$held $f"
   done
   held=$(printf '%s\n' $held | sort | tr '\n' ' ' | sed 's/ *$//')
-  pinned=$(brew list --pinned 2>/dev/null | sort | tr '\n' ' ' | sed 's/ *$//')
+  pinned=$(brew list --pinned --formula 2>/dev/null | sort | tr '\n' ' ' | sed 's/ *$//')
   if [ -z "$all_held" ]; then
     warn "pinned" "no HELD=(...) line in scripts/brew-upgrade.sh to compare against"
   elif [ "$pinned" = "$held" ]; then

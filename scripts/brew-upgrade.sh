@@ -74,7 +74,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/brew-service.sh"
 # BE HONEST ABOUT WHAT THAT LAST PARAGRAPH BUYS: unlike the caddy guard, it is
 # NOT enforced. A bare `brew upgrade` upgrades casks too (verified — it even
 # volunteers "Homebrew will now attempt to upgrade casks with
-# `auto_updates true`"), and casks are deliberately NOT pinned here. So the
+# `auto_updates true`"), and casks are deliberately NOT pinned here (`make tinycast-apply` pins one, a hold on a version,
+# docs/homebrew.md). So the
 # cask cooldown holds only on THIS path, not machine-wide. That asymmetry is a
 # choice, not an oversight: pinning every cask would mean hand-maintaining a
 # list that silently stops receiving security updates, which is a worse trade
@@ -113,7 +114,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/brew-service.sh"
 #
 # blueutil is held for the home repo's speaker-watch (the Soloist speaker connector, home/AGENTS.md): it is ad-hoc signed
 # and launchd runs it under the Bluetooth permission of its own binary, so an upgrade asks for the grant again. Nothing
-# to repair afterwards, so no fixup: the pin is the whole mechanism. `make doctor` compares `brew list --pinned` with
+# to repair afterwards, so no fixup: the pin is the whole mechanism. `make doctor` compares `brew list --pinned --formula` with
 # this list, so a pin that is not here (or a held formula whose pin is gone) shows as a warning.
 # container's runtime moves to a new Cellar path on upgrade, losing its macOS Local Network grant, and its post_install
 # stops every container service. `--container` (make brew-upgrade-container) is the one path that upgrades it.
@@ -211,7 +212,7 @@ repin_container() {
   local try pins
   for try in 1 2 3; do
     brew pin container >/dev/null 2>&1 || true
-    pins=$(brew list --pinned 2>/dev/null) || pins=""
+    pins=$(brew list --pinned --formula 2>/dev/null) || pins=""
     if grep -qxF container <<<"$pins"; then
       container_unpinned=0
       return 0
@@ -280,7 +281,7 @@ fi
 
 # --- converge pins (idempotent) ----------------------------------------------
 echo "  Pins (${HELD[*]} — see the HELD comment for why each one is held)..."
-pinned_raw=$(brew list --pinned 2>/dev/null) || true
+pinned_raw=$(brew list --pinned --formula 2>/dev/null) || true
 
 for f in "${HELD[@]}"; do
   if ! brew list --formula --versions "$f" >/dev/null 2>&1; then
@@ -733,7 +734,7 @@ else
   esac
 fi
 
-pinned_after=$(brew list --pinned 2>/dev/null) || true
+pinned_after=$(brew list --pinned --formula 2>/dev/null) || true
 for f in "${HELD[@]}"; do
   brew list --formula --versions "$f" >/dev/null 2>&1 || continue
   if grep -qxF "$f" <<<"$pinned_after"; then

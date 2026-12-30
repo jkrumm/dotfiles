@@ -116,6 +116,12 @@ preference honoured by the command you normally reach for. caddy is pinned
 because *its* failure mode is silent config revert, which no amount of care at
 the keyboard catches after the fact.
 
+**The one pinned cask is a hold on a version.** `tinycast` stays on the installed
+version until its native extensions are released: `make tinycast-apply` pins it
+(`brew list --cask --pinned`) and `config/tinycast/defaults.json` turns its own update
+check off. `make update-inventory` reports it as `held` with the reason
+(`HELD_CASKS`). The formula pin checks read `--formula` pins only.
+
 **It asserts rather than assumes the pin protected anything** — a dependency
 upgrade can relink a dependent, so after upgrading it re-checks the caddy DNS
 module directly (dev-host-gated on the `cache` backend marker, the same gate

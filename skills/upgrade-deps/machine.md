@@ -18,7 +18,7 @@ headless, and `factory` needs `PATH=$HOME/.local/bin:/opt/homebrew/bin:$PATH` in
 1. **Formulae first:** `make brew-upgrade-dry`, then `make brew-upgrade`. A `brew link` failure aborts the assertions:
    `brew link --overwrite --dry-run X` names the conflict, a stray non-brew file (a vendor installer binary, pip leftovers in
    `site-packages`). Move it aside, `brew link --overwrite X`, and re-run `make brew-upgrade` until it prints its assertions.
-2. **Cooldown, per cask.** The inventory prints each cask's verdict (`go`, `go (vendor)`, `wait until <date>`, `check by hand`)
+2. **Cooldown, per cask.** The inventory prints each cask's verdict (`go`, `go (vendor)`, `wait until <date>`, `check by hand`, or `held: <reason>`: left out of the line, never upgraded by hand either)
    and one `brew upgrade --cask --greedy <list>` line for the `go` ones: run that line. Big vendors (1Password, OpenAI,
    Spotify, Zed, …) go now. A third-party tap or single-maintainer cask waits until its release is older than
    `minimumReleaseAge` in `~/.bunfig.toml` (3 days); the `oven-sh/bun` tap formula too, and it moves only through the Bun step in 6. Never a bare `brew upgrade --cask`.

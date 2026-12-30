@@ -583,6 +583,9 @@ _setup-tinycast:
 tinycast-export:
 	@python3 "$(DOTFILES_DIR)/scripts/tinycast-config.py" export
 tinycast-apply:
+	@# The hold on the installed version (Brewfile, scripts/update-inventory.sh HELD_CASKS): the tracked settings turn the
+	@# app's own update check off, this pin keeps brew from upgrading it. Pinned first, so a failed apply leaves it held.
+	@if brew list --cask --versions tinycast >/dev/null 2>&1; then brew pin --cask tinycast; fi
 	@python3 "$(DOTFILES_DIR)/scripts/tinycast-config.py" apply
 tinycast-check:
 	@python3 "$(DOTFILES_DIR)/scripts/tinycast-config.py" check
@@ -3277,6 +3280,12 @@ doctor-signals-run:
 	@bun $(DOTFILES_DIR)/scripts/doctor-signals.ts
 doctor-signals-test:
 	@bun test $(DOTFILES_DIR)/scripts/doctor-signals.test.ts
+
+.PHONY: update-inventory-test
+CHECK_SERIAL += update-inventory-test
+update-inventory-test:
+	@shellcheck -S warning $(DOTFILES_DIR)/scripts/update-inventory.sh $(DOTFILES_DIR)/scripts/update-inventory.test.sh
+	@/bin/bash $(DOTFILES_DIR)/scripts/update-inventory.test.sh
 
 doctor-test:
 	@shellcheck -S warning $(DOTFILES_DIR)/scripts/doctor.sh $(DOTFILES_DIR)/scripts/doctor.test.sh

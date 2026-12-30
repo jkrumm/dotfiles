@@ -9,6 +9,7 @@
     }
   },
   "aiEnabled": true,
+  "automaticallyCheckForUpdates": false,
   "boundAppBundleIDs": [
     "com.google.Chrome",
     "com.TickTick.task.mac",

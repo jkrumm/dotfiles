@@ -221,7 +221,13 @@ cask "stats"
 # Stable from homebrew/cask since 2026-11-24 (bundle id com.abueammar.tinycast
 # since 0.12.15): the beta channel's reasons (menu-bar extension commands, markdown
 # tables) shipped in stable 0.12.x, and the abue-ammar tap now keeps only builds
-# homebrew/cask does not carry. Self-updates.
+# homebrew/cask does not carry.
+# Held on the installed version: 0.23.0 removes the extension format that every
+# command of the private extension uses, and the native ones are not released
+# yet. config/tinycast/defaults.json turns the app's update check off and
+# `make tinycast-apply` pins the cask (MacBook). The hold ends when the native
+# extensions are released: drop that key, the pin and the HELD_CASKS entry in
+# scripts/update-inventory.sh. A fresh Mac still installs the newest version.
 cask "tinycast"
 # Universal downloader (YouTube, courses, 1,800+ sites); Tauri app, third-party tap
 cask "openselena/tap/libreget"

@@ -43,6 +43,20 @@ cooldown_secs() {
 # Big vendors that publish through GitHub releases: no cooldown, like a vendor CDN (skills/upgrade-deps/machine.md step 2).
 VENDOR_OWNERS=" openai zed-industries "
 
+# Casks that stay on their installed version, one line each: the token and why. Never offered for upgrade. The hold
+# itself is `brew pin --cask` (Makefile tinycast-apply); this is what the report says about it.
+HELD_CASKS="tinycast until its native extensions are released"
+
+held_reason() {
+  local tok reason
+  while read -r tok reason; do
+    [ "$tok" = "$1" ] && { echo "$reason"; return 0; }
+  done <<EOF
+$HELD_CASKS
+EOF
+  return 1
+}
+
 # go | go (vendor) | wait until <date> | check by hand, for one cask. $1 token, $2 url, $3 current version.
 cask_verdict() {
   local url=$2 cur=$3 re pub pub_s ready owner repo tag
@@ -93,13 +107,17 @@ EOF
 
 section_casks() {
   section casks
-  local json rows tok inst cur info url verdict go_list=""
+  local json rows tok inst cur info url verdict reason go_list=""
   echo "  cooldown: $(( $(cooldown_secs) / 86400 )) days (~/.bunfig.toml minimumReleaseAge)"
   json=$(bounded 120 brew outdated --cask --greedy --json=v2 2>/dev/null </dev/null) || json=""  # empty = failed
   [ -n "$json" ] || { echo "  ! brew outdated --cask failed"; return; }
   rows=$(printf '%s' "$json" | jq -r '.casks[] | [.name, ((.installed_versions // []) | join(",")), .current_version] | @tsv')
   while IFS=$'\t' read -r tok inst cur; do
     [ -n "$tok" ] || continue
+    if reason=$(held_reason "$tok"); then
+      echo "  $tok $inst -> $cur  held: $reason"
+      continue
+    fi
     info=$(brew info --cask --json=v2 "$tok" 2>/dev/null </dev/null) || { echo "  $tok $inst -> $cur  ! brew info failed"; continue; }
     url=$(printf '%s' "$info" | jq -r '.casks[0].url // ""')
     verdict=$(cask_verdict "$tok" "$url" "$cur")
