@@ -28,7 +28,8 @@ heartbeat keeps running beside it (§Alerts).
   `icmp_check` (linewatch probes the line and exports through this agent), Docker (the mini's services are launchd-native), `host_metrics`
   temperature (Linux only; the Macs' comes from mactop, below).
 - **OTLP in.** An app sends traces, metrics and logs to `127.0.0.1:4417` with no key. The agent adds `host.name`, adds
-  `deployment.environment.name` when the app set none, and leaves the app's own `service.name` alone. Only the agent holds the key. An app
+  `deployment.environment.name` when the app set none, and leaves the app's own `service.name` alone. A sender that relays
+  another machine's figures sets the resource attribute `proxied.host.name`, and that becomes `host.name` (Argo sends InstaBox's this way). Only the agent holds the key. An app
   sets `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4417`; `jobrun` sends every scheduled job here by default (`JOBRUN_OTLP_ENDPOINT`).
 - **Secrets.** The wrapper reads the endpoint and key through `secrets-run` at start: nothing on disk, nothing in the plist. The MacBook's
   backend is `op`, which a LaunchAgent cannot answer (the first install needs the owner at Touch ID), so `make agent-setup` there reads the two refs once into

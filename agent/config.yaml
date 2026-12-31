@@ -95,6 +95,9 @@ processors:
     attributes:
       - { key: host.name, value: "${env:AGENT_HOST_NAME}", action: upsert }
       - { key: deployment.environment.name, value: "${env:AGENT_ENVIRONMENT}", action: insert }
+      # A sender relaying another machine's figures names it here (Argo's InstaBox job), and that name wins over this one.
+      # Without the attribute this does nothing. It must stay below the upsert above.
+      - { key: host.name, from_attribute: proxied.host.name, action: upsert }
 
 exporters:
   otlp_http/clickstack:
