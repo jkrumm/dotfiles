@@ -273,7 +273,8 @@ Rationale for every one of these: `docs/macbook.md`.
 tier, memory budget and start/stop verbs; a repo adds its own in a `mini-services.yaml` at its root. The mini has two
 VMs: Colima's `default`, and the VPN's Apple `container` micro-VM, run by `com.iu.prometheus-vpn-watcher`. `make mini-ps` shows
 tier, state and footprint against budget, plus drift (an unregistered loaded job, a program inside a worktree). Format,
-verbs and grading: [`mini-registry.md`](mini-registry.md).
+verbs and grading: [`mini-registry.md`](mini-registry.md). A third kind of VM is no service and runs on both Macs: the
+throwaway macOS guest of one GUI check, `mac-guest` ([`mac-guest.md`](mac-guest.md)).
 
 | Tier | Rule | Members |
 |-|-|-|

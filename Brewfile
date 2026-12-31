@@ -15,6 +15,7 @@ tap "oven-sh/bun"
 tap "satococoa/tap"
 tap "jkrumm/tap"
 tap "openselena/tap"
+tap "openai/tools"
 # Only the MacBook taps anomalyco/tap (for the Hex cask below). The mini skips it:
 # the tap's thermite.rb has formulae with no URL, so brew refuses the whole tap.
 tap "anomalyco/tap" if (File.read(File.expand_path("~/.config/secrets/backend")).strip == "op" rescue false)
@@ -142,6 +143,8 @@ brew "sleepwatcher"
 brew "starship"
 # Send macOS User Notifications from the command-line
 brew "terminal-notifier"
+# Throwaway macOS guests for GUI checks (scripts/mac-guest.sh); softnet comes with it
+brew "openai/tools/tart"
 # OCR (Optical Character Recognition) engine
 brew "tesseract"
 # Adds a searchable text layer to scanned PDFs (mail-core's attachment export; tesseract is its engine)

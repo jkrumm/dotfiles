@@ -1531,6 +1531,10 @@ _setup-scripts:
 	@$(MAKE) --no-print-directory _link \
 		SRC="$(DOTFILES_DIR)/scripts/macbook-file.sh" \
 		DST="$(HOME)/.local/bin/macbook-file"
+	@# mac-guest: a GUI check in a throwaway macOS guest, on both Macs (docs/mac-guest.md)
+	@$(MAKE) --no-print-directory _link \
+		SRC="$(DOTFILES_DIR)/scripts/mac-guest.sh" \
+		DST="$(HOME)/.local/bin/mac-guest"
 	@# agent-note: agent to agent across the machines (docs/remote-dev.md §Agent notes)
 	@$(MAKE) --no-print-directory _link \
 		SRC="$(DOTFILES_DIR)/scripts/agent-note.sh" \
@@ -2333,6 +2337,7 @@ status:
 	done
 	@$(MAKE) --no-print-directory _check DST="$(HOME)/.local/bin/imgcli"
 	@$(MAKE) --no-print-directory _check DST="$(HOME)/.local/bin/cargo-target-seed"
+	@$(MAKE) --no-print-directory _check DST="$(HOME)/.local/bin/mac-guest"
 	@echo "  Tools"
 	@for tool in jq gh fzf zoxide wtp fnm bun uv age fallow; do \
 		command -v $$tool >/dev/null 2>&1 \
@@ -3164,6 +3169,12 @@ oc-lead-test: ## oc-lead (a factory lead on OpenCode): argv, gateway env, config
 	@chmod +x $(DOTFILES_DIR)/scripts/oc-lead.test.sh
 	@$(DOTFILES_DIR)/scripts/oc-lead.test.sh
 CHECK_SERIAL += oc-lead-test
+
+CHECK_SERIAL += mac-guest-test
+.PHONY: mac-guest-test
+mac-guest-test: ## Hermetic suite for scripts/mac-guest.sh (a fake tart)
+	@shellcheck -S warning $(DOTFILES_DIR)/scripts/mac-guest.sh $(DOTFILES_DIR)/scripts/mac-guest.test.sh
+	@/bin/bash $(DOTFILES_DIR)/scripts/mac-guest.test.sh
 
 .PHONY: iumac-gate-test macbook-sync-test authorized-keys-sync-test
 iumac-gate-test:

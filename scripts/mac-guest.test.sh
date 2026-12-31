@@ -1,0 +1,98 @@
+#!/bin/bash
+# mac-guest.test.sh: mac-guest.sh against a fake tart. A guest is a file in $T/vms (non-empty while it runs); `tart exec`
+# runs the command on this machine with HOME in the temp tree, so copy in, run and copy back are real.
+set -u
+here="$(cd "$(dirname "$0")" && pwd)"
+T="$(mktemp -d)"; export T
+trap 'rm -rf "$T"' EXIT
+mkdir -p "$T/bin" "$T/vms" "$T/guest" "$T/src/app.bundle"
+touch "$T/vms/mac-golden"
+cat >"$T/bin/tart" <<'EOF'
+#!/bin/bash
+case "$1" in
+  list)
+    if [ "$3" = oci ]; then cat "$T/oci" 2>/dev/null; else ls "$T/vms"; fi ;;
+  get) [ -s "$T/vms/$2" ] && echo '{ "Running" : true }' || echo '{ "Running" : false }' ;;
+  clone) [ ! -e "$T/noclone" ] || exit 1; touch "$T/vms/$3" ;;
+  set) ;;
+  run) echo "$$" >"$T/vms/$2"; while [ -s "$T/vms/$2" ]; do sleep 0.2; done ;;
+  exec)
+    shift; stdin=0; [ "$1" != -i ] || { stdin=1; shift; }
+    vm="$1"; shift
+    [ -s "$T/vms/$vm" ] || exit 1
+    case "$*" in *"shutdown -h"*) : >"$T/vms/$vm"; exit 0 ;; esac
+    [ $stdin = 1 ] || exec </dev/null
+    HOME="$T/guest" exec "$@" ;;
+  stop) [ ! -e "$T/vms/$2" ] || : >"$T/vms/$2" ;;
+  delete)
+    [ ! -e "$T/nodelete" ] || exit 1
+    if [ -e "$T/vms/$2" ]; then rm "$T/vms/$2"; else grep -vxF -- "$2" "$T/oci" >"$T/oci.new"; mv "$T/oci.new" "$T/oci"; fi ;;
+esac
+EOF
+printf '#!/bin/bash\necho "$*" >>"$T/sudo"\n' >"$T/bin/sudo"
+printf '#!/bin/bash\n' >"$T/bin/launchctl"
+printf '#!/bin/bash\n' >"$T/bin/defaults"
+chmod +x "$T/bin/"*
+export PATH="$T/bin:$PATH" MAC_GUEST_HOME="$T/guest" MAC_GUEST_STATE="$T/state"
+cp "$here/mac-guest.sh" "$T/mac-guest"
+g="$T/mac-guest"
+fail() { echo "mac-guest.test: $1" >&2; [ ! -e "$T/err" ] || cat "$T/err" >&2; exit 1; }
+only_golden() { [ "$(ls "$T/vms")" = mac-golden ]; }
+
+echo payload >"$T/src/app.bundle/file"
+rc=0; "$g" run --copy "$T/src/app.bundle" --out "$T/frames" ok -- sh -c 'cat app.bundle/file >"$GUEST_OUT/frame"; echo "$1"' sh 'two words' >"$T/out" 2>"$T/err" || rc=$?
+[ $rc = 0 ] && only_golden || fail "a good run leaves the golden image alone ($rc)"
+[ "$(cat "$T/frames/frame")" = payload ] || fail "the app goes in and the frame comes back"
+[ "$(cat "$T/out")" = "two words" ] || fail "the command's arguments and output pass through"
+grep -q clone_s= "$T/err" && grep -q boot_s= "$T/err" && grep -q delete_s= "$T/err" || fail "three times are reported"
+
+rm -rf "$T/guest/work" "$T/frames"
+rc=0; "$g" run --out "$T/frames" bad sh -c 'echo why >"$GUEST_OUT/frame"; exit 7' 2>"$T/err" || rc=$?
+[ $rc = 7 ] && only_golden || fail "a failed command keeps its exit and leaves no clone ($rc)"
+[ -e "$T/frames/frame" ] || fail "a failed command's frames still come back"
+
+: >"$T/sudo"
+"$g" run --grant com.example.app --grant /Applications/Driver grant true 2>"$T/err" || fail "a granted run works"
+grep -q "kTCCServiceAccessibility','com.example.app',0," "$T/sudo" || fail "a bundle id is granted by id"
+grep -q "kTCCServiceScreenCapture','/Applications/Driver',1," "$T/sudo" || fail "a path is granted by path"
+rc=0; "$g" run --grant "x'; drop table access; --" inj true 2>"$T/err" || rc=$?
+[ $rc != 0 ] && only_golden || fail "a grant that is no bundle id is refused ($rc)"
+
+rc=0; "$g" run --timeout 3 slow sleep 30 2>"$T/err" || rc=$?
+[ $rc = 124 ] && only_golden || fail "a timeout exits 124 and leaves no clone ($rc)"
+
+"$g" run term sleep 30 2>"$T/err" & p=$!; sleep 3; kill -TERM $p; rc=0; wait $p || rc=$?
+[ $rc = 143 ] && only_golden || fail "a terminated run leaves no clone ($rc)"
+
+"$g" run dead sleep 30 2>"$T/err" & p=$!; sleep 3; kill -9 $p; wait $p 2>/dev/null
+only_golden && fail "kill -9 must leave the clone for the next run to find"
+sleep 2
+"$g" run next true 2>"$T/err"; grep -q 'removing leftover guestrun-' "$T/err" && only_golden || fail "the next run removes a leftover"
+
+"$g" run one sleep 6 2>/dev/null & p=$!; sleep 3
+"$g" run two true 2>"$T/err"; grep -q 'removing leftover' "$T/err" && fail "a live run's clone is not a leftover"
+wait $p; only_golden || fail "two runs side by side both clean up"
+
+touch "$T/noclone"; rc=0; "$g" run nc true 2>"$T/err" || rc=$?; rm "$T/noclone"
+[ $rc = 125 ] && only_golden || fail "a failed clone exits 125 ($rc)"
+
+touch "$T/nodelete"; rc=0; "$g" run nd true 2>"$T/err" || rc=$?; rm "$T/nodelete"
+[ $rc = 125 ] || fail "a clone that stays is not reported as success ($rc)"
+rm "$T/vms/"guestrun-*
+
+echo busy >"$T/vms/mac-golden"; rc=0; "$g" run busy true 2>"$T/err" || rc=$?; : >"$T/vms/mac-golden"
+[ $rc = 125 ] && only_golden || fail "no clone of a golden image that is running ($rc)"
+
+printf 'ghcr.io/cirruslabs/macos-tahoe-base:latest\nghcr.io/cirruslabs/macos-tahoe-base@sha256:ab\nghcr.io/other/image:latest\n' >"$T/oci"
+rm "$T/vms/mac-golden"
+"$g" image build 2>"$T/err" || fail "image build works"
+only_golden || fail "image build leaves the golden image"
+[ ! -s "$T/vms/mac-golden" ] || fail "the golden image is off after a build"
+[ "$(cat "$T/oci")" = ghcr.io/other/image:latest ] || fail "the pulled base is pruned, nothing else"
+grep -q 'launchctl disable system/com.openssh.sshd' "$T/sudo" || fail "ssh is off in the golden image"
+"$g" image update 2>"$T/err" || fail "image update works"
+rc=0; "$g" image build 2>"$T/err" || rc=$?
+[ $rc = 125 ] && only_golden || fail "build does not overwrite a golden image ($rc)"
+
+rc=0; "$g" nonsense >/dev/null 2>&1 || rc=$?; [ $rc = 2 ] || fail "an unknown verb exits 2 ($rc)"
+echo "mac-guest.test: ok"

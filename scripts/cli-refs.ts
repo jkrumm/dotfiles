@@ -64,6 +64,7 @@ export const CLIS: Record<string, Spec> = {
   jobrun: { verbs: false, deep: false },
   "agent-note": { verbs: false, deep: false }, // <machine>:<terminal> is its first word, not a verb
   "macbook-file": { verbs: true, deep: true },
+  "mac-guest": { verbs: true, deep: true },
   paper: { verbs: true, deep: true },
   argo: { verbs: true, deep: true }, // `<tag> <operation>`: `argo <tag> --help` lists the operations
   rollhook: { verbs: true, deep: true, noHelp: ["serve", "token"] }, // serve and token are the server's, the launcher refuses them

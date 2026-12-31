@@ -4,7 +4,7 @@ description: The CLIs an agent on this machine uses, what each is for, and the c
 
 # CLIs on this machine
 
-For uses not covered here or in a skill, run the list command. Before writing a flag, run the verb's help.
+Run the list command for other uses, a verb's help for its flags.
 
 | CLI | For | Lists everything | Skill |
 |-|-|-|-|
@@ -12,7 +12,8 @@ For uses not covered here or in a skill, run the list command. Before writing a 
 | `factory` | issues, plans and the queue, signals, merge and deploy locks | `factory --help` | factory |
 | `hc` | terminals and agents in herdr-core: run, read, send, wait | `hc --help` | herdr |
 | `rd` | place work on the mini, read and steer its agents, repos | `rd --help` | herdr |
-| `macbook-file` | list, fetch, drop MacBook files | `macbook-file --help` | herdr |
+| `macbook-file` | MacBook files: list, fetch, drop | `macbook-file --help` | herdr |
+| `mac-guest` | GUI checks in a VM | `mac-guest -h` | none |
 | `agent-note` | message agents across machines | `agent-note --help` | herdr |
 | `claude-account` | Claude Max account pick, quota, mode, expiry | `claude-account --help` | none |
 | `secrets-run` | read secrets on the mini | `secrets-run --help` | secrets |
