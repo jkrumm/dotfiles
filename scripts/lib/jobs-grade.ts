@@ -18,8 +18,8 @@
 //                         or group key, the original time kept) and replayed oldest first, once, when the factory answers; ntfy stays
 //                         the fallback for a factory that is down while the line is up (skipped while linewatch shows the line down).
 //   jobs-grade --notify   MacBook wake hook: like --summary, plus a macOS notification for the bad rows.
-//                         A closed lid is not a stalled job, so `stale` is judged against AWAKE time:
-//                         a row is dropped unless the machine has been awake for its whole window.
+//                         A closed lid or a reboot is not a stalled job, so a row judged by age is held against the time the
+//                         machine has been up and awake: it is dropped unless that covers its whole window (--report too).
 //
 // Expected set: every installed plist whose ProgramArguments invoke `jobrun` declares a label this
 // grader must see. A declared label with no state file is graded (never invisible); the plists are
@@ -536,10 +536,17 @@ export function awakeSeconds(waketime: string, now: number): number | null {
   return sec ? Math.max(0, Math.round(now / 1000 - Number(sec))) : null
 }
 
-/** A `stale` row is only proof of a stalled job if the machine was awake for the job's whole window; asleep time proves nothing. */
+/** How long jobs have been able to run: since the last wake or boot, whichever is later. `kern.waketime` is 0 after a boot with no sleep since. */
+export function runnableSeconds(awakeS: number | null, uptimeS: number): number {
+  return Math.round(awakeS === null ? uptimeS : Math.min(awakeS, uptimeS))
+}
+
+/** A row judged by age (`stale`, or an interval job `failing` only for want of a recent success) is proof of a stalled job only if
+ *  the machine was up and awake for the job's whole window; asleep or powered-off time proves nothing. */
 export function judgeAgainstAwake(rows: Graded[], awakeS: number | null): Graded[] {
   if (awakeS === null) return rows
-  return rows.filter((r) => r.grade !== "stale" || r.every === null || windowSeconds(r.every) <= awakeS)
+  const byAge = (r: Graded) => r.grade === "stale" || (r.grade === "failing" && !!r.every && r.every < DAILY_EVERY_S && r.consecutive_fail > 0 && r.consecutive_fail < FAILING_STREAK)
+  return rows.filter((r) => !byAge(r) || r.every === null || windowSeconds(r.every) <= awakeS)
 }
 
 function notify(message: string): void {
@@ -996,7 +1003,7 @@ export async function reportJobs(rows: Graded[], statePath: string = defaultRepo
   return failed ? "failed" : reported ? "ok" : "unchanged"
 }
 
-const readAwakeSeconds = () => awakeSeconds(Bun.spawnSync(["/usr/sbin/sysctl", "-n", "kern.waketime"], { stderr: "ignore" }).stdout.toString(), Date.now())
+const readAwakeSeconds = () => runnableSeconds(awakeSeconds(Bun.spawnSync(["/usr/sbin/sysctl", "-n", "kern.waketime"], { stderr: "ignore" }).stdout.toString(), Date.now()), uptime())
 
 if (import.meta.main) {
   const disabled = readDisabled()

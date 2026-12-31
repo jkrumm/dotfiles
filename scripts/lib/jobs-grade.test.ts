@@ -3,7 +3,7 @@ setDefaultTimeout(30_000)
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { type Expected, type Graded, type JobState, BOOT_GRACE_S, EPISODE_GAP_MS, HOST_LOAD_PER_CPU, PUSH_UNDELIVERED_RC, awakeSeconds, isHostOverloaded, parseDisabled, cronEvery, judgeAgainstAwake, gradeAll, gradeOne, parseJobrunArgs, readCronStates, readExpected, readRetired, renderTable, REPORT_AFTER_GRADES, REPORT_EVERY_MS, fileSignal, reportJobs, reportPlan, signalFor, summarize, windowSeconds } from "./jobs-grade.ts"
+import { type Expected, type Graded, type JobState, BOOT_GRACE_S, EPISODE_GAP_MS, HOST_LOAD_PER_CPU, PUSH_UNDELIVERED_RC, awakeSeconds, runnableSeconds, isHostOverloaded, parseDisabled, cronEvery, judgeAgainstAwake, gradeAll, gradeOne, parseJobrunArgs, readCronStates, readExpected, readRetired, renderTable, REPORT_AFTER_GRADES, REPORT_EVERY_MS, fileSignal, reportJobs, reportPlan, signalFor, summarize, windowSeconds } from "./jobs-grade.ts"
 import { scratchTmp } from "./test-tmp.ts"
 
 scratchTmp("jg")
@@ -298,7 +298,18 @@ describe("--notify: staleness against awake time", () => {
     expect(judgeAgainstAwake([stale], 60)).toEqual([])
     expect(judgeAgainstAwake([stale], windowSeconds(300))).toEqual([stale])
   })
-  test("failing is never dropped, an unreadable wake time drops nothing", () => {
+  test("after a boot with no sleep, waketime 0, the uptime bounds it", () => {
+    expect(runnableSeconds(awakeSeconds("{ sec = 0, usec = 0 } Thu Jan  1 01:00:00 1970", NOW), 900)).toBe(900)
+    expect(runnableSeconds(60, 900)).toBe(60)
+    expect(runnableSeconds(null, 900)).toBe(900)
+  })
+  test("an interval job failing only for want of a success is held against the same window", () => {
+    const old = gradeOne(job({ rc: 1, consecutive_fail: 1, started: ago(10), finished: ago(9), last_ok: ago(2460), every: 300 }), { now: NOW, loaded })
+    expect(old.grade).toBe("failing")
+    expect(judgeAgainstAwake([old], 900)).toEqual([])
+    expect(judgeAgainstAwake([old], windowSeconds(300))).toEqual([old])
+  })
+  test("a failure streak is never dropped, an unreadable wake time drops nothing", () => {
     expect(judgeAgainstAwake([failing], 0)).toEqual([failing])
     expect(judgeAgainstAwake([stale], null)).toEqual([stale])
   })
