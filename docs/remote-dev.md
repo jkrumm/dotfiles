@@ -892,9 +892,12 @@ printf '%s\n' "$PW" | ssh mini 'read -r pw
   and boots the **old** version while `Update.plist`, `nvram` and
   `RecommendedUpdates` all still look armed. `sw_vers -productVersion` is the
   only honest check.
-- **If the request was swallowed**, neither process is there a minute later — a
-  stale GUI session (a modal vetoes the restart) is the usual cause. Plain reboot
-  first, then the installer, then leave it alone.
+- **If the request was swallowed**, neither process uses CPU (a resident
+  `UpdateBrainService` at 0 % is idle, not a prepare): a stale GUI session is the
+  usual cause. Plain reboot first, then the installer, then leave it alone.
+- **If the prepare finished and the host stays up**, a program vetoes the logout:
+  `/var/log/install.log` says `Queued descriptor up for postlogout apply`. The
+  script then closes the known blockers and asks loginwindow again; no plain reboot.
 
 ## WindowServer, the video encoder and the display's refresh rate
 
