@@ -8,6 +8,10 @@
 # tailnet search domain), ssh the full MagicDNS FQDN directly — the fix belongs
 # in that machine's DNS config, not here.
 
+# The factory's rented step host (software-factory docs/operations.md "Steps off the mini"): an alias the server writes
+# and renews. A missing file is silently skipped. It stays above the first Host block, or it would belong to that block.
+Include factory-instabox/config
+
 # Applies to every host below.
 #
 # ServerAlive*: without these a session on a flaky link hangs forever instead of
