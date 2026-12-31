@@ -258,7 +258,8 @@ and `recovery-check`. Any `hc` call auto-starts a core when none answers, which 
 runs) answers on the same socket but is attributed to sshd and has no keychain: Claude silently falls back to API
 billing. It fails `core_up`'s second clause, so heartbeat and doctor FAIL and name the fix: `hc server stop`, then
 `launchctl kickstart gui/<uid>/com.jkrumm.herdr-core`. That ends every program (`hc-resume` brings back the Claude sessions), so the owner tries
-`hc server restart` first: it keeps them (untested on a core born as a stray). The guard hook denies both to agents. Protection is structural: the mini's core is
+`hc server restart` first: it keeps them (untested on a core born as a stray). After a reboot nothing runs yet, so the stop costs nothing:
+on 2026-12-31 the MacBook's link won against launchd at boot, and stop plus kickstart gave a launchd-born core and every session back in 2 minutes. The guard hook denies both to agents. Protection is structural: the mini's core is
 always started by launchd, the MacBook never starts it, and nothing wraps `~/.local/bin/hc` (the installer and `hc update`
 rewrite those links).
 
