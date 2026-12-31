@@ -72,7 +72,8 @@ boot() {
   tart run "$vm" --no-graphics --no-audio --no-clipboard "$@" >"$log" 2>&1 &
   run_pid=$!
   end=$((SECONDS + ${MAC_GUEST_BOOT_LIMIT:-600}))
-  until tart exec "$vm" bash -c 'screencapture -x /tmp/ready.png && rm -f /tmp/ready.png' >/dev/null 2>&1; do
+  # Each try has its own limit: a capture that blocks would otherwise hold the boot past its deadline.
+  until perl -e 'alarm shift; exec @ARGV' "${MAC_GUEST_PROBE_LIMIT:-30}" tart exec "$vm" bash -c 'screencapture -x /tmp/ready.png && rm -f /tmp/ready.png' >/dev/null 2>&1; do
     if ! kill -0 "$run_pid" 2>/dev/null; then
       if grep -qE 'SecKeyCreateRandomKey|Interaction is not allowed|HostKey' "$log"; then
         say "Virtualization needs an unlocked login keychain: run this from a desktop session, or: security unlock-keychain login.keychain"
