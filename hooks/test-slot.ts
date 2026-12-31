@@ -34,8 +34,9 @@
  *     (software-factory's `make test` and the like). The project is the directory the run
  *     executes in, make's `-C` and a package manager's `--cwd` or `--prefix` included; that directory also names the slot. This covers the
  *     repo's make targets and test runs, not a static command typed beside them, nor a typed
- *     `playwright test` over the whole suite, or a `bun test` with no test file, name pattern or filter (only directories,
- *     or none): those are always wrapped.
+ *     `playwright test` over the whole suite, or a `bun test` that is more than a few files (no word at all, a
+ *     directory among its words, more than five test files, or a word the shell expands; not one with a name pattern):
+ *     those are always wrapped.
  *   - the command itself sets `FACTORY_SLOT_ACTIVE` in front of the run.
  *
  * Fail open: no `factory` binary on PATH (the MacBook, CI) or an unparseable payload means
@@ -105,8 +106,8 @@ export interface TestRun {
   args: string[] | null;
   /** A static command, a whole browser suite or a whole `bun test` typed as is: a project that takes its own slot in its make targets does not cover it. */
   raw?: true;
-  /** The words a typed `bun test` names that no flag claims: when every one is a directory, the run is the whole suite under them (checked where it runs). */
-  dirs?: string[];
+  /** The words a typed `bun test` names that no flag claims, judged where it runs (`isLargeBunTest`). */
+  words?: string[];
 }
 
 /** `args` from the first word that is no flag: the command a package runner runs, with that command's own flags. */
@@ -125,7 +126,7 @@ function scriptRun(runner: string, { script, rest }: ManagerCall): TestRun {
 const BUN_NAME_PICKS = new Set(["-t", "--test-name-pattern", "--testNamePattern", "--only"]);
 /**
  * A typed `bun test`: the whole suite when it names no test file, filter or name pattern (`raw`, as a whole
- * `playwright test`). Words it names that no flag claims are checked in needsSlot: directories only are the whole suite.
+ * `playwright test`). Words it names that no flag claims are checked in needsSlot (`isLargeBunTest`).
  */
 function bunTest(args: string[]): TestRun {
   const words: string[] = [];
@@ -139,7 +140,7 @@ function bunTest(args: string[]): TestRun {
     } else words.push(word);
   }
   if (byName) return { runner: "bun test", args };
-  return words.length === 0 ? { runner: "bun test", args, raw: true } : { runner: "bun test", args, dirs: words };
+  return words.length === 0 ? { runner: "bun test", args, raw: true } : { runner: "bun test", args, words };
 }
 
 /** Does a static check name the source files it looks at? Then it is a small run and stays outside the slot. */
@@ -686,6 +687,21 @@ function isDirectory(path: string): boolean {
   }
 }
 
+/** A word the shell expands at run time, so it names no count (\0 is the tokenizer's stand-in for `$(…)`). */
+const SHELL_EXPANSION = /[$`\0*?[{]/;
+
+/**
+ * Is a typed `bun test` with these words more than a few files: over QUICK_MAX_FILES test files, any directory, or a
+ * word the shell expands? A name filter counts as neither.
+ */
+function isLargeBunTest(words: string[], dir: string): boolean {
+  if (words.filter((word) => TEST_FILE.test(word)).length > QUICK_MAX_FILES) return true;
+  return words.some((word) => {
+    const path = resolve(dir, word);
+    return isDirectory(path) || (SHELL_EXPANSION.test(word) && !existsSync(path));
+  });
+}
+
 /**
  * Where the first run in `body` that takes no slot of its own executes, with its runner; null when
  * every run takes its own. A slot run nested in the wrapper reuses its slot, so wrapping a mix is safe.
@@ -696,8 +712,8 @@ function needsSlot(body: string, dir: string, env: Record<string, string | undef
     if (!run) continue;
     if (run.raw && isBunStaticScript(simple, dir, env)) continue;
     const target = runDir(simple, dir, env);
-    const whole = run.raw || (run.dirs !== undefined && run.dirs.every((word) => isDirectory(resolve(target, word))));
-    if (whole || !existsSync(target) || !projectHasSlot(target)) return { dir: target, runner: run.runner };
+    const large = run.raw || (run.words !== undefined && isLargeBunTest(run.words, target));
+    if (large || !existsSync(target) || !projectHasSlot(target)) return { dir: target, runner: run.runner };
   }
   return null;
 }

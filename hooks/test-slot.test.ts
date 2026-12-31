@@ -79,7 +79,7 @@ describe("playwright typed in a project whose make targets take a slot", () => {
   ])("left alone: %s", (cmd) => left(cmd, { cwd: dir }));
 });
 
-describe("bun test over whole directories in a project whose make targets take a slot", () => {
+describe("bun test over many files in a project whose make targets take a slot", () => {
   const root = mkdtempSync(`${tmpdir()}/slot-bun-`);
   writeFileSync(`${root}/Makefile`, "test:\n\tfactory slot run -- bun test\n");
   for (const d of ["apps/server/test/read", "packages", "scripts", "x/apps/server/test/read", "x/only-in-x"]) mkdirSync(`${root}/${d}`, { recursive: true });
@@ -96,7 +96,13 @@ describe("bun test over whole directories in a project whose make targets take a
     "bun test --rerun-each 2 --max-concurrency 4",
     "cd x; bun test ./apps/server/test/read > log 2>&1",
     "cd x; bun test ./only-in-x",
-  ])("the whole directory run is wrapped: %s", (cmd) => expect(run(cmd, { cwd: root })).not.toBeNull());
+    "bun test apps/server/a.test.ts apps",
+    "bun test a.test.ts b.test.ts c.test.ts d.test.ts e.test.ts f.test.ts",
+    "bun test $(ls apps/server/*.test.ts)",
+    "bun test `ls apps`",
+    "bun test apps/server/*.test.ts",
+    "bun test $FILES --parallel",
+  ])("a large run is wrapped: %s", (cmd) => expect(run(cmd, { cwd: root })).not.toBeNull());
   test.each([
     "bun test apps/server/a.test.ts",
     "bun test -t 'a b'",
@@ -104,6 +110,9 @@ describe("bun test over whole directories in a project whose make targets take a
     "bun test --test-name-pattern=one apps",
     "bun test only-in-x",
     "bun test --bail 1 apps/server/a.test.ts",
+    "bun test a.test.ts b.test.ts c.test.ts d.test.ts e.test.ts",
+    "bun test --port $PORT a.test.ts > $LOG",
+    "bun test -t a $(ls apps)",
     "FACTORY_SLOT_ACTIVE=1 bun test apps",
     "factory slot run -- bun test apps",
   ])("left alone: %s", (cmd) => left(cmd, { cwd: root }));
