@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # claude-account-push.sh — one ntfy message to the owner's phone from either machine: the registry's
 # `host.push` command (docs/claude-accounts.md §Push). The mini posts on topic `factory`; the MacBook
-# hands the message to the mini over ssh. Every failure is soft: exit 0 and one line on stderr.
+# hands the message to the mini over ssh. A login notice ("Claude login <id> needs your approval (…")
+# goes out once a day per machine, login and class; every other message every time. Every failure is soft: exit 0 and one line on stderr.
 # The transport is the recipe of human-queue-notify-hook.sh. BASH 3.2.
 #
 # Usage: claude-account-push.sh <message>
@@ -41,6 +42,22 @@ if [[ "$(login_local_machine)" != mini ]]; then
   exit 0
 fi
 
+# a login notice repeats every few hours until the login is renewed: once a day per machine, login and
+# class (ends soon, or dead) is enough. The stamp holds the epoch seconds of the last sent one.
+stamp=""
+notice='^Claude login ([A-Za-z0-9_.@-]+) needs your approval \((.*)'
+if [[ "$message" =~ $notice ]]; then
+  origin=mini class=dead
+  [[ -z "${CLAUDE_PUSH_RELAYED:-}" ]] || origin=macbook
+  [[ "${BASH_REMATCH[2]}" != "login ends in"* ]] || class=soon
+  stamp="${XDG_STATE_HOME:-$HOME/.local/state}/claude-account-push/$origin.${BASH_REMATCH[1]}.$class"
+  last=$(cat "$stamp" 2>/dev/null) || last=""
+  if [[ "$last" =~ ^[1-9][0-9]*$ ]]; then
+    age=$(( $(date +%s) - last ))
+    (( age < 0 || age >= 86400 )) || soft "already sent in the last day"
+  fi
+fi
+
 token=$(secrets-run read op://common/ntfy/TOKEN 2>/dev/null) || token=""
 [[ -n "$token" ]] || soft "no ntfy token"
 
@@ -58,4 +75,7 @@ curl -fsS --max-time 10 -o /dev/null -X POST "${base%/}/factory" \
   -H "Title: Claude accounts" \
   -H "Priority: high" \
   --data-raw "$message" >/dev/null 2>&1 || soft "ntfy post failed"
+if [[ -n "$stamp" ]]; then
+  { mkdir -p "${stamp%/*}" && date +%s > "$stamp"; } 2>/dev/null || soft "sent, but no stamp written"
+fi
 exit 0

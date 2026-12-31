@@ -97,5 +97,31 @@ assert_eq "unreachable mini: exit 0, one line" "0:1" "$rc:$(lines)"
 push macbook "hi" CLAUDE_PUSH_RELAYED=1
 assert_eq "a relayed push is not relayed again" "0:0" "$rc:$(calls ssh)"
 
+echo "login notices"
+notice() { echo "Claude login $1 needs your approval ($2): run claude-relogin $1"; }
+# sent <machine> <message> [VAR=value …] — pushes and prints the number of curl calls it made
+sent() { push "$@" NTFY_URL=https://ntfy.example.com; calls curl; }
+state="$TMP/mini/.local/state/claude-account-push"
+dead=$(notice me "login is dead")
+made=""
+for _ in 1 2 3 4; do push mini "$dead" NTFY_URL=https://ntfy.example.com; made="$made$(calls curl)"; done
+assert_eq "the same notice four times makes one call" "1000" "$made"
+assert_eq "the skipped one: exit 0, one line" "0:1" "$rc:$(lines)"
+case "$err" in *"already sent"*) ok "the line says it was already sent" ;; *) bad "the line says it was already sent" "$err" ;; esac
+echo $(( $(date +%s) - 90000 )) > "$state/mini.me.dead"
+assert_eq "a stamp aged 25 h sends again" "1" "$(sent mini "$dead")"
+assert_eq "and is renewed" "0" "$(sent mini "$dead")"
+echo garbage > "$state/mini.me.dead"
+assert_eq "an unreadable stamp sends" "1" "$(sent mini "$dead")"
+push mini "$(notice other "login is dead")" NTFY_URL=https://ntfy.example.com STUB_CURL_RC=22
+assert_eq "a failed curl leaves no stamp" "1:no" "$(calls curl):$([[ -e "$state/mini.other.dead" ]] && echo yes || echo no)"
+assert_eq "so the next one sends" "1" "$(sent mini "$(notice other "login is dead")")"
+assert_eq "soon, then dead, sends twice" "11" \
+  "$(sent mini "$(notice two "login ends in 3 d")")$(sent mini "$(notice two "login is dead")")"
+assert_eq "the days counting down stay one class" "0" "$(sent mini "$(notice two "login ends in 2 d")")"
+assert_eq "the same id from the mini and the MacBook sends twice" "11" \
+  "$(sent mini "$(notice both "login expired")")$(sent mini "$(notice both "login expired")" CLAUDE_PUSH_RELAYED=1)"
+assert_eq "two equal other messages both send" "11" "$(sent mini "iu peer is down")$(sent mini "iu peer is down")"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 (( fail == 0 ))

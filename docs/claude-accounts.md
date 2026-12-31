@@ -241,10 +241,13 @@ have passed (the chip's "approve in browser" label follows the same key, on eith
 login lands.
 
 **Push.** The host block's `push` command (`scripts/claude-account-push.sh {message}`) sends one ntfy message (topic
-`factory`, title `Claude accounts`, priority high, cut at 300 characters) to the owner's phone and Macs: the mini posts it,
-the MacBook hands it to the mini over ssh. Its caller is the accounts package (the re-login follow-through and the
-peer-failure alert; a package version that does not read the key ignores it). It fails soft: exit 0 and one line on stderr,
-so a failed push never fails its caller.
+`factory`, title `Claude accounts`, priority high, cut at 300 characters) to the owner's phone and Macs: the mini posts
+it, the MacBook hands it to the mini over ssh. A login notice (`Claude login <id> needs your approval (…`), which the
+package repeats until the login is renewed, is posted once in 24 h per sending machine, login and class (ends soon, or
+dead). The mini keeps the stamps in `~/.local/state/claude-account-push/`. A login renewed and dead again within that
+day stays silent for it; every other message is posted every time. Its caller is the accounts package (the re-login
+follow-through and the peer-failure alert; a package version that does not read the key ignores it). It fails soft: exit
+0 and one line on stderr, so a failed push never fails its caller.
 
 **After a Claude Code update,** if routing looks wrong, run `make claude-accounts-verify`:
 
