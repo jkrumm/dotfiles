@@ -160,7 +160,7 @@ nothing. The check for the pieces: `make mini-apps-test` (hermetic), `make mini-
 `basalt-playground`, `basalt-marketing`, `fpp-site`, `jkrumm-com`, `sy-serendipity`, `sy-serendipity-codex`, `argo-dev` (`bun dev` on the
 dev database `argo_dev`, never the live `shared.argo`; `live-guard.sh`). Without one, so the door wakes
 nothing and the page says so: `fpp` (four ports and
-logdy), `fpp-next` (two ports), `rollhook` (a docker compose stack), `plannotator` (started by `rv`). Leads still validate against built output and
+logdy), `fpp-next` (two ports), `rollhook` (a docker compose stack). Leads still validate against built output and
 never start a dev server; the wake is for the owner's browser.
 
 ## Process type

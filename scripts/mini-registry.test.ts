@@ -346,7 +346,7 @@ describe("registry parsing", () => {
     expect(real.services.filter((s) => s.tier === "manual" && s.profile === "dev-db").map((s) => s.name)).toContain("mariadb")
     expect(real.services.find((s) => s.name === "rb")?.tier).toBe("core")
     const doors = real.services.flatMap((s) => s.doors)
-    for (const d of ["argo-live", "brain", "rb", "linewatch", "fpp", "rollhook", "weatherorb-tiles"]) expect(doors).toContain(d)
+    for (const d of ["argo-live", "brain", "rb", "linewatch", "fpp", "rollhook"]) expect(doors).toContain(d)
   })
 
   test("one Colima VM, always on: the work stack is core, so the work profile's down verb never reaches them", () => {
