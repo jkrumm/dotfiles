@@ -848,7 +848,9 @@ export function findings(rows: Row[], drift: Drift, rules?: RuleReport, failed: 
   // leftovers a person must not have to remember: `make mini-prune` lists them, `make mini-prune ARGS=--apply` removes them
   for (const c of drift.unknown_containers) lines.push(`WARN container the registry does not know: ${c} (register it, or make mini-prune)`)
   for (const l of drift.temp_jobs) lines.push(`WARN temporary job loaded: ${l} (launchctl remove it once it has been read)`)
-  for (const d of drift.disabled) lines.push(`WARN disabled but still installed: ${d} (make mini-prune removes the plist)`)
+  // a disabled job stopped on purpose (a `.retired` marker on its label, docs/background-jobs.md) is no leftover
+  const onPurpose = (name: string) => rows.some((r) => r.name === name && r.label !== undefined && retiredLabels.has(normalizeLabel(r.label)))
+  for (const d of drift.disabled) if (!onPurpose(d)) lines.push(`WARN disabled but still installed: ${d} (make mini-prune removes the plist)`)
   return { lines, rc: lines.some((l) => l.startsWith("FAIL")) ? 1 : lines.length || failed.length ? 2 : 0 }
 }
 
@@ -860,16 +862,16 @@ export type PruneAction = { kind: "plist"; name: string; path: string } | { kind
 // which the architecture check then lists as on-disk-but-unmapped), and a container no row names that is not running (created or
 // exited: a test run's leftover, a retired compose project's). Disabled is the proof: `launchctl disable` is the owner's or an
 // agent's explicit off switch, which no job being merely stopped or unloaded has. A running or paused unknown container is never touched.
-export function pruneActions(services: Service[], rows: Row[], snap: Snapshot, drift: Drift, agentsDir = join(HOME, "Library", "LaunchAgents")): PruneAction[] {
+export function pruneActions(services: Service[], rows: Row[], snap: Snapshot, drift: Drift, agentsDir = join(HOME, "Library", "LaunchAgents"), stoppedOnPurpose: ReadonlySet<string> = new Set()): PruneAction[] {
   const out: PruneAction[] = []
   const agents = agentsDir + "/"
   const add = (name: string, file: Plist | undefined) => {
     if (file && file.domain === "gui" && file.path.startsWith(agents) && !out.some((a) => a.kind === "plist" && a.path === file.path)) out.push({ kind: "plist", name, path: file.path })
   }
-  rows.forEach((r, i) => { if (r.state === "disabled") add(r.name, plistFileOf(services[i], snap)) })
+  rows.forEach((r, i) => { if (r.state === "disabled" && !(r.label && stoppedOnPurpose.has(normalizeLabel(r.label)))) add(r.name, plistFileOf(services[i], snap)) })
   const disabled = new Set([...snap.disabled].map(normalizeLabel))
   for (const label of drift.unknown_installed) {
-    if (disabled.has(normalizeLabel(label))) add(label, snap.plists.find((p) => p.label === label && p.domain === "gui"))
+    if (disabled.has(normalizeLabel(label)) && !stoppedOnPurpose.has(normalizeLabel(label))) add(label, snap.plists.find((p) => p.label === label && p.domain === "gui"))
   }
   const stopped = /^(created|exited|dead)$/
   for (const id of drift.unknown_containers) {
@@ -1220,7 +1222,7 @@ export function renderTable(rows: Row[], drift: Drift, services: Service[], rule
   section("registry entries with no plist or container", drift.missing)
   section("containers the registry does not know", drift.unknown_containers)
   section("doors no service claims", drift.unclaimed_doors)
-  section("disabled leftovers (plist still installed)", drift.disabled)
+  section("disabled, plist still installed (a job with a .retired marker is stopped on purpose, not a leftover)", drift.disabled)
   section("plists that cannot be read", drift.unreadable_plists)
   if (Object.values(drift).every((l) => l.length === 0)) out.push("  none")
   if (rules) {
@@ -1306,7 +1308,8 @@ async function main(argv: string[]) {
     return 0
   }
   if (verb === "prune") {
-    const actions = pruneActions(services, rows, snap, drift)
+    const stopped = new Set([...readRetired(defaultStateDir()).keys()].map(normalizeLabel))
+    const actions = pruneActions(services, rows, snap, drift, undefined, stopped)
     if (!actions.length) { console.log("nothing to prune"); return 0 }
     const docker = process.env.DOCKER_BIN ?? "/opt/homebrew/bin/docker"
     let failed = 0

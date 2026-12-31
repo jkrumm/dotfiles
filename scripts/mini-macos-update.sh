@@ -20,7 +20,8 @@
 # stale GUI session with a modal up is how that happens — after 22 days of uptime
 # this mini had an EscrowSecurityAlert and a leftover Chrome pinning two cores.
 # Re-running against a freshly booted session worked first try. So: if the
-# prepare never starts, reboot the mini plainly and run this again.
+# prepare never starts, reboot the mini plainly and run this again. If it
+# finished and only the logout hangs, the loop below asks for the restart again.
 #
 # WHY THE PASSWORD GOES IN TWICE. Apple Silicon needs volume-owner auth, hence
 # `--user … --stdinpass`. `sudo -S` eats one stdin line and `--stdinpass` reads
@@ -39,14 +40,18 @@ ACCOUNT="tkrumm"
 PW_REF="op://Private/mac-mini-server/password"
 REMOTE_USER="${MINI_ADMIN_USER:-jkrumm}"
 
-PREPARE_WAIT="${PREPARE_WAIT:-120}"   # s to see the prepare processes appear
-DOWN_WAIT="${DOWN_WAIT:-900}"         # s to see the host go down
+PREPARE_WAIT="${PREPARE_WAIT:-900}"   # s to see a busy prepare: the download comes first
+DOWN_WAIT="${DOWN_WAIT:-3600}"        # s to see the host go down: download and prepare included
 UP_WAIT="${UP_WAIT:-2400}"            # s to see it come back
 
 SSH_OPTS=(-o ConnectTimeout=6 -o BatchMode=yes)
 
 # shellcheck source=lib/resume-snapshot.sh
 . "$HERE/lib/resume-snapshot.sh"
+# shellcheck source=lib/macos-label.sh
+. "$HERE/lib/macos-label.sh"
+# shellcheck source=lib/update-prepare.sh
+. "$HERE/lib/update-prepare.sh"
 
 die() { echo "✗ $*" >&2; exit 1; }
 say() { echo "  $*"; }
@@ -86,10 +91,12 @@ echo "  pending: $(echo "$pending" | tr '\n' ',' | sed 's/,$//')"
 # So the install is pinned to the newest macOS label on the CURRENT major;
 # MACOS_LABEL overrides with an exact label from `softwareupdate -l`.
 major="${before%%.*}"
-label="${MACOS_LABEL:-$(ssh "${SSH_OPTS[@]}" "$HOST" 'softwareupdate -l 2>/dev/null' \
-  | sed -n 's/^\* Label: \(macOS .*\)$/\1/p' \
-  | awk -v m="$major" '{ v=$NF; sub(/-.*/, "", v); split(v, p, "."); if (p[1]==m) print }' \
-  | sort -V | tail -1)}"
+offered="$(ssh "${SSH_OPTS[@]}" "$HOST" 'softwareupdate -l 2>&1')" || die "could not list the updates on $HOST: $offered"
+label="$(printf '%s\n' "$offered" | macos_pick_label "$major" "${MACOS_LABEL:-}")"
+if [ -z "$label" ] && [ -n "${MACOS_LABEL:-}" ]; then
+  die "MACOS_LABEL '$MACOS_LABEL' is not offered on macOS $major.x — see softwareupdate -l on $HOST"
+fi
+case "$label" in *\'*) die "unexpected quote in the update label: $label" ;; esac
 if [ -z "$label" ]; then
   echo "  ✓ no macOS $major.x update pending — a new major is never applied remotely"
   exit 0
@@ -110,6 +117,7 @@ fi
 # Terminals survive a core restart but not a reboot: record what hc-resume should find (lib/resume-snapshot.sh).
 stamp="$(date +%Y%m%d-%H%M)"
 resume_snapshot "$HOST" "$stamp"
+launched_at="$(ssh "${SSH_OPTS[@]}" "$HOST" 'date "+%Y-%m-%d %H:%M:%S"')" || die "cannot read the clock of $HOST"
 
 # --- launch the installer, detached -----------------------------------------
 # Detached on purpose: a brew upgrade of the tailscale formula in the same
@@ -121,23 +129,42 @@ log="\$HOME/Library/Logs/macos-update-$stamp.log"
 # shellcheck disable=SC2029  # $REMOTE_USER/$log are meant to expand here; $pw is read remotely
 printf '%s\n' "$PW" | ssh "${SSH_OPTS[@]}" "$HOST" "read -r pw
   { printf '%s\n' \"\$pw\"; printf '%s\n' \"\$pw\"; } |
-    nohup sudo -S softwareupdate -i $(printf '%q' "$label") -R --user $REMOTE_USER --stdinpass \
+    nohup sudo -S softwareupdate -i '$label' -R --user $REMOTE_USER --stdinpass \
       > $log 2>&1 &
   echo ok" >/dev/null || die "could not launch the installer on $HOST"
 unset PW
 say "· installer launched, logging to $log"
 
 # --- assert the prepare actually started ------------------------------------
+# Dies with the installer's own words when it gave up. ssh's 255 is the host going away, which the loops below judge.
+install_gave_up() {
+  local text why rc=0
+  # shellcheck disable=SC2029  # $log expands remotely
+  text="$(ssh "${SSH_OPTS[@]}" "$HOST" "cat $log" 2>&1)" || rc=$?
+  [ "$rc" -ne 255 ] || return 0
+  [ "$rc" -eq 0 ] || die "cannot read the installer's log on $HOST: $text"
+  why="$(printf '%s\n' "$text" | macos_install_failure)" || return 0
+  die "the installer on $HOST gave up, nothing was restarted: $why"
+}
+
+# The prepare is finished and waits for the logout. A re-run after a blocked logout gets here without a busy prepare.
+restart_is_queued() {
+  local text
+  text="$(ssh "${SSH_OPTS[@]}" "$HOST" 'grep "Queued descriptor up for postlogout" /var/log/install.log | tail -n 5')" || return 1
+  printf '%s\n' "$text" | macos_restart_queued "$launched_at"
+}
+
 say "· waiting up to ${PREPARE_WAIT}s for the prepare to start…"
 waited=0
 prepared=0
 gone=0
 while [ "$waited" -lt "$PREPARE_WAIT" ]; do
-  # pgrep's rc is the signal: 0 a prepare runs, 1 none yet, 255 ssh itself failed.
-  # The brackets keep pgrep from matching the remote shell's own command line.
+  install_gave_up
+  if restart_is_queued; then prepared=1; break; fi
+  # A resident UpdateBrainService idles for hours after an earlier scan, so presence proves nothing (2026-12-31: 15 min
+  # of "preparing" with no installer running). The snippet's rc: 0 busy, 1 idle, 2 cannot tell, 255 ssh itself failed.
   rc=0
-  err="$(ssh "${SSH_OPTS[@]}" "$HOST" \
-         'pgrep -f "[U]pdateBrainService|[S]oftwareUpdateLauncher" >/dev/null' 2>&1)" || rc=$?
+  err="$(ssh "${SSH_OPTS[@]}" "$HOST" "$UPDATE_PREPARE_SNIPPET" 2>&1)" || rc=$?
   if [ "$rc" -eq 0 ]; then
     prepared=1; break
   elif [ "$rc" -eq 255 ]; then
@@ -157,6 +184,9 @@ while [ "$waited" -lt "$PREPARE_WAIT" ]; do
   waited=$(( waited + 10 ))
 done
 
+if [ "$prepared" != "1" ] && [ "$rc" -ne 1 ]; then
+  die "cannot tell whether a prepare runs on $HOST (rc=$rc): $err. Do not reboot it; read $log there first"
+fi
 if [ "$prepared" != "1" ]; then
   echo "" >&2
   echo "  ✗ no prepare after ${PREPARE_WAIT}s — the restart request was swallowed." >&2
@@ -164,14 +194,40 @@ if [ "$prepared" != "1" ]; then
   echo "    app is vetoing the restart. Reboot $HOST plainly and run this again:" >&2
   echo "      ssh $HOST 'sudo shutdown -r now'   # needs the password" >&2
   echo "    Do NOT force a reboot once a prepare IS running — that boots the old OS." >&2
-  echo "    Check by hand: ssh $HOST 'pgrep -fl \"[U]pdateBrainService\"'" >&2
+  echo "    Check by hand: a resident UpdateBrainService at 0 % CPU is idle; a prepare uses CPU." >&2
   exit 1
 fi
 say "· preparing (this takes minutes, and $HOST restarts itself — leave it alone)"
 
 # --- down, then up -----------------------------------------------------------
+# The prepared update is applied at LOGOUT, and one GUI program that will not quit vetoes it for good, with no error
+# (2026-12-31: ready at 11:20, still up at 12:10). Known blockers: the EscrowSecurityAlert window, and the headless
+# research Chrome, whose KeepAlive job is booted out here and loads again at the next login. Then loginwindow is asked for a
+# normal restart, from an hc terminal because ssh has no GUI session. Never `shutdown`: that boots the old OS.
+read -r -d '' ASK_RESTART <<'SNIP' || true
+exec >> "$HOME/Library/Logs/macos-update-ask-restart.log" 2>&1
+date
+for p in $(pgrep -x EscrowSecurityAlert); do kill "$p"; done
+launchctl bootout "gui/$(id -u)/com.jkrumm.research-chrome"
+osascript -e 'tell application "loginwindow" to «event aevtrrst»'
+SNIP
+ask_restart() {
+  say "· the update is ready but the logout is blocked: closing the known blockers and asking again"
+  # shellcheck disable=SC2029  # the snippet is meant to be expanded here
+  # core-up first: an hc call with no core up starts a stray one.
+  ssh "${SSH_OPTS[@]}" "$HOST" "bash \$HOME/SourceRoot/dotfiles/scripts/lib/core-up.sh && \$HOME/.local/bin/hc run --bg --no-parent --rm sh -c $(printf '%q' "$ASK_RESTART")" >/dev/null \
+    || say "! could not ask $HOST for the restart; click it at its screen"
+}
+
 waited=0
-while ssh "${SSH_OPTS[@]}" "$HOST" true 2>/dev/null; do
+queued_for=0
+answers() { ssh "${SSH_OPTS[@]}" "$HOST" true 2>/dev/null; }
+# Down is two failures in a row: one lost connection is a network blip.
+while answers || { sleep 10; answers; }; do
+  install_gave_up
+  if restart_is_queued; then queued_for=$(( queued_for + 15 )); fi
+  # A healthy logout is down within a minute; a repeat every 5 min covers a blocker that came back.
+  if [ "$queued_for" -ge 90 ]; then ask_restart; queued_for=-210; fi
   [ "$waited" -lt "$DOWN_WAIT" ] || die "$HOST never went down after ${DOWN_WAIT}s — check it by hand"
   sleep 15
   waited=$(( waited + 15 ))

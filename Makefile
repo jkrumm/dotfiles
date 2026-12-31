@@ -858,7 +858,7 @@ _setup-git-headless:
 # runs every selected suite and lists all the failures. A suite joins CHECK_SLOW when it runs past ~30 s; every one is hermetic
 # (its own mktemp dir), which is what makes the parallel lane and the early stop safe. A later section adds its suite
 # with `CHECK_SERIAL += <target>`.
-CHECK_SERIAL := mini-registry-lint cli-refs-check architecture-check-test colima-mounts-test colima-dns-test colima-ondemand-test colima-mounts-check-test secrets-lint opbackup-seed-test brain-backup-test pg-process-type-test agent-refresh-test caddy-tailnet-test tailscale-serve-test rd-test log-rotate-test doctor-test fseventsd-watch-test sudoers-test spotlight-test disk-sweep-test disk-budget-test ui-sdk-watch-test presence-sync-test doctor-signals-test browser-reap-test opencode-agents-test herdr-glance-sync-test claude-account-sync-test herdr-app-keys-test lenses-test archify-test tcc-check-test bun-bin-test bun-move-test planned-restart-test host-waste-test host-churn-test steps-host-check-test github-config-test secrets-rotate-test secrets-seed-test secrets-reseal-request-test op-service-account-test opbackup-auto-test agent-note-test rollhook-test paper-link-test macbook-sync-test authorized-keys-sync-test deploy-guard-test colima-socket-test volume-gate-test cargo-target-seed-test check-run-test check-linux-test
+CHECK_SERIAL := mini-registry-lint cli-refs-check architecture-check-test colima-mounts-test colima-dns-test colima-ondemand-test colima-mounts-check-test secrets-lint opbackup-seed-test brain-backup-test pg-process-type-test agent-refresh-test caddy-tailnet-test tailscale-serve-test rd-test log-rotate-test doctor-test fseventsd-watch-test sudoers-test spotlight-test disk-sweep-test disk-budget-test ui-sdk-watch-test presence-sync-test doctor-signals-test browser-reap-test opencode-agents-test herdr-glance-sync-test claude-account-sync-test herdr-app-keys-test lenses-test archify-test tcc-check-test bun-bin-test bun-move-test planned-restart-test mini-macos-update-test host-waste-test host-churn-test steps-host-check-test github-config-test secrets-rotate-test secrets-seed-test secrets-reseal-request-test op-service-account-test opbackup-auto-test agent-note-test rollhook-test paper-link-test macbook-sync-test authorized-keys-sync-test deploy-guard-test colima-socket-test volume-gate-test cargo-target-seed-test check-run-test check-linux-test
 CHECK_ALONE :=
 CHECK_SLOW := devhost-heartbeat-test claude-launcher-test ext-mirror-test smb-keepalive-test jobs-test iumac-gate-test brew-upgrade-test storage-status-test human-queue-test drift-check-test
 # GNU make's idiom for "was -k given": the single-letter flags are the first word of MAKEFLAGS.
@@ -4408,9 +4408,13 @@ drift-findings:
 # and returns without restarting, and forcing a reboot there boots the OLD OS
 # with every artifact still looking armed. See the script header.
 # ----------------------------------------------------------------------------
-.PHONY: mini-macos-update
+.PHONY: mini-macos-update mini-macos-update-test
 mini-macos-update:
 	@bash $(DOTFILES_DIR)/scripts/mini-macos-update.sh
+
+mini-macos-update-test: ## Hermetic suite for the update label pick and the failed-install reading of mini-macos-update.sh
+	@shellcheck -S warning $(DOTFILES_DIR)/scripts/mini-macos-update.sh $(DOTFILES_DIR)/scripts/lib/macos-label.sh $(DOTFILES_DIR)/scripts/mini-macos-update.test.sh
+	@/bin/bash $(DOTFILES_DIR)/scripts/mini-macos-update.test.sh
 
 # The restart as a procedure, not a command: drains the factory queue, tells the leads, waits for merge windows
 # and deploys to end, runs mini-macos-update, waits for `make recovery-check` to read 0 waiting, sets the queue
