@@ -117,6 +117,11 @@ provision() {
     sudo launchctl disable system/com.openssh.sshd
     sudo launchctl disable system/com.apple.screensharing
     defaults -currentHost write com.apple.screensaver idleTime -int 0
+    # a window open at shutdown would come back over the app in every clone
+    defaults write com.apple.loginwindow TALLogoutSavesState -bool false
+    defaults write com.apple.loginwindow LoginwindowLaunchesRelaunchApps -bool false
+    pkill -x Terminal || true
+    rm -rf "$HOME/Library/Saved Application State/com.apple.Terminal.savedState"
     sudo pmset -a sleep 0 displaysleep 0 >/dev/null
   ' || die "could not apply the settings in $vm"
 }
@@ -165,10 +170,15 @@ image() {
   shut_down
   made=0
   # Only the golden image is kept: the clone shares nothing it needs with the pulled cache entry.
+  # Deleting a tag takes its digest entry with it, so the list after the deletes is the proof, not their exit codes.
   local ref refs
   refs="$(tart list --source oci --quiet)" || die "cannot list the pulled images: $golden is ready, the base is not pruned"
   for ref in $refs; do
-    [[ "$ref" != "${base%:*}"[:@]* ]] || tart delete "$ref" >/dev/null || die "could not prune $ref"
+    [[ "$ref" != "${base%:*}"[:@]* ]] || tart delete "$ref" >/dev/null 2>&1
+  done
+  refs="$(tart list --source oci --quiet)" || die "cannot list the pulled images: $golden is ready, check the prune"
+  for ref in $refs; do
+    [[ "$ref" != "${base%:*}"[:@]* ]] || die "could not prune $ref"
   done
   say "$golden is ready"
 }

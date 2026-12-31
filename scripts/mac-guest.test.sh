@@ -26,7 +26,11 @@ case "$1" in
   stop) [ ! -e "$T/vms/$2" ] || : >"$T/vms/$2" ;;
   delete)
     [ ! -e "$T/nodelete" ] || exit 1
-    if [ -e "$T/vms/$2" ]; then rm "$T/vms/$2"; else grep -vxF -- "$2" "$T/oci" >"$T/oci.new"; mv "$T/oci.new" "$T/oci"; fi ;;
+    if [ -e "$T/vms/$2" ]; then rm "$T/vms/$2"; exit 0; fi
+    grep -qxF -- "$2" "$T/oci" || exit 1
+    # like tart: deleting a tag takes its digest entry with it
+    case "$2" in *:latest) repo="${2%:latest}"; grep -v "^$repo[:@]" "$T/oci" >"$T/oci.new" ;; *) grep -vxF -- "$2" "$T/oci" >"$T/oci.new" ;; esac
+    mv "$T/oci.new" "$T/oci" ;;
 esac
 EOF
 printf '#!/bin/bash\necho "$*" >>"$T/sudo"\n' >"$T/bin/sudo"
