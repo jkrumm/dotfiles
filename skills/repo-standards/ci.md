@@ -14,8 +14,12 @@ is often not what the Issues wait for: in most repos the merge window or the hos
 Hosted runners are one pool for all the owner's public repos, capped per plan (`docs.github.com/en/actions/reference/limits`),
 and that read does not show the wait for a runner. Read it with `gh run view <id> --json jobs`: a job without `needs` that
 starts minutes after its run was queued. Under the cap, runner-minutes per change decide how long every repo waits: a
-shard added to one suite shortens that run and lengthens all the others. So first remove repeated proofs (a master push
-that carries the tree of a green pull request head) and jobs a change cannot affect, then shard.
+shard added to one suite shortens that run and lengthens all the others.
+
+**CI cost.** Before adding a job, a shard or a suite, read runner minutes per shipped change
+(`factory read ci --repo <name> --format plain`, `min each`) and say in the pull request (a push repo: the commit message)
+what it adds. A repeated proof (a master push that carries the tree of a green pull request head) and a job the change
+cannot reach go first, then shard.
 
 ## Rules
 
@@ -56,9 +60,12 @@ that carries the tree of a green pull request head) and jobs a change cannot aff
     file has a fresh global and writes only to its own temporary directory. Four workers share the host with other leads;
     use the timeout flag because Bun 1.4.2 to 1.5.0 ignore the `[test] timeout` key in bunfig.toml (re-tested on 1.5.0,
     2026-12-19: a 600 ms test under a 100 ms key passed). Free-planning-poker fell from 53 s to 24 s (65 files, loaded mini); basalt-server from 105–119 s to 36–38 s (45 files, coverage on).
-11. **Steps off the mini.** The mini is the host Issues queue for, so every step that needs no Mac, secret or mini service
-    gets `steps.<name>.remote: true`; the schema page "steps" says what the step image holds. Green on `ubuntu-latest` is
-    not the proof, the step image is. Whether a project's steps may leave the mini is the owner's admission.
+11. **Every step runs off the mini by default.** The mini is the host Issues queue for, and the factory admits every
+    followed repo with a committed `project.yaml` to its step hosts; work repos stay on the mini. A step that passes in the
+    step image (schema page, "steps"; green on `ubuntu-latest` is not that proof) says `steps.<name>.remote: true`. One
+    that stays says `where: mini` with a `why` (`steps.defaults` for a whole repo), as for a step that needs a Mac, a secret
+    or a mini service. A step that says neither is learned on trial (software-factory `docs/operations.md`, "Steps off the
+    mini").
 12. **JUnit.** Every test step writes JUnit files into `$FACTORY_JUNIT_DIR` when that variable is set (schema page, "Test
     results"; a script runner too: basalt-ui's `unit-fast` left no row). Without them the factory cannot measure a repo's flake rate or its failed-run minutes.
 13. **A release commit carries `[skip ci]`**, or the release triggers the gate it just passed. The exception is a push that builds `CHANGELOG.md` onto a site (release.md, cutting a release, item 6).

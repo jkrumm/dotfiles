@@ -44,6 +44,9 @@ A `deploy` target that only prints instructions breaks the contract (mode `none`
 - **`deploy.mode`**: `make` whenever `make version` can read the live sha, also where a push deploys, because proof of the
   deployed sha is worth more than `auto`'s timed probe. `auto` only where nothing can read the version. `none` only for a
   repo with no instance.
+- **`steps`**: before shipping a new repo or a changed `project.yaml`, check that every step is named, that each
+  `where: mini` has its `why`, and that one step is proven on a step host
+  (`FACTORY_SLOT_HOST=<host> factory slot run --name "<repo> <step>" -- make <target>`). `ci.md` rule 11.
 - **`hold`**: `0m` when `make deploy` returns after the rollout; a pipeline's length only where it cannot wait for it.
 - **`ship`**: `pr` exactly for the repos in dotfiles `config/pr-required-repos.json`, and the two files agree. A repo
   belongs there when a red default branch reaches someone else (a published package, an image others pull) or its merges
