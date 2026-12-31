@@ -65,20 +65,21 @@ sweep() {
   done
 }
 
-# boot <vm> [tart run flags...]: start it and wait until the guest agent answers
+# boot <vm> [tart run flags...]: start it and wait until its desktop can be captured. The guest agent answers before
+# that, and a command started too early fails its first screenshot.
 boot() {
   local vm="$1" log="$state/$1.log" end; shift
   tart run "$vm" --no-graphics --no-audio --no-clipboard "$@" >"$log" 2>&1 &
   run_pid=$!
   end=$((SECONDS + ${MAC_GUEST_BOOT_LIMIT:-600}))
-  until tart exec "$vm" true >/dev/null 2>&1; do
+  until tart exec "$vm" bash -c 'screencapture -x /tmp/ready.png && rm -f /tmp/ready.png' >/dev/null 2>&1; do
     if ! kill -0 "$run_pid" 2>/dev/null; then
       if grep -qE 'SecKeyCreateRandomKey|Interaction is not allowed|HostKey' "$log"; then
         say "Virtualization needs an unlocked login keychain: run this from a desktop session, or: security unlock-keychain login.keychain"
       fi
       die "the guest did not start: $(tail -1 "$log")"
     fi
-    [ $SECONDS -lt $end ] || die "the guest agent did not answer"
+    [ $SECONDS -lt $end ] || die "the guest's desktop could not be captured"
     sleep 2 & wait $!
   done
 }

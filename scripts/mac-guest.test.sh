@@ -37,6 +37,7 @@ printf '#!/bin/bash\necho "$*" >>"$T/sudo"\n' >"$T/bin/sudo"
 printf '#!/bin/bash\n' >"$T/bin/launchctl"
 printf '#!/bin/bash\necho "$*" >>"$T/defaults"\n' >"$T/bin/defaults"
 printf '#!/bin/bash\n' >"$T/bin/killall"
+printf '#!/bin/bash\n[ ! -e "$T/nodisplay" ]\n' >"$T/bin/screencapture"
 printf '#!/bin/bash\necho "file://${@: -1}"\n' >"$T/bin/osascript"
 printf '#!/bin/bash\n[ ! -e "$T/notar" ] || case "$*" in *"-cf - ."*) exit 1 ;; esac\nexec /usr/bin/tar "$@"\n' >"$T/bin/tar"
 chmod +x "$T/bin/"*
@@ -86,6 +87,9 @@ sleep 2
 "$g" run one sleep 6 2>/dev/null & p=$!; sleep 3
 "$g" run two true 2>"$T/err"; grep -q 'removing leftover' "$T/err" && fail "a live run's clone is not a leftover"
 wait $p; only_golden || fail "two runs side by side both clean up"
+
+touch "$T/nodisplay"; rc=0; MAC_GUEST_BOOT_LIMIT=3 "$g" run blind true 2>"$T/err" || rc=$?; rm "$T/nodisplay"
+[ $rc = 125 ] && only_golden || fail "a guest without a capturable desktop runs nothing ($rc)"
 
 touch "$T/noclone"; rc=0; "$g" run nc true 2>"$T/err" || rc=$?; rm "$T/noclone"
 [ $rc = 125 ] && only_golden || fail "a failed clone exits 125 ($rc)"
