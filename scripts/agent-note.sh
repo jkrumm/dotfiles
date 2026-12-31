@@ -19,7 +19,7 @@
 # it), is capped, stripped of control bytes and rate limited, and is logged (sender, target, length, outcome; never
 # the body). Idle, done and a working Claude Code (it queues the text as its next input) get it at once. Any other
 # terminal gets it spooled, and one detached drainer sends it once the terminal can take it; a note older than
-# 30 min, or one whose terminal withdrew the label, is dropped and its sender gets one line saying so.
+# 30 min, or one whose terminal withdrew the label, is dropped and its sender gets a notice that carries its text.
 #
 # Internal verbs, run on the receiving machine by the gate or by this script itself: `deliver` (stdin: target id,
 # sender `<machine>:<id> [name]`, body) and `ls-local`. Bash 3.2 (the MacBook's system bash).
@@ -125,19 +125,58 @@ start_drainer() { # <addr>
   fi
 }
 
-# Drop a spooled note and tell its sender in one line. A notice is sent without a terminal id, so its own sender
-# is unknown and no notice ever follows a notice. A process of its own: a refusal exits the one it runs in.
+# Drop a spooled note and tell its sender what was lost, in a notice that carries the text. The file is read before it
+# goes; its marker (everything up to the first "] ") is cut off. A text that does not fit one notice (MAX_BYTES) comes
+# back in two: the first cut at a space, the second beginning "rest of the note to <to>: ". A notice is sent without a
+# terminal id, so its own sender is unknown and no notice ever follows a notice. Each notice is a process of its own:
+# a refusal exits the one it runs in.
 drop_note() { # <addr> <file> <age> <log outcome> <why>
-  local addr="$1" f="$2" from to rc=0
-  log "spool" "$addr" "$(wc -c <"$f" | tr -d ' ')" "$4"
+  local addr="$1" f="$2" from to text unread="" outcome="$4" lead chunk cut after rest_lead rest room
+  if ! text="$(cat "$f")"; then
+    unread=1
+    outcome=dropped-unreadable
+  fi
+  log "spool" "$addr" "$(note_bytes "$text")" "$outcome"
   rm -f "$f"
   from="${f##*/}"
   from="${from%.note}"
   case "$from" in *.mini_t* | *.macbook_t*) from="${from##*.}" ;; *) return 0 ;; esac
   from="${from/_/:}"
   case "$addr" in mini/*) to="mini:${addr#mini/}" ;; *) to="$SELF:$addr" ;; esac
-  HC_TERMINAL_ID='' bash "${BASH_SOURCE[0]}" "$from" "not delivered: your note to $to, queued $(($3 / 60)) min ago, was dropped ($5)" </dev/null >/dev/null 2>&1 || rc=$?
-  case "$rc" in 0 | 75) ;; *) log "spool" "$from" 0 "notice-failed-rc$rc" ;; esac
+  if [ -n "$unread" ]; then
+    send_notice "$from" "not delivered: your note to $to, queued $(($3 / 60)) min ago, was dropped ($5). Its text could not be read."
+    return 0
+  fi
+  text="${text#*\"\] }"
+  lead="not delivered: your note to $to, queued $(($3 / 60)) min ago, was dropped ($5). It said: "
+  if [ "$(note_bytes "$lead$text")" -le "$MAX_BYTES" ]; then
+    send_notice "$from" "$lead$text"
+    return 0
+  fi
+  room=$((MAX_BYTES - $(note_bytes "$lead")))
+  chunk="$(printf '%s' "$text" | head -c "$room")"
+  rest="$(printf '%s' "$text" | tail -c +$((room + 1)))"
+  rest_lead="rest of the note to $to: "
+  case "$chunk" in
+    *" "*)
+      cut="${chunk% *}"
+      after="$(printf '%s' "$text" | tail -c +$(($(note_bytes "$cut") + 2)))"
+      if [ $(($(note_bytes "$rest_lead") + $(note_bytes "$after"))) -le "$MAX_BYTES" ]; then
+        chunk="$cut"
+        rest="$after"
+      fi
+      ;;
+  esac
+  send_notice "$from" "$lead$chunk"
+  send_notice "$from" "$rest_lead$rest"
+}
+
+note_bytes() { printf '%s' "$1" | wc -c | tr -d ' '; }
+
+send_notice() { # <sender of the note> <notice text>
+  local rc=0
+  HC_TERMINAL_ID='' bash "${BASH_SOURCE[0]}" "$1" "$2" </dev/null >/dev/null 2>&1 || rc=$?
+  case "$rc" in 0 | 75) ;; *) log "spool" "$1" 0 "notice-failed-rc$rc" ;; esac
 }
 
 cmd_drain() { # <addr>  (detached) send the spool in order once the terminal can take it; drop what outlived the TTL

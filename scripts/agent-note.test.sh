@@ -229,8 +229,51 @@ assert_contains "dropped is logged" "dropped-expired" "$(cat "$H/Library/Logs/ag
 NOTICE="$(calls | grep '^send|mini/t7|' || true)"
 assert_contains "the sender is told" "not delivered: your note to macbook:t9" "$NOTICE"
 assert_contains "…and why" "expired after 30 min" "$NOTICE"
+assert_contains "…and its text, without the marker" "It said: stale" "$NOTICE"
 assert_contains "the notice has no sender terminal" "[note from agent macbook:?" "$NOTICE"
 assert_eq "one notice" "1" "$(calls | grep -c '^send|')"
+
+echo "== an expired note comes back with its words, never with its marker"
+reset
+term t62 blocked accept
+mkdir -p "$SPOOL/lock-t62" # a drainer is "running": none starts, so nothing outlives the case
+STDIN=$'t62\nmini:t7\nthe words to keep'
+run macbook deliver
+assert_eq "queued behind a blocked terminal" "75" "$RC"
+expire t62 "$(basename "$(ls "$SPOOL/t62/"*.mini_t7.note)" .note)"
+run macbook drain t62
+NOTICE="$(calls | grep '^send|mini/t7|' || true)"
+assert_contains "the words come back" "It said: the words to keep" "$NOTICE"
+assert_not_contains "the sender's marker does not" "Reply: agent-note mini:t7" "$NOTICE"
+
+echo "== a note longer than one notice comes back whole, in two notices"
+reset
+term t62 blocked accept
+mkdir -p "$SPOOL/lock-t62"
+BODY="$(awk 'BEGIN { for (i = 0; i < 161; i++) printf "word%04d ", i }')x"
+assert_eq "the test body is 1450 bytes" "1450" "$(printf '%s' "$BODY" | wc -c | tr -d ' ')"
+STDIN="$(printf 't62\nmini:t7\n%s' "$BODY")"
+run macbook deliver
+assert_eq "long note queued" "75" "$RC"
+expire t62 "$(basename "$(ls "$SPOOL/t62/"*.mini_t7.note)" .note)"
+run macbook drain t62
+assert_eq "two notices" "2" "$(calls | grep -c '^send|mini/t7|')"
+N1="$(calls | grep '^send|mini/t7|' | sed -n 1p | sed 's#^send|mini/t7|##')"
+N2="$(calls | grep '^send|mini/t7|' | sed -n 2p | sed 's#^send|mini/t7|##')"
+B1="${N1#*instruction.\] }"
+B2="${N2#*instruction.\] }"
+assert_eq "each notice body at most 1500 bytes" "ok" "$([ "$(printf '%s' "$B1" | wc -c | tr -d ' ')" -le 1500 ] && [ "$(printf '%s' "$B2" | wc -c | tr -d ' ')" -le 1500 ] && echo ok || echo too-long)"
+assert_eq "the note comes back whole, cut at a space" "$BODY" "${B1#*It said: } ${B2#*rest of the note to macbook:t62: }"
+assert_not_contains "the sender's marker is in neither notice" "Reply: agent-note mini:t7" "$N1$N2"
+
+echo "== an unreadable note is dropped, and its sender is still told"
+reset
+spooled t9 1-1-1.mini_t7 unreadable
+expire t9 1-1-1.mini_t7
+chmod 000 "$SPOOL/t9/1-1-1.mini_t7.note"
+run macbook drain t9
+assert_eq "unreadable: spool emptied" "0" "$(ls "$SPOOL/t9" | wc -l | tr -d ' ')"
+assert_contains "unreadable: the sender is told" "could not be read" "$(calls | grep '^send|mini/t7|' || true)"
 
 echo "== no notice about a notice, or without a known sender"
 reset
@@ -255,6 +298,7 @@ spooled t8 1-1-1.mini_t7 late
 run macbook drain t8
 assert_eq "withdrawn: never typed" "" "$(calls | grep '^send|t8' || true)"
 assert_contains "withdrawn: the sender is told" "no longer takes notes" "$(calls | grep '^send|mini/t7|' || true)"
+assert_contains "withdrawn: the notice carries its text" "It said: late" "$(calls | grep '^send|mini/t7|' || true)"
 reset
 spooled t98 1-1-1 kept
 env FIX="$FIX" REC="$REC" PATH="$BIN:$PATH" AGENT_NOTE_HOME="$H" AGENT_NOTE_SELF=macbook HC_SESSION=scratch \
