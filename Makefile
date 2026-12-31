@@ -4020,6 +4020,11 @@ vm-clock-test: ## The clock rule of the Colima test VMs (colima/vm-clock-guest.s
 	@/bin/bash $(DOTFILES_DIR)/colima/vm-clock.test.sh
 CHECK_SERIAL += vm-clock-test
 CHECK_SERIAL += basalt-lab-install-test
+.PHONY: tinycast-commands-test
+tinycast-commands-test: ## The launcher's custom commands (config/tinycast/defaults.json) against a fake home and paper
+	@shellcheck -S warning $(DOTFILES_DIR)/scripts/tinycast-commands.test.sh
+	@/bin/bash $(DOTFILES_DIR)/scripts/tinycast-commands.test.sh
+CHECK_SERIAL += tinycast-commands-test
 mini-apps-test: ## bun test for the apps page endpoint and the idle stop
 	@bun test $(DOTFILES_DIR)/mini-apps/
 # setup reloads the endpoint (bootout, then bootstrap): launchd keeps the definition from the first load.
