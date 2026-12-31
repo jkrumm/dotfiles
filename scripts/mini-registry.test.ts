@@ -565,6 +565,22 @@ describe("grade", () => {
     expect(actions.filter((a) => a.kind === "container").map((a) => a.name).sort()).toEqual(["dead", "made"])
   })
 
+  test("a disabled job stopped on purpose (a .retired marker on its label) is no leftover: no warning, and prune keeps its plist", () => {
+    const s = snap({ disabled: new Set(["com.iu.job"]), plists: [plist("com.iu.job")] })
+    const g = grade(services, s)
+    expect(findings(g.rows, g.drift, undefined, [], new Map([["com.iu.job", "V2 paused"]])).lines.some((l) => l.includes("disabled but still installed"))).toBe(false)
+    expect(findings(g.rows, g.drift).lines).toContain("WARN disabled but still installed: job (make mini-prune removes the plist)")
+    expect(pruneActions(services, g.rows, s, g.drift, "/home/u/Library/LaunchAgents", new Set(["com.iu.job"]))).toEqual([])
+  })
+
+  test("prune keeps the plist of a stopped-on-purpose job with no registry row, and removes it without the marker", () => {
+    const s = snap({ disabled: new Set(["com.jkrumm.gone"]), plists: [{ ...plist("com.jkrumm.gone"), path: "/home/u/Library/LaunchAgents/com.jkrumm.gone.plist" }] })
+    const g = grade(services, s)
+    const plistsOf = (stopped?: Set<string>) => pruneActions(services, g.rows, s, g.drift, "/home/u/Library/LaunchAgents", stopped).filter((a) => a.kind === "plist").map((a) => a.name)
+    expect(plistsOf()).toEqual(["com.jkrumm.gone"])
+    expect(plistsOf(new Set(["com.jkrumm.gone"]))).toEqual([])
+  })
+
   test("a daemon is read from the system domain", () => {
     const svc = parseRegistry("services:\n  - { name: caddy, repo: d, kind: launchd, tier: core, label: sh.brew.caddy, daemon: true, process: caddy, memory_mib: 100 }", "t", undefined, HOME).services
     const s = snap({ procs, plists: [plist("sh.brew.caddy", "/x", "system")], systemRunning: new Set(["sh.brew.caddy"]) })

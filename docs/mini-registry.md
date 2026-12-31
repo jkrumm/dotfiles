@@ -91,7 +91,7 @@ footprint against its budget. A loaded interval job between runs is `stopped`; a
   process plus the others' private part, each capped at 32 MiB: an estimate, not a measurement.
 - **Drift** lists loaded jobs of the label families the registry does not know, loaded `tmp.` jobs, jobs whose program path contains
   `/.claude/worktrees/`, plists installed but neither loaded nor registered, registry entries with no plist or
-  container (a manual compose service whose project is down is normal, not drift), containers the registry does not know, doors no service claims, and disabled leftovers whose plist is still installed.
+  container (a manual compose service whose project is down is normal, not drift), containers the registry does not know, doors no service claims, and disabled leftovers whose plist is still installed. A disabled job whose label has a `.retired` marker in the job state dir (`docs/background-jobs.md`, the `jobs-grade` row) is stopped on purpose: no warning, and `mini-prune` keeps its plist.
 - **A dev server** is `running` when a process listens on the port of one of its doors (the port comes from `config/Caddyfile`
   through `scripts/lib/caddy-registry.py`, never a second list); its footprint is the process tree of that listener.
 - `FORMAT=json make mini-ps` is the same data for the apps page, with `can_start`, `can_stop` and `idle_minutes` per row.
@@ -100,7 +100,7 @@ footprint against its budget. A loaded interval job between runs is `stopped`; a
   declares is the `second-vm` rule's finding, not an unknown container. A running Apple container no row names is warned on as
   `apple/<id>` (a stopped one holds no VM); Docker and Apple ids are separate namespaces.
 - **`make mini-prune`** lists what to remove, `make mini-prune ARGS=--apply` removes it: the plist of every `launchctl disable`d job
-  in `~/Library/LaunchAgents` (registered or not: a retired job's row goes with it, its file stays) and every created or exited
+  in `~/Library/LaunchAgents` (registered or not, except a job with a `.retired` marker; a retired job's row goes with it, its file stays) and every created or exited
   Docker container no row names (never a running one). A retired service ends here: delete its row and its map row, run the prune.
 
 The label families are `com.jkrumm.*`, `com.iu.*`, `ai.hermes.*`, `homebrew.mxcl.*`, `sh.brew.*` and `com.colima.*`.

@@ -226,8 +226,8 @@ Registry: `hermes-agent/docs/scheduled-jobs.md`; model: [[agent-platform]].
 | `com.jkrumm.epos-import-dashboard-athena-refresh` | epos-import-dashboard-athena | 300s — `jobrun` runs `refresh.py poll` from `~/.local/libexec/import-dashboard-nightly` (the nightly publish row's sibling) |
 | `com.jkrumm.home-guard` | home | 3600s, RunAtLoad — `jobrun` runs `tools/guard/run.ts` under `secrets-run`, log `~/Library/Logs/home-guard.log` |
 | `com.jkrumm.home-av` | home | KeepAlive, RunAtLoad — `uv run --script tools/av/av.py serve` from the home repo, log `~/Library/Logs/home-av-daemon.log` |
-| `com.jkrumm.orb.build` | weatherorb | RunAtLoad, restarted on failure — `orb daemon run build` from `~/orb/current`, data on `/Volumes/orb-data` |
-| `com.jkrumm.orb.serve` | weatherorb | KeepAlive, RunAtLoad — `orb serve` from `~/orb/current` |
+| `com.jkrumm.orb.build` | weatherorb | stopped on purpose since 2026-12-31 (disabled with launchctl, `.retired` marker): was RunAtLoad, restarted on failure — `orb daemon run build` from `~/orb/current`, data on `/Volumes/orb-data` |
+| `com.jkrumm.orb.serve` | weatherorb | stopped on purpose since 2026-12-31 (disabled with launchctl, `.retired` marker): was KeepAlive, RunAtLoad — `orb serve` from `~/orb/current` |
 | `com.jkrumm.vps-gh-actions-telemetry` | vps | 60s — `jobrun` runs `scripts/gh-actions-telemetry.py` under `secrets-run`, log `~/Library/Logs/vps-gh-actions-telemetry.log` |
 | `com.jkrumm.finances-etf` | argo | Sunday 06:30 — `jobrun` runs `bin/fin.ts etf sync --json` from the release dir `~/.finances/current/apps/finances`, log `~/Library/Logs/finances-etf.log` |
 | `com.jkrumm.paper-inbox` | argo | 300s — `jobrun` runs `scripts/inbox-job.sh` of `apps/paper` from the live Argo release, log `~/Library/Logs/paper-inbox.log` |
