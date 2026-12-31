@@ -784,6 +784,9 @@ check "fallow-cache: prunes at one day and reports what it reclaimed" sh -c '[ "
 printf '#!/bin/sh\necho "cache lock held" >&2\nexit 2\n' > "$FL/fallow"
 out_f2=$(PATH="$FL:$PATH" bash "$HERE/disk-sweep.sh" fallow-cache 2>&1); rc_f2=$?
 check "fallow-cache: a failing prune fails the step and says why" sh -c '[ "$1" -ne 0 ] && printf "%s" "$2" | grep -q "^fallow-cache: FAILED: cache lock held"' _ "$rc_f2" "$out_f2"
+printf '#!/bin/sh\nexec sleep 5\n' > "$FL/fallow"
+out_f3=$(PATH="$FL:$PATH" DISK_SWEEP_FALLOW_TIMEOUT=1 bash "$HERE/disk-sweep.sh" fallow-cache 2>&1); rc_f3=$?
+check "fallow-cache: a prune that runs out of time says so" sh -c '[ "$1" -ne 0 ] && printf "%s" "$2" | grep -q "^fallow-cache: FAILED: timed out after 1 s"' _ "$rc_f3" "$out_f3"
 
 # (m) docker, VM stopped: a ~/.colima over the cap is named on one line; under it the step still only skips.
 mkdir -p "$TMP/stopped" "$HOME/.colima/default"

@@ -30,7 +30,7 @@
 # what is safe to remove (tmpdir with no lsof answer removes nothing). Every external tool runs
 # under with_timeout. Overrides (also what the test suite uses): DISK_SWEEP_TMPDIR,
 # DISK_SWEEP_LSOF, DISK_SWEEP_PGREP, DISK_SWEEP_BUILDCACHE_MAX, DISK_SWEEP_NPM_MAX_GB, DISK_SWEEP_GO_MAX_MB, DISK_SWEEP_GOMODCACHE,
-# DISK_SWEEP_BUN_GRACE_MIN, DISK_SWEEP_UV_LOCK_TIMEOUT, DISK_SWEEP_BUN_CACHE, DISK_SWEEP_FACTORY, DISK_SWEEP_SCCACHE_MAX_GB, DISK_SWEEP_SCCACHE_DIR, DISK_SWEEP_SHARED_TMP, DISK_SWEEP_IMAGE_MAX_AGE, DISK_SWEEP_SEED_BIN, DISK_SWEEP_CLAUDE_DIR. `make disk-sweep-run` runs every step once, docker included.
+# DISK_SWEEP_BUN_GRACE_MIN, DISK_SWEEP_FALLOW_TIMEOUT, DISK_SWEEP_UV_LOCK_TIMEOUT, DISK_SWEEP_BUN_CACHE, DISK_SWEEP_FACTORY, DISK_SWEEP_SCCACHE_MAX_GB, DISK_SWEEP_SCCACHE_DIR, DISK_SWEEP_SHARED_TMP, DISK_SWEEP_IMAGE_MAX_AGE, DISK_SWEEP_SEED_BIN, DISK_SWEEP_CLAUDE_DIR. `make disk-sweep-run` runs every step once, docker included.
 
 set -euo pipefail
 
@@ -50,6 +50,8 @@ NODE_CACHE_MAX_KB="${DISK_SWEEP_NODE_CACHE_MAX_KB:-6291456}" # 6 GiB
 LSOF="${DISK_SWEEP_LSOF:-/usr/sbin/lsof}"
 PGREP="${DISK_SWEEP_PGREP:-pgrep}"
 TOOL_TIMEOUT=600
+# fallow's prune sizes every cache entry by walking it: a normal night took 2.5 min, a loaded one (2026-12-30) ran past 10.
+FALLOW_TIMEOUT="${DISK_SWEEP_FALLOW_TIMEOUT:-1200}"
 UV_LOCK_WAIT="${DISK_SWEEP_UV_LOCK_TIMEOUT:-20}"
 
 # Cheap independent steps first, so a wedged Docker daemon cannot starve them of the job timeout.
@@ -350,10 +352,15 @@ step_tmpdir() {
 step_fallow-cache() {
   command -v fallow >/dev/null 2>&1 || { skip fallow-cache "fallow not installed"; return 0; }
   local root=${DISK_SWEEP_TMPDIR:-$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null || true)}
-  local before after out
+  local before after out rc=0 why
   before=$(free_kb "$HOME")
-  out=$(with_timeout "$TOOL_TIMEOUT" fallow audit-cache prune --max-age-days 1 --root "${root:-/tmp}" 2>&1) \
-    || { echo "fallow-cache: FAILED: $(tail -n 1 <<<"$out")"; return 1; }
+  out=$(with_timeout "$FALLOW_TIMEOUT" fallow audit-cache prune --max-age-days 1 --root "${root:-/tmp}" 2>&1) || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    why=$(tail -n 1 <<<"$out")
+    [ "$rc" -ne 124 ] || why="timed out after ${FALLOW_TIMEOUT} s${why:+: $why}"
+    echo "fallow-cache: FAILED: ${why:-exit $rc, no output}, $(delta "$before" "$(free_kb "$HOME")")"
+    return 1
+  fi
   after=$(free_kb "$HOME")
   echo "fallow-cache: $(awk '/reclaim/ {sub(/^[[:space:]]+/, ""); line=$0} END {print line ? line : "pruned"}' <<<"$out"), $(delta "$before" "$after")"
 }
