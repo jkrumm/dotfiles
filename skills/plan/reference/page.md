@@ -39,7 +39,7 @@ Walk the [concerns](concerns.md) first. The read-back in chat starts with the li
 after), then the decisions, pre-answers, appetite, the count of his questions, the opus count and the width at landing.
 He confirms the outcome line, then answers "land" or corrects.
 
-**In a chat** the read-back is your closing text and any words of agreement are "land". In place of steps 1 to 4 below:
+**In a chat** the read-back is one such question, ending with the word Asked: the plan in at most eight lines with a link to more, options "Land it" and "Change it". Land it, or any words of agreement, is land. In place of steps 1 to 4 below:
 write `plan.md` (`name`, `about`, `outcome`) and the rows into `$FACTORY_THREAD_DIR/<slug>/`, check them with
 `factory plan put <project>/<plan> --folder <dir> --dry-run`, then land with
 `FACTORY_MESSAGE=<n> factory plan put <project>/<plan> --folder <dir>`, `<n>` the message in which he agreed. It commits,

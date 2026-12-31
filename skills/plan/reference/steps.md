@@ -85,9 +85,10 @@ Map the decision tree, compute the frontier, route every node:
 A default that puts a look live without him (a jury's pick) first needs his own verdicts as fixtures the scorer must rank
 the same way: 2026-12-14, Claude scorers calibrated on Linear rated two pages he rejected at 91.
 
-**In a chat** (`FACTORY_THREAD`) the round is your closing text under `[#n]`: at most five questions, numbered, each with
-your recommended answer. Every further node takes your recommendation, and so does a question he leaves unanswered; say
-so. This cap replaces "no cap" below, which is a tab's.
+**In a chat** (`FACTORY_THREAD`) the round is one `factory thread say --kind question --to <n>`: its first line says
+what is decided, then at most five numbered questions, each with your recommended answer, and the options 'Take all |
+every recommendation as written' and 'Change some | I write the number and my answer'. End with the one word: Asked.
+Every further node takes your recommendation, and so does a question he leaves unanswered; say so. This cap replaces "no cap" below, which is a tab's.
 
 The round, in a tab:
 

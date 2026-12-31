@@ -17,14 +17,14 @@ One sitting, one tab, on Opus medium (`strong`); a Quick sitting may run on the 
 (or run `/plan` in the session you are in). `<slug>` is short, lowercase letters, digits and dashes:
 `<home repo>-plan-<slug>` is at most 32 characters.
 
-**In a chat** (`FACTORY_THREAD` is set) this session is the sitting: no `rd work`, no tab, and he reads only your closing
-text. Where the text below is written for a tab:
+**In a chat** (`FACTORY_THREAD` is set) this session is the sitting: no `rd work`, no tab, and he reads only what you say in the thread
+(`factory thread say`). Where the text below is written for a tab:
 
 - Drafts (`plan.md` and one `<key>.yaml` per row) and subagent memos go to `$FACTORY_THREAD_DIR/<slug>/`, not the
   scratch folder or the checkout.
 - What a fresh agent needs stands in the chat's notes (`factory thread notes`, `--write`), in place of `ledger.md`. Still
   read the other sittings' ledgers.
-- A round is your closing text ([steps.md](reference/steps.md#4-rounds)); any words of agreement are "land", and
+- A round and the read-back are one `factory thread say --kind question` ([steps.md](reference/steps.md#4-rounds), [page.md](reference/page.md#10-read-back-and-land)); any words of agreement are "land", and
   `FACTORY_MESSAGE=<n> factory plan put <project>/<plan> --folder <dir>` lands it, `<n>` the message in which he agreed
   ([page.md](reference/page.md#10-read-back-and-land)).
 
