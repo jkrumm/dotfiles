@@ -229,6 +229,12 @@ check_macos_autoinstall() {
   done
 }
 
+# True when $1 is an older version than $2. sort -V orders them numerically (0.1.9 before 0.1.23). A version ahead of
+# a feed is no drift: Homebrew shipped tailscale 1.106.7 while pkgs.tailscale.com still named 1.106.6.
+version_older() {
+  [[ "$1" != "$2" && "$(printf '%s\n%s\n' "$1" "$2" | /usr/bin/sort -V | /usr/bin/head -1)" == "$1" ]]
+}
+
 # Tailscale version drift. The mini's client was in a blind spot that only
 # became visible on 2026-08-05: it ran the STANDALONE (macsys) build, which
 # `brew outdated` never saw and macOS software update never saw, while the two
@@ -280,7 +286,7 @@ check_tailscale() {
     | "$PYTHON_BIN" -c "import json,sys; d=json.load(sys.stdin); print(d.get('TarballsVersion') or d.get('Version') or '')" 2>/dev/null) || latest=""
   [[ -n "$latest" ]] || { skip_add "tailscale (pkgs.tailscale.com unreachable)"; return; }
 
-  if [[ "$installed" == "$latest" ]]; then
+  if ! version_older "$installed" "$latest"; then
     info_add "tailscale current (daemon $installed, $TAILSCALE_VARIANT)"
   else
     # tailscale is HELD in brew-upgrade.sh, so `make brew-upgrade` deliberately
@@ -294,7 +300,7 @@ check_tailscale() {
     v=$(/usr/bin/ssh -o ConnectTimeout=8 -o BatchMode=yes "$host" 'tailscale version --daemon' </dev/null 2>/dev/null \
       | /usr/bin/awk -F': ' '/^Daemon:/{print $2}' | /usr/bin/cut -d- -f1 || true)  # ssh 255 under pipefail would end the whole run
     if [[ -z "$v" ]]; then skip_add "tailscale on $host (unreachable)"
-    elif [[ "$v" != "$latest" ]]; then drift_add "tailscale-$host" "tailscale on $host $v → $latest (fix, from the MacBook: make tailscale-upgrade HOST=$host)"
+    elif version_older "$v" "$latest"; then drift_add "tailscale-$host" "tailscale on $host $v → $latest (fix, from the MacBook: make tailscale-upgrade HOST=$host)"
     fi
   done
 }
@@ -309,10 +315,6 @@ herdr_feed_version() {
   /usr/bin/curl -fsS --max-time 8 "$1" 2>/dev/null \
     | "$PYTHON_BIN" -c "import json,sys; print(json.load(sys.stdin).get('version') or '')" 2>/dev/null
 }
-# True when $1 is an older version than $2. sort -V orders them numerically (0.1.9 before 0.1.23).
-herdr_older() {
-  [[ "$1" != "$2" && "$(printf '%s\n%s\n' "$1" "$2" | /usr/bin/sort -V | /usr/bin/head -1)" == "$1" ]]
-}
 check_herdr() {
   local installed latest app_v app_latest
   installed=$("$HC_BIN" --version 2>/dev/null | /usr/bin/awk '{print $2}') || installed=""
@@ -322,7 +324,7 @@ check_herdr() {
     latest=$(herdr_feed_version https://releases.herdr.dev/core/latest.json) || latest=""
     if [[ -z "$latest" ]]; then skip_add "herdr-core (releases.herdr.dev unreachable or no version)"
     elif [[ "$installed" == "$latest" ]]; then info_add "herdr-core current ($installed)"
-    elif herdr_older "$installed" "$latest"; then drift_add "herdr-core" "herdr-core $installed → $latest (make herdr-core-update in a quiet window: an agent runs the mini's, the owner the MacBook's)"
+    elif version_older "$installed" "$latest"; then drift_add "herdr-core" "herdr-core $installed → $latest (make herdr-core-update in a quiet window: an agent runs the mini's, the owner the MacBook's)"
     else info_add "herdr-core $installed ahead of the feed $latest"
     fi
   fi
@@ -333,7 +335,7 @@ check_herdr() {
   app_latest=$(herdr_feed_version https://releases.herdr.dev/app/latest.json) || app_latest=""
   if [[ -z "$app_latest" ]]; then skip_add "herdr app (releases.herdr.dev unreachable or no version)"
   elif [[ "$app_v" == "$app_latest" ]]; then info_add "herdr app current ($app_v)"
-  elif herdr_older "$app_v" "$app_latest"; then info_add "herdr app $app_v → $app_latest (updates itself, not drift: docs/herdr-core.md §What it costs)"
+  elif version_older "$app_v" "$app_latest"; then info_add "herdr app $app_v → $app_latest (updates itself, not drift: docs/herdr-core.md §What it costs)"
   else info_add "herdr app $app_v ahead of the feed $app_latest"
   fi
 }

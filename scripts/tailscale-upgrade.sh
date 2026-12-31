@@ -19,6 +19,8 @@ WAIT_S="${TAILSCALE_UPGRADE_WAIT_S:-180}"
 
 die() { echo "  ✗ $*" >&2; exit 1; }
 latest() { curl -fsS --max-time 10 'https://pkgs.tailscale.com/stable/?mode=json' | jq -r '.TarballsVersion // .Version // empty'; }
+# True when $1 is older than $2: Homebrew can run ahead of the feed, and that needs no upgrade.
+version_older() { [[ "$1" != "$2" && "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -1)" == "$1" ]]; }
 ts_cmd() { if [[ "$1" == mini ]]; then echo "$MINI_TS"; else echo tailscale; fi; }
 
 # The daemon carries the traffic; the CLI's own version advances the moment a package is poured.
@@ -45,8 +47,10 @@ cmd_status() {
   for host in homelab vps mini; do
     v=$(daemon_version "$host")
     note=""
-    [[ -n "$v" && "$v" == "$want" ]] && note="current"
-    [[ -n "$v" && "$v" != "$want" ]] && note="behind (make tailscale-upgrade HOST=$host)"
+    if [[ -n "$v" && -n "$want" ]]; then
+      note="current"
+      version_older "$v" "$want" && note="behind (make tailscale-upgrade HOST=$host)"
+    fi
     printf '  %-8s %-10s %s\n' "$host" "${v:-unreachable}" "$note"
   done
   printf '  %-8s %-10s %s\n' macbook "$(/Applications/Tailscale.app/Contents/MacOS/Tailscale version 2>/dev/null | head -1)" \
@@ -149,7 +153,7 @@ cmd_upgrade() {
   want=$(latest); [[ -n "$want" ]] || die "pkgs.tailscale.com unreachable"
   cur=$(daemon_version "$host")
   [[ -n "$cur" ]] || die "$host: daemon unreadable, not touching it"
-  [[ "$cur" == "$want" ]] && { echo "  · $host: already $want"; return 0; }
+  version_older "$cur" "$want" || { echo "  · $host: already $cur (latest stable $want)"; return 0; }
   echo "  $host: $cur -> $want"
   case "$host" in
     mini) upgrade_mini "$want" "$cur" ;;

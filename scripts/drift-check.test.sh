@@ -373,6 +373,8 @@ assert_contains "server behind is its own drift key" "$(push_msg)" "tailscale on
 assert_contains "server answering without a Daemon line is skipped, not drift" "$(push_msg)" "tailscale on vps (unreachable)"
 reset; ts_current; touch "$ST/ssh_homelab.down"; run
 assert_contains "a server that does not answer ssh (255) is skipped and the run goes on" "$(push_msg)" "tailscale on homelab (unreachable)"
+reset; ts_current; printf 'Daemon: 1.102.10\n' > "$ST/ts_daemon"; printf 'Daemon: 1.102.4\n' > "$ST/ssh_vps"; run
+assert_eq "a node ahead of the feed is no drift" "$(push_msg)" "everything current"
 reset; rm "$TS/sock"; printf 'Client: 1.50.0\nDaemon: 1.50.0\n' > "$ST/ts_daemon"; cp "$TS/tailscale" "$TS/app"; run
 assert_contains "app bundle is reported and left alone" "$OUT" "tailscale 1.50.0 (app bundle (App Store or standalone) — updates via the App Store)"
 assert_eq "app bundle never drifts or consults the feed" "$(push_msg)" "everything current"
