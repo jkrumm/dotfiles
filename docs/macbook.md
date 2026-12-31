@@ -53,6 +53,12 @@ changes via `launcher/battery-limit.sh`, so the pause logic lives in one place).
 
 The managed keys are data in `dotfiles-private/libreget/download.json`; `scripts/libreget-settings.sh` merges only those keys into the app's settings file (the app keeps the rest). It quits and relaunches LibreGet around the write, backs the file up once a day, and `--check` only reads. Standalone, never in `make setup`, and refused on the mini.
 
+## Ardia settings — `make ardia-settings`
+
+The managed keys are data in `dotfiles-private/ardia/settings.json`; `scripts/ardia-settings.sh` sets them in the running app through `ardia call settings.set` (Ardia has to be open), not in `~/.config/ardia/config.json`, which Ardia's source leaves `newTabUrl` out of. The new-tab page (`newTabUrl`) is the start page's tailnet door, the name listed in the private data. `--check` reads only. Standalone, never in `make setup`, and refused on the mini.
+
+Do not test the new-tab page with `ardia run newTab`: the CLI command opens a blank tab with the command bar, another code path than ⌘T and the menu item, which open the address.
+
 ## Basalt Lab delivery — `make basalt-lab-setup`
 
 The dev host pushes Basalt Lab builds into `~/Inbox/mini/basalt-lab/` with `macbook-file put`; `com.jkrumm.basalt-lab-install` (WatchPaths on that folder, then every 300 s) installs them. No dialog and no click: the delivery spike (basalt-native-lab `docs/spikes/delivery.md`) found no quarantine flag on a file that arrives this way.

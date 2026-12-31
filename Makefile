@@ -1160,6 +1160,15 @@ libreget-settings: ## MacBook only: merge the LibreGet download settings from do
 		echo "  ✗ libreget-settings refused: LibreGet is MacBook-only (this is the mini)"; exit 1; fi
 	@SECRETS_PRIVATE_REPO="$(SECRETS_PRIVATE_REPO)" bash $(DOTFILES_DIR)/scripts/libreget-settings.sh
 
+# Ardia (MacBook, cask ardia): its settings are data in dotfiles-private (ardia/settings.json); scripts/ardia-settings.sh
+# sets those keys in the running app through `ardia call settings.set`. Standalone on purpose: not in setup, because a
+# checkout without dotfiles-private would fail it. docs/macbook.md §Ardia settings.
+.PHONY: ardia-settings
+ardia-settings: ## MacBook only: set the Ardia settings from dotfiles-private (the new-tab page); the script's --check reads only
+	@if [ "$$(tr -d '[:space:]' < "$(HOME)/.config/secrets/backend" 2>/dev/null || true)" = "cache" ]; then \
+		echo "  ✗ ardia-settings refused: Ardia is MacBook-only (this is the mini)"; exit 1; fi
+	@SECRETS_PRIVATE_REPO="$(SECRETS_PRIVATE_REPO)" bash $(DOTFILES_DIR)/scripts/ardia-settings.sh
+
 # Runner mode (MacBook): stays awake and offers factory step slots when switched on or at home on mains power.
 # docs/macbook.md §Runner mode.
 RUNNER_MODE_LABEL := com.jkrumm.runner-mode
@@ -4710,6 +4719,7 @@ help:
 	@echo "                        Add DAYS=N to also pause the daily 80% auto-reset for N days"
 	@echo "  make batt-status      Show the battery charge-limiter status"
 	@echo "  make libreget-settings  MacBook-only: merge the LibreGet download settings from dotfiles-private (quits and relaunches the app)"
+	@echo "  make ardia-settings     MacBook-only: set the Ardia settings from dotfiles-private (the new-tab page)"
 	@echo "  make runner-mode-setup        MacBook-only: runner mode (stay awake, offer factory step slots)"
 	@echo "  make runner-mode-teardown     MacBook-only: unload runner mode and stop its steps VM"
 	@echo "  make runner-mode-test         Hermetic suite for scripts/runner-mode.sh"
