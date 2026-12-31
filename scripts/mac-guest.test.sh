@@ -31,9 +31,11 @@ esac
 EOF
 printf '#!/bin/bash\necho "$*" >>"$T/sudo"\n' >"$T/bin/sudo"
 printf '#!/bin/bash\n' >"$T/bin/launchctl"
-printf '#!/bin/bash\n' >"$T/bin/defaults"
+printf '#!/bin/bash\necho "$*" >>"$T/defaults"\n' >"$T/bin/defaults"
+printf '#!/bin/bash\n' >"$T/bin/killall"
+printf '#!/bin/bash\n[ ! -e "$T/notar" ] || case "$*" in *"-cf - ."*) exit 1 ;; esac\nexec /usr/bin/tar "$@"\n' >"$T/bin/tar"
 chmod +x "$T/bin/"*
-export PATH="$T/bin:$PATH" MAC_GUEST_HOME="$T/guest" MAC_GUEST_STATE="$T/state"
+export PATH="$T/bin:$PATH" MAC_GUEST_STATE="$T/state"
 cp "$here/mac-guest.sh" "$T/mac-guest"
 g="$T/mac-guest"
 fail() { echo "mac-guest.test: $1" >&2; [ ! -e "$T/err" ] || cat "$T/err" >&2; exit 1; }
@@ -51,9 +53,13 @@ rc=0; "$g" run --out "$T/frames" bad sh -c 'echo why >"$GUEST_OUT/frame"; exit 7
 [ $rc = 7 ] && only_golden || fail "a failed command keeps its exit and leaves no clone ($rc)"
 [ -e "$T/frames/frame" ] || fail "a failed command's frames still come back"
 
+touch "$T/notar"; rc=0; "$g" run --out "$T/frames" lost true 2>"$T/err" || rc=$?; rm "$T/notar"
+[ $rc = 125 ] && only_golden || fail "frames that did not come back are a failure ($rc)"
+
 : >"$T/sudo"
 "$g" run --grant com.example.app --grant /Applications/Driver grant true 2>"$T/err" || fail "a granted run works"
 grep -q "kTCCServiceAccessibility','com.example.app',0," "$T/sudo" || fail "a bundle id is granted by id"
+grep -q 'ScreenCaptureApprovals.plist com.example.app -dict' "$T/defaults" || fail "the capture alert is pre-answered"
 grep -q "kTCCServiceScreenCapture','/Applications/Driver',1," "$T/sudo" || fail "a path is granted by path"
 rc=0; "$g" run --grant "x'; drop table access; --" inj true 2>"$T/err" || rc=$?
 [ $rc != 0 ] && only_golden || fail "a grant that is no bundle id is refused ($rc)"

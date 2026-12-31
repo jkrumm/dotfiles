@@ -46,7 +46,7 @@ footprint after an hour of use, read from `make mini-ps` (`top`'s mem column sum
 ## Never on the mini
 
 - A second Postgres, or a Postgres or cache image in a compose or Apple container (`shared-infrastructure`).
-- A second Colima profile or another VM (`second-vm`). The one VM beside Colima is the VPN's Apple `container` micro-VM (entry `vpn`, its `exception` records why); another `apple-container` entry needs a Decision first. A `mac-guest` run is no service: its guest is deleted when the check ends (`docs/mac-guest.md`).
+- A second Colima profile or another VM (`second-vm`). The one VM beside Colima is the VPN's Apple `container` micro-VM (entry `vpn`, its `exception` records why); another `apple-container` entry needs a Decision first. `mac-guest` is no service: its golden image stays stopped and a run's guest is deleted when the check ends (`docs/mac-guest.md`).
 - `restart: always` or `unless-stopped` on an `on-demand` or `manual` service.
 - A KeepAlive agent that polls in a loop: a schedule is a schedule.
 - A job whose program lives in a worktree.

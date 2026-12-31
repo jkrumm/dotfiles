@@ -10,7 +10,6 @@ set -u
 golden="${MAC_GUEST_GOLDEN:-mac-golden}"
 base="${MAC_GUEST_BASE:-ghcr.io/cirruslabs/macos-tahoe-base:latest}"
 state="${MAC_GUEST_STATE:-${TMPDIR:-/tmp}/mac-guest}"
-guest_home="${MAC_GUEST_HOME:-/Users/admin}"
 
 usage() {
   cat <<'EOF'
@@ -60,7 +59,7 @@ sweep() {
   for vm in $all; do
     [[ "$vm" =~ ^guestrun-([0-9]+)- ]] || continue
     pid="${BASH_REMATCH[1]}"
-    if ps -o command= -p "$pid" 2>/dev/null | grep -q 'mac-guest'; then continue; fi # its owner lives
+    if grep -q 'mac-guest' <<<"$(ps -o command= -p "$pid")"; then continue; fi # its owner lives
     say "removing leftover $vm"
     drop "$vm" || exit 125
   done
@@ -96,6 +95,14 @@ grant() {
       "insert or replace into access (service,client,client_type,auth_value,auth_reason,auth_version,flags) values ('$service','$client',$type,2,4,1,0)" \
       || die "could not grant $service to $client"
   done
+  # The first capture without the system picker raises a "bypass the private window picker" alert although Screen
+  # Recording is granted; an entry here records it as already answered.
+  gexec bash -c 'set -e
+    plist="$HOME/Library/Group Containers/group.com.apple.replayd/ScreenCaptureApprovals.plist"
+    mkdir -p "$(dirname "$plist")"
+    defaults write "$plist" "$1" -dict kScreenCaptureApprovalLastAlerted -date "2100-01-01 00:00:00 +0000" \
+      kScreenCaptureApprovalLastUsed -date "2100-01-01 00:00:00 +0000"
+    killall replayd 2>/dev/null || true' grant "$client" || die "could not pre-answer the capture alert for $client"
 }
 
 # The host's own settings are never touched: all of this runs inside the golden image.
@@ -239,10 +246,12 @@ run_guest() {
   say "boot_s=$(since "$t")"
 
   (
-    gexec mkdir -p "$guest_home/work/out" || exit 125
+    set -o pipefail
+    # $HOME in the single quotes is the guest's
+    gexec bash -c 'mkdir -p "$HOME/work/out"' || exit 125
     for p in ${copies[@]+"${copies[@]}"}; do
       p="$(cd "$(dirname "$p")" && pwd)/$(basename "$p")"
-      COPYFILE_DISABLE=1 tar -C "$(dirname "$p")" -cf - "$(basename "$p")" | tart exec -i "$name" tar -C "$guest_home/work" -xf - \
+      COPYFILE_DISABLE=1 tar -C "$(dirname "$p")" -cf - "$(basename "$p")" | tart exec -i "$name" bash -c 'tar -C "$HOME/work" -xf -' \
         || { say "could not copy $p into the guest"; exit 125; }
     done
     for p in ${grants[@]+"${grants[@]}"}; do grant "$p"; done
@@ -250,7 +259,7 @@ run_guest() {
     gexec bash -c 'cd "$HOME/work" || exit 125; export GUEST_OUT="$HOME/work/out"; exec "$@"' mac-guest "$@" || rc=$?
     # The frames come back also from a failed check: they show why.
     if [ -n "$out" ]; then
-      gexec tar -C "$guest_home/work/out" -cf - . | tar -C "$out" -xf - || { say "could not copy the frames back"; [ $rc != 0 ] || rc=125; }
+      gexec bash -c 'tar -C "$HOME/work/out" -cf - .' | tar -C "$out" -xf - || { say "could not copy the frames back"; [ $rc != 0 ] || rc=125; }
     fi
     exit $rc
   ) <&0 &
