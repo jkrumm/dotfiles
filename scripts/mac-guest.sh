@@ -95,14 +95,19 @@ grant() {
       "insert or replace into access (service,client,client_type,auth_value,auth_reason,auth_version,flags) values ('$service','$client',$type,2,4,1,0)" \
       || die "could not grant $service to $client"
   done
-  # The first capture without the system picker raises a "bypass the private window picker" alert although Screen
-  # Recording is granted; an entry here records it as already answered.
+}
+
+# The first capture without the system picker raises a "bypass the private window picker" alert although Screen
+# Recording is granted. replayd keys the answer by the app's file URL (a bundle id is not honoured).
+preanswer() {
   gexec bash -c 'set -e
+    url="$(osascript -l JavaScript -e "ObjC.import(\"Foundation\"); function run(a) { return ObjC.unwrap(\$.NSURL.fileURLWithPath(a[0]).absoluteString) }" "$1")"
     plist="$HOME/Library/Group Containers/group.com.apple.replayd/ScreenCaptureApprovals.plist"
     mkdir -p "$(dirname "$plist")"
-    defaults write "$plist" "$1" -dict kScreenCaptureApprovalLastAlerted -date "2100-01-01 00:00:00 +0000" \
-      kScreenCaptureApprovalLastUsed -date "2100-01-01 00:00:00 +0000"
-    killall replayd 2>/dev/null || true' grant "$client" || die "could not pre-answer the capture alert for $client"
+    far="2100-01-01 00:00:00 +0000"
+    defaults write "$plist" "$url" -dict kScreenCaptureApprovalLastAlerted -date "$far" \
+      kScreenCaptureApprovalLastUsed -date "$far" kScreenCapturePrivacyHintDate -date "$far"
+    killall replayd 2>/dev/null || true' preanswer "$1" || die "could not pre-answer the capture alert for $1"
 }
 
 # The host's own settings are never touched: all of this runs inside the golden image.
@@ -263,8 +268,9 @@ run_guest() {
       p="$(cd "$(dirname "$p")" && pwd)/$(basename "$p")"
       COPYFILE_DISABLE=1 tar -C "$(dirname "$p")" -cf - "$(basename "$p")" | tart exec -i "$name" bash -c 'tar -C "$HOME/work" -xf -' \
         || { say "could not copy $p into the guest"; exit 125; }
+      case "$p" in *.app | *.app/) preanswer "work/$(basename "$p")" ;; esac
     done
-    for p in ${grants[@]+"${grants[@]}"}; do grant "$p"; done
+    for p in ${grants[@]+"${grants[@]}"}; do grant "$p"; [[ "$p" != /* ]] || preanswer "$p"; done
     rc=0
     gexec bash -c 'cd "$HOME/work" || exit 125; export GUEST_OUT="$HOME/work/out"; exec "$@"' mac-guest "$@" || rc=$?
     # The frames come back also from a failed check: they show why.
