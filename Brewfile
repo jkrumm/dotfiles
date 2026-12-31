@@ -171,10 +171,10 @@ brew "satococoa/tap/wtp"
 cask "ardia" if (File.read(File.expand_path("~/.config/secrets/backend")).strip == "op" rescue false)
 # Multi-track audio editor and recorder
 cask "audacity"
-# Downloads videos and audio from websites
-cask "clipgrab"
-# All-in-one toolbox for developers
-cask "devutils"
+# Downloads videos and audio from websites (mini only: the MacBook uses LibreGet)
+cask "clipgrab" unless (File.read(File.expand_path("~/.config/secrets/backend")).strip == "op" rescue false)
+# All-in-one toolbox for developers (mini only)
+cask "devutils" unless (File.read(File.expand_path("~/.config/secrets/backend")).strip == "op" rescue false)
 # Both are declared on purpose — the Nerd Font cask does NOT register a family
 # called "JetBrains Mono", it registers "JetBrainsMono Nerd Font [Mono]". Any
 # app still configured with the plain name (editors, IDEs) would silently fall
