@@ -101,6 +101,7 @@ grant() {
 # Recording is granted. replayd keys the answer by the app's file URL (a bundle id is not honoured).
 preanswer() {
   gexec bash -c 'set -e
+    case "$1" in /*) ;; *) set -- "$HOME/$1" ;; esac
     url="$(osascript -l JavaScript -e "ObjC.import(\"Foundation\"); function run(a) { return ObjC.unwrap(\$.NSURL.fileURLWithPath(a[0]).absoluteString) }" "$1")"
     plist="$HOME/Library/Group Containers/group.com.apple.replayd/ScreenCaptureApprovals.plist"
     mkdir -p "$(dirname "$plist")"
