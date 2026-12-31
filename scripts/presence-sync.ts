@@ -5,6 +5,9 @@
 //                            change), refresh the home page's numbers (`bun run figures` and `activity` there, one commit of
 //                            their own, same push), then set each shown repo's GitHub description, homepage and topics where
 //                            they differ
+//
+// A changed list or schema is first tried against the site's own registry test, on a clone of what would be pushed. A
+// refusal pushes nothing to jkrumm.com and files one signal for it (the title is stable, so a repeat joins its Issue).
 //   presence-sync --verify   write nothing; one "<surface> <id>: ok|differs: <what>" line per surface and project,
 //                            exit 1 on a difference. Surfaces: GitHub About, jkrumm.com/projects.json, the profile
 //                            README, npm's latest description. Also "figures: <age in hours>", a difference past 48.
@@ -16,13 +19,15 @@
 // Environment (tests): PRESENCE_SYNC_SITE_DIR (default ~/SourceRoot/jkrumm.com), PRESENCE_SYNC_FACTORY, PRESENCE_SYNC_GH,
 // PRESENCE_SYNC_SITE_URL, PRESENCE_SYNC_PROFILE_REPO, PRESENCE_SYNC_NPM_URL.
 import { spawnSync } from "node:child_process"
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 const REGISTRY_DIR = "src/data/registry"
 const LIST_FILE = `${REGISTRY_DIR}/projects.json`
 const SCHEMA_FILE = `${REGISTRY_DIR}/projects.schema.json`
 const SUBJECT = "chore(registry): refresh projects.json"
+const REGISTRY_TEST = "scripts/registry.test.ts"
 const FIGURES = [
   { script: "figures", file: "src/data/figures.json" },
   { script: "activity", file: "src/data/token-activity.json" },
@@ -120,6 +125,64 @@ function refreshFigures(cfg: Config): string[] {
   return failures
 }
 
+// The key paths a JSON Schema names, as `figures[].why`.
+function schemaKeys(node: any, at = ""): string[] {
+  const own = Object.entries(node?.properties ?? {}).flatMap(([key, child]) => [at + key, ...schemaKeys(child, `${at}${key}.`)])
+  return node?.items ? [...own, ...schemaKeys(node.items, at && `${at.slice(0, -1)}[].`)] : own
+}
+
+// The end of the site's registry test output when it refuses the two files, else null. It runs on a clone of HEAD, so
+// uncommitted work in the checkout (a zod that already knows a new key) cannot let through what CI would refuse. A test
+// that also fails on the clone without the files says nothing about them (a missing package, a red master): that throws.
+function siteRefusal(cfg: Config, files: (readonly [string, string])[]): string | null {
+  const clone = mkdtempSync(join(tmpdir(), "presence-sync-site-"))
+  try {
+    run("git", ["clone", "--quiet", "--shared", cfg.siteDir, clone])
+    const modules = join(cfg.siteDir, "node_modules")
+    if (existsSync(modules)) symlinkSync(modules, join(clone, "node_modules"))
+    const test = () => {
+      const r = spawnSync(process.execPath, ["test", `./${REGISTRY_TEST}`], { cwd: clone, encoding: "utf8", timeout: 120_000 })
+      if (r.status === null) throw new Error(`bun test ${REGISTRY_TEST}: ${r.error?.message ?? r.signal}`)
+      return { passed: r.status === 0, output: `${r.stdout}${r.stderr}`.trim().slice(-2000) }
+    }
+    for (const [file, text] of files) writeFileSync(join(clone, file), text)
+    const tried = test()
+    if (tried.passed) return null
+    run("git", ["-C", clone, "reset", "--quiet", "--hard"])
+    run("git", ["-C", clone, "clean", "--quiet", "--force", "--", ...files.map(([file]) => file)])
+    const control = test()
+    if (!control.passed) throw new Error(`bun test ${REGISTRY_TEST} fails without the new files too: ${control.output.slice(-300)}`)
+    return tried.output
+  } finally {
+    rmSync(clone, { recursive: true, force: true })
+  }
+}
+
+// One signal for jkrumm.com. The factory knows a repeat by repo and title, so the title names the difference only.
+function fileRefusal(cfg: Config, oldSchema: string, newSchema: string, output: string): string {
+  const [before, after] = [oldSchema, newSchema].map((text) => schemaKeys(JSON.parse(text || "{}")))
+  const added = after!.filter((key) => !before!.includes(key))
+  const removed = before!.filter((key) => !after!.includes(key))
+  const difference =
+    [added.length ? `new keys ${added.join(", ")}` : "", removed.length ? `removed keys ${removed.join(", ")}` : ""]
+      .filter(Boolean)
+      .join("; ") || "no key added or removed"
+  const title = `The site refuses the generated registry: ${difference}`.slice(0, 512)
+  const text = [
+    `why: The presence job (dotfiles scripts/presence-sync) pushed nothing: ${REGISTRY_TEST} fails on the registry it generated, so the site's figures and project list stay as they are until this is fixed.`,
+    `what: ${SCHEMA_FILE} and ${LIST_FILE} as \`factory about schema\` and \`factory about list --figures\` print them now; difference: ${difference}.`,
+    "change: Make src/data/registry/schema.ts follow the new schema key by key, and scripts/fixtures/registry.json with it.",
+    `acceptance: bun test ${REGISTRY_TEST} passes with the two generated files, and the next presence-sync run pushes them.`,
+    "decided: The site keeps its strict zod that follows the schema (AGENTS.md, Generated registry).",
+    "not: Loosening the zod or hand-editing the generated files.",
+    "",
+    "test output:",
+    output,
+  ].join("\n")
+  run(cfg.factory, ["signal", "file", "--from", "agent:dotfiles", "--repo", "jkrumm.com", "--title", title, "--text", text])
+  return difference
+}
+
 // Writes and commits the two registry files and the two figures files, then pushes both commits at once.
 export function publish(cfg: Config, list: Project[]): string[] {
   const git = (...args: string[]) => run("git", ["-C", cfg.siteDir, ...args])
@@ -153,6 +216,12 @@ export function publish(cfg: Config, list: Project[]): string[] {
   }
   if (changed) {
     refuseForeign()
+    const output = siteRefusal(cfg, [[LIST_FILE, next], [SCHEMA_FILE, schema]])
+    if (output !== null) {
+      const difference = fileRefusal(cfg, read(schemaPath), schema, output)
+      console.error(`presence-sync: jkrumm.com refuses the registry (${difference}); nothing pushed, signal filed`)
+      return []
+    }
     const previous = [listPath, schemaPath].map((path) => [path, existsSync(path) ? read(path) : null] as const)
     try {
       writeFileSync(listPath, next)

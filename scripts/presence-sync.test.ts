@@ -50,7 +50,13 @@ function script(name: string, body: string): string {
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "presence-sync-"))
-  const factory = script("factory", `if [ "$2" = schema ]; then echo '{"type":"array"}'; else cat "${dir}/list.json"; fi`)
+  const factory = script(
+    "factory",
+    [
+      `if [ "$1" = signal ]; then [ ! -e "${dir}/signal-down" ] || exit 1; printf '%s\\0' "$@" >> "${dir}/signals.log"; exit; fi`,
+      `if [ "$2" = schema ]; then cat "${dir}/schema.json" 2>/dev/null || echo '{"type":"array"}'; else cat "${dir}/list.json"; fi`,
+    ].join("\n"),
+  )
   // view answers view-<repo>.json (an empty About without one) and fails for the repo named in the file "broken".
   const gh = script(
     "gh",
@@ -70,6 +76,18 @@ beforeEach(() => {
   for (const [key, value] of [["user.name", "t"], ["user.email", "t@example.com"], ["commit.gpgsign", "false"]]) git(site, "config", key!, value!)
   mkdirSync(join(site, "src/data/registry"), { recursive: true })
   writeFileSync(join(site, "src/data/registry/projects.json"), "[]\n")
+  // The site's registry test: it accepts a schema that names no key "why".
+  mkdirSync(join(site, "scripts"))
+  writeFileSync(
+    join(site, "scripts/registry.test.ts"),
+    [
+      'import { expect, test } from "bun:test"',
+      'import { existsSync, readFileSync } from "node:fs"',
+      'const path = "src/data/registry/projects.schema.json"',
+      'const schema = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {}',
+      'test("strict", () => expect(Object.keys(schema.items?.properties ?? {})).not.toContain("why"))',
+    ].join("\n"),
+  )
   git(site, "add", "-A")
   git(site, "commit", "--quiet", "-m", "init")
   git(site, "push", "--quiet", "-u", "origin", "master")
@@ -128,6 +146,42 @@ describe("sync", () => {
     expect(siteList()[0].figures[0]).toMatchObject({ value: 10, text: "10" })
     expect(siteList()[0].release).toBe("1.0.0")
     expect(commits()).toBe(3)
+  })
+
+  test("a schema the site's test refuses pushes nothing and files one signal naming the new keys", () => {
+    answer([project("a")])
+    file("schema.json", JSON.stringify({ type: "array", items: { properties: { why: {}, figures: { items: { properties: { floor: {} } } } } } }))
+    file("figures.sh", "echo '{}' > src/data/figures.json")
+    // Uncommitted work that would pass the test is not what CI sees.
+    writeFileSync(join(cfg.siteDir, "scripts/registry.test.ts"), 'import { test } from "bun:test"\ntest("lax", () => {})\n')
+    expect(sync(cfg)).toBe(0)
+    expect(commits()).toBe(2)
+    expect(git(cfg.siteDir, "status", "--porcelain")).toBe("M scripts/registry.test.ts")
+    const sent = readFileSync(join(dir, "signals.log"), "utf8").split("\0")
+    expect(sent.filter((word) => word === "signal")).toHaveLength(1)
+    expect(sent[sent.indexOf("--repo") + 1]).toBe("jkrumm.com")
+    expect(sent[sent.indexOf("--title") + 1]).toBe("The site refuses the generated registry: new keys why, figures, figures[].floor")
+    // The About of the repos is no push to the site.
+    expect(edits()).toHaveLength(1)
+  })
+
+  test("a refusal that cannot be filed fails the run and pushes nothing", () => {
+    answer([project("a")])
+    file("schema.json", JSON.stringify({ type: "array", items: { properties: { why: {} } } }))
+    file("signal-down", "")
+    expect(() => sync(cfg)).toThrow("signal file")
+    expect(commits()).toBe(2)
+    expect(git(cfg.siteDir, "status", "--porcelain")).toBe("")
+  })
+
+  test("a registry test that fails without the new files too files nothing and fails the run", () => {
+    answer([project("a")])
+    writeFileSync(join(cfg.siteDir, "scripts/registry.test.ts"), 'import "a-package-that-is-not-installed"\n')
+    git(cfg.siteDir, "commit", "--quiet", "-am", "broken test")
+    git(cfg.siteDir, "push", "--quiet")
+    expect(() => sync(cfg)).toThrow("without the new files too")
+    expect(commits()).toBe(3)
+    expect(existsSync(join(dir, "signals.log"))).toBe(false)
   })
 
   test("refuses off master, on modified files and over someone else's unpushed commit", () => {

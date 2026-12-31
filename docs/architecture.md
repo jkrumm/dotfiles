@@ -122,7 +122,7 @@ row and `scripts/lib/brew-service.sh` resolves whichever exists.
 | `com.jkrumm.agent-history` | 07:30 daily | packs old transcripts, redacted and without work repos, to the HomeLab (`docs/storage.md` §Agent history) |
 | `com.jkrumm.disk-budget` | 06:15 daily | measures the disk budget (`config/mini/disk-budget.yaml`) and signals each row over its cap (`docs/disk.md`) |
 | `com.jkrumm.ui-sdk-watch` | Mon 06:30 weekly | watches `@ui-sdk/react` and shadcn's default base, one factory signal on `basalt-ui` per trigger (`scripts/ui-sdk-watch.ts`) |
-| `com.jkrumm.presence-sync` | 05:50 daily | publishes factory figures into jkrumm.com (commit and push deploys) and syncs GitHub repo metadata (`scripts/presence-sync`, `make presence-sync-run`) |
+| `com.jkrumm.presence-sync` | 05:50 daily | publishes factory figures into jkrumm.com (commit and push deploys; a registry the site's test refuses is not pushed and files a signal for jkrumm.com) and syncs GitHub repo metadata (`scripts/presence-sync`, `make presence-sync-run`) |
 | `com.jkrumm.door-check` | 06:30 daily | runs the status command of every agent door in `config/doors.yaml`; a door red twice fails the run (`make door-check-run`) |
 | `com.jkrumm.doctor` | 06:45 daily | one factory signal per `make doctor` FAIL (`scripts/doctor-signals.ts`, `docs/ops-signals.md`) |
 | `com.jkrumm.disk-sweep-fstrim` | every 4 h at :15 | the sweep's trim and temp-cache steps between the daily runs (`docs/disk.md`) |
