@@ -51,7 +51,7 @@ rewrite() {
       "$1" > "$2"
 }
 rewrite "$SRC" "$SB/scripts/drift-check.sh"
-for l in kuma-push github-tags tailscale-cli; do rewrite "$HERE/lib/$l.sh" "$SB/scripts/lib/$l.sh"; done
+for l in kuma-push github-tags tailscale-cli version; do rewrite "$HERE/lib/$l.sh" "$SB/scripts/lib/$l.sh"; done
 
 cat > "$BIN/date" <<EOF
 #!/bin/sh

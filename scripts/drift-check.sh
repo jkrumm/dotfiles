@@ -124,6 +124,8 @@ info_add()  { INFO="${INFO}${1}
 # makefile_var / remote_tags / latest_tag live in lib/github-tags.sh.
 # shellcheck source=lib/github-tags.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/github-tags.sh"
+# shellcheck source=lib/version.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/version.sh"
 # shellcheck source=lib/tailscale-cli.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/tailscale-cli.sh"
 trap 'gh_tags_cleanup' EXIT
@@ -227,12 +229,6 @@ check_macos_autoinstall() {
       skip_add "macOS $key (software update preferences unreadable)"
     fi
   done
-}
-
-# True when $1 is an older version than $2. sort -V orders them numerically (0.1.9 before 0.1.23). A version ahead of
-# a feed is no drift: Homebrew shipped tailscale 1.106.7 while pkgs.tailscale.com still named 1.106.6.
-version_older() {
-  [[ "$1" != "$2" && "$(printf '%s\n%s\n' "$1" "$2" | /usr/bin/sort -V | /usr/bin/head -1)" == "$1" ]]
 }
 
 # Tailscale version drift. The mini's client was in a blind spot that only

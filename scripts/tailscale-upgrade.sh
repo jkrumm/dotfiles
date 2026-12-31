@@ -12,6 +12,8 @@
 #   to the mini unless FORCE=1: the mini's other door is a person at its screen.
 # Sudo: `docs/global-reference.md` §Sudo on a server, the password on stdin, never in argv. bash 3.2.
 set -u
+# shellcheck source=lib/version.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/version.sh"
 
 SSH=(ssh -o ControlPath=none -o ControlMaster=no -o ConnectTimeout=8)
 MINI_TS='/opt/homebrew/bin/tailscale --socket=/var/run/tailscaled.socket'
@@ -19,8 +21,6 @@ WAIT_S="${TAILSCALE_UPGRADE_WAIT_S:-180}"
 
 die() { echo "  ✗ $*" >&2; exit 1; }
 latest() { curl -fsS --max-time 10 'https://pkgs.tailscale.com/stable/?mode=json' | jq -r '.TarballsVersion // .Version // empty'; }
-# True when $1 is older than $2: Homebrew can run ahead of the feed, and that needs no upgrade.
-version_older() { [[ "$1" != "$2" && "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -1)" == "$1" ]]; }
 ts_cmd() { if [[ "$1" == mini ]]; then echo "$MINI_TS"; else echo tailscale; fi; }
 
 # The daemon carries the traffic; the CLI's own version advances the moment a package is poured.
