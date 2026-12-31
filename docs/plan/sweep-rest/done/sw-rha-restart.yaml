@@ -2,7 +2,7 @@ title: "A deploy that meets a RollHook restart is sent again, and its error name
 kind: bug
 prio: 10
 repo: rollhook-action
-after: ["sw-rha-deploy-end"]
+after: [ "sw-rha-deploy-end" ]
 paths:
   - "src/index.ts"
   - "src/index.test.ts"
@@ -13,6 +13,9 @@ paths:
   - "src/poll.ts"
   - "src/poll.test.ts"
   - "dist"
+issue: 13549
+outcome: done
+closed: 2026-12-30T23:52:57.675Z
 facts:
   why: |-
     While RollHook drains it refuses a deploy with 503 and Retry-After: 10; then the proxy answers 404 until the new container is healthy. The action repeats neither: the run is red and the pushed commit is not deployed until somebody starts it again.

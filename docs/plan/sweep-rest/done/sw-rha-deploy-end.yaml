@@ -10,6 +10,9 @@ paths:
   - "src/poll.test.ts"
   - "dist"
   - "AGENTS.md"
+issue: 13278
+outcome: done
+closed: 2026-12-30T23:42:56.478Z
 facts:
   why: |-
     basalt-ui and email-gateway deploy through v1 of this action; free-planning-poker and basalt-ui-draw pin a commit and get this with their next pin. A build plus push over 15 minutes fails at the push, because the registry token was made before the build. On a timeout the run says only "Timed out after 600s" while the server job may still succeed.

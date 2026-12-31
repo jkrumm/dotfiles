@@ -2,9 +2,12 @@ title: "The action is released only from a tested commit, and v1 is never missin
 kind: chore
 prio: 20
 repo: rollhook-action
-after: ["dotfiles-private:sw-sec-rha-release"]
+after: [ "dotfiles-private:sw-sec-rha-release" ]
 paths:
   - ".github/workflows/release.yml"
+issue: 13538
+outcome: done
+closed: 2026-12-30T23:36:26.222Z
 facts:
   why: |-
     A push to main publishes and moves v1 without typecheck or tests, and the ruleset names no required check. Moving v1 deletes the tag first: when the next call fails, every deploy job that uses @v1 fails.
