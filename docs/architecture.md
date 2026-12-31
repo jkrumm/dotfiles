@@ -261,7 +261,7 @@ rows to the list below (original text: this file's git history), and un-hide the
 `com.jkrumm.smb-keepalive` (60 s +
 network change, `jobrun`, remounts a stale HomeLab Samba share) · `com.jkrumm.tailnet-sshd`
 (KeepAlive, :2222 door) · `sh.brew.colima` (the always-on Docker VM, `colima/AGENTS.md`) · `sh.brew.sleepwatcher` ·
-`sh.brew.ntfy-mac` (push notifications) · `cc.chlc.batt` (root daemon, the
+`cc.chlc.batt` (root daemon, the
 charge limiter). The machine is MDM-managed — Jamf, Okta, Adobe and the cancom
 hardening daemons are corporate, not mapped; `architecture-check.sh` asserts only
 the `com.jkrumm.` / `sh.brew.` / `homebrew.mxcl.` / `cc.chlc.` prefixes there.
