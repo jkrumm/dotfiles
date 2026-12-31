@@ -88,22 +88,30 @@ def link_target(path):
 
 
 def claim():
-    """Keep PUBLIC a symlink to our listener; a real socket there is lima's and moves to ENGINE."""
+    """Keep PUBLIC a symlink to our listener; a real socket there is lima's and moves to ENGINE. The link is made under the
+    lock that start() holds for its whole run: no link lands over lima's socket while it binds, and a start's removal of
+    the link cannot land between these reads and the link."""
     try:
         mode = os.lstat(PUBLIC).st_mode
     except FileNotFoundError:
         mode = None
     if mode is not None and stat.S_ISSOCK(mode):
         os.rename(PUBLIC, ENGINE)
-    elif mode is not None and stat.S_ISLNK(mode) and link_target(PUBLIC) == FRONT:
-        return
-    elif mode is None and starting():
-        return  # lima is binding its socket; a link here would make it refuse
-    temporary = PUBLIC + ".new"
-    if os.path.lexists(temporary):
-        os.unlink(temporary)
-    os.symlink(FRONT, temporary)
-    os.replace(temporary, PUBLIC)
+    os.makedirs(os.path.dirname(STARTING), exist_ok=True)
+    with open(STARTING + ".lock", "a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return  # a start by hand holds the lock: lima is binding its socket on PUBLIC
+        if starting():
+            return
+        if mode is not None and stat.S_ISLNK(mode) and link_target(PUBLIC) == FRONT:
+            return
+        temporary = PUBLIC + ".new"
+        if os.path.lexists(temporary):
+            os.unlink(temporary)
+        os.symlink(FRONT, temporary)
+        os.replace(temporary, PUBLIC)
 
 
 _context_retry_at = 0.0
@@ -326,7 +334,9 @@ def start():
     os.makedirs(os.path.dirname(STARTING), exist_ok=True)
     with open(STARTING + ".lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        return start_locked()
+        code = start_locked()
+    claim()  # the link comes back now, not at the daemon's next tick: no link is made while the lock is held
+    return code
 
 
 def start_locked():
@@ -338,6 +348,13 @@ def start_locked():
         handle.write(time.strftime("%Y-%m-%d %H:%M:%S ") + "starting the VM by hand\n")
     open(STARTING, "w").close()
     try:
+        return start_vm()
+    finally:
+        os.unlink(STARTING)  # kept through the engine wait: check() reads the link as away for the whole start
+
+
+def start_vm():
+    try:
         if os.path.lexists(ENGINE):
             os.unlink(ENGINE)  # a dead one from before
         if os.path.islink(PUBLIC):
@@ -346,8 +363,6 @@ def start_locked():
     except (OSError, subprocess.SubprocessError) as exc:
         print(f"colima start: {exc}", file=sys.stderr)
         code = 1
-    finally:
-        os.unlink(STARTING)
     if code != 0:
         print(f"docker VM did not start (colima rc={code})", file=sys.stderr)
         return 1

@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """The daemon (colima/docker-ondemand.py) against a fake colima whose "VM" is a small HTTP server on the socket."""
 
+import fcntl
 import hashlib
+import importlib.util
 import json
 import os
 import shutil
@@ -13,6 +15,7 @@ import tempfile
 import threading
 import time
 import unittest
+import unittest.mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DAEMON = os.path.join(HERE, "docker-ondemand.py")
@@ -113,6 +116,12 @@ class Door(unittest.TestCase):
         with open(self.path(name)) as handle:
             return handle.read()
 
+    def settled(self, name):  # the fake docker writes these in place: ready once they parse, not once they exist
+        try:
+            return json.loads(self.read(name))
+        except (OSError, ValueError):
+            return None
+
     def calls(self):
         return self.read("calls").split() if os.path.exists(self.path("calls")) else []
 
@@ -155,8 +164,8 @@ class Door(unittest.TestCase):
     def check(self):
         return subprocess.run([sys.executable, DAEMON, "check"], env=self.env, capture_output=True, text=True)
 
-    def start(self):
-        return subprocess.run([sys.executable, DAEMON, "start"], env=self.env, capture_output=True, text=True, timeout=120)
+    def start(self):  # no clock here: the daemon bounds its start (START_TIMEOUT, then a 60 s engine wait)
+        return subprocess.run([sys.executable, DAEMON, "start"], env=self.env, capture_output=True, text=True)
 
     def stop_by_hand(self):
         subprocess.run([self.path("colima"), "stop"], env=self.env, check=True)
@@ -195,9 +204,9 @@ class Door(unittest.TestCase):
         context = self.path(".docker/contexts/meta/" + hashlib.sha256(b"colima").hexdigest() + "/meta.json")
         config = self.path(".docker/config.json")
         self.assertEqual(self.start().returncode, 0)
-        self.wait(lambda: self.state() == "up" and os.path.exists(config))
+        self.wait(lambda: self.state() == "up" and self.settled(config))
         self.stop_by_hand()
-        self.wait(lambda: self.state() == "stopped" and os.path.exists(context) and os.path.exists(config))
+        self.wait(lambda: self.state() == "stopped" and self.settled(context) and self.settled(config))
         self.assertEqual(json.loads(self.read(context))["Endpoints"]["docker"]["Host"],
                          "unix://" + self.path(".colima/docker-front.sock"))
         self.assertEqual(json.loads(self.read(config))["currentContext"], "colima")
@@ -230,6 +239,54 @@ class Door(unittest.TestCase):
         self.assertEqual(self.daemon.wait(10), 0)
         mark = self.read(".local/state/devhost/deliberate-restart/com.jkrumm.docker-ondemand")
         self.assertAlmostEqual(int(mark.split()[0]), time.time(), delta=60)
+
+
+class Claim(unittest.TestCase):
+    def test_a_start_that_removes_the_link_is_not_linked_over(self):
+        # a start by hand removes the link between claim()'s lstat and its readlink: nothing may link over the start
+        home = tempfile.mkdtemp(prefix="od", dir="/tmp")
+        self.addCleanup(shutil.rmtree, home, ignore_errors=True)
+        saved = os.environ["HOME"]
+        os.environ["HOME"] = home
+        try:
+            spec = importlib.util.spec_from_file_location("docker_ondemand", DAEMON)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+        finally:
+            os.environ["HOME"] = saved
+        os.makedirs(os.path.dirname(module.STARTING))
+        os.makedirs(os.path.dirname(module.PUBLIC))
+        open(module.STARTING, "w").close()
+        os.symlink(module.FRONT, module.PUBLIC)
+        real_lstat = os.lstat
+
+        def lstat_then_the_start(path, *args, **kwargs):
+            found = real_lstat(path, *args, **kwargs)
+            if path == module.PUBLIC:
+                os.unlink(path)  # the start's removal lands here
+            return found
+
+        with unittest.mock.patch.object(module.os, "lstat", lstat_then_the_start):
+            module.claim()
+        self.assertFalse(os.path.lexists(module.PUBLIC), "claim() linked over a start by hand")
+
+    def test_nothing_is_linked_while_a_start_holds_the_lock(self):
+        home = tempfile.mkdtemp(prefix="od", dir="/tmp")
+        self.addCleanup(shutil.rmtree, home, ignore_errors=True)
+        saved = os.environ["HOME"]
+        os.environ["HOME"] = home
+        try:
+            spec = importlib.util.spec_from_file_location("docker_ondemand", DAEMON)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+        finally:
+            os.environ["HOME"] = saved
+        os.makedirs(os.path.dirname(module.STARTING))
+        os.makedirs(os.path.dirname(module.PUBLIC))
+        with open(module.STARTING + ".lock", "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)  # a start by hand, before its marker and its removal of the link
+            module.claim()
+        self.assertFalse(os.path.lexists(module.PUBLIC), "claim() linked while a start held the lock")
 
 
 if __name__ == "__main__":
