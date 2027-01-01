@@ -158,13 +158,13 @@ audio.test {
 }
 
 # agw-image — agent-workflows' host (:7791, loopback): the image door, bearer-gated per caller (the
-# studio app on the MacBook generates, edits and enhances images through it). Only the door paths are
-# forwarded — /door/image/*, the routes in agent-workflows' host; /health, /workflows/* and every API
+# studio app on the MacBook generates, edits and enhances images through it) and the YouTube summary door (a browser extension there). Only the door paths are
+# forwarded — /door/image/* and /door/youtube/*, the routes in agent-workflows' host; /health, /workflows/* and every API
 # path on the same port are 404 here. scripts/lib/caddy-registry.py carries the path restriction into
 # the generated tailnet door.
 agw-image.test {
 	import local
-	@door path /door/image/*
+	@door path /door/image/* /door/youtube/*
 	handle @door {
 		reverse_proxy localhost:7791
 	}

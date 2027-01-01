@@ -95,7 +95,7 @@ class Registry(unittest.TestCase):
     def test_tracked_caddyfile_agw_image_row(self):
         with open(TRACKED, encoding="utf-8") as fh:
             rows, _ = run(fh.read())
-        self.assertIn(("agw-image", 7791, 0, "/door/image/*", "-"), rows)
+        self.assertIn(("agw-image", 7791, 0, "/door/image/*,/door/youtube/*", "-"), rows)
 
     def assertRefused(self, caddyfile: str, reason: str):
         rows, skipped = run(caddyfile)
