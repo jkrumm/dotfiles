@@ -16,7 +16,7 @@ when no owner question is left. The kinds table is in [kinds.md](kinds.md), the 
    `choice` (no open choice in `change` or `decided`), `not` (a `not` that names the row doing the rest) and
    `scope` (no migration, security or public-surface word anywhere in the facts, a file name like `MIGRATING.md`
    included). Read the lines before you land. The verb reads words, not truth, so per row: one repo; open each named file
-   and quote `file:line` in `what`; run each acceptance command or its `--help`, and say per line why it is red today: a check that is green before the change, a search that also finds the row's own file, or a result that needs a release, a later day or a live service proves nothing (a figure from telemetry is a baseline in `why`); the expected value comes from the
+   and quote `file:line` in `what`; check each acceptance command from its target in the Makefile or package.json, or from its `--help`: never run a test suite or a build to check a line (a cheap read or search may run), and say per line why it is red today from what you read: a check the code already passes, a search that also finds the row's own file, or a result that needs a release, a later day or a live service proves nothing (a figure from telemetry is a baseline in `why`); the expected value comes from the
    filing, not from the code. Two rows naming one file merge or get an edge. A row that fails says why in one line. A row that says every page, file or caller lists them in `what` or names the search that finds them.
 4. **At most about ten files a row,** counted as what it will touch, not what it names: 22.5 % of rows of that size drew a
    fix, against 1.6 % at one or two. A version bump that one commit must make is the exception; the row says so.
