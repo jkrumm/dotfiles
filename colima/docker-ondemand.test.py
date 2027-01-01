@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """The daemon (colima/docker-ondemand.py) against a fake colima whose "VM" is a small HTTP server on the socket."""
 
+import asyncio
 import fcntl
 import hashlib
 import importlib.util
@@ -236,12 +237,36 @@ class Door(unittest.TestCase):
         state = self.path(".local/state/docker-ondemand/state.json")
         self.wait(lambda: json.loads(self.read(state))["pid"] == self.daemon.pid)
         os.utime(copy, (1, 1))  # a deploy
-        self.assertEqual(self.daemon.wait(10), 0)
+        self.assertEqual(self.daemon.wait(60), 0)  # a hang guard: a loaded host ticks slowly
         mark = self.read(".local/state/devhost/deliberate-restart/com.jkrumm.docker-ondemand")
         self.assertAlmostEqual(int(mark.split()[0]), time.time(), delta=60)
 
 
 class Claim(unittest.TestCase):
+    def test_a_deploy_during_startup_still_restarts(self):
+        home = tempfile.mkdtemp(prefix="od", dir="/tmp")
+        self.addCleanup(shutil.rmtree, home, ignore_errors=True)
+        copy = os.path.join(home, "activator.py")
+        shutil.copy(DAEMON, copy)
+        saved = os.environ["HOME"]
+        os.environ["HOME"] = home
+        try:
+            spec = importlib.util.spec_from_file_location("docker_ondemand_copy", copy)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+        finally:
+            os.environ["HOME"] = saved
+        save = module.Daemon.save
+
+        def save_then_the_deploy(daemon):
+            save(daemon)
+            os.utime(copy, (1, 1))  # lands with the first state
+
+        with unittest.mock.patch.object(module, "keep_context", lambda: None), \
+                unittest.mock.patch.object(module.Daemon, "save", save_then_the_deploy):
+            asyncio.run(asyncio.wait_for(module.Daemon().run(), 60))
+        self.assertTrue(os.path.exists(module.RESTART_MARK))
+
     def test_a_start_that_removes_the_link_is_not_linked_over(self):
         # a start by hand removes the link between claim()'s lstat and its readlink: nothing may link over the start
         home = tempfile.mkdtemp(prefix="od", dir="/tmp")

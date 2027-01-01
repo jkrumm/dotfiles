@@ -280,6 +280,8 @@ class Daemon:
             pass
 
     async def run(self):
+        # before the first state: a deploy that lands during startup must not become "own"
+        own = os.stat(__file__).st_mtime
         os.makedirs(os.path.dirname(PUBLIC), exist_ok=True)
         if os.path.lexists(FRONT):
             os.unlink(FRONT)
@@ -289,7 +291,6 @@ class Daemon:
         keep_context()
         self.look()
         self.save()
-        own = os.stat(__file__).st_mtime
         saved = time.monotonic()
         async with server:
             while True:
