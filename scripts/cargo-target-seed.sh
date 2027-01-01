@@ -148,16 +148,17 @@ own_list() {
 touch_list() { xargs -0 touch -c <"$1"; }
 
 # The relocation. `build` compiles in `<root>/.tmp-<key>-<pid>` and renames it, so the build scripts' cached records
-# (`build/<pkg>/output`, `root-output`, the `*-permission-files` lists in `out/`) name a directory that no longer exists, and
+# (`run/stdout` and `run/root-output` under `build/<pkg>/<hash>/`, before Cargo 1.101 `output` and `root-output`; the
+# `*-permission-files` lists in `out/`) name a directory that no longer exists, and
 # cargo trusts them as fresh: tauri's DEP_* paths then fail with "No such file", a final link looks for aws-lc in a gone
 # directory. Every such path is rewritten to the directory the target now lives in, in those text files only (objects and
-# rlibs carry it in debuginfo, which nothing reads). Each file keeps its time to the nanosecond: a newer `output` makes
+# rlibs carry it in debuginfo, which nothing reads). Each file keeps its time to the nanosecond: a newer record makes
 # cargo rerun the script and rebuild the package and everything above it, which is the cold build again. Idempotent.
 relocate() {
     local dir=$1
     [ -d "$dir" ] || return 0
     dir=$(cd "$dir" && pwd)
-    find "$dir" -path '*/build/*' \( -name output -o -name root-output -o -name '*-permission-files' \) -type f -print0 |
+    find "$dir" -path '*/build/*' \( -path '*/run/stdout' -o -name output -o -name root-output -o -name '*-permission-files' \) -type f -print0 |
         NEW=$dir xargs -0 perl -MTime::HiRes=stat,utime -e '
             my ($new, $n) = ($ENV{NEW}, 0);
             for my $f (@ARGV) {

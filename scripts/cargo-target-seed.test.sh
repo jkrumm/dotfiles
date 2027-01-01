@@ -129,6 +129,25 @@ eq "a path outside a temporary directory is left alone" "/elsewhere/keep" "$(cat
 case "$(cat "$T/reloc.out")" in *"relocated 3 build-script records"*) ok "it says how many records moved" ;; *) bad "no relocate line" "$(cat "$T/reloc.out")" ;; esac
 rm -rf "$R/ws/target"
 
+echo "clone: the records of Cargo 1.101's build/<pkg>/<hash>/ layout are relocated"
+rm -rf "$SEEDS"; mkseed "$K1"
+U="$SEEDS/$K1/debug/build/tauri/0a1b"
+mkdir -p "$U/run" "$U/out"
+echo "cargo:core:__permission_FILES_PATH=$GONE/debug/build/tauri/0a1b/out/tauri-core-app-permission-files" > "$U/run/stdout"
+echo "$GONE/debug/build/tauri/0a1b/out" > "$U/run/root-output"
+echo "$GONE/debug/build/tauri/0a1b/out/a.toml" > "$U/out/tauri-core-app-permission-files"
+echo "$GONE/x" > "$U/out/stdout"
+touch -t "$OLD" "$U/run/stdout"
+stamp_before=$(perl -MTime::HiRes=stat -e 'print((stat $ARGV[0])[9])' "$U/run/stdout")
+S clone >/dev/null 2>&1
+RU="$R/ws/target/debug/build/tauri/0a1b"
+eq "run/stdout points at the clone's target" "cargo:core:__permission_FILES_PATH=$RT/debug/build/tauri/0a1b/out/tauri-core-app-permission-files" "$(cat "$RU/run/stdout")"
+eq "run/stdout keeps its time to the nanosecond" "$stamp_before" "$(perl -MTime::HiRes=stat -e 'print((stat $ARGV[0])[9])' "$RU/run/stdout")"
+eq "run/root-output points at the clone's target" "$RT/debug/build/tauri/0a1b/out" "$(cat "$RU/run/root-output")"
+eq "the new layout's permission list is rewritten" "$RT/debug/build/tauri/0a1b/out/a.toml" "$(cat "$RU/out/tauri-core-app-permission-files")"
+eq "a stdout outside run/ is left alone" "$GONE/x" "$(cat "$RU/out/stdout")"
+rm -rf "$R/ws/target"
+
 echo "build: a warm start from a seed relocates its records to the new temporary directory"
 rm -rf "$SEEDS"; mkseed "old-key" "$OLD"
 mkdir -p "$SEEDS/old-key/debug/build/p-1"
