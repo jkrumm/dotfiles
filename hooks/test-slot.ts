@@ -37,6 +37,8 @@
  *     `playwright test` over the whole suite, or a `bun test` that is more than a few files (no word at all, a
  *     directory among its words, more than five test files, or a word the shell expands; not one with a name pattern):
  *     those are always wrapped.
+ *   - the make target's own recipe calls `basalt-apple-slot`, by name or through a variable: it takes the Apple slot on
+ *     its own, and the other targets of the same Makefile are still wrapped.
  *   - the command itself sets `FACTORY_SLOT_ACTIVE` in front of the run.
  *
  * Fail open: no `factory` binary on PATH (the MacBook, CI) or an unparseable payload means
@@ -360,6 +362,62 @@ function projectHasSlot(dir: string): boolean {
   return false;
 }
 
+/** A line without its shell or make comment; a `#` inside quotes stays. */
+const withoutComment = (line: string): string =>
+  line.replace(/("(?:\\.|[^"\\])*"|'[^']*')|(^|\s)#.*$/g, (_match, quoted?: string) => quoted ?? "");
+
+const VARIABLE = /^ *(?:(?:export|override) +)*([\w.-]+) *(?::{1,3}|[?+])?=(.*)$/;
+/** `define NAME … endef`: a variable whose value is the block's lines. */
+const DEFINE = /^ *(?:(?:export|override) +)*define +([\w.-]+)[^\n]*\n([\s\S]*?)^ *endef\b/gm;
+/** The variable a `$(NAME)`, `${NAME}`, `$(NAME:a=b)` or `$(call NAME,…)` reads. */
+const REFERENCE = /\$[({](?:call +)?([\w.-]+)(?=[)}:,])/g;
+
+/**
+ * Does the recipe of `target` in this Makefile call `basalt-apple-slot`, by name or through a variable that holds it
+ * (`APPLE_SLOT := bunx … basalt-apple-slot`)? Such a target takes the Apple slot itself, so a second slot around it
+ * would hold one while it waits on the first. Only the target's own rules are read, and any mention outside a comment
+ * counts (an `echo` of the name too): a wrong "yes" runs one test unbounded, a wrong "no" hangs it until it is killed.
+ */
+function recipeTakesAppleSlot(makefile: string, target: string): boolean {
+  const lines = makefile.replace(/\\\n/g, " ").split("\n");
+  const holders = new Set<string>();
+  const mentions = (text: string): boolean =>
+    /\bbasalt-apple-slot\b/.test(text) || [...text.matchAll(REFERENCE)].some(([, name]) => holders.has(name));
+  const assigned = lines.flatMap((line) => {
+    const match = VARIABLE.exec(withoutComment(line));
+    return match ? [[match[1], match[2]]] : [];
+  });
+  const defined = [...lines.join("\n").matchAll(DEFINE)].map(([, name, body]) => [name, body.split("\n").map(withoutComment).join("\n")]);
+  const variables = [...assigned, ...defined];
+  // a variable may name one defined further down
+  for (let size = -1; size !== holders.size; ) {
+    size = holders.size;
+    for (const [name, value] of variables) if (mentions(value)) holders.add(name);
+  }
+  return lines.some((rule, at) => {
+    if (!/^[^\t#=]*:(?!=)/.test(rule) || !rule.split(":")[0].trim().split(/\s+/).includes(target)) return false;
+    const recipe = [rule.slice(rule.indexOf(":") + 1), ...recipeLines(lines, at).tabs];
+    return recipe.some((line) => mentions(withoutComment(line.trim().replace(/^[@+-]+/, ""))));
+  });
+}
+
+/** Does `target`'s recipe in `dir` take the Apple slot itself? */
+function takesAppleSlot(target: string, dir: string): boolean {
+  if (!existsSync(`${dir}/Makefile`)) return false;
+  return recipeTakesAppleSlot(readFileSync(`${dir}/Makefile`, "utf8"), target);
+}
+
+/**
+ * Is this `make` call one whose every test or static target takes the Apple slot itself? Only those targets are named:
+ * the call runs the others too, so one that does not keeps the whole run wrapped.
+ */
+function appleSlotRun(simple: string[], dir: string): boolean {
+  const [program = "", ...args] = splitWrappers(simple).command;
+  if (!["make", "gmake"].includes(basename(program))) return false;
+  const named = makeInvocation(args).targets.filter((t) => MAKE_TARGET.test(t) || STATIC_TARGET.test(t));
+  return named.length > 0 && named.every((t) => takesAppleSlot(t, dir));
+}
+
 // ── The box path: a lead's typed tools run where the project's warm box is ───
 
 /** The tools a lead types by hand that a warm box runs. `bun lint` and `bun check` are named apart from a step `check`. */
@@ -433,6 +491,24 @@ function boxRecipeLine(line: string, dir: string, root: string): boolean {
 }
 
 /**
+ * The tab lines under the rule at `at`, read as make reads them: past blank, comment and conditional lines, so the lines of
+ * every branch are there. `conditional` says there was one, and make may or may not take its lines.
+ */
+function recipeLines(lines: string[], at: number): { tabs: string[]; conditional: boolean } {
+  const tabs: string[] = [];
+  let conditional = false;
+  for (let i = at + 1; i < lines.length; i++) {
+    const line = lines[i];
+    if (line.startsWith("\t")) tabs.push(line);
+    else if (/^\s*(ifn?(def|eq)|else|endif)(?=\s|$)/.test(line)) conditional = true;
+    // these end the recipe: the tab lines after a `define` are its body
+    else if (/^\s*(include|define)(?=\s|$)/.test(line)) return { tabs, conditional: true };
+    else if (line.trim() !== "" && !line.trim().startsWith("#")) break;
+  }
+  return { tabs, conditional };
+}
+
+/**
  * Does `make <target>` in `dir` run box tools and nothing else? Read off the Makefile, prerequisites included: a
  * target that also builds, deploys or calls a script stays where it is.
  */
@@ -443,14 +519,10 @@ function targetRunsOnlyTools(makefile: string, target: string, dir: string, root
   // a second rule of the name adds to it: read neither rather than half
   if (rules.length !== 1) return false;
   const at = lines.indexOf(rules[0]);
-  const [head, ...recipe] = lines[at].slice(lines[at].indexOf(":") + 1).split("#")[0].split(";");
-  for (let i = at + 1; i < lines.length; i++) {
-    const line = lines[i];
-    if (line.startsWith("\t")) recipe.push(line);
-    // make reads on past a comment, and past a conditional it may or may not take
-    else if (/^\s*(ifn?(def|eq)|else|endif|include|define)\b/.test(line)) return false;
-    else if (line.trim() !== "" && !line.trim().startsWith("#")) break;
-  }
+  const [head, ...inline] = lines[at].slice(lines[at].indexOf(":") + 1).split("#")[0].split(";");
+  const body = recipeLines(lines, at);
+  if (body.conditional) return false;
+  const recipe = [...inline, ...body.tabs];
   const commands = recipe.map((l) => l.trim().replace(/^[@+-]+/, "")).filter((l) => l !== "" && !l.startsWith("#"));
   const needs = head.trim().split(/\s+/).filter(Boolean);
   if (commands.length + needs.length === 0) return false;
@@ -665,8 +737,11 @@ export function rewrite(
     body = cd[2];
     dir = resolveDir(cd[1], opts.cwd, opts.env);
   }
-  const run = needsSlot(body, afterLeadingCds(body, dir, opts.env), opts.env);
+  const inDir = afterLeadingCds(body, dir, opts.env);
+  const run = needsSlot(body, inDir, opts.env);
   if (!run) return null;
+  // A chain that cannot be split and holds an Apple-slot run stays whole: a slot around it would be held while that run waits for the Apple slot.
+  if (splitIntoCommands(body).some((simple) => appleSlotRun(simple, runDir(simple, inDir, opts.env)))) return null;
   const quick = isQuick(body);
   return { command: prefix + slotWrap(body, { ...run, quick, cores: opts.cores }), runner: run.runner, quick };
 }
@@ -728,6 +803,7 @@ function needsSlot(body: string, dir: string, env: Record<string, string | undef
     if (!run) continue;
     if (run.raw && isBunStaticScript(simple, dir, env)) continue;
     const target = runDir(simple, dir, env);
+    if (appleSlotRun(simple, target)) continue;
     const large = run.raw || (run.words !== undefined && isLargeBunTest(run.words, target));
     if (large || !existsSync(target) || !projectHasSlot(target)) return { dir: target, runner: run.runner };
   }

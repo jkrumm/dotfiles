@@ -118,6 +118,42 @@ describe("bun test over many files in a project whose make targets take a slot",
   ])("left alone: %s", (cmd) => left(cmd, { cwd: root }));
 });
 
+describe("a make target that takes the Apple slot itself", () => {
+  const dir = mkdtempSync(`${tmpdir()}/slot-apple-`);
+  writeFileSync(
+    `${dir}/Makefile`,
+    "view-tests:\n\tbunx --package basalt-config@2.2.0 basalt-apple-slot --name x-apple true\n\n" +
+      "test:\n\tbun test\n\n" +
+      "typecheck:\n\tbunx basalt-apple-slot --name x -- xcodebuild build\n\n" +
+      "gap-tests:\n\tbun run prep\n\n# read past the comment\n\tbunx basalt-apple-slot --name x true\n\n" +
+      "test-commented:\n\t# needs basalt-apple-slot for the Xcode step\n\tbun test\n\n" +
+      "test-cond:\n\tbunx basalt-apple-slot --name x true\nifdef CI\n\tbun run extra\nendif\n\n" +
+      "test-inside:\nifdef CI\n\tbunx basalt-apple-slot --name x true\nendif\n\n" +
+      "test-before-rule:\n\tbun test\ndefine-types:\n\tbunx basalt-apple-slot --name x true\n\n" +
+      "test-before-define:\n\tbun test\ndefine RUN\n\tbunx basalt-apple-slot --name x true\nendef\n\n" +
+      "test-defined:\n\t$(RUN)\n\n" +
+      "test-called:\n\t$(call RUN,x)\n\n" +
+      "define RUN\n\tbunx basalt-apple-slot --name x true\nendef\n\n" +
+      "test-echo:\n\techo running; bunx basalt-apple-slot --name x true\n\n" +
+      "test-subshell:\n\techo $$(bunx basalt-apple-slot --name x true)\n\n" +
+      "test-trailing:\n\tbun test # needs basalt-apple-slot for the Xcode step\n\n" +
+      "test-hash:\n\techo 'a # b'; bunx basalt-apple-slot --name x true\n\n" +
+      "# a variable, defined after the one that uses it\n" +
+      "NOTARY = BASALT_APPLE_RERUN=1 $(APPLE_SLOT) notarize\n" +
+      "APPLE_SLOT := bunx --package basalt-config@2.2.0 basalt-apple-slot\n" +
+      "OTHER := bun test # not basalt-apple-slot\n\n" +
+      "view-tests-var: guard\n\tcd App && xcodegen\n\tAPP_ACTION=test \\\n\t\t$(APPLE_SLOT) --name x-apple build.sh\n\n" +
+      "test-nested:\n\t${NOTARY}\n\n" +
+      "test-other:\n\t$(OTHER)\n",
+  );
+  test.each(["make view-tests", "FORCE=1 make view-tests", `make -C ${dir} view-tests`, "make typecheck", "make gap-tests", "make test-cond", "make test-inside", "make test-defined", "make test-called", "make test-echo", "make test-subshell", "make test-hash", "make view-tests-var", "make test-nested"])("is not rewritten: %s", (cmd) => left(cmd, { cwd: dir }));
+  test("a test target without it in the same Makefile is wrapped", () => expect(run("make test", { cwd: dir })?.command).toContain(" make test' -- "));
+  test("a test target that only mentions it in a comment is wrapped", () => expect(run("make test-commented", { cwd: dir })).not.toBeNull());
+  test.each(["make test-trailing", "make test-other", "make test-before-rule", "make test-before-define"])("is wrapped: %s", (cmd) => expect(run(cmd, { cwd: dir })).not.toBeNull());
+  test("a call that also names a test target without it is wrapped", () => expect(run("make view-tests test", { cwd: dir })).not.toBeNull());
+  test("an unsplittable chain that holds it is left whole", () => left("make view-tests || make test", { cwd: dir }));
+});
+
 describe("commands left alone", () => {
   test.each([
     "bun install",
