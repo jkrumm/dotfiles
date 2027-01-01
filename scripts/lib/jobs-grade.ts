@@ -105,6 +105,8 @@ export interface Graded {
   tail?: string[]
   /** Failing because every recent run timed out on an overloaded host: several in one grade are reported as one group. */
   starved?: true
+  /** A Hermes cron row that is `unloaded` only because the gateway is not loaded: reported once, as the gateway's outage. */
+  gatewayDown?: true
   /** Set when the failures are a line outage's or a restart's doing and the finding is held back (never filed while set). */
   held?: string
 }
@@ -520,7 +522,12 @@ export function gradeAll(dir: string, o: GradeOpts): Graded[] {
   // A cron job runs inside the Hermes gateway, so it is loaded exactly when the gateway is.
   const cronLoaded = { ...o, loaded: (l: string) => o.loaded(l.startsWith(CRON_PREFIX) ? CRON_GATEWAY_LABEL : l) }
   const on = (x: { label: string }) => !o.disabled?.has(x.label) // a disabled label is switched off, not failing
-  const rows = [...readStates(dir).filter(on).map((s) => gradeOne(s, o)), ...(o.cron ?? []).filter(on).map((s) => gradeOne(s, cronLoaded))]
+  const cronRow = (s: JobState): Graded => {
+    const r = gradeOne(s, cronLoaded)
+    // a cron row can only be unloaded through the gateway: say so, and report the outage as the gateway's
+    return r.grade === "unloaded" ? { ...r, reason: `${CRON_GATEWAY_LABEL}, which runs it, is not loaded in launchd`, gatewayDown: true } : r
+  }
+  const rows = [...readStates(dir).filter(on).map((s) => gradeOne(s, o)), ...(o.cron ?? []).filter(on).map(cronRow)]
   const seen = new Set(rows.map((r) => r.label))
   for (const e of o.expected ?? []) {
     if (seen.has(e.label) || !on(e)) continue
@@ -625,6 +632,9 @@ export const PUSH_CONFIRM_MS = 300_000
 export const PUSH_GROUP_KEY = `push:${PUSH_TARGET}`
 export const OVERLOAD_GROUP_KEY = "host:overloaded"
 export const STARVED_GROUP_KEY = "host:starved"
+/** A short planned gateway restart (about 6 minutes in maintenance) files nothing; a gateway down this long is reported. */
+export const GATEWAY_CONFIRM_MS = 15 * 60_000
+export const GATEWAY_GROUP_KEY = `gateway:${CRON_GATEWAY_LABEL}`
 const GROUP_OF: Partial<Record<Grade, string>> = { undelivered: PUSH_GROUP_KEY, overloaded: OVERLOAD_GROUP_KEY }
 
 export interface DueGroup {
@@ -643,6 +653,17 @@ export function signalForGroup(g: DueGroup): { repo: string; title: string; text
         `${g.rows.length} job(s) have not succeeded inside their window: every recent run timed out (rc=${TIMEOUT_RC}) while the host was over its load ceiling.`,
         ...jobs,
         "Look at what loads the host, then at the jobs' deadlines. Grading: `bun scripts/lib/jobs-grade.ts --table` in dotfiles.",
+      ].join("\n"), 8000),
+    }
+  }
+  if (g.key === GATEWAY_GROUP_KEY) {
+    return {
+      repo: CRON_OWNER,
+      title: `Hermes gateway ${CRON_GATEWAY_LABEL} is not loaded`,
+      text: clip([
+        `${CRON_GATEWAY_LABEL} has not been loaded in launchd for ${GATEWAY_CONFIRM_MS / 60_000} minutes or more, so no Hermes cron job runs. The jobs are not failing on their own:`,
+        ...jobs,
+        `Find out why the gateway is down and load it. Grading: \`bun scripts/lib/jobs-grade.ts --table\` in dotfiles.`,
       ].join("\n"), 8000),
     }
   }
@@ -681,7 +702,8 @@ export function reportPlan(prev: ReportState, rows: Graded[], now: number): { ne
   }
   const starved = rows.filter((r) => r.starved && !r.held)
   if (starved.length > 1) groups.set(STARVED_GROUP_KEY, starved)
-  const grouped = new Set([...groups.values()].flat().map((r) => r.label))
+  const down = rows.filter((r) => r.gatewayDown)
+  const grouped = new Set([...[...groups.values()].flat(), ...down].map((r) => r.label))
   const recent = (t: number | null | undefined) => t != null && now - t < REPORT_EVERY_MS
   const dueGroups: DueGroup[] = []
   for (const [key, members] of groups) {
@@ -714,6 +736,15 @@ export function reportPlan(prev: ReportState, rows: Graded[], now: number): { ne
     const confirmed = !push || (current.length > 0 && (slowJob || latestRun - firstRun >= PUSH_CONFIRM_MS))
     if (cur.bad >= REPORT_AFTER_GRADES && confirmed && cur.filedAt === null && cur.ntfyAt === null) dueGroups.push({ key, rows: members })
   }
+  // The gateway is timed like one job, not as an episode: one grade that sees it loaded restarts the clock, and so does a
+  // grade gap (the host was off, nothing was observed).
+  if (down.length > 0) {
+    const old = prev[GATEWAY_GROUP_KEY] ?? { bad: 0, filedAt: null, ntfyAt: null }
+    const ongoing = old.seenAt !== undefined && now - old.seenAt <= EPISODE_GAP_MS
+    const firstAt = (ongoing ? old.firstAt : undefined) ?? now
+    next[GATEWAY_GROUP_KEY] = { bad: ongoing ? old.bad + 1 : 1, filedAt: old.filedAt, ntfyAt: old.ntfyAt, seenAt: now, firstAt }
+    if (now - firstAt >= GATEWAY_CONFIRM_MS && !recent(old.filedAt)) dueGroups.push({ key: GATEWAY_GROUP_KEY, rows: down })
+  }
   const storedGroup = prev[STARVED_GROUP_KEY]
   const storedFiledAt = storedGroup?.seenAt !== undefined && now - storedGroup.seenAt <= EPISODE_GAP_MS ? storedGroup.filedAt : null
   const groupFiledAt = next[STARVED_GROUP_KEY]?.filedAt ?? storedFiledAt
@@ -742,6 +773,7 @@ export function reportPlan(prev: ReportState, rows: Graded[], now: number): { ne
   const kept = (rep: JobReport) => [rep.filedAt, rep.ntfyAt, rep.starvedAt].some((t) => (t ?? 0) > now - STATE_KEEP_MS)
   for (const [label, rep] of Object.entries(prev)) {
     if (next[label]) continue
+    if (label === GATEWAY_GROUP_KEY) continue // loaded again: the outage is over, the next one is timed and filed anew
     if (rep.seenAt !== undefined) {
       if (now - rep.seenAt <= EPISODE_GAP_MS) next[label] = rep // a quiet tick inside the episode: it goes on
       continue // past the gap the episode is over, nothing left to remember

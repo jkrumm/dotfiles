@@ -3,7 +3,7 @@ setDefaultTimeout(30_000)
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { type Expected, type Graded, type JobState, BOOT_GRACE_S, EPISODE_GAP_MS, HOST_LOAD_PER_CPU, PUSH_UNDELIVERED_RC, awakeSeconds, runnableSeconds, isHostOverloaded, parseDisabled, cronEvery, judgeAgainstAwake, gradeAll, gradeOne, parseJobrunArgs, readCronStates, readExpected, readRetired, renderTable, REPORT_AFTER_GRADES, REPORT_EVERY_MS, fileSignal, reportJobs, reportPlan, signalFor, summarize, windowSeconds } from "./jobs-grade.ts"
+import { type Expected, type Graded, type JobState, BOOT_GRACE_S, EPISODE_GAP_MS, HOST_LOAD_PER_CPU, PUSH_UNDELIVERED_RC, awakeSeconds, runnableSeconds, isHostOverloaded, parseDisabled, cronEvery, judgeAgainstAwake, gradeAll, gradeOne, parseJobrunArgs, readCronStates, readExpected, readRetired, renderTable, REPORT_AFTER_GRADES, REPORT_EVERY_MS, fileSignal, reportJobs, reportPlan, signalFor, summarize, windowSeconds, GATEWAY_GROUP_KEY, signalForGroup } from "./jobs-grade.ts"
 import { scratchTmp } from "./test-tmp.ts"
 
 scratchTmp("jg")
@@ -247,6 +247,50 @@ describe("hermes cron adapter", () => {
     const rows = gradeAll(none, { now: NOW, cron: readCronStates(write([cron()])), loaded: (l) => (seen.push(l), l !== "ai.hermes.gateway") })
     expect(seen).toEqual(["ai.hermes.gateway"])
     expect(rows[0].grade).toBe("unloaded")
+  })
+
+  // The heartbeat grades every 5 min; the gateway is down from `from` to `to` (minutes).
+  const outage = (spans: [number, number][], until: number) => {
+    const states = readCronStates(write([cron(), cron({ id: "b", name: "Morning post" })]), NOW)
+    const filed: ReturnType<typeof signalForGroup>[] = []
+    let state = {} as ReturnType<typeof reportPlan>["next"]
+    for (let min = 0; min <= until; min += 5) {
+      const up = !spans.some(([from, to]) => min >= from && min < to)
+      const plan = reportPlan(state, gradeAll(none, { now: NOW, cron: states, loaded: () => up }), NOW + min * 60_000)
+      state = plan.next
+      expect(plan.due).toEqual([])
+      for (const g of plan.dueGroups) {
+        state[g.key].filedAt = NOW + min * 60_000
+        filed.push(signalForGroup(g))
+      }
+    }
+    return filed
+  }
+
+  test("a 6 minute gateway outage files nothing, also twice in a row", () => {
+    expect(outage([[4, 10]], 60)).toEqual([])
+    expect(outage([[4, 11], [19, 26]], 60)).toEqual([])
+  })
+
+  test("a lasting gateway outage files one finding that names the gateway", () => {
+    const filed = outage([[5, 600]], 600)
+    expect(filed).toHaveLength(1)
+    expect(filed[0].repo).toBe("hermes-agent")
+    expect(filed[0].title).toContain("ai.hermes.gateway")
+    expect(filed[0].text).toContain("hermes-cron.morning-post")
+  })
+
+  test("a second lasting outage the same day files again", () => {
+    expect(outage([[5, 40], [120, 600]], 600)).toHaveLength(2)
+  })
+
+  test("the row says why it is unloaded; a grade gap restarts the outage clock", () => {
+    const rows = gradeAll(none, { now: NOW, cron: readCronStates(write([cron()]), NOW), loaded: () => false })
+    expect(rows[0].reason).toContain("ai.hermes.gateway")
+    const first = reportPlan({}, rows, NOW)
+    const afterGap = reportPlan(first.next, rows, NOW + EPISODE_GAP_MS + 1)
+    expect(afterGap.dueGroups).toEqual([])
+    expect(afterGap.next[GATEWAY_GROUP_KEY].bad).toBe(1)
   })
 
   test("a missed scheduled run is stale", () => {
