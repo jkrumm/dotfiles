@@ -17,7 +17,7 @@ Caps are ceilings set above what each path measures today. `system_gib` (29) is 
 | `~/ShutterflowLab` | shutterflow | 16 | data | shutterflow: make lab-clean |
 | `~/SourceRoot/basalt-ui` | basalt-ui | 18 | build | sweep: worktrees (build dirs of a closed Issue; its source stays); each live lead holds ~1.3 GiB beside the main checkout's ~4 GiB; the main checkout's .evidence and .design-parity are the owner repo's to prune |
 | `~/SourceRoot/argo` | argo | 10 | build | sweep: worktrees; the cap is the main checkout (~6 GiB: screenshots ~3.5, node_modules ~1.6) plus the worktrees, whose cloned node_modules cost ~1.7 GiB once, not per lead |
-| `~/SourceRoot/iris` | iris | 8 | build | sweep: worktrees (build dirs of a closed Issue); each live Apple lead holds ~1-4 GiB (apple/.dd.noindex, Packages/*/.build) beside the main checkout's ~0.7 GiB |
+| `~/SourceRoot/iris` | iris | 12 | build | sweep: worktrees (build dirs of a closed Issue); each live Apple lead holds ~1-4 GiB (apple/.dd.noindex, Packages/*/.build) beside the main checkout's ~0.7 GiB |
 | `~/SourceRoot/free-planning-poker` | free-planning-poker | 14 | build | sweep: worktrees (node_modules, target and .venv of a closed Issue; its source copy stays); each live lead holds ~1.9 GiB of node_modules beside the main checkout's ~4.6 GiB |
 | `~/SourceRoot/software-factory` | software-factory | 8 | build | sweep: worktrees (target, node_modules and .venv of a closed Issue's worktree); each live lead holds ~0.6 GiB of node_modules beside the main checkout's ~0.6 GiB |
 | `~/SourceRoot/basalt-native-lab` | basalt-native-lab | 38 | build | sweep: worktrees (build dirs of a closed Issue; its source stays); each live lead holds ~5 GiB (core and Tauri target/, .build) beside the main checkout's ~11 GiB; a live lead's build dirs are the owner repo's to prune |
@@ -31,7 +31,7 @@ Caps are ceilings set above what each path measures today. `system_gib` (29) is 
 | `~/.software-factory` | software-factory | 5 | build | deploy.sh keeps 3 releases (~1.1 GiB); the hygiene loop removes its throwaway checkouts under data/hygiene after a pass and at boot (they make the peak) |
 | `~/.iris` | iris | 6 | build | the owner: release-hooks worktrees under release-src (one per hook); no sweep step yet |
 | `~/.colima` | dotfiles | 45 | cache | sweep: docker, colima-trim; named volumes are data |
-| `~/Library` | dotfiles | 82 | cache | sweep: apple-container, sim-runtimes, simulators, lima-cache, bun-transpiler-cache, scratch (sccache over 17 GiB, its server caps itself at 15); app state |
+| `~/Library` | dotfiles | 78 | cache | sweep: apple-container, sim-runtimes, simulators, lima-cache, bun-transpiler-cache, scratch (sccache over 17 GiB, its server caps itself at 15); app state |
 | `~/.cache` | dotfiles | 11 | cache | sweep: pkg-caches (gh run logs over 2 days), scratch |
 | `~/.claude` | dotfiles | 8 | history | Claude Code: cleanupPeriodDays 7; sweep: claude-spills |
 | `~/.hermes` | hermes-agent | 10 | data | the app |
