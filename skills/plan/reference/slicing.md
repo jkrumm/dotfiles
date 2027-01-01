@@ -17,7 +17,7 @@ when no owner question is left. The kinds table is in [kinds.md](kinds.md), the 
    `scope` (no migration, security or public-surface word anywhere in the facts, a file name like `MIGRATING.md`
    included). Read the lines before you land. The verb reads words, not truth, so per row: one repo; open each named file
    and quote `file:line` in `what`; run each acceptance command or its `--help`, and say per line why it is red today: a check that is green before the change, a search that also finds the row's own file, or a result that needs a release, a later day or a live service proves nothing (a figure from telemetry is a baseline in `why`); the expected value comes from the
-   filing, not from the code. Two rows naming one file merge or get an edge. A row that fails says why in one line.
+   filing, not from the code. Two rows naming one file merge or get an edge. A row that fails says why in one line. A row that says every page, file or caller lists them in `what` or names the search that finds them.
 4. **At most about ten files a row,** counted as what it will touch, not what it names: 22.5 % of rows of that size drew a
    fix, against 1.6 % at one or two. A version bump that one commit must make is the exception; the row says so.
 5. **No row whose output is a plan, a Spec or a choice.** That is this sitting's work.
@@ -51,7 +51,11 @@ when no owner question is left. The kinds table is in [kinds.md](kinds.md), the 
     "Known findings" list is where a finding inside a third-party part goes, never an exit for the page's own. The
     first Draw page landed with 8 P1 open under a polish row that only asked for the round, and the owner called it
     "slopped out" two days later (argo/draw, 2026-12-21).
-11. **Attack the change before you land.** A reader who confirms the finding does not see wrong steps. For every row that deletes, changes a stored value or a shared interface, touches a running service, or starts above light, a fresh subagent gets the row and the repo and tries to prove that a small model building it as written goes wrong. It answers four questions with file and line: does each finding in `what` have a step in `change` that names its file, and is each range called dead, repeated or copied so in full; who else reads the changed thing, searched by name in the other repos too; which test keeps the case of each deleted test, and is a test to delete named by its title, never by a line alone (lines move before the build); is each acceptance line red today and met after the change, and does it or a step touch what runs now. Rows of one chain go to one attacker, across repos: most faults lie between two rows. Correct the row; a long correction is read once more.
+11. **A row that builds a shared part** names its first user (the page and its file) and draws that page's scene in
+    the library with that page's longest real text, its largest count and its empty state. Its acceptance is that scene
+    at 1800 and 390. A part with no first user is not cut yet. Building the part, using it on the first page and spreading
+    it to the rest are three rows. The spread row lists its files or the search that finds them.
+12. **Attack the change before you land.** A reader who confirms the finding does not see wrong steps. For every row that deletes, changes a stored value or a shared interface, touches a running service, or starts above light, a fresh subagent gets the row and the repo and tries to prove that a small model building it as written goes wrong. It answers four questions with file and line: does each finding in `what` have a step in `change` that names its file, and is each range called dead, repeated or copied so in full; who else reads the changed thing, searched by name in the other repos too; which test keeps the case of each deleted test, and is a test to delete named by its title, never by a line alone (lines move before the build); is each acceptance line red today and met after the change, and does it or a step touch what runs now. Rows of one chain go to one attacker, across repos: most faults lie between two rows. Correct the row; a long correction is read once more.
 
 ## 7. Seat each row
 
@@ -71,6 +75,8 @@ Size is no reason for opus: sharpen or split first. **At most one row in ten on 
 ## 8. Order for throughput
 
 - **`after` only where a row uses another's output;** `needs` where a dropped blocker must hold the dependent.
+- **A page waits for the part's first use, never for its spread.** A row that waits for a spread row is moved to the
+  first use.
 - **Width at landing.** Aim for at least one per repo
   touched and two for a one-repo plan, so no lane idles while a chain waits.
 - **Spread across repos.** Merge windows run in parallel across repos, one repo's do not.
