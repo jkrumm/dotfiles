@@ -118,6 +118,27 @@ describe("bun test over many files in a project whose make targets take a slot",
   ])("left alone: %s", (cmd) => left(cmd, { cwd: root }));
 });
 
+describe("a make target that takes the Apple slot itself", () => {
+  const dir = mkdtempSync(`${tmpdir()}/slot-apple-`);
+  writeFileSync(
+    `${dir}/Makefile`,
+    "view-tests:\n\tbunx --package basalt-config@2.2.0 basalt-apple-slot --name x-apple true\n\n" +
+      "test:\n\tbun test\n\n" +
+      "typecheck:\n\tbunx basalt-apple-slot --name x -- xcodebuild build\n\n" +
+      "gap-tests:\n\tbun run prep\n\n# read past the comment\n\tbunx basalt-apple-slot --name x true\n\n" +
+      "test-commented:\n\t# needs basalt-apple-slot for the Xcode step\n\tbun test\n\n" +
+      "test-cond:\n\tbunx basalt-apple-slot --name x true\nifdef CI\n\tbun run extra\nendif\n\n" +
+      "test-echo:\n\techo running; bunx basalt-apple-slot --name x true\n\n" +
+      "test-echo-only:\n\techo basalt-apple-slot\n\tbun test\n",
+  );
+  test.each(["make view-tests", "FORCE=1 make view-tests", `make -C ${dir} view-tests`, "make typecheck", "make gap-tests", "make test-cond", "make test-echo"])("is not rewritten: %s", (cmd) => left(cmd, { cwd: dir }));
+  test("a test target without it in the same Makefile is wrapped", () => expect(run("make test", { cwd: dir })?.command).toContain(" make test' -- "));
+  test("a test target that only mentions it in a comment is wrapped", () => expect(run("make test-commented", { cwd: dir })).not.toBeNull());
+  test("a test target that only echoes its name is wrapped", () => expect(run("make test-echo-only", { cwd: dir })).not.toBeNull());
+  test("a call that also names a test target without it is wrapped", () => expect(run("make view-tests test", { cwd: dir })).not.toBeNull());
+  test("an unsplittable chain that holds it is left whole", () => left("make view-tests || make test", { cwd: dir }));
+});
+
 describe("commands left alone", () => {
   test.each([
     "bun install",
