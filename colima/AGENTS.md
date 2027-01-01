@@ -23,7 +23,7 @@ the mini the VM mounts only `colima/mounts.mini.txt` (not `$HOME`): a new bind m
 path there first. Run `colima-restart` from the main checkout: the plist records the checkout it ran from. The default VM's
 resolver is **derived at every start** (`colima/vm-dns-guest.sh`, an `after-boot` provision step written by
 `colima/apply-provision.sh`; `colima/vm-dns.sh apply|check` on a running VM; the heartbeat's `colima` probe fails when no name
-resolves in it). The probe also fails when the running VM's mounts differ from `colima/mounts.mini.txt` (`colima/mounts-check.sh`):
+resolves in it; the guest runs that step with its `sh` (dash), so keep it POSIX: `make colima-dns-test` runs the embedded copy under dash). The probe also fails when the running VM's mounts differ from `colima/mounts.mini.txt` (`colima/mounts-check.sh`):
 a list change lands at the next VM start. An out-of-memory kill in the guest is never answered by a second Colima VM
 (`docs/devhost-health.md` §Colima revert signal says which kills count; the VPN has its own Apple `container` VM,
 `rules/run-on-mini.md`). **Network:** the VM is on Colima's shared (NAT) network, with no LAN address of its own: the host reaches

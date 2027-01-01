@@ -90,4 +90,11 @@ grep -q '^sshConfig: true' "$t/colima.yaml" && grep -q '^# Modify ~/.ssh/config'
 sed -n '/^    script: |$/,$p' "$t/colima.yaml" | sed '1d' | sed '/^[^ ]/,$d' | sed 's/^      //' >"$t/embedded.sh"
 printf 'nameserver 192.168.5.1\n' >"$t/resolv.conf"
 is "the embedded script derives the resolver" changed "$(VM_DNS_RESOLV_CONF="$t/resolv.conf" VM_DNS_ROUTE_CMD='echo default via 192.168.5.2 dev eth0' VM_DNS_ROUTE_WAIT=0 VM_DNS_SUDO='' bash "$t/embedded.sh")"
+# colima runs the embedded step with the guest's sh (dash), not bash: run that copy under dash too.
+if command -v dash >/dev/null 2>&1; then
+  printf 'nameserver 192.168.5.1\n' >"$t/resolv.conf"
+  is "the embedded script runs under dash, the guest's sh" changed "$(VM_DNS_RESOLV_CONF="$t/resolv.conf" VM_DNS_ROUTE_CMD='echo default via 192.168.5.2 dev eth0' VM_DNS_ROUTE_WAIT=0 VM_DNS_SUDO='' dash "$t/embedded.sh")"
+else
+  bad "dash is missing: the embedded step cannot be checked under the guest's sh"
+fi
 exit "$fail"

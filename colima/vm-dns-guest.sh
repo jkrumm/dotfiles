@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/sh
 # Runs INSIDE the colima VM, as root: make /etc/resolv.conf name the default route's gateway as its only
 # nameserver. Lima's host resolver IS the guest's default gateway, and the gateway changes when lima renumbers
 # the guest (profiles share one lima network, so whichever boots first takes .2/.3).
@@ -8,7 +8,8 @@
 # provision step, which colima runs on every start before the container runtime does, so no container ever
 # reads a stale resolver on the start path. Host-side wrapper: colima/vm-dns.sh.
 #   env (tests): VM_DNS_RESOLV_CONF, VM_DNS_ROUTE_CMD, VM_DNS_ROUTE_WAIT (seconds), VM_DNS_SUDO ('' = none)
-set -euo pipefail
+# POSIX sh only: colima runs this step with the guest's sh (dash), which has no pipefail, arrays or [[ ]].
+set -eu
 
 resolv="${VM_DNS_RESOLV_CONF:-/etc/resolv.conf}"
 route_cmd="${VM_DNS_ROUTE_CMD:-ip -o -4 route show default}"
