@@ -55,7 +55,7 @@ FALLOW_TIMEOUT="${DISK_SWEEP_FALLOW_TIMEOUT:-1200}"
 UV_LOCK_WAIT="${DISK_SWEEP_UV_LOCK_TIMEOUT:-20}"
 
 # Cheap independent steps first, so a wedged Docker daemon cannot starve them of the job timeout.
-STEPS=(tmpdir git-lock bun-tmp ktrace node-cache fallow-cache bun-transpiler-cache claude-spills pkg-caches lima-cache sim-runtimes simulators worktrees idle-worktrees incremental seeds scratch apple-container docker colima-trim)
+STEPS=(tmpdir git-lock bun-tmp ktrace node-cache fallow-cache bun-transpiler-cache claude-spills pkg-caches node-versions lima-cache sim-runtimes simulators worktrees idle-worktrees incremental seeds scratch apple-container docker colima-trim)
 
 # Free KB on the volume holding $1; 0 when df cannot say, so the arithmetic below never breaks.
 free_kb() {
@@ -743,6 +743,84 @@ step_pkg-caches() {
   [ -n "$parts" ] || { skip pkg-caches "no package manager found"; return 0; }
   echo "pkg-caches: ${parts}$(delta "$before" "$after")"
   return "$rc"
+}
+
+# fnm keeps every Node version it ever installed, ~200 MB each, and one arrives with each .nvmrc bump (25 of them, 5 GiB, on
+# 2027-01-01). A version stays when any of these holds: a fnm alias points at it; it is the newest installed of its major; a
+# .nvmrc or .node-version under ~/SourceRoot or ~/IuRoot (worktrees too) resolves to it; it carries a global package besides
+# npm and corepack (a reinstall would not bring that back); it was installed in the last 14 days; a process holds a file in it;
+# a LaunchAgent or LaunchDaemon plist names it. The rest go: `fnm install` brings one back. An unreadable input removes nothing.
+step_node-versions() {
+  local root="${FNM_DIR:-$HOME/.local/share/fnm}" agents="$HOME/Library/LaunchAgents"
+  [ -d "$root/node-versions" ] || { skip node-versions "no fnm versions"; return 0; }
+  [ -x "$LSOF" ] || { skip node-versions "$LSOF missing — cannot tell which versions are in use"; return 0; }
+  local versions raw held named pins file pin line alias aliases target keep="" recent dir v major seen="" extra doomed=() removed=0 left=0 before after
+  root=$(cd "$root/node-versions" && pwd -P) || { echo "node-versions: FAILED: cannot resolve $root"; return 1; }
+  versions=$(cd "$root" && printf '%s\n' v* | sort -rV) || { echo "node-versions: FAILED: cannot list $root"; return 1; }
+  raw=$(open_files) || { echo "node-versions: FAILED: lsof gave no open-file set — nothing removed"; return 1; }
+  held=$(open_names "$root" "$raw") || { echo "node-versions: FAILED: could not reduce the open-file set — nothing removed"; return 1; }
+  # find does the listing and the reading, so a directory it cannot list or search fails here instead of matching nothing.
+  named=""
+  for dir in "$agents" /Library/LaunchDaemons; do
+    [ -d "$dir" ] || continue
+    line=$(find "$dir" -maxdepth 1 -name '*.plist' -exec cat {} +) || { echo "node-versions: FAILED: cannot read the plists in $dir — nothing removed"; return 1; }
+    named+="$line"$'\n'
+  done
+
+  aliases=""
+  if [ -d "$root/../aliases" ]; then
+    aliases=$(find "$root/../aliases" -mindepth 1 -maxdepth 1 -type l) || { echo "node-versions: FAILED: cannot list the fnm aliases — nothing removed"; return 1; }
+  fi
+  while IFS= read -r alias; do
+    [ -n "$alias" ] || continue
+    target=$(readlink "$alias") || { echo "node-versions: FAILED: cannot read alias ${alias##*/} — nothing removed"; return 1; }
+    target=${target%/installation}
+    keep+="${target##*/}"$'\n'
+  done <<<"$aliases"
+
+  local roots=()
+  for dir in "$HOME/SourceRoot" "$HOME/IuRoot"; do [ -d "$dir" ] && roots+=("$dir"); done
+  pins=""
+  if [ "${#roots[@]}" -gt 0 ]; then
+    pins=$(with_timeout "$TOOL_TIMEOUT" find "${roots[@]}" -maxdepth 6 \( -name node_modules -o -name .git -o -name target -o -name .build \) -prune -o -type f \( -name .nvmrc -o -name .node-version \) -print) \
+      || { echo "node-versions: FAILED: could not search for version pins — nothing removed"; return 1; }
+  fi
+  while IFS= read -r file; do
+    [ -n "$file" ] || continue
+    line=$(cat "$file") || { echo "node-versions: FAILED: cannot read $file — nothing removed"; return 1; }
+    read -r pin <<<"$line" || true
+    pin=${pin#v}
+    # Only a number resolves here; "lts/*" and "node" are the aliases' and the newest-of-a-major rule's.
+    [[ $pin =~ ^[0-9]+(\.[0-9]+){0,2}$ ]] || continue
+    while IFS= read -r v; do
+      case "${v#v}." in "$pin".*) keep+="$v"$'\n'; break ;; esac
+    done <<<"$versions"
+  done <<<"$pins"
+
+  before=$(free_kb "$HOME")
+  while IFS= read -r v; do
+    dir="$root/$v"
+    [ -d "$dir" ] && [ ! -L "$dir" ] || continue
+    major=${v%%.*}
+    case " $seen " in *" $major "*) ;; *) seen+=" $major"; continue ;; esac # newest first
+    case $'\n'"$keep"$'\n'"$held"$'\n' in *$'\n'"$v"$'\n'*) continue ;; esac
+    if grep -qE -- "node-versions/${v//./\\.}([^0-9A-Za-z.-]|\$)" <<<"$named"; then continue; fi
+    recent=$(find "$dir" -maxdepth 0 -mtime -14) && [ -z "$recent" ] || continue
+    extra=$(ls "$dir/installation/lib/node_modules") || continue
+    if grep -qvxE 'npm|corepack' <<<"$extra"; then continue; fi
+    doomed+=("$v")
+  done <<<"$versions"
+
+  for v in ${doomed[@]+"${doomed[@]}"}; do
+    rm -rf -- "${root:?}/$v" || true # judged by the re-test below, not by rm's exit
+    if [ -e "$root/$v" ]; then left=$((left + 1)); else removed=$((removed + 1)); fi
+  done
+  after=$(free_kb "$HOME")
+  if [ "$left" -gt 0 ]; then
+    echo "node-versions: FAILED: $removed version(s) removed, $left could not be, $(delta "$before" "$after")"
+    return 1
+  fi
+  echo "node-versions: $removed unused Node version(s) removed (${doomed[*]-}), $(delta "$before" "$after")"
 }
 
 # Lima's download cache holds every macOS IPSW a `limactl create` fetched, 16-20 GB each, and keeps it

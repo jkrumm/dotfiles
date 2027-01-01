@@ -371,6 +371,34 @@ check "uv real error: step fails, exit 1" sh -c '[ "$1" -eq 1 ] && printf "%s" "
 out10=$(uvsweep ok); rc10=$?
 check "uv prune ok: pruned, exit 0" sh -c '[ "$1" -eq 0 ] && printf "%s" "$2" | grep -q "uv pruned"' _ "$rc10" "$out10"
 
+# (e2) node-versions: a version goes only when no alias, pin, global package, open file, plist, newest-of-major or 14-day rule holds it.
+NV="$HOME/.local/share/fnm"
+for v in v20.1.0 v20.2.0 v20.3.0 v20.4.0 v20.5.0 v20.6.0 v20.6.1 v20.7.0 v20.8.0 v20.9.0 v20.10.0; do mkdir -p "$NV/node-versions/$v/installation/lib/node_modules/npm"; done
+mkdir -p "$NV/node-versions/v20.4.0/installation/lib/node_modules/some-cli" "$NV/aliases" "$HOME/SourceRoot/nvpin/.claude/worktrees/w" "$HOME/Library/LaunchAgents"
+ln -s "$NV/node-versions/v20.1.0/installation" "$NV/aliases/default"
+echo "v20.2.0" > "$HOME/SourceRoot/nvpin/.nvmrc"
+echo "20.3" > "$HOME/SourceRoot/nvpin/.claude/worktrees/w/.node-version"
+echo "<string>$NV/node-versions/v20.6.0/installation/bin/node</string>" > "$HOME/Library/LaunchAgents/nv.plist"
+echo "<string>$NV/node-versions/v20.6.1</string>" >> "$HOME/Library/LaunchAgents/nv.plist"
+for v in v20.1.0 v20.2.0 v20.3.0 v20.4.0 v20.5.0 v20.6.0 v20.6.1 v20.8.0 v20.9.0 v20.10.0; do old 30 "$NV/node-versions/$v"; done
+printf '#!/bin/sh\necho "n%s"\n' "$(cd "$NV/node-versions" && pwd -P)/v20.5.0/installation/bin/node" > "$FAKE/lsof-node"; chmod +x "$FAKE/lsof-node"
+DISK_SWEEP_LSOF="$FAKE/lsof-dead" bash "$HERE/disk-sweep.sh" node-versions >/dev/null 2>&1; rc_nv0=$?
+check "node-versions: no open set: step fails, nothing removed" sh -c '[ "$1" -ne 0 ] && [ -d "$2/v20.8.0" ]' _ "$rc_nv0" "$NV/node-versions"
+for lock in "000 $HOME/Library/LaunchAgents/nv.plist" "000 $HOME/Library/LaunchAgents" "444 $HOME/Library/LaunchAgents" "000 $NV/aliases" "444 $NV/aliases"; do
+  locked=${lock#* }
+  mode=$(stat -f %Lp "$locked"); chmod "${lock%% *}" "$locked"
+  DISK_SWEEP_LSOF="$FAKE/lsof-node" bash "$HERE/disk-sweep.sh" node-versions >/dev/null 2>&1; rc_nvl=$?
+  chmod "$mode" "$locked"
+  check "node-versions: ${locked##*/} at mode ${lock%% *}: step fails, nothing removed" sh -c '[ "$1" -ne 0 ] && [ -d "$2/v20.8.0" ]' _ "$rc_nvl" "$NV/node-versions"
+done
+out_nv=$(DISK_SWEEP_LSOF="$FAKE/lsof-node" bash "$HERE/disk-sweep.sh" node-versions 2>&1); rc_nv=$?
+check "node-versions: exit 0, names what went" sh -c '[ "$1" -eq 0 ] && printf "%s" "$2" | grep -qF "2 unused Node version(s) removed (v20.9.0 v20.8.0)"' _ "$rc_nv" "$out_nv"
+for v in v20.8.0 v20.9.0; do check "node-versions: $v (no reason to stay) removed" test ! -e "$NV/node-versions/$v"; done
+for v in v20.1.0:alias v20.2.0:nvmrc v20.3.0:worktree-pin v20.4.0:global v20.5.0:held v20.6.0:plist v20.6.1:plist-bare-dir v20.7.0:fresh v20.10.0:newest; do
+  check "node-versions: ${v#*:} keeps ${v%:*}" test -d "$NV/node-versions/${v%:*}"
+done
+rm -rf "$NV" "$HOME/SourceRoot/nvpin" "$HOME/Library/LaunchAgents/nv.plist"
+
 # (f) lima-cache: an image untouched for 2 days goes, a fresh one stays.
 L="$HOME/Library/Caches/lima/download/by-url-sha256"; mkdir -p "$L/stale" "$L/fresh"
 echo x > "$L/stale/data"; echo x > "$L/fresh/data"

@@ -11,7 +11,7 @@
 # system_gib   the share no row covers: repos under 5 GiB, ~/.local rest, swap, snapshots and what du cannot read outside ~
 volume: /System/Volumes/Data
 volume_gib: 894
-system_gib: 34
+system_gib: 29
 max_commit_pct: 85
 unknown_gib: 5
 scan_depth: 4
@@ -49,6 +49,7 @@ rows:
   - { path: ~/.cache, owner: dotfiles, cap_gib: 11, class: cache, enforced_by: "sweep: pkg-caches (gh run logs over 2 days), scratch" }
   - { path: ~/.claude, owner: dotfiles, cap_gib: 8, class: history, enforced_by: "Claude Code: cleanupPeriodDays 7; sweep: claude-spills" }
   - { path: ~/.hermes, owner: hermes-agent, cap_gib: 10, class: data, enforced_by: "the app" }
+  - { path: ~/.local/share/fnm, owner: dotfiles, cap_gib: 5, class: cache, enforced_by: "sweep: node-versions (a version no alias, .nvmrc, global package, process or plist holds, not the newest of its major and over 14 days old; ~3.5 GiB stays)" }
   - { path: ~/.local/share/factory, owner: software-factory, cap_gib: 7, class: history, enforced_by: "the factory (archive, spikes)" }
   - { path: ~/.local/share/teamchat, owner: dotfiles, cap_gib: 9, class: history, enforced_by: "the owner: retired Teamchat backups (2026-11-24), delete when nothing needs them" }
   - { path: ~/.local/share/opencode, owner: dotfiles, cap_gib: 8, class: history, enforced_by: "the owner: OpenCode's session store (opencode.db, 3.3 GiB, with snapshot/ and log/); no sweep step" }
