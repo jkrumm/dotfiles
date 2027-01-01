@@ -214,6 +214,7 @@ Registry: `hermes-agent/docs/scheduled-jobs.md`; model: [[agent-platform]].
 | `com.jkrumm.factory-door` | software-factory | KeepAlive (:8796, loopback, tailscale serve in front) — the alert door, same release dir as the factory server; files Issues over the socket, holds no token of the factory |
 | `com.jkrumm.software-factory-drill` | software-factory | Sunday 04:30 — `make drill`, which kills and rolls back the live factory server (`software-factory/docs/operations.md` §The weekly drill) |
 | `com.jkrumm.vps-pg-backup` | vps | 03:15 daily — mini Postgres to the HomeLab, ends with a restore drill (`vps/docs/mini-postgres.md`) |
+| `com.jkrumm.vps-factory-dump` | vps | 07:15, 11:15, 15:15, 19:15, 23:15 (4 h by day) — `jobrun` runs `vps/scripts/backup-factory-schema.sh`, the factory schema to the HomeLab; log `~/Library/Logs/vps-factory-dump.log` |
 | `com.iu.prometheus-epos-token` | IuRoot (epos-tool-athena) | 300s |
 | `com.iu.prometheus-conduktor-token` | IuRoot | 21600s |
 | `com.iu.prometheus-vpn-watcher` | IuRoot | KeepAlive |
