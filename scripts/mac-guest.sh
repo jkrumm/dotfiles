@@ -5,8 +5,9 @@
 # owner died without cleaning up (kill -9, reboot) is removed by the next run.
 # The golden image starts only in `image build` and `image update`.
 # Everything goes through the guest agent (`tart exec`): no ssh, no password, no network path from the host.
-# A guest takes 4 GB and four cores, so a run starts only with room for it: on the mini inside the Apple slot, on the
-# MacBook only when the call names it and the owner is away, on both one guest at a time and enough free memory.
+# A guest takes 4 GB and four cores, so a run starts only with room for it: on the mini inside an ordinary factory test
+# slot (not the Apple one: the guest has its own Xcode, keychain and screen), on the MacBook only when the call names it
+# and the owner is away, on both one guest at a time and enough free memory.
 set -u
 
 golden="${MAC_GUEST_GOLDEN:-mac-golden}"
@@ -16,6 +17,7 @@ state="${MAC_GUEST_STATE:-${TMPDIR:-/tmp}/mac-guest}"
 lock="${MAC_GUEST_LOCK:-$HOME/.cache/mac-guest.lock}"
 free_min_gib=6 # the guest's 4 GB plus room
 away_s=600     # MacBook: this long without input, else the owner is there
+wait_s="${MAC_GUEST_WAIT:-2700}" # mini: how long a second guest waits for the first
 # The backend marker is how scripts/lib/claude-login.sh tells the two Macs apart; unreadable reads as the MacBook, the careful one.
 machine=macbook
 [ "$(cat "${XDG_CONFIG_HOME:-$HOME/.config}/secrets/backend" 2>/dev/null)" != cache ] || machine=mini
@@ -41,7 +43,8 @@ mac-guest — run a GUI check in a throwaway macOS guest
 Use it only for what needs a desktop of its own: focus, keys, drag and first-start prompts. Never from make check, CI
 or a timer, and never for a timing.
 
-A run needs the Apple slot (the mini), no other guest, 6 GiB of free memory and normal memory pressure.
+A run needs a factory test slot (the mini), no other guest, 6 GiB of free memory and normal memory pressure. On the
+mini it waits for another guest to end (MAC_GUEST_WAIT seconds, default 2700), on the MacBook it does not.
 Exit: run exits with the command's status, 124 timeout, 125 the guest could not be made, filled or removed, 2 usage,
 75 not now (no slot, another guest, too little memory, the MacBook not free): nothing was left behind, try later.
 EOF
@@ -85,9 +88,19 @@ sweep() {
 
 # The kernel drops the lock with the process, also after kill -9. Background jobs and the boot probe close fd 9: a child
 # that outlives the run would keep the lock.
+# `one_guest <seconds>` waits that long for the other guest, polling so a signal ends the wait at once: a run on the mini
+# waits, a run on the MacBook and the image verbs do not.
 one_guest() {
+  local end=$((SECONDS + $1)) rc said=0
   mkdir -p "$(dirname "$lock")" && exec 9>>"$lock" || die "cannot open the lock $lock"
-  lockf -s -t 0 9 || later "another guest is running on this Mac: one at a time"
+  while :; do
+    rc=0; lockf -s -t 0 9 || rc=$?
+    [ $rc != 0 ] || return 0
+    [ $rc = 75 ] || die "cannot take the lock $lock (lockf exit $rc)" # 75: someone else holds it
+    [ $SECONDS -lt $end ] || later "another guest is running on this Mac: one at a time"
+    [ $said = 1 ] || { say "another guest is running: waiting up to $((end - SECONDS))s for it"; said=1; }
+    sleep 1 & wait $!
+  done
 }
 
 # Free, speculative, purgeable and file-backed pages are what macOS can hand a guest without swapping.
@@ -237,7 +250,7 @@ image() {
   case "$sub" in build | update) ;; -h | --help | help) usage; exit 0 ;; *) bad "image takes build or update" ;; esac
   [ $# = 1 ] || bad "image $sub takes no argument"
   mkdir -p "$state"
-  one_guest
+  one_guest 0
   vm="$golden"; run_pid="" made=0
   trap image_cleanup EXIT
   trap 'exit 143' TERM
@@ -320,13 +333,16 @@ run_guest() {
   [ $# -ge 1 ] || bad "run takes a command"
   [ $named = 0 ] || [ $machine = macbook ] || bad "--macbook: this is not the MacBook"
   [ $named = 1 ] || [ $machine = mini ] || later "this is the owner's MacBook: run it on the mini, or name it with --macbook"
-  # The mini runs one Apple job at a time (docs/apple-signing.md §The Apple slot): run again inside that slot. A caller
-  # that holds it says so, and asking again would make the two wait for each other. The slot's own limits leave room for
-  # this run's timeout and for the delete.
-  if [ $machine = mini ] && [ -z "${BASALT_APPLE_SLOT:-}" ] && command -v factory >/dev/null 2>&1; then
-    exec env -u FACTORY_SLOT_ACTIVE -u FACTORY_SLOT_OPEN BASALT_APPLE_SLOT=1 \
-      FACTORY_SLOT_RUN_MS=$(((limit + 900) * 1000)) FACTORY_SLOT_KILL_GRACE_MS=60000 \
-      factory slot run --again --name mac-guest-apple -- /bin/bash "$0" run "${argv[@]}"
+  # On the mini a run is a factory test step: run again inside an ordinary slot, --mac so it stays on this host. A caller
+  # that already holds a slot, the Apple one included, asks for no second one. Another guest is waited for before the
+  # slot is asked for, so a waiting run holds no place; the lock is taken inside (one_guest), which waits again if a third
+  # run was faster. The slot's limits leave room for that wait, this run's timeout and the delete.
+  if [ $machine = mini ] && [ -z "${MAC_GUEST_SLOT:-}${BASALT_APPLE_SLOT:-}${FACTORY_SLOT_ACTIVE:-}" ] &&
+    command -v factory >/dev/null 2>&1; then
+    (one_guest "$wait_s") || exit $? # a subshell: the lock is dropped again at once
+    exec env -u FACTORY_SLOT_OPEN MAC_GUEST_SLOT=1 \
+      FACTORY_SLOT_RUN_MS=$(((wait_s + limit + 900) * 1000)) FACTORY_SLOT_KILL_GRACE_MS=60000 \
+      factory slot run --again --mac --name mac-guest -- /bin/bash "$0" run "${argv[@]}"
   fi
   [ -z "$out" ] || mkdir -p "$out" || die "cannot make $out"
 
@@ -337,7 +353,8 @@ run_guest() {
   trap 'exit 130' INT
   trap 'exit 129' HUP
 
-  one_guest
+  [ $machine = mini ] || wait_s=0
+  one_guest "$wait_s"
   sweep
   if [ $machine = macbook ]; then
     busy="$(owner_busy)"

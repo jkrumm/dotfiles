@@ -18,7 +18,8 @@ A run starts only when the machine has room, and one that cannot start now exits
 
 - Each Mac runs one guest at a time, held by a lock (`~/.cache/mac-guest.lock`) that `image build` and `image update` take too.
 - Before the clone, the Mac needs normal memory pressure and at least 6 GiB of free, speculative, purgeable and file-backed memory (`vm_stat`).
-- On the mini, a run puts itself into the Apple slot (`factory slot run --again --name mac-guest-apple`, `docs/apple-signing.md`). A caller that holds the slot sets `BASALT_APPLE_SLOT` and is not asked again. Without a slot in time, the run exits 75.
+- On the mini, a run puts itself into an ordinary factory test slot (`factory slot run --again --mac --name mac-guest`), not the Apple slot: the guest has its own Xcode, simulators, keychain and screen. A caller that already holds a slot (`FACTORY_SLOT_ACTIVE`, or `BASALT_APPLE_SLOT` for the Apple one) is not asked again. Without a slot in time, the run exits 75.
+- On the mini a second run waits for the first (`MAC_GUEST_WAIT` seconds, default 2700, then exit 75), before it asks for its slot, so it holds no place while it waits. On the MacBook it exits 75 at once.
 - On the MacBook, a run needs `run --macbook`, mains power and 10 minutes without input (`runner-mode status --json`; unreadable counts as no). A running steps VM alone is no refusal. Input or battery power during the run ends the guest and deletes it.
 
 ## The golden image

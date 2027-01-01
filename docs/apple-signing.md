@@ -65,6 +65,7 @@ exec factory slot run --name <repo>-apple -- "$@"
 - **No lock file around the slot.** The wrappers used to take `lockf /tmp/iris-apple.lock` first and then ask for the slot, so on a loaded host the lock was held while nothing ran, and another repo's release timed out on it (2026-12-24). A wrapper that still has the `lockf` serialises with one that does not, through the class, so each repo drops it on its own.
 - Exit 75 = no slot within the wait (`FACTORY_SLOT_WAIT_MS`, default 45 min). Retry later; a release raises the wait.
 - Anything that must not overlap an Apple job (a late `simctl shutdown all`) runs through the same class, not through a lock.
+- A `mac-guest run` is not in this class: its work runs inside a guest with its own Xcode, simulators, keychain and screen, so it takes an ordinary slot (`docs/mac-guest.md`).
 - While the factory server is down, `factory slot run` falls back to host-local slots and takes one apple-class lock beside them: Apple jobs started then still run one at a time.
 - What iris's `scripts/apple-slot` adds on top: `--sim` shuts every simulator down when the job ends, and `IRIS_APPLE_SLOT` re-entrancy runs a make target called by another one bare.
 

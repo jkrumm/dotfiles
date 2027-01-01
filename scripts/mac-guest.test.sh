@@ -47,7 +47,7 @@ printf '#!/bin/bash\n' >"$T/bin/killall"
 printf '#!/bin/bash\n[ ! -e "$T/hang" ] || exec sleep 60\n[ ! -e "$T/nodisplay" ]\n' >"$T/bin/screencapture"
 printf '#!/bin/bash\necho "file://${@: -1}"\n' >"$T/bin/osascript"
 printf '#!/bin/bash\n[ ! -e "$T/notar" ] || case "$*" in *"-cf - ."*) exit 1 ;; esac\nexec /usr/bin/tar "$@"\n' >"$T/bin/tar"
-# The host's figures: free memory in GiB (4 KiB pages), the pressure level, the Apple slot and the MacBook's status.
+# The host's figures: free memory in GiB (4 KiB pages), the pressure level, the factory slot and the MacBook's status.
 cat >"$T/bin/vm_stat" <<'EOF'
 #!/bin/bash
 echo "Mach Virtual Memory Statistics: (page size of 4096 bytes)"
@@ -67,7 +67,7 @@ chmod +x "$T/bin/"*
 mkdir -p "$T/config/secrets"
 echo cache >"$T/config/secrets/backend" # the mini
 export PATH="$T/bin:$PATH" MAC_GUEST_STATE="$T/state" MAC_GUEST_LOCK="$T/lock" XDG_CONFIG_HOME="$T/config"
-unset BASALT_APPLE_SLOT
+unset BASALT_APPLE_SLOT FACTORY_SLOT_ACTIVE MAC_GUEST_SLOT MAC_GUEST_WAIT
 cp "$here/mac-guest.sh" "$T/mac-guest"
 g="$T/mac-guest"
 fail() { echo "mac-guest.test: $1" >&2; [ ! -e "$T/err" ] || cat "$T/err" >&2; exit 1; }
@@ -120,11 +120,24 @@ only_golden && fail "kill -9 must leave the clone for the next run to find"
 sleep 2
 "$g" run next true 2>"$T/err"; grep -q 'removing leftover guestrun-' "$T/err" && only_golden || fail "the next run removes a leftover"
 
+: >"$T/slots"
 "$g" run one sleep 6 2>/dev/null & p=$!; sleep 3
-rc=0; "$g" run two true 2>"$T/err" || rc=$?
-[ $rc = 75 ] && ! grep -q 'clone_s=' "$T/err" || fail "a second guest waits for another time ($rc)"
+rc=0; MAC_GUEST_WAIT=1 "$g" run late true 2>"$T/err" || rc=$?
+[ $rc = 75 ] && ! grep -q 'clone_s=' "$T/err" || fail "a wait that runs out is for another time ($rc)"
+rc=0; "$g" image update 2>"$T/err" || rc=$?
+[ $rc = 75 ] && ! grep -q 'waiting' "$T/err" || fail "the image verbs do not wait for a guest ($rc)"
+"$g" run two true 2>"$T/err" & q=$!; sleep 1
+[ "$(wc -l <"$T/slots")" -eq 1 ] || fail "a run that waits for a guest holds no slot"
+rc=0; wait $q || rc=$?
+[ $rc = 0 ] && grep -q 'another guest is running: waiting' "$T/err" && grep -q 'clone_s=' "$T/err" || fail "a second guest waits and then runs ($rc)"
 grep -q 'removing leftover' "$T/err" && fail "a live run's clone is not a leftover"
 rc=0; wait $p || rc=$?; [ $rc = 0 ] && only_golden || fail "the first run is not disturbed ($rc)"
+
+# the same wait inside a held slot, where no slot is asked for
+"$g" run one sleep 5 2>/dev/null & p=$!; sleep 2
+rc=0; BASALT_APPLE_SLOT=1 "$g" run held2 true 2>"$T/err" || rc=$?
+[ $rc = 0 ] && grep -q 'another guest is running: waiting' "$T/err" || fail "a caller that holds a slot waits too ($rc)"
+wait $p; only_golden || fail "both guests are gone"
 
 touch "$T/nodisplay"; rc=0; MAC_GUEST_BOOT_LIMIT=3 "$g" run blind true 2>"$T/err" || rc=$?; rm "$T/nodisplay"
 [ $rc = 125 ] && only_golden || fail "a guest without a capturable desktop runs nothing ($rc)"
@@ -164,11 +177,12 @@ touch "$T/vms/mac-golden"
 
 echo 5 >"$T/free_gib"; refused "5 GiB free is no room" '5.0 GiB free'; rm "$T/free_gib"
 echo 2 >"$T/pressure"; refused "memory pressure is no room" 'pressure level 2'; rm "$T/pressure"
-touch "$T/slotfull"; refused "a full Apple slot starts nothing" 'no slot in time'; rm "$T/slotfull"
+touch "$T/slotfull"; refused "no factory slot starts nothing" 'no slot in time'; rm "$T/slotfull"
 : >"$T/slots"
-"$g" run slot -- true 2>"$T/err" && BASALT_APPLE_SLOT=1 "$g" run held true 2>"$T/err" || fail "runs with and without a slot work"
-[ "$(wc -l <"$T/slots")" -eq 1 ] && grep -q '^slot run --again --name mac-guest-apple -- ' "$T/slots" ||
-  fail "the mini takes the Apple slot once, and a held slot asks for no second one"
+"$g" run slot -- true 2>"$T/err" && BASALT_APPLE_SLOT=1 "$g" run held true 2>"$T/err" &&
+  FACTORY_SLOT_ACTIVE=1 "$g" run held3 true 2>"$T/err" || fail "runs with and without a slot work"
+[ "$(wc -l <"$T/slots")" -eq 1 ] && grep -q '^slot run --again --mac --name mac-guest -- ' "$T/slots" ||
+  fail "the mini takes one ordinary slot, and a held slot asks for no second one"
 
 echo op >"$T/config/secrets/backend" # the MacBook
 free='{"power":"ac","idleSeconds":900,"vm":{"running":true}}'
