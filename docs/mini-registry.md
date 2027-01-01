@@ -71,7 +71,7 @@ A repo that moved away and can no longer be edited (archived) keeps its old file
 
 **A clash fails in the adding repo, before the merge.** `bun ~/SourceRoot/dotfiles/scripts/mini-registry.ts lint` reads the
 repo's `mini-services.yaml` (`--file F`; `--repo R` names the directory it stands for, default the repo's own name even from
-a worktree; `--host` for `config/mini/services.yaml`) in place of the checkout's copy and validates it with every other
+a worktree, and the `project.yaml` name from a clone under another folder name; `--host` for `config/mini/services.yaml`) in place of the checkout's copy and validates it with every other
 registry: a duplicate name, a label or container two rows claim, a need nobody provides. It is static (no probe, no host
 refusal) and exits 1 naming both rows. A repo with a `mini-services.yaml` runs it in its `make check`, guarded where the
 dotfiles checkout can be absent (CI): `[ ! -f ~/SourceRoot/dotfiles/scripts/mini-registry.ts ] || bun ~/SourceRoot/dotfiles/scripts/mini-registry.ts lint`.

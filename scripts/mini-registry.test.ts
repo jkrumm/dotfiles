@@ -316,6 +316,25 @@ describe("registry parsing", () => {
       expect(bad.stderr.toString()).toContain("registered by owned and dup")
       expect(run("{ name: mine, kind: launchd, tier: core, label: com.jkrumm.mine2, memory_mib: 1 }").exitCode).toBe(0)
     })
+
+    test("a clone under another folder name is its project.yaml repo, and still clashes with another repo", () => {
+      const dir = setup()
+      const clone = join(dir, "work", "14114-1")
+      mkdirSync(clone, { recursive: true })
+      Bun.spawnSync(["git", "init", "-q", clone])
+      writeFileSync(join(clone, "project.yaml"), "name: other\n")
+      const lint = (row: string) => {
+        writeFileSync(join(clone, "mini-services.yaml"), `services:\n  - ${row}\n`)
+        return Bun.spawnSync(["bun", join(import.meta.dir, "mini-registry.ts"), "lint"], {
+          cwd: clone, env: { ...process.env, MINI_REGISTRY_ROOTS: join(dir, "src") },
+        })
+      }
+      // its own rows, as the checkout under the root holds them
+      expect(lint("{ name: owned, kind: launchd, tier: core, label: com.jkrumm.owned, memory_mib: 1 }").exitCode).toBe(0)
+      const clash = lint("{ name: theirs, kind: launchd, tier: core, label: com.jkrumm.mine, memory_mib: 1 }")
+      expect(clash.exitCode).toBe(1)
+      expect(clash.stderr.toString()).toContain("registered by old and theirs")
+    })
   })
 
   test("two services of one compose project can not share a start or stop command", () => {

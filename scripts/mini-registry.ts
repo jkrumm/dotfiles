@@ -5,7 +5,7 @@
 //   mini-registry ps    [--format table|json]    tier, state, footprint against budget, drift
 //   mini-registry check                          drift, run-rule and budget findings only; exit 1 on drift or a rule breach, 2 on a budget breach
 //   mini-registry debt                           the recorded breaches (debt and exceptions), one per line
-//   mini-registry lint  [--file F] [--repo R|--host]  F (default ./mini-services.yaml) as repo R (default this repo's directory name) against every other registry; no probes, runs on any machine
+//   mini-registry lint  [--file F] [--repo R|--host]  F (default ./mini-services.yaml) as repo R (default this repo's directory name, else its project.yaml name) against every other registry; no probes, runs on any machine
 //   mini-registry up    NAME                     start what NAME needs first, then NAME
 //   mini-registry down  NAME [--force]           stop NAME; a core service needs --force
 //   mini-registry profile NAME --up|--down       every manual service of a profile (work, dev-db)
@@ -1244,9 +1244,10 @@ function lint(args: string[]): number {
   const opt = (n: string) => (args.includes(n) ? args[args.indexOf(n) + 1] : undefined)
   const file = resolve(opt("--file") ?? "mini-services.yaml")
   const host = args.includes("--host")
-  const repo = host ? undefined : opt("--repo") ?? repoDirName()
   if (!existsSync(file)) { console.log(`registry lint: ${file} not found, nothing to check`); return 0 }
-  const loaded = loadAll(defaultRoots(), HOST_FILE, HOME, { file, repo })
+  const roots = defaultRoots()
+  const repo = host ? undefined : opt("--repo") ?? repoDirName(file, roots)
+  const loaded = loadAll(roots, HOST_FILE, HOME, { file, repo })
   if (loaded.errors.length) {
     console.error(`FAIL registry invalid (${file} as ${repo ?? "the host file"}):\n  ${loaded.errors.join("\n  ")}`)
     return 1
@@ -1255,11 +1256,24 @@ function lint(args: string[]): number {
   return 0
 }
 
-// A worktree's directory is not its repo's name: the main checkout's name is the parent of the git common dir.
-function repoDirName(): string {
-  const p = Bun.spawnSync(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], { stderr: "ignore" })
+// A worktree's directory is not its repo's name: the main checkout's name is the parent of the git common dir. A remote
+// lead's checkout is a clone under a folder named for its Issue, so a name no root holds gives way to the project.yaml
+// name beside the file, when a root holds that one: its registry file is this repo's own, not a second repo's.
+function repoDirName(file: string, roots: string[]): string {
+  const dir = dirname(file)
+  const p = Bun.spawnSync(["git", "-C", dir, "rev-parse", "--path-format=absolute", "--git-common-dir"], { stderr: "ignore" })
   const common = p.exitCode === 0 ? p.stdout.toString().trim() : ""
-  return basename(common ? dirname(common) : process.cwd())
+  const checkout = basename(common ? dirname(common) : dir)
+  const held = (name: string) => roots.some((root) => existsSync(join(root, name)))
+  if (held(checkout)) return checkout
+  const project = projectName(join(dir, "project.yaml"))
+  return project && held(project) ? project : checkout
+}
+
+// A project.yaml that is not there names nothing; one that does not parse throws, so the lint says why.
+function projectName(path: string): string | undefined {
+  const text = readText(path)
+  return text === undefined ? undefined : str((Bun.YAML.parse(text) as { name?: unknown } | null)?.name)
 }
 
 async function main(argv: string[]) {
