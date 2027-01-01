@@ -319,6 +319,18 @@ describe("an unmeasured row", () => {
     expect(status().rows[0]).toMatchObject({ measured_gib: null, signal: "open", unmeasured_runs: 4 })
   })
 
+  test("is measured before the table's other rows, and the status file keeps the table's order", () => {
+    resetState()
+    const first = join(tmp, "seen-first")
+    const missed = join(tmp, "missed-before")
+    for (const dir of [first, missed]) mkdirSync(dir, { recursive: true })
+    mkdirSync(join(tmp, "state"), { recursive: true })
+    writeFileSync(join(tmp, "state", "state.json"), JSON.stringify({ filed: {}, unmeasured: { [missed]: 2 } }))
+    const { out } = run(yaml(row(first, "x", 5) + "\n" + row(missed, "y", 5)))
+    expect(out.indexOf("ok   " + missed)).toBeLessThan(out.indexOf("ok   " + first))
+    expect(status().rows.map((r: { path: string }) => r.path)).toEqual([first, missed])
+  })
+
   test("a measurement clears the count and the signal's record", () => {
     run(budget())
     const state = JSON.parse(readFileSync(join(tmp, "state", "state.json"), "utf8"))
