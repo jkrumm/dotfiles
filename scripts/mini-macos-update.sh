@@ -133,7 +133,7 @@ printf '%s\n' "$PW" | ssh "${SSH_OPTS[@]}" "$HOST" "read -r pw
   { printf '%s\n' \"\$pw\"; printf '%s\n' \"\$pw\"; } |
     nohup sudo -S softwareupdate -i '$label' -R --user $REMOTE_USER --stdinpass \
       > $log 2>&1 &
-  echo ok" >/dev/null || die "could not launch the installer on $HOST"
+  echo ok" >/dev/null || die_pending "could not launch the installer on $HOST"
 unset PW
 say "· installer launched, logging to $log"
 

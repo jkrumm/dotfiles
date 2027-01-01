@@ -71,6 +71,8 @@ ON_MINI=0
 RESTORE_STATE=run # what a failure before the reboot sets the queue to; on the mini the state found
 SUDO="${SUDO_BIN:-/usr/bin/sudo}"
 RESUME_LABEL=com.jkrumm.restart-resume
+# shellcheck source=lib/restart-marker.sh
+. "$HERE/lib/restart-marker.sh"
 if [ "$ON_MINI" = 1 ]; then
   # A test seam with the real sudo would reboot the machine the test runs on: the grant needs no password.
   if [ -n "${LOCAL_SH_BIN:-}${PLANNED_RESTART_MARKER:-}" ] && [ -z "${SUDO_BIN:-}" ]; then
@@ -80,8 +82,6 @@ if [ "$ON_MINI" = 1 ]; then
   SSH_BIN="${LOCAL_SH_BIN:-$HERE/lib/local-sh.sh}"
   # shellcheck source=lib/sudo-listed.sh
   . "$HERE/lib/sudo-listed.sh"
-  # shellcheck source=lib/restart-marker.sh
-  . "$HERE/lib/restart-marker.sh"
   # shellcheck source=lib/resume-snapshot.sh
   . "$HERE/lib/resume-snapshot.sh"
 fi
@@ -145,7 +145,7 @@ undrain() {
   DRAINED=0
   say "queue: $RESTORE_STATE"
 }
-LOCK="" # on the mini: held from preflight to exit, so two runs never share a drain
+LOCK="" # held from preflight to exit, so two runs on one machine never share a drain
 on_exit() {
   local rc=$?
   # A closed terminal or a second signal must not end the trap before the queue is restored.
@@ -167,14 +167,19 @@ trap on_exit EXIT
 # A killed run (a tool call's timeout, a closed terminal) must read as a failure, so on_exit puts the queue back.
 trap 'exit 143' HUP INT TERM
 
+# Named after the boot: a run killed by a power loss leaves its file, and its pid may be somebody else's after the boot.
+take_lock() {
+  local lock
+  lock="$RESTART_MARKER.lock-$(boot_id)" || die "cannot read the boot id. Nothing changed"
+  /usr/bin/shlock -f "$lock" -p $$ || die "another planned restart is running (pid $(cat "$lock" 2>/dev/null), $lock). Nothing changed"
+  LOCK="$lock"
+}
+
 # --- 0 preflight -------------------------------------------------------------
 if [ "$ON_MINI" = 1 ]; then
   sudo_listed /sbin/shutdown -r +0 || die "the passwordless root list is missing: sudo does not run '/sbin/shutdown -r +0' without a password here (the owner installs it: make sudoers-install). Nothing changed"
   mkdir -p "$(dirname "$RESTART_MARKER")" || die "cannot create $(dirname "$RESTART_MARKER"). Nothing changed"
-  # Named after the boot: a run killed by a power loss leaves its file, and its pid may be somebody else's after the boot.
-  lock="$RESTART_MARKER.lock-$(boot_id)" || die "cannot read the boot id. Nothing changed"
-  /usr/bin/shlock -f "$lock" -p $$ || die "another planned restart is running (pid $(cat "$lock" 2>/dev/null), $lock). Nothing changed"
-  LOCK="$lock"
+  take_lock
   [ ! -e "$RESTART_MARKER" ] || die "an earlier restart is not finished ($RESTART_MARKER): read make recovery-check and ~/Library/Logs/restart-resume.log. Nothing changed"
   "${LAUNCHCTL_BIN:-/bin/launchctl}" print "gui/$(id -u)/$RESUME_LABEL" >/dev/null 2>&1 \
     || die "$RESUME_LABEL is not loaded, so nothing would resume the queue after the boot: make restart-resume-setup. Nothing changed"
@@ -182,6 +187,8 @@ else
   [ "$backend" = "op" ] || die "backend is '$backend': run this from the MacBook (the applier needs biometric 1Password)"
   [ -f "$APPLIER" ] || die "applier not found: $APPLIER"
   mini true >/dev/null 2>&1 || die "$HOST is not reachable over ssh"
+  mkdir -p "$(dirname "$RESTART_MARKER")" || die "cannot create $(dirname "$RESTART_MARKER"). Nothing changed"
+  take_lock
 fi
 # A drain that ran out, or one an earlier run of this left behind, counts as run.
 RESTORE_STATE="$(mini "factory queue get --format json" 2>/dev/null | jq -r --arg ours "$DRAIN_REASON" '

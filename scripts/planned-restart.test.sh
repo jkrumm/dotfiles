@@ -150,6 +150,7 @@ export SSH_BIN="$BIN/ssh" MACOS_UPDATE_BIN="$BIN/updater" BACKEND_FILE="$TMP/bac
 export OP_BIN="$BIN/op" MINI_REBOOT_BIN="$BIN/rebooter" REBOOT_POLL=0 REBOOT_DOWN_WAIT=1 REBOOT_UP_WAIT=1
 export PLANNED_RESTART_GRACE=0 PLANNED_RESTART_POLL=0 PLANNED_RESTART_RECOVER_WAIT=2 PLANNED_RESTART_LOCK_WAIT=10
 export YES=1
+export PLANNED_RESTART_MARKER="$ST/marker"
 unset DRY_RUN
 
 reset() { rm -rf "$ST"; mkdir -p "$ST"; echo op > "$BACKEND_FILE"; : > "$ST/ssh.log"; }
@@ -377,6 +378,9 @@ assert_eq "restart under somebody else's drain: exit 0" "$RC" 0
 assert_not_contains "and it is left drained, untouched" "$(log)" "queue set"
 reset; touch "$ST/updater_fail"; echo '{"global":"drain","switches":{"queue":{"reason":"planned restart","lapsed":false}}}' > "$ST/queue_json"; run
 assert_contains "a drain left by an earlier run is taken over and released" "$(log)" "queue set run"
+reset; echo $$ > "$ST/marker.lock-BOOT-A"; run # a live pid: this suite's own
+assert_eq "a second MacBook run while one is live: exit 1" "$RC" 1
+assert_not_contains "the second run touches no queue" "$(log)" "queue set"
 reset; touch "$ST/queue_forbidden"; run
 assert_eq "unreadable queue state: exit 1" "$RC" 1
 assert_not_contains "unreadable queue state: nothing drained" "$(log)" "queue set"
@@ -390,7 +394,7 @@ assert_not_contains "refused before draining" "$(log)" "queue set drain"
 export YES=1
 
 # --- on the mini --------------------------------------------------------------
-export LOCAL_SH_BIN="$BIN/localsh" PLANNED_RESTART_MARKER="$ST/marker"
+export LOCAL_SH_BIN="$BIN/localsh"
 export SSH_BIN="$BIN/no-ssh"
 mini_reset() { reset; echo cache > "$BACKEND_FILE"; }
 mrun() { REASON=maintenance run; }
