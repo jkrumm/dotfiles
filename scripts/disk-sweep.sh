@@ -947,8 +947,14 @@ step_idle-worktrees() {
   [ -d "$root" ] || { skip idle-worktrees "no $root"; return 0; }
   [ -x "$LSOF" ] || { skip idle-worktrees "$LSOF missing — cannot tell which worktrees are in use"; return 0; }
   root=$(cd "$root" && pwd -P) || { echo "idle-worktrees: FAILED: cannot resolve $root"; return 1; }
-  local before after raw open list named wt name dir total removed left idle=0
-  named=$(cat "$agents"/*.plist /Library/LaunchDaemons/*.plist 2>/dev/null || true)
+  local before after raw open list named wt name dir line total removed left idle=0
+  # find does the listing and the reading, so a plist or a directory it cannot read fails here instead of naming nothing.
+  named=""
+  for dir in "$agents" /Library/LaunchDaemons; do
+    [ -d "$dir" ] || continue
+    line=$(find "$dir" -maxdepth 1 -name '*.plist' -exec cat {} +) || { echo "idle-worktrees: FAILED: cannot read the plists in $dir — nothing removed"; return 1; }
+    named+="$line"$'\n'
+  done
   raw=$(open_files) || { echo "idle-worktrees: FAILED: lsof gave no open-file set — nothing removed"; return 1; }
   open=$(open_names "$root" "$raw") || { echo "idle-worktrees: FAILED: could not reduce the open-file set — nothing removed"; return 1; }
   before=$(free_kb "$HOME")

@@ -496,6 +496,22 @@ check "idle-worktrees: counts 2 dirs of 1 worktree" sh -c 'printf "%s" "$1" | gr
 find "$IW" -depth -exec touch -h -t "$(date -v-20d +%Y%m%d%H%M)" {} +
 DISK_SWEEP_LSOF="$FAKE/lsof-dead" bash "$HERE/disk-sweep.sh" idle-worktrees >/dev/null 2>&1; rc_iw2=$?
 check "idle-worktrees: no open set: step fails, nothing removed" sh -c '[ "$1" -ne 0 ] && [ -d "$2/held/node_modules" ]' _ "$rc_iw2" "$IW"
+# A plist or LaunchAgents directory it cannot read may name a worktree: the step fails and removes nothing.
+if [ "$(id -u)" -ne 0 ]; then
+  printf '#!/bin/sh\necho n/dev/null\n' > "$FAKE/lsof-none"; chmod +x "$FAKE/lsof-none"
+  for lock in "000 $HOME/Library/LaunchAgents/com.iu.runtime.plist" "000 $HOME/Library/LaunchAgents" "444 $HOME/Library/LaunchAgents"; do
+    locked=${lock#* }
+    mkdir -p "$IW/unread/node_modules/pkg"; echo x > "$IW/unread/node_modules/pkg/index.js"
+    find "$IW/unread" -depth -exec touch -h -t "$(date -v-20d +%Y%m%d%H%M)" {} +
+    mode=$(stat -f %Lp "$locked"); chmod "${lock%% *}" "$locked"
+    DISK_SWEEP_LSOF="$FAKE/lsof-none" bash "$HERE/disk-sweep.sh" idle-worktrees >/dev/null 2>&1; rc_iwl=$?
+    chmod "$mode" "$locked"
+    check "idle-worktrees: ${locked##*/} at mode ${lock%% *}: step fails, nothing removed" sh -c '[ "$1" -ne 0 ] && [ -d "$2/unread/node_modules" ]' _ "$rc_iwl" "$IW"
+    rm -rf "$IW/unread"
+  done
+else
+  echo "  skip  idle-worktrees: unreadable plist (root reads mode 000)"
+fi
 
 # (g2) incremental: a main checkout's or a worktree's idle cargo incremental cache goes, one changed within 2 hours stays, deps/ stays,
 # and a target/ beside no Cargo.toml is not a checkout and stays.
