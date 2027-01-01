@@ -68,10 +68,14 @@ backend="$( [ -f "$BACKEND_FILE" ] && cat "$BACKEND_FILE" || echo op )"
 ON_MINI=0
 [ "$backend" = cache ] && [ "$REASON" = maintenance ] && ON_MINI=1
 RESTORE_STATE=run # what a failure before the reboot sets the queue to; the state found
-# Also how a later run knows its own drain. Per side: the lock below only keeps runs on one machine apart, so the other
-# side's drain may be a live run's and counts as somebody else's.
+# Also how a later run knows its own drain, and the other side's: the lock below only keeps runs on one machine apart,
+# so the other side's drain may be a live run's and step 0 refuses.
 DRAIN_REASON="planned restart from the MacBook"
-[ "$ON_MINI" = 1 ] && DRAIN_REASON="planned restart on the mini"
+OTHER_REASON="planned restart on the mini"
+if [ "$ON_MINI" = 1 ]; then
+  DRAIN_REASON="planned restart on the mini"
+  OTHER_REASON="planned restart from the MacBook"
+fi
 SUDO="${SUDO_BIN:-/usr/bin/sudo}"
 RESUME_LABEL=com.jkrumm.restart-resume
 # shellcheck source=lib/restart-marker.sh
@@ -105,11 +109,11 @@ STEP_RUN='factory queue set run'
 if [ "$DRY_RUN" = 1 ]; then
   echo "planned-restart (DRY_RUN=1: nothing below is run)"
   if [ "$ON_MINI" = 1 ]; then
-    say "0 preflight   on this mini: sudo runs /sbin/shutdown -r +0 without a password; $RESUME_LABEL loaded; no unfinished marker; queue state readable; no macOS update prepare busy"
+    say "0 preflight   on this mini: sudo runs /sbin/shutdown -r +0 without a password; $RESUME_LABEL loaded; no unfinished marker; queue state readable and not drained by a MacBook run; no macOS update prepare busy"
   elif [ "$REASON" = maintenance ]; then
-    say "0 preflight   backend must be op (MacBook); $HOST reachable; no macOS update needed (REASON=maintenance)"
+    say "0 preflight   backend must be op (MacBook); $HOST reachable; queue not drained by a run on the mini; no macOS update needed (REASON=maintenance)"
   else
-    say "0 preflight   backend must be op (MacBook); $HOST reachable; a macOS update pending ($SU_DOMAIN RecommendedUpdates)"
+    say "0 preflight   backend must be op (MacBook); $HOST reachable; queue not drained by a run on the mini; a macOS update pending ($SU_DOMAIN RecommendedUpdates)"
   fi
   say "1 drain       on $HOST: $STEP_DRAIN   (refused = stop)"
   say "2 tell        on $HOST: $STEP_LIST"
@@ -194,12 +198,14 @@ else
   take_lock
 fi
 # A drain that ran out, or one an earlier run of this left behind, counts as run.
-RESTORE_STATE="$(mini "factory queue get --format json" 2>/dev/null | jq -r --arg ours "$DRAIN_REASON" '
+RESTORE_STATE="$(mini "factory queue get --format json" 2>/dev/null | jq -r --arg ours "$DRAIN_REASON" --arg theirs "$OTHER_REASON" '
   if .switches.queue.lapsed == true then "run"
+  elif .global == "drain" and .switches.queue.reason == $theirs then "theirs"
   elif .global == "drain" and .switches.queue.reason == $ours then "run"
   else .global // empty end' 2>/dev/null)" || RESTORE_STATE=""
 case "$RESTORE_STATE" in
   run|pace|drain) ;;
+  theirs) die "the queue is drained for a '$OTHER_REASON', which may still be running. Nothing changed. Wait for it to end; if that run is dead, release its drain on the mini: factory queue set run" ;;
   *) die "cannot read the queue state of $HOST (a factory lead's token may not; start this from a session that may set the queue). Nothing changed" ;;
 esac
 if [ "$REASON" = maintenance ]; then

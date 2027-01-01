@@ -382,7 +382,13 @@ reset; echo $$ > "$ST/marker.lock-BOOT-A"; run # a live pid: this suite's own
 assert_eq "a second MacBook run while one is live: exit 1" "$RC" 1
 assert_not_contains "the second run touches no queue" "$(log)" "queue set"
 reset; touch "$ST/updater_fail"; echo '{"global":"drain","switches":{"queue":{"reason":"planned restart on the mini","lapsed":false}}}' > "$ST/queue_json"; run
-assert_not_contains "a drain of a run on the mini may be live: left alone" "$(log)" "queue set"
+assert_eq "a drain of a run on the mini may be live: exit 1" "$RC" 1
+assert_contains "names the other run" "$OUT" "planned restart on the mini"
+assert_not_contains "nothing drained or released" "$(log)" "queue set"
+assert_not_contains "no lead told" "$(log)" "session note"
+assert_not_contains "no restart" "$(log)" "updater"
+reset; echo '{"global":"drain","switches":{"queue":{"reason":"planned restart on the mini","lapsed":true}}}' > "$ST/queue_json"; run
+assert_eq "a lapsed drain of the mini's run does not refuse" "$RC" 0
 reset; touch "$ST/queue_forbidden"; run
 assert_eq "unreadable queue state: exit 1" "$RC" 1
 assert_not_contains "unreadable queue state: nothing drained" "$(log)" "queue set"
@@ -458,6 +464,14 @@ assert_not_contains "may not read the queue: no drain" "$(log)" "queue set drain
 mini_reset; run # REASON unset: the macOS update
 assert_eq "update on the mini: refused" "$RC" 1
 assert_contains "update stays the MacBook's" "$OUT" "run this from the MacBook"
+
+mini_reset; echo '{"global":"drain","switches":{"queue":{"reason":"planned restart from the MacBook","lapsed":false}}}' > "$ST/queue_json"; mrun
+assert_eq "a drain of a MacBook run may be live: exit 1" "$RC" 1
+assert_contains "names the other run" "$OUT" "planned restart from the MacBook"
+assert_not_contains "nothing drained or released" "$(log)" "queue set"
+assert_not_contains "no lead told" "$(log)" "session note"
+assert_not_contains "no reboot" "$(log)" "sudo -n"
+absent "no marker" "$ST/marker"
 
 echo "on the mini: failures before the reboot"
 mini_reset; echo pace > "$ST/queue_global"; touch "$ST/lock_fail"; mrun
