@@ -217,8 +217,12 @@ describe("the check", () => {
     }
     expect(measure("data")).toBeCloseTo(12, 0)
     expect(measure("build")).toBeCloseTo(4, 0)
+    // measure: clones gives a data row the build figure: the family counted once, not du's 12 MiB.
+    expect(measure("data, measure: clones")).toBeCloseTo(4, 0)
     writeFileSync(blob("c"), Buffer.alloc(4 * 1024 * 1024, 2))
     expect(measure("build")).toBeCloseTo(8, 0)
+    expect(measure("data, measure: clones")).toBeCloseTo(8, 0)
+    expect(parseBudget(yaml(`  - { path: ~/clones, owner: x, cap_gib: 1, class: data, measure: shared, enforced_by: x }`)).errors.join()).toContain("must be private or clones")
     // a, b and hard are one family nothing else holds a copy of; only the rewritten c is unshared.
     expect(measure("cache, measure: private")).toBeCloseTo(4, 0)
   })

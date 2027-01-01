@@ -10,7 +10,7 @@
 //   disk-budget.ts table [--write] [--file F] [--doc D]   the table as markdown; --write replaces the block in the doc
 //
 // The budget is config/mini/disk-budget.yaml: one row per path with owner (a repo), cap_gib, class, enforced_by and
-// optionally measure: private. The check runs as a jobrun job (com.jkrumm.disk-budget). A row over its cap does not fail the job: it files ONE signal on the
+// optionally measure: private or clones (a data tree holding seed clones). The check runs as a jobrun job (com.jkrumm.disk-budget). A row over its cap does not fail the job: it files ONE signal on the
 // owner and stamps it, so the next run stays quiet until the row has been under cap again or REFILE_DAYS have passed. The job
 // fails on what only a human edit repairs: a table that over-commits the volume, a signal the factory refused for the owner
 // and for dotfiles alike, or no herdr core being up. A row whose du stalls twice, or whose clone walk passes its deadline, is reported unmeasured
@@ -55,8 +55,8 @@ export interface Row {
   cap_gib: number
   class: Class
   enforced_by: string
-  // Count only the bytes no other file shares: what removing the path would free.
-  measure?: "private"
+  // private: count only the bytes no other file shares, what removing the path would free. clones: count each APFS clone family once.
+  measure?: "private" | "clones"
 }
 export interface Budget {
   volume: string
@@ -115,7 +115,7 @@ export function parseBudget(text: string): { budget: Budget | null; errors: stri
     if (typeof r.cap_gib !== "number" || !(r.cap_gib > 0)) errors.push(`${at}: cap_gib must be a number > 0`)
     if (!CLASSES.includes(r.class)) errors.push(`${at}: class must be one of ${CLASSES.join(", ")}`)
     if (typeof r.enforced_by !== "string" || r.enforced_by.trim() === "") errors.push(`${at}: enforced_by must say what holds the cap`)
-    if (r.measure !== undefined && r.measure !== "private") errors.push(`${at}: measure, when set, must be private`)
+    if (r.measure !== undefined && r.measure !== "private" && r.measure !== "clones") errors.push(`${at}: measure, when set, must be private or clones`)
     budget.rows.push({ path: r.path, owner: String(r.owner), cap_gib: Number(r.cap_gib), class: r.class, enforced_by: String(r.enforced_by), measure: r.measure })
   }
   // A row inside another row would be counted twice, in the sum and in the measurement.
@@ -368,7 +368,7 @@ async function check(file: string): Promise<number> {
   const results = await Promise.all(measureOrder.map(async (row) => {
     const path = expand(row.path)
     const privateOnly = row.measure === "private"
-    const clones = row.class === "build" || privateOnly
+    const clones = row.class === "build" || row.measure !== undefined
     let kib = clones ? undefined : sizes.get(path)
     let present = existsSync(path)
     if (kib === undefined && present) {
