@@ -44,6 +44,10 @@ input.
 
 ## What a record cannot see
 
+Access times do not say who read. Another process that reads the clone while a suite runs (a file scanner on a loaded
+Mac) widens that record, which only selects the suite more often. A test that asserts on a selection cuts its records
+to what its suites can read (`READS` in `scripts/check-select.test.py`).
+
 A Makefile variable whose name the caller's environment also holds reaches every recipe's environment; the slicer knows
 only the common names (`PATH`, `HOME`, …). A file read for the first time because of an edit is in the record only after the next nightly run. A tool outside
 the repo that changes (a `brew upgrade`) selects nothing. A test for existence in a directory the suite reads

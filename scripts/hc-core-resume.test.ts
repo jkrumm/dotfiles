@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, setDefaultTimeout } from "bun:test"
 setDefaultTimeout(30_000)
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs"
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { releasePlace, takePlace } from "./hc-core-resume"
@@ -12,24 +12,25 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }))
 const held = () => readdirSync(dir).filter((n) => n.endsWith(".place")).length
 
 test("five resumes at once: three start, the others as places free; never more than three", async () => {
-  const started: number[] = []
-  const granted: number[] = [] // the stamps the stagger is enforced on: a loaded loop delays `started`, not these
-  let peak = 0
-  const t0 = Date.now()
-  await Promise.all([1, 2, 3, 4, 5].map(async (i) => {
-    await takePlace(`s${i}`, process.pid, { dir, max: 3, staggerMs: 20 })
-    started.push(Date.now() - t0)
-    granted.push(statSync(join(dir, "last-start")).mtimeMs)
-    peak = Math.max(peak, held())
-    await Bun.sleep(1000)
-    releasePlace(`s${i}`, dir)
+  const started: string[] = []
+  const granted: number[] = [] // each grant's own stamp, the one the stagger is enforced on
+  const all = Promise.all([1, 2, 3, 4, 5].map(async (i) => {
+    granted.push(await takePlace(`s${i}`, process.pid, { dir, max: 3, staggerMs: 20 }))
+    started.push(`s${i}`)
   }))
-  expect(started).toHaveLength(5)
-  expect(peak).toBe(3)
-  started.sort((a, b) => a - b)
+  // Places are given up here and not after a fixed hold: on a loaded host a hold can end before the next grant.
+  const startedReach = async (n: number) => { while (started.length < n) await Bun.sleep(10) }
+  for (const n of [3, 4]) {
+    await startedReach(n)
+    await Bun.sleep(300) // a waiter asks every 100 ms: one more would be in by now
+    expect(started).toHaveLength(n)
+    expect(held()).toBe(3)
+    releasePlace(started[n - 3]!, dir)
+  }
+  await all
+  expect(held()).toBe(3)
   granted.sort((a, b) => a - b)
-  expect(started[3]).toBeGreaterThanOrEqual(990)
-  for (let i = 1; i < 3; i++) expect(granted[i] - granted[i - 1]).toBeGreaterThanOrEqual(15)
+  for (let i = 1; i < 5; i++) expect(granted[i]! - granted[i - 1]!).toBeGreaterThanOrEqual(15)
   expect(readFileSync(join(dir, "places.log"), "utf8").match(/ start /g)).toHaveLength(5)
   expect(existsSync(join(dir, "lock"))).toBe(false)
 })

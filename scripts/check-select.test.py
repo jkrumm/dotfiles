@@ -65,6 +65,16 @@ other:
 """
 
 
+# Everything each fake suite can read. A record is taken from access times, so another process on the host that reads
+# the temp repo while a suite runs (a file scanner does, on a loaded Mac) widens it, and the suite is then selected by a
+# file it never opened. Harmless for a real record, not for an assertion about which suites were picked.
+READS = {
+    "a-test": {"Makefile", "scripts/a.sh", "data/new", ".", "data", "scripts"},
+    "glob-test": {"Makefile", "conf/one.conf", ".", "conf"},
+    "exists-test": {"Makefile", "."},
+}
+
+
 class CheckSelect(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
@@ -98,8 +108,27 @@ class CheckSelect(unittest.TestCase):
         self.sh("git", "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "c")
 
     def record(self, *suites):
+        out = self.record_uncut(*suites)
+        self.drop_foreign_reads(os.path.join(self.tmp, "clone"), out.stdout)
+        return out
+
+    def record_uncut(self, *suites):
         return self.sh("python3", "scripts/check-select.py", "record", "--root", self.repo, "--store", self.store,
                        "--clone", os.path.join(self.tmp, "clone"), *suites)
+
+    def drop_foreign_reads(self, clone, report):
+        """Cut every record down to READS, and stamp what the run found green at the cut record."""
+        tree = check_select.Tree(clone)
+        for suite, reads in READS.items():
+            record = check_select.read_record(self.store, suite)
+            if record is None:
+                continue
+            for key in ("files", "dirs"):
+                record[key] = [path for path in record[key] if path in reads]
+            check_select.write_json(os.path.join(self.store, suite + ".json"), record)
+            if f"{suite} rc=0 " in report:
+                stamp = check_select.green_path(self.store, suite, tree.digest(suite, record))
+                open(stamp, "w").close()
 
     def picked(self, *extra):
         out = self.sh("python3", "scripts/check-select.py", "select", "--root", self.repo, "--store", self.store,
@@ -107,6 +136,12 @@ class CheckSelect(unittest.TestCase):
         return [line.split()[1] for line in out.splitlines() if line.startswith("run ")]
 
     def test_unchanged_is_skipped(self):
+        self.assertEqual(self.picked(), [])
+
+    def test_a_green_record_run_stamps_every_suite_it_ran(self):
+        # The record run's own stamp: record() above writes one too. Nothing is edited, so a widened record is no matter.
+        shutil.rmtree(self.store)
+        self.assertEqual(self.record_uncut().returncode, 0)
         self.assertEqual(self.picked(), [])
 
     def test_a_changed_input_selects_its_suite_and_it_is_red(self):

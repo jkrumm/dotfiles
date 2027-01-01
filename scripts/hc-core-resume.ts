@@ -52,8 +52,9 @@ function lastStart(dir: string): number {
 
 export interface Places { dir: string; max?: number; staggerMs?: number; staleMs?: number }
 
-/** Resolves once this session holds a place. `pid` is the process whose end gives the place up. */
-export async function takePlace(session: string, pid: number, o: Places): Promise<void> {
+/** Resolves once this session holds a place, with the start stamp it wrote: what the next start is spaced from.
+ * `pid` is the process whose end gives the place up. */
+export async function takePlace(session: string, pid: number, o: Places): Promise<number> {
   const { dir, max = DEFAULT_MAX_INFLIGHT, staggerMs = DEFAULT_STAGGER_MS, staleMs = PLACE_STALE_MS } = o
   mkdirSync(dir, { recursive: true })
   const lock = join(dir, "lock")
@@ -73,7 +74,7 @@ export async function takePlace(session: string, pid: number, o: Places): Promis
         writeFileSync(place(dir, session), String(pid))
         writeFileSync(join(dir, "last-start"), "")
         note(dir, `start ${session} (${n + 1} of ${max} places)`)
-        return
+        return lastStart(dir)
       }
     } finally {
       rmdirSync(lock)
