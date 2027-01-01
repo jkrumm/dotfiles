@@ -169,18 +169,19 @@ esac`,
   }
   const commits = () => Number(git("rev-list", "--count", "HEAD").stdout.toString())
   const sshCalls = () => (existsSync(sshLog) ? readFileSync(sshLog, "utf8").trim().split("\n").length : 0)
-  const note = (n = 0) => {
-    const dir = join(vault, "Records/Meetings/2026")
-    const name = readdirSync(dir).sort()[n] as string
-    return readFileSync(join(dir, name), "utf8")
+  /** Every note's path. A note lies in its meeting's year, and one dated from now (RECENT) is not always in the fixtures' year. */
+  const notes = () => {
+    const dir = join(vault, "Records/Meetings")
+    return (readdirSync(dir, { recursive: true }) as string[]).filter((f) => /^\d{4}\/.*\.md$/.test(f)).sort().map((f) => join(dir, f))
   }
+  const note = (n = 0) => readFileSync(notes()[n] as string, "utf8")
   /** The doorbell's file, as mini-apps writes it. */
   const ring = (at = Date.now()) => {
     mkdirSync(state, { recursive: true })
     writeFileSync(join(state, "bell"), `${new Date(at).toISOString()}\n`)
   }
   const folder = (id: string) => join(state, "meetings", id)
-  return { vault, root, state, db, run, stub, git, commits, sshCalls, put, note, folder, ring }
+  return { vault, root, state, db, run, stub, git, commits, sshCalls, put, note, notes, folder, ring }
 }
 
 /** One meeting an hour old: due, recent. */
@@ -424,7 +425,7 @@ describe("macwhisper-export", () => {
     rmSync(join(w.root, "fail"))
     w.put("flow.json", flowJson([OWN, BEA], RECORD))
     expect(w.run().rc).toBe(0)
-    expect(readdirSync(join(w.vault, "Records/Meetings/2026")).length).toBe(1)
+    expect(w.notes().length).toBe(1)
     expect(w.note()).toContain("speakers: named\n")
     expect(w.git("status", "--porcelain").stdout.toString()).toBe("")
   })
@@ -474,7 +475,7 @@ describe("macwhisper-export", () => {
     const w = world(RECENT)
     w.put("fail", "")
     w.run()
-    appendFileSync(join(w.vault, "Records/Meetings/2026", readdirSync(join(w.vault, "Records/Meetings/2026"))[0] as string), "my own line\n")
+    appendFileSync(w.notes()[0] as string, "my own line\n")
     w.git("commit", "-qam", "my edit")
     rmSync(join(w.root, "fail"))
     expect(w.run().out).toContain("nothing new")
@@ -487,7 +488,7 @@ describe("macwhisper-export", () => {
     const w = world(RECENT)
     w.put("fail", "")
     w.run()
-    appendFileSync(join(w.vault, "Records/Meetings/2026", readdirSync(join(w.vault, "Records/Meetings/2026"))[0] as string), "my own line\n")
+    appendFileSync(w.notes()[0] as string, "my own line\n")
     rmSync(join(w.root, "fail"))
     expect(w.run().out).toContain("nothing new")
     expect(readFileSync(join(w.root, "flow.log"), "utf8").trim().split("\n").length).toBe(1)
@@ -754,8 +755,7 @@ describe("macwhisper-export", () => {
     const w = world(RECENT)
     w.put("flow.json", flowJson([OWN, BEA]))
     w.run()
-    const dir = join(w.vault, "Records/Meetings/2026")
-    appendFileSync(join(dir, readdirSync(dir)[0] as string), "\nAn owner's line.\n")
+    appendFileSync(w.notes()[0] as string, "\nAn owner's line.\n")
     w.git("commit", "-qam", "owner edit")
     const refused = w.run({}, ["fix", MEETING_4, "--absent", "Bea"])
     expect(refused.rc).toBe(1)
@@ -768,8 +768,7 @@ describe("macwhisper-export", () => {
     const w = world(RECENT)
     w.put("flow.json", flowJson([OWN, BEA]))
     w.run()
-    const dir = join(w.vault, "Records/Meetings/2026")
-    appendFileSync(join(dir, readdirSync(dir)[0] as string), "\nAn owner's line, not committed.\n")
+    appendFileSync(w.notes()[0] as string, "\nAn owner's line, not committed.\n")
     const refused = w.run({}, ["fix", MEETING_4, "--absent", "Bea"])
     expect(refused.rc).toBe(1)
     expect(refused.out).toContain("edited by hand; not corrected")
@@ -856,7 +855,7 @@ describe("macwhisper-export", () => {
     const w = world(RECENT)
     w.put("fail", "")
     w.run()
-    appendFileSync(join(w.vault, "Records/Meetings/2026", readdirSync(join(w.vault, "Records/Meetings/2026"))[0] as string), "my own line\n")
+    appendFileSync(w.notes()[0] as string, "my own line\n")
     w.git("commit", "-qam", "my edit")
     rmSync(join(w.root, "fail"))
     const db = new Database(w.db)
