@@ -31,8 +31,9 @@ and names the heartbeat rather than running it (it always pushes). **MacBook** a
 (Tailscale, ssh, the core link `hc machine ls`, GitHub credential), Kuma monitor states, then recurses into the
 mini's doctor over ssh — `--local` skips that. Read-only by construction.
 
-**Exit codes are graded.** `78` (EX_CONFIG) always fails — the job can never
-start, so KeepAlive retries forever with nothing reporting it. Any other non-zero
+**Exit codes are graded.** `78` (EX_CONFIG) fails while the job has no running pid — it
+does not start, and KeepAlive retries with nothing else reporting it. With a pid it is an
+earlier start's and is only information. Any other non-zero
 exit fails only if the plist sets `KeepAlive` **and** the job is not running
 (`db-tunnel` exits `255` on every lid-close while healthy). Also flags `/tmp`
 logs, missing programs and plaintext credentials.

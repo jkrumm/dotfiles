@@ -112,7 +112,7 @@ section_launchagents() {
       info "LaunchAgents" "no $prefix* agents in $agent_dir"
       return
     fi
-    local label prog wd detail exitcode runs keepalive running issues k
+    local label prog wd detail exitcode runs keepalive running pid note issues k
     label=$(basename "$plist" .plist)
 
     prog=$(/usr/bin/plutil -extract Program raw -o - "$plist" 2>/dev/null || true)
@@ -126,20 +126,25 @@ section_launchagents() {
     runs=$(printf '%s\n' "$detail" | sed -n 's/.*runs = \([0-9]*\).*/\1/p' | head -1)
 
     issues=""
+    note=""
     case "$prog" in
       /*) [ -x "$prog" ] || issues="$issues; program missing: $prog" ;;
     esac
     [ -z "$wd" ] || [ -d "$wd" ] || issues="$issues; WorkingDirectory missing: $wd"
 
-    # Exit codes are graded: 78 (EX_CONFIG) always matters (launchd never even
-    # started the job); any other non-zero exit matters only if KeepAlive says
+    # Exit codes are graded: 78 (EX_CONFIG) matters while the job has no pid; with
+    # one it is an earlier start's (a launcher refusing before Postgres was up at
+    # boot), said as information. Any other non-zero exit matters only if KeepAlive says
     # the job should be up and it is not (db-tunnel exits 255 on every lid
     # close by design and must not flag on that).
     keepalive=$(/usr/bin/plutil -extract KeepAlive raw -o - "$plist" 2>/dev/null || true)
     running=0
     grep -q 'state = running' < <(printf '%s\n' "$detail") && running=1
-    if [ "${exitcode:-0}" = "78" ]; then
-      issues="$issues; last exit 78 (EX_CONFIG — never started)${runs:+ after $runs runs}"
+    pid=$(printf '%s\n' "$detail" | sed -n 's/^[[:space:]]*pid = \([0-9]*\)$/\1/p' | head -1)
+    if [ "${exitcode:-0}" = "78" ] && [ -n "$pid" ]; then
+      note="running (pid $pid); an earlier start exited 78 (EX_CONFIG)${runs:+, $runs runs}"
+    elif [ "${exitcode:-0}" = "78" ]; then
+      issues="$issues; last exit 78 (EX_CONFIG, not running)${runs:+ after $runs runs}"
     elif [ "${exitcode:-0}" != "0" ] && [ "$keepalive" = "true" ] && [ "$running" -eq 0 ]; then
       issues="$issues; KeepAlive job is down, last exit $exitcode${runs:+ after $runs runs}"
     fi
@@ -157,6 +162,8 @@ section_launchagents() {
 
     if [ -n "$issues" ]; then
       if grep -qF "$OWN_ROOT/" "$plist" 2>/dev/null; then bad "$label" "${issues#; }"; else host_bad "$label" "${issues#; }"; fi
+    elif [ -n "$note" ]; then
+      info "$label" "$note"
     else
       ok "$label" ""
     fi

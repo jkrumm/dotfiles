@@ -202,6 +202,19 @@ agent inside "$own/gone.sh"
 out=$(verify_agents); rc=$?
 assert_eq "launchagents: --verify fails this checkout's broken agent" 1 "$rc"
 assert_eq "launchagents: one failure and one warning" "0 passed, 1 FAILED, 1 warnings, 0 info." "$(last "$out")"
+
+# launchagents: exit 78 fails only while the job has no pid; with one it is an earlier start's and only information
+rm -f "$agents"/com.jkrumm.*.plist
+printf '#!/bin/sh\n' > "$own/ok.sh"; chmod +x "$own/ok.sh"
+agent inside "$own/ok.sh"
+printf '#!/bin/sh\nprintf "\\tstate = running\\n\\truns = 2\\n\\tpid = 4242\\n\\tlast exit code = 78: EX_CONFIG\\n"\n' > "$TMP/bin/launchctl"
+out=$(verify_agents); rc=$?
+assert_eq "launchagents: exit 78 with a running pid passes" 0 "$rc"
+assert_eq "launchagents: exit 78 with a running pid is information" "0 passed, 1 info — clean." "$(last "$out")"
+assert_eq "launchagents: the earlier exit is still said" 1 "$(printf '%s\n' "$out" | grep -c 'running (pid 4242); an earlier start exited 78')"
+printf '#!/bin/sh\nprintf "\\tstate = spawn scheduled\\n\\truns = 2\\n\\tlast exit code = 78: EX_CONFIG\\n"\n' > "$TMP/bin/launchctl"
+out=$(verify_agents); rc=$?
+assert_eq "launchagents: exit 78 without a pid fails" 1 "$rc"
 rm -f "$TMP/bin/launchctl"
 
 # worktrees: the scan is make doctor's, never make verify's
