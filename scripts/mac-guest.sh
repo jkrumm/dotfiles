@@ -137,6 +137,23 @@ boot() {
 
 gexec() { tart exec "$vm" "$@"; }
 
+# copy_in <path>: into the guest's ~/work as one compressed stream. tart exec can drop a stream on a loaded host
+# ("Transport became inactive"), so a failed copy is sent once more; extracting over a partial one replaces it.
+copy_in() {
+  local src="$1" err="$state/$name.copy" try why
+  for try in 1 2; do
+    if { COPYFILE_DISABLE=1 tar -C "$(dirname "$src")" -czf - "$(basename "$src")" |
+      tart exec -i "$vm" bash -c 'tar -C "$HOME/work" -xzf -'; } 2>"$err"; then
+      cat "$err" >&2
+      return
+    fi
+    why="$(tail -n 3 "$err" | tr '\n' ' ')"
+    [ $try = 2 ] || { say "copying $src failed, once more: $why"; sleep "${MAC_GUEST_RETRY_WAIT:-5}"; }
+  done
+  say "could not copy $src into the guest (2 tries): $why"
+  return 1
+}
+
 # The grant goes into the clone's TCC database (the base image has System Integrity Protection off), so it dies with it.
 grant() {
   local client="$1" type=0 service
@@ -270,7 +287,7 @@ cleanup() {
     rm -f "$state/$name.owner"
     [ $rc = 125 ] || rc=75
   fi
-  rm -f "$state/$name.log"
+  rm -f "$state/$name.log" "$state/$name.copy"
   exit $rc
 }
 
@@ -367,8 +384,7 @@ run_guest() {
     system_events
     for p in ${copies[@]+"${copies[@]}"}; do
       p="$(cd "$(dirname "$p")" && pwd)/$(basename "$p")"
-      COPYFILE_DISABLE=1 tar -C "$(dirname "$p")" -cf - "$(basename "$p")" | tart exec -i "$name" bash -c 'tar -C "$HOME/work" -xf -' \
-        || { say "could not copy $p into the guest"; exit 125; }
+      copy_in "$p" || exit 125
       case "$p" in *.app | *.app/) preanswer "work/$(basename "$p")" ;; esac
     done
     for p in ${grants[@]+"${grants[@]}"}; do grant "$p"; [[ "$p" != /* ]] || preanswer "$p"; done

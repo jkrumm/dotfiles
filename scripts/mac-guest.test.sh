@@ -22,6 +22,12 @@ case "$1" in
     [ -s "$T/vms/$vm" ] || exit 1
     case "$*" in *"shutdown -h"*) : >"$T/vms/$vm"; exit 0 ;; esac
     [ $stdin = 1 ] || exec </dev/null
+    drops="$(cat "$T/drops" 2>/dev/null || echo 0)"
+    if [ $stdin = 1 ] && [ "$drops" -gt 0 ]; then
+      echo $((drops - 1)) >"$T/drops"
+      echo "Error: unavailable (14): Transport became inactive" >&2
+      exit 1
+    fi
     HOME="$T/guest" exec "$@" ;;
   stop) [ ! -e "$T/vms/$2" ] || : >"$T/vms/$2" ;;
   delete)
@@ -73,6 +79,13 @@ rc=0; "$g" run --copy "$T/src/app.bundle" --out "$T/frames" ok -- sh -c 'cat app
 [ "$(cat "$T/frames/frame")" = payload ] || fail "the app goes in and the frame comes back"
 [ "$(cat "$T/out")" = "two words" ] || fail "the command's arguments and output pass through"
 grep -q clone_s= "$T/err" && grep -q boot_s= "$T/err" && grep -q delete_s= "$T/err" || fail "three times are reported"
+
+rm -rf "$T/guest/work"
+echo 1 >"$T/drops"; rc=0; MAC_GUEST_RETRY_WAIT=0 "$g" run --copy "$T/src/app.bundle" drop cat app.bundle/file >"$T/out" 2>"$T/err" || rc=$?
+[ $rc = 0 ] && [ "$(cat "$T/out")" = payload ] && only_golden || fail "a copy that drops once is sent again ($rc)"
+echo 2 >"$T/drops"; rc=0; MAC_GUEST_RETRY_WAIT=0 "$g" run --copy "$T/src/app.bundle" gone echo ran >"$T/out" 2>"$T/err" || rc=$?; rm "$T/drops"
+[ $rc = 125 ] && [ ! -s "$T/out" ] && only_golden || fail "a copy that drops twice runs nothing ($rc)"
+grep -q 'could not copy .*app.bundle into the guest (2 tries): .*Transport became inactive' "$T/err" || fail "the reason is said in one line"
 
 rm -rf "$T/guest/work" "$T/frames"
 rc=0; "$g" run --out "$T/frames" bad sh -c 'echo why >"$GUEST_OUT/frame"; exit 7' 2>"$T/err" || rc=$?
