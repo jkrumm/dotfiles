@@ -3,19 +3,16 @@
 <plist version="1.0">
 <dict>
   <key>Label</key><string>com.jkrumm.herdr-core</string>
-  <!-- A STARTER, not the core (mini only; the MacBook's core is started by the Herdr app). Outside ssh, `serve`
-       detaches into upstream's own one-shot launchd job (`herdr-core --hc-launchd …`, parent pid 1) and this
-       process exits 0; the detached process is the core, in the GUI session (keychain reach for Claude Max).
-       Re-running it while a core runs is harmless (`serve` finds the lock and exits). Never KeepAlive: it would
-       only relaunch an exiting starter. Booting it out does NOT stop the core.
-       The program is upstream's signed Herdr Core.app at its fixed path, so the core, its holders and the
-       programs in terminals are attributed to that bundle and one Full Disk Access grant on it covers them.
-       Any other core (a client-started one over ssh, a Homebrew one) is attributed to something else.
-       Details: docs/herdr-core.md §How the core runs now. A changed starter applies at the next login. -->
+  <!-- A STARTER, not the core (mini only; the MacBook's core is started by the Herdr app). scripts/herdr-core-start.sh
+       runs upstream's `serve` from the signed Herdr Core.app at its fixed path; outside ssh that detaches into a one-shot
+       launchd job (`herdr-core --hc-launchd …`, parent pid 1, GUI session, keychain reach for Claude Max) which is the
+       core, attributed to that bundle, so one Full Disk Access grant on it covers the terminals. The script also
+       replaces a stray that runs no program. Never KeepAlive: it would only relaunch an exiting starter. Booting it out
+       does NOT stop the core. Details: docs/herdr-core.md §Strays. A changed starter applies at the next login. -->
   <key>ProgramArguments</key>
   <array>
-    <string>__HOME__/.local/share/herdr-core/active/Herdr Core.app/Contents/MacOS/herdr-core</string>
-    <string>serve</string>
+    <string>/bin/bash</string>
+    <string>__DOTFILES_DIR__/scripts/herdr-core-start.sh</string>
   </array>
   <key>ProcessType</key><string>Interactive</string>
   <key>RunAtLoad</key><true/>

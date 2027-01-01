@@ -7,6 +7,9 @@ startup — `source ~/.zshrc` after editing.
 unmatched pattern passes through; the `gh()` wrapper (`secrets.zsh`, carried by the shell snapshot, so a new session) blanks gh's
 agent variables for `--json`, `--jq` and `gh api` and lets an agent read a job log with colour codes.
 
+`core-gate.zsh` is sourced by `~/.zshenv`, not for its functions: on the mini it refuses an ssh-dialled `herdr-core connect`
+while no core answers (`docs/herdr-core.md` §Strays, `make herdr-core-test`).
+
 | Command | Backend | Model |
 |-|-|-|
 | `claude` (bare, interactive zsh) | Max subscription, account from `claude-account pick --lane ${USAGE_LANE:-interactive}` unless `CLAUDE_ACCOUNT_PICKED` is set (research picks anyway, below) | what the resume hook types into a terminal; `-p`, subcommands and non-interactive shells never pick |

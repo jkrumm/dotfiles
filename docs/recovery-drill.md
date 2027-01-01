@@ -97,7 +97,7 @@ one line per labelled terminal. After the reboot the tsv is the list the curve m
 |-|-|
 | `running = resumable` within 3 minutes of tailnet-up | recovered; record the line and the time to ready |
 | `waiting` falls but slowly, resumes spaced further apart than 3 s | load: read step 4, the swap and the top process |
-| `waiting` stays, log shows `no core:` | a stray or missing core: `make herdr-core-status` (responsibility), then `docs/herdr-core.md` §Strays; the repair is the owner's |
+| `waiting` stays, log shows `no core:` | a stray or missing core: `make herdr-core-status` and `~/Library/Logs/herdr-core.log` (a stray the starter left is listed there with its programs), then `docs/herdr-core.md` §Strays |
 | `skipped` stays | a foreground other than a shell: `ARGS=--json` names the reason |
 | `resumable` lower than the tsv or the earlier count | labels were cleared (a deliberate exit) or terminals were lost with the holder; compare with `hc ls` |
 
@@ -115,8 +115,8 @@ change near the core only if the owner chooses.
 - The Data volume is under 85% used: `df -h /System/Volumes/Data` (swapfiles need headroom; the panic ran at 94%).
 - No factory lead and no agent mid-turn: `hc ls` shows no terminal `working`, and the factory's queue holds nothing live.
   The drill ends every program, so a turn in flight is lost, and so is its uncommitted work. Park or commit first.
-- The MacBook's Herdr app is quit. Its machine link reconnects at once over a persistent ssh master and wins the race
-  against launchd, which brought the core up as a stray on 2026-11-13 (`docs/herdr-core.md` §How the core runs now).
+- The MacBook's Herdr app may stay open: its link is refused while no core answers (`docs/herdr-core.md` §Strays), and the
+  drill is also that gate's live check.
 - A baseline: `make recovery-check` reads `N resumable, N running claude, 0 waiting, 0 skipped` and `make herdr-core-status`
   says `core_up: yes`. If the baseline is not clean the drill measures nothing.
 - A time chosen, and the owner at the mini's screen or on ssh from another machine, not from inside Herdr.
@@ -151,8 +151,8 @@ than 5 s: that is the sshd-and-tailscale reachability the pacing was built for.
 - The `resume` lines are spaced about 3 s apart, at most 3 in flight; none `failed`; every `skip` has a reason that holds.
 - `ssh mini true` answered inside 5 s at every attempt, and load stayed below 30 in the snapshots.
 
-**Not a pass, and what it is.** A stray (`core_up: NO`) is a finding about the start path, not about hc-resume: the repair
-is `hc server restart`, which kept all programs on 2026-11-13 and whether it also cures a core born as a stray is untested.
+**Not a pass, and what it is.** A stray (`core_up: NO`) is a finding about the start path, not about hc-resume: read
+`~/Library/Logs/herdr-core.log` and repair per `docs/herdr-core.md` §Strays.
 Running short at 10 minutes is a finding about hc-resume. Either way the result is the line plus the log excerpt, and a
 signal on this repo.
 

@@ -65,13 +65,14 @@ ssh/TCP, so a roam or lid-close ends the *link*, never a terminal: the app recon
 ## herdr-core on the mini
 
 The core is upstream's `Herdr Core.app` (official installer; `make herdr-core-setup`, both machines). On the mini the
-`com.jkrumm.herdr-core` LaunchAgent is a one-shot **starter**: `serve` detaches into upstream's own launchd job and the starter
+`com.jkrumm.herdr-core` LaunchAgent is a one-shot **starter** (`scripts/herdr-core-start.sh`): `serve` detaches into upstream's own launchd job and the starter
 exits; on the MacBook the Herdr app starts the core. `make herdr-core-status` prints version, core up and responsibility. It
 holds state with no viewer attached. How it runs, updates, grants: `docs/herdr-core.md` §How the core runs now.
 
 - **Never start a core from ssh.** Any `hc` call, `hc connect` and the MacBook's link included, auto-starts one when none runs,
   and a core born in an ssh session has no keychain (the `ssh mini 'claude …'` trap, below). Scripts check
-  `scripts/lib/core-up.sh` first (the socket answers AND a launchd-born core exists).
+  `scripts/lib/core-up.sh` first (the socket answers AND a launchd-born core exists). The mini refuses an ssh `connect` while no
+  core answers (`docs/herdr-core.md` §Strays).
 - **A core's environment is every terminal's**, and `hc run` forwards nothing: an account is chosen on the command
   (`env CLAUDE_CONFIG_DIR=… claude`, none = `iu`), never inherited. launchd's clean env also keeps `CLAUDECODE` out of every terminal.
 - **Updates are `make herdr-core-update`** (the official `hc update`), in a quiet window on each machine, never with `FORCE=1`; terminals keep

@@ -1646,6 +1646,21 @@ _setup-zshenv:
 		echo "    ✓ ~/.zshenv PATH block appended"; \
 	fi
 	@ZSHENV="$(HOME)/.zshenv"; \
+	MARKER="# >>> dotfiles: herdr core gate >>>"; \
+	if [ -f "$$ZSHENV" ] && grep -qF "$$MARKER" "$$ZSHENV"; then \
+		echo "    · ~/.zshenv core-gate block (ok)"; \
+	else \
+		{ \
+			echo ""; \
+			echo "$$MARKER"; \
+			echo "# Managed by dotfiles (make setup). An SSH-dialled \`herdr-core connect\` must"; \
+			echo "# not start a core on the mini; the file gates itself. docs/herdr-core.md §Strays."; \
+			echo "[ -r \"\$$HOME/.zsh/conf.d/core-gate.zsh\" ] && . \"\$$HOME/.zsh/conf.d/core-gate.zsh\""; \
+			echo "# <<< dotfiles: herdr core gate <<<"; \
+		} >> "$$ZSHENV"; \
+		echo "    ✓ ~/.zshenv core-gate block appended"; \
+	fi
+	@ZSHENV="$(HOME)/.zshenv"; \
 	MARKER="# >>> dotfiles: claude max auth >>>"; \
 	if [ -f "$$ZSHENV" ] && grep -qF "$$MARKER" "$$ZSHENV"; then \
 		echo "    · ~/.zshenv claude-auth block (ok)"; \
@@ -3780,12 +3795,12 @@ herdr-core-setup:
 	rm -f "$(JOBRUN_STATE_DIR)/com.jkrumm.herdr-core-update.json"; \
 	if [ "$$BACKEND" = cache ]; then \
 		DST="$(LAUNCHAGENTS)/com.jkrumm.herdr-core.plist"; TMP="$$(mktemp)"; TARGET="gui/$$UID_/com.jkrumm.herdr-core"; \
-		sed -e "s|__HOME__|$(HOME)|g" "$(DOTFILES_DIR)/scripts/com.jkrumm.herdr-core.plist.template" > "$$TMP" \
+		sed -e "s|__HOME__|$(HOME)|g" -e "s|__DOTFILES_DIR__|$(DOTFILES_DIR)|g" "$(DOTFILES_DIR)/scripts/com.jkrumm.herdr-core.plist.template" > "$$TMP" \
 			&& plutil -lint "$$TMP" >/dev/null || { rm -f "$$TMP"; echo "    ✗ plist render failed"; exit 1; }; \
 		if [ -f "$$DST" ] && diff -q "$$TMP" "$$DST" >/dev/null; then rm "$$TMP"; echo "    · com.jkrumm.herdr-core starter (up to date)"; \
 		else mv "$$TMP" "$$DST" || { echo "    ✗ could not write $$DST"; exit 1; }; echo "    ✓ com.jkrumm.herdr-core starter written (a changed starter applies at the next login; no bootout, the core keeps running)"; fi; \
 		if launchctl print "$$TARGET" >/dev/null 2>&1; then echo "    · starter already loaded (nothing started)"; \
-		else launchctl bootstrap "gui/$$UID_" "$$DST" || { echo "    ✗ bootstrap failed"; exit 1; }; echo "    ✓ starter bootstrapped into gui/$$UID_ (RunAtLoad: starts the core only if none runs)"; \
+		else launchctl bootstrap "gui/$$UID_" "$$DST" || { echo "    ✗ bootstrap failed"; exit 1; }; echo "    ✓ starter bootstrapped into gui/$$UID_ (RunAtLoad: starts the core if none runs, replaces an idle stray)"; \
 			i=0; until bash "$(DOTFILES_DIR)/scripts/lib/core-up.sh" >/dev/null; do i=$$((i+1)); [ $$i -gt 40 ] && break; sleep 0.5; done; fi; \
 	fi; \
 	if bash "$(DOTFILES_DIR)/scripts/lib/core-up.sh" >/dev/null; then echo "    ↳ core up (launchd-born, socket answers)"; \
@@ -3865,8 +3880,9 @@ tcc-check-test: ## Hermetic test for tcc-check
 	@bash $(DOTFILES_DIR)/scripts/herdr-core-launcher-build.test.sh
 
 herdr-core-test: ## Hermetic tests: the core-up definition, core-health (stray, responsibility, version parity) and hc-responsible
-	@shellcheck -S warning $(DOTFILES_DIR)/scripts/herdr-core-preflight.sh $(DOTFILES_DIR)/scripts/herdr-changelog.sh $(DOTFILES_DIR)/scripts/lib/core-up.sh $(DOTFILES_DIR)/scripts/lib/core-health.sh $(DOTFILES_DIR)/scripts/core-health.test.sh $(DOTFILES_DIR)/scripts/herdr-core-preflight.test.sh
+	@shellcheck -S warning $(DOTFILES_DIR)/scripts/herdr-core-preflight.sh $(DOTFILES_DIR)/scripts/herdr-changelog.sh $(DOTFILES_DIR)/scripts/lib/core-up.sh $(DOTFILES_DIR)/scripts/lib/core-health.sh $(DOTFILES_DIR)/scripts/core-health.test.sh $(DOTFILES_DIR)/scripts/herdr-core-preflight.test.sh $(DOTFILES_DIR)/scripts/herdr-core-start.sh $(DOTFILES_DIR)/scripts/herdr-core-start.test.sh
 	@bash $(DOTFILES_DIR)/scripts/core-health.test.sh
+	@bash $(DOTFILES_DIR)/scripts/herdr-core-start.test.sh
 	@bash $(DOTFILES_DIR)/scripts/herdr-core-preflight.test.sh
 	@python3 -W ignore $(DOTFILES_DIR)/scripts/hc-responsible.test.py
 

@@ -136,7 +136,7 @@ row and `scripts/lib/brew-service.sh` resolves whichever exists.
 | `com.jkrumm.jobrun-canary` | 300s | end-to-end probe for the job → factory signal chain; exits 1 unless `config/jobrun-canary.json` is healthy |
 | `com.jkrumm.hc-events` | KeepAlive | herdr-core event record into `~/.local/share/herdr-events/` (data: never rotated); `make hc-events-setup` |
 | `com.jkrumm.hc-resume` | KeepAlive | restores Claude sessions and `jk.resume.cmd` tabs in kept terminals (header of `scripts/hc-resume.ts`, `docs/herdr-core.md`) |
-| `com.jkrumm.herdr-core` | RunAtLoad (starter, mini only) | a starter, not the core: starts `Herdr Core.app`, whose detached one-shot job is the core, in the GUI session; `make herdr-core-setup` / `herdr-core-update`, `docs/herdr-core.md`, `docs/tcc.md` |
+| `com.jkrumm.herdr-core` | RunAtLoad (starter, mini only) | a starter, not the core: `scripts/herdr-core-start.sh` starts `Herdr Core.app`, whose detached one-shot job is the core, in the GUI session, and replaces a stray that runs no program; `make herdr-core-setup` / `herdr-core-update`, `docs/herdr-core.md`, `docs/tcc.md` |
 | `com.jkrumm.mini-apps` | KeepAlive | apps page control on `127.0.0.1:7797` and MacWhisper's doorbell (`docs/mini-registry.md` §Apps page) |
 | `com.jkrumm.mini-apps-idle` | 120s | stops an on-demand dev server whose door had no request for its idle window, from Caddy's door log (`mini-apps/idle.ts`) |
 | `com.jkrumm.kuma-door` | KeepAlive | the Kuma door: `GET /h/<name>` on `127.0.0.1:8795` relays the loopback health URLs in `kuma-door/registry.json` for the homelab's Uptime Kuma (log `~/Library/Logs/kuma-door.{out,err}.log`) |

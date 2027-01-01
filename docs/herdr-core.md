@@ -236,11 +236,11 @@ microphone prompts appear once on the machine's screen. Upstream still says sess
 prompt anyway, so nothing here promises "never again".
 
 **Starter (mini only).** `com.jkrumm.herdr-core` (`scripts/com.jkrumm.herdr-core.plist.template`) is a starter, not the
-core: `RunAtLoad`, never `KeepAlive`, program `Herdr Core.app/Contents/MacOS/herdr-core serve`, `ProcessType Interactive`,
-log `~/Library/Logs/herdr-core.log`. `serve` outside ssh detaches into upstream's own one-shot launchd job (the process
+core: `RunAtLoad`, never `KeepAlive`, program `scripts/herdr-core-start.sh` (it runs `Herdr Core.app`'s `herdr-core serve`,
+§Strays), `ProcessType Interactive`, log `~/Library/Logs/herdr-core.log`. `serve` outside ssh detaches into upstream's own one-shot launchd job (the process
 shows as `herdr-core --hc-launchd /tmp/hc-launchd-…`, parent pid 1, in the GUI session, so the Claude Max keychain
-login is reachable) and the starter exits 0; the detached process is the core. Re-running the starter while a core runs is
-harmless (`serve` finds the lock and exits), booting it out does not stop the core, and `make herdr-core-setup`
+login is reachable) and the starter exits 0; the detached process is the core. Re-running the starter while a
+launchd-born core answers does nothing, booting it out does not stop the core, and `make herdr-core-setup`
 bootstraps it only when it is not loaded. The environment of the core is the environment of every terminal (`hc run`
 forwards nothing): a clean launchd env is why no Claude runs as a non-persisting child session; choose the Claude account
 on the command line, never by inheritance. A changed starter applies at the next login.
@@ -254,14 +254,12 @@ removes a stale `com.jkrumm.herdr-core` / `-update` LaunchAgent.
 (heartbeat component `core`, `doctor.sh`), `rd`'s `require_core`, `claude-relogin`, `hc-events`, `hc-resume`, `hc-reap`
 and `recovery-check`. Any `hc` call auto-starts a core when none answers, which is why every consumer asks `core_up` first.
 
-**Strays.** A core started by a client (`herdr-core connect` over ssh, upstream herdr-core #12; a `hc` call while no core
-runs) answers on the same socket but is attributed to sshd and has no keychain: Claude silently falls back to API
-billing. It fails `core_up`'s second clause, so heartbeat and doctor FAIL and name the fix: `hc server stop`, then
-`launchctl kickstart gui/<uid>/com.jkrumm.herdr-core`. That ends every program (`hc-resume` brings back the Claude sessions), so the owner tries
-`hc server restart` first: it keeps them (untested on a core born as a stray). After a reboot nothing runs yet, so the stop costs nothing:
-on 2026-12-31 the MacBook's link won against launchd at boot, and stop plus kickstart gave a launchd-born core and every session back in 2 minutes. The guard hook denies both to agents. Protection is structural: the mini's core is
-always started by launchd, the MacBook never starts it, and nothing wraps `~/.local/bin/hc` (the installer and `hc update`
-rewrite those links).
+**Strays.** A stray is a core started by a client (`herdr-core connect` over ssh, upstream herdr-core #12, or a `hc` call while no core runs). It answers on the same socket but is attributed to sshd and has no keychain, so Claude silently falls back to API billing. It fails `core_up`'s second clause (launchd-born), so heartbeat and doctor FAIL. At boot two things now make the core launchd-born without a person, and a core with running programs is never replaced. On 2026-12-31 the MacBook's link beat launchd at boot, and the repair took a person.
+
+- **The gate** (`config/zsh/core-gate.zsh`, sourced from `~/.zshenv` by `make setup`, mini only): an ssh login running `herdr-core connect` or `hc connect` while no core answers exits 75 with one line. The MacBook's link retries by itself, at most 30 s apart, but cannot bring a dead core up. `launchctl kickstart gui/<uid>/com.jkrumm.herdr-core` does, also over ssh. Other ssh `hc` calls are not gated.
+- **The starter** (`scripts/herdr-core-start.sh`, at login and on every kickstart) starts a missing core and leaves a launchd-born one alone. It replaces a stray (`hc server stop`, then `serve`, checked with `core_up`) only when no terminal runs a program: over several reads, every child of a holder is a bare shell without children. It stops the stray because its holder was born under sshd too. A stray with a program, or one it cannot judge, is left, with its programs listed in `~/Library/Logs/herdr-core.log`.
+
+Repair a left stray by hand once its programs may end: `hc server stop`, then the kickstart above (`hc-resume` brings back the Claude sessions). `hc server restart` keeps the programs but is untested on a core born as a stray. The guard hook denies all of these to agents. The MacBook never starts the mini's core, and nothing wraps `~/.local/bin/hc` (installer and `hc update` rewrite those links). Gate and starter can go once upstream starts an ssh-dialled core in the GUI session (herdr-core PR 185, unmerged at 0.1.23).
 
 **Probes.**
 - `make tcc-probe`: a fresh `hc run` terminal lists `~/Documents ~/Desktop ~/Downloads` (MacBook: also the 1Password group
@@ -321,7 +319,7 @@ Record the result in the update's commit message or a doc line; anything adopted
 **What breaks it.**
 - A wrapper at `~/.local/bin/{hc,herdr-core}` (the installer and `hc update` rewrite those links).
 - A Homebrew core (no bundle identity, `hc update` refuses it).
-- A core started over ssh or by the MacBook (stray, see above).
+- A core started over ssh or by the MacBook (stray, §How the core runs now, Strays).
 - Clicking "Allow" on an AppData dialog as the fix: that consent is session-scoped on macOS 26 and returns.
 - A changed signing identifier or team on a future release: re-grant Full Disk Access then, and only then.
 
