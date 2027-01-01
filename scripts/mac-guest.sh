@@ -28,6 +28,7 @@ mac-guest — run a GUI check in a throwaway macOS guest
                 [--timeout <seconds>] <tag> [--] <command...>
         clone the golden image, boot it, copy each <path> into the guest's ~/work, run <command> there with
         GUEST_OUT set, copy what it left in $GUEST_OUT into <dir>, delete the clone. Default timeout: 1800.
+        osascript can click and type through System Events; scripting another app directly raises a prompt.
         --grant gives an app in this clone Accessibility and Screen Recording (the guest's shell and osascript
         already have them). --share mounts a host folder at "/Volumes/My Shared Files/<name>".
         --macbook is required on the MacBook, which runs a guest only on mains power and after 10 minutes without
@@ -146,6 +147,17 @@ grant() {
       "insert or replace into access (service,client,client_type,auth_value,auth_reason,auth_version,flags) values ('$service','$client',$type,2,4,1,0)" \
       || die "could not grant $service to $client"
   done
+}
+
+# Apple Events are a grant per target app, kept in the user's TCC database. The guest agent is the responsible process of
+# everything a run starts, and the base image grants System Events to osascript only: every keystroke would wait on a
+# prompt. Other apps still prompt when scripted directly.
+system_events() {
+  gexec bash -c 'set -e
+    agent="$(realpath /opt/homebrew/bin/tart-guest-agent)"
+    sudo sqlite3 -cmd ".timeout 30000" "$HOME/Library/Application Support/com.apple.TCC/TCC.db" \
+      "insert or replace into access (service,client,client_type,auth_value,auth_reason,auth_version,indirect_object_identifier_type,indirect_object_identifier,flags) values ('\''kTCCServiceAppleEvents'\'','\''$agent'\'',1,2,4,1,0,'\''com.apple.systemevents'\'',0)"' ||
+    die "could not let the guest agent control System Events"
 }
 
 # The first capture without the system picker raises a "bypass the private window picker" alert although Screen
@@ -352,6 +364,7 @@ run_guest() {
     set -o pipefail
     # $HOME in the single quotes is the guest's
     gexec bash -c 'mkdir -p "$HOME/work/out"' || exit 125
+    system_events
     for p in ${copies[@]+"${copies[@]}"}; do
       p="$(cd "$(dirname "$p")" && pwd)/$(basename "$p")"
       COPYFILE_DISABLE=1 tar -C "$(dirname "$p")" -cf - "$(basename "$p")" | tart exec -i "$name" bash -c 'tar -C "$HOME/work" -xf -' \

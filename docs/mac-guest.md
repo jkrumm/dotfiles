@@ -6,7 +6,7 @@ A native app is checked in a fresh macOS VM, not on the host's screen: the guest
 mac-guest run --copy build/My.app --copy scripts/ui.sh --grant com.example.myapp-driver --out .frames myapp -- bash ui.sh
 ```
 
-Every `--copy` lands in the guest's `~/work`, the command runs there in the desktop session, and what it leaves in `$GUEST_OUT` comes back into `--out`, also when it fails. In the guest, `screencapture -x` and `osascript` (clicks and keys) already have Screen Recording and Accessibility; `--grant` gives the same to the app's own driver (bundle id or path), in that clone only. For every copied `.app` and every granted path, macOS's "bypass the private window picker" alert is answered in advance; an app installed some other way still raises it.
+Every `--copy` lands in the guest's `~/work`, the command runs there in the desktop session, and what it leaves in `$GUEST_OUT` comes back into `--out`, also when it fails. In the guest, `screencapture -x` and `osascript` (clicks and keys) already have Screen Recording and Accessibility, and may control System Events (`tell application "System Events"`; a run grants it in its clone). Scripting another app directly still raises a prompt, so drive it through System Events. `--grant` gives the same to the app's own driver (bundle id or path), in that clone only. For every copied `.app` and every granted path, macOS's "bypass the private window picker" alert is answered in advance; an app installed some other way still raises it.
 
 ## When to use it
 

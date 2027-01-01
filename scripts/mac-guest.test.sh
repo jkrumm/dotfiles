@@ -34,6 +34,7 @@ case "$1" in
 esac
 EOF
 printf '#!/bin/bash\necho "$*" >>"$T/sudo"\n' >"$T/bin/sudo"
+printf '#!/bin/bash\necho /cellar/tart-guest-agent\n' >"$T/bin/realpath"
 printf '#!/bin/bash\n' >"$T/bin/launchctl"
 printf '#!/bin/bash\necho "$*" >>"$T/defaults"\n' >"$T/bin/defaults"
 printf '#!/bin/bash\n' >"$T/bin/killall"
@@ -80,6 +81,9 @@ rc=0; "$g" run --out "$T/frames" bad sh -c 'echo why >"$GUEST_OUT/frame"; exit 7
 
 touch "$T/notar"; rc=0; "$g" run --out "$T/frames" lost true 2>"$T/err" || rc=$?; rm "$T/notar"
 [ $rc = 125 ] && only_golden || fail "frames that did not come back are a failure ($rc)"
+
+grep -q "'kTCCServiceAppleEvents','/cellar/tart-guest-agent',1,2,4,1,0,'com.apple.systemevents',0" "$T/sudo" ||
+  fail "every run lets the guest agent control System Events"
 
 : >"$T/sudo"; : >"$T/defaults"
 "$g" run --grant com.example.app --grant /Applications/Driver grant true 2>"$T/err" || fail "a granted run works"
