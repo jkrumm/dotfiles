@@ -52,7 +52,6 @@ LOCK_WAIT="${PLANNED_RESTART_LOCK_WAIT:-5400}"        # s per lock, the merge lo
 RECOVER_WAIT="${PLANNED_RESTART_RECOVER_WAIT:-2700}"  # s for hc-resume to bring every terminal back
 POLL="${PLANNED_RESTART_POLL:-30}"
 DRAIN_S="${PLANNED_RESTART_DRAIN_S:-21600}"            # s until the drain ends by itself: the safety net
-DRAIN_REASON="planned restart"                        # also how a later run knows its own drain
 BACKEND_FILE="${BACKEND_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/secrets/backend}"
 SU_DOMAIN=/Library/Preferences/com.apple.SoftwareUpdate
 # Expands on the mini: a non-interactive ssh has neither ~/.local/bin (factory) nor brew on its PATH.
@@ -68,7 +67,11 @@ esac
 backend="$( [ -f "$BACKEND_FILE" ] && cat "$BACKEND_FILE" || echo op )"
 ON_MINI=0
 [ "$backend" = cache ] && [ "$REASON" = maintenance ] && ON_MINI=1
-RESTORE_STATE=run # what a failure before the reboot sets the queue to; on the mini the state found
+RESTORE_STATE=run # what a failure before the reboot sets the queue to; the state found
+# Also how a later run knows its own drain. Per side: the lock below only keeps runs on one machine apart, so the other
+# side's drain may be a live run's and counts as somebody else's.
+DRAIN_REASON="planned restart from the MacBook"
+[ "$ON_MINI" = 1 ] && DRAIN_REASON="planned restart on the mini"
 SUDO="${SUDO_BIN:-/usr/bin/sudo}"
 RESUME_LABEL=com.jkrumm.restart-resume
 # shellcheck source=lib/restart-marker.sh

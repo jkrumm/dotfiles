@@ -376,11 +376,13 @@ assert_not_contains "somebody else's drain is not set again" "$(log)" "queue set
 reset; echo '{"global":"drain","switches":{"queue":{"reason":"owner","until":null,"lapsed":false}}}' > "$ST/queue_json"; run
 assert_eq "restart under somebody else's drain: exit 0" "$RC" 0
 assert_not_contains "and it is left drained, untouched" "$(log)" "queue set"
-reset; touch "$ST/updater_fail"; echo '{"global":"drain","switches":{"queue":{"reason":"planned restart","lapsed":false}}}' > "$ST/queue_json"; run
+reset; touch "$ST/updater_fail"; echo '{"global":"drain","switches":{"queue":{"reason":"planned restart from the MacBook","lapsed":false}}}' > "$ST/queue_json"; run
 assert_contains "a drain left by an earlier run is taken over and released" "$(log)" "queue set run"
 reset; echo $$ > "$ST/marker.lock-BOOT-A"; run # a live pid: this suite's own
 assert_eq "a second MacBook run while one is live: exit 1" "$RC" 1
 assert_not_contains "the second run touches no queue" "$(log)" "queue set"
+reset; touch "$ST/updater_fail"; echo '{"global":"drain","switches":{"queue":{"reason":"planned restart on the mini","lapsed":false}}}' > "$ST/queue_json"; run
+assert_not_contains "a drain of a run on the mini may be live: left alone" "$(log)" "queue set"
 reset; touch "$ST/queue_forbidden"; run
 assert_eq "unreadable queue state: exit 1" "$RC" 1
 assert_not_contains "unreadable queue state: nothing drained" "$(log)" "queue set"
