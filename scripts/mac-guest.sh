@@ -5,34 +5,51 @@
 # owner died without cleaning up (kill -9, reboot) is removed by the next run.
 # The golden image starts only in `image build` and `image update`.
 # Everything goes through the guest agent (`tart exec`): no ssh, no password, no network path from the host.
+# A guest takes 4 GB and four cores, so a run starts only with room for it: on the mini inside the Apple slot, on the
+# MacBook only when the call names it and the owner is away, on both one guest at a time and enough free memory.
 set -u
 
 golden="${MAC_GUEST_GOLDEN:-mac-golden}"
 base="${MAC_GUEST_BASE:-ghcr.io/cirruslabs/macos-tahoe-base:latest}"
 state="${MAC_GUEST_STATE:-${TMPDIR:-/tmp}/mac-guest}"
+# One lock per user, outside $TMPDIR: that differs between a desktop, an ssh and a slot session.
+lock="${MAC_GUEST_LOCK:-$HOME/.cache/mac-guest.lock}"
+free_min_gib=6 # the guest's 4 GB plus room
+away_s=600     # MacBook: this long without input, else the owner is there
+# The backend marker is how scripts/lib/claude-login.sh tells the two Macs apart; unreadable reads as the MacBook, the careful one.
+machine=macbook
+[ "$(cat "${XDG_CONFIG_HOME:-$HOME/.config}/secrets/backend" 2>/dev/null)" != cache ] || machine=mini
 
 usage() {
   cat <<'EOF'
 mac-guest — run a GUI check in a throwaway macOS guest
 
-  mac-guest run [--copy <path>]... [--out <dir>] [--grant <bundle-id|/path>]... [--share <name:dir[:ro]>]...
+  mac-guest run [--macbook] [--copy <path>]... [--out <dir>] [--grant <bundle-id|/path>]... [--share <name:dir[:ro]>]...
                 [--timeout <seconds>] <tag> [--] <command...>
         clone the golden image, boot it, copy each <path> into the guest's ~/work, run <command> there with
         GUEST_OUT set, copy what it left in $GUEST_OUT into <dir>, delete the clone. Default timeout: 1800.
         --grant gives an app in this clone Accessibility and Screen Recording (the guest's shell and osascript
         already have them). --share mounts a host folder at "/Volumes/My Shared Files/<name>".
+        --macbook is required on the MacBook, which runs a guest only on mains power and after 10 minutes without
+        input, and ends it when the owner comes back.
   mac-guest image build
         make the golden image on this Mac from the base image (about 25 GB to pull), then prune the pulled base.
   mac-guest image update
         boot the golden image, apply the settings again, shut it down.
 
-Exit: run exits with the command's status, 124 timeout, 125 the guest could not be made, filled or removed, 2 usage.
+Use it only for what needs a desktop of its own: focus, keys, drag and first-start prompts. Never from make check, CI
+or a timer, and never for a timing.
+
+A run needs the Apple slot (the mini), no other guest, 6 GiB of free memory and normal memory pressure.
+Exit: run exits with the command's status, 124 timeout, 125 the guest could not be made, filled or removed, 2 usage,
+75 not now (no slot, another guest, too little memory, the MacBook not free): nothing was left behind, try later.
 EOF
 }
 
 say() { echo "mac-guest: $*" >&2; }
 die() { say "$*"; exit 125; }
 bad() { say "$*"; echo >&2; usage >&2; exit 2; }
+later() { say "$*"; exit 75; }
 now() { perl -MTime::HiRes=time -e 'printf "%.2f", time'; }
 since() { perl -e "printf '%.2f', $(now) - $1"; }
 
@@ -65,15 +82,47 @@ sweep() {
   done
 }
 
+# The kernel drops the lock with the process, also after kill -9. Background jobs and the boot probe close fd 9: a child
+# that outlives the run would keep the lock.
+one_guest() {
+  mkdir -p "$(dirname "$lock")" && exec 9>>"$lock" || die "cannot open the lock $lock"
+  lockf -s -t 0 9 || later "another guest is running on this Mac: one at a time"
+}
+
+# Free, speculative, purgeable and file-backed pages are what macOS can hand a guest without swapping.
+room() {
+  local stat level gib
+  stat="$(vm_stat)" || later "cannot read vm_stat: the free memory is unknown"
+  gib="$(awk -F: '
+    /page size of/ { split($0, a, "page size of "); size = a[2] + 0 }
+    $1 == "Pages free" || $1 == "Pages speculative" || $1 == "Pages purgeable" || $1 == "File-backed pages" { pages += $2; n++ }
+    END { if (size && n == 4) printf "%.1f", pages * size / 1073741824 }' <<<"$stat")"
+  [ -n "$gib" ] || later "cannot parse vm_stat: the free memory is unknown"
+  level="$(sysctl -n kern.memorystatus_vm_pressure_level)" || later "cannot read the memory pressure"
+  awk -v g="$gib" -v m="$free_min_gib" -v l="$level" 'BEGIN { exit !(g >= m && l == 1) }' ||
+    later "no room for a guest: ${gib} GiB free of ${free_min_gib} needed, memory pressure level $level (1 is normal)"
+}
+
+# MacBook: prints why the owner's Mac is not free for a guest; empty when it is. An unreadable status is a reason.
+owner_busy() {
+  local status
+  status="$(perl -e 'alarm shift; exec @ARGV' 60 "$(command -v runner-mode || echo "$HOME/.local/bin/runner-mode")" status --json)" &&
+    jq -re --argjson away "$away_s" 'if (.power | type) != "string" or (.idleSeconds | type) != "number" then empty
+      elif .power != "ac" then "on \(.power) power, not mains"
+      elif .idleSeconds < $away then "input \(.idleSeconds) s ago, \($away) s needed"
+      else "" end' <<<"$status" 2>/dev/null ||
+    echo "runner-mode status --json is unreadable"
+}
+
 # boot <vm> [tart run flags...]: start it and wait until its desktop can be captured. The guest agent answers before
 # that, and a command started too early fails its first screenshot.
 boot() {
   local vm="$1" log="$state/$1.log" end; shift
-  tart run "$vm" --no-graphics --no-audio --no-clipboard "$@" >"$log" 2>&1 &
+  tart run "$vm" --no-graphics --no-audio --no-clipboard "$@" >"$log" 2>&1 9>&- &
   run_pid=$!
   end=$((SECONDS + ${MAC_GUEST_BOOT_LIMIT:-600}))
   # Each try has its own limit: a capture that blocks would otherwise hold the boot past its deadline.
-  until perl -e 'alarm shift; exec @ARGV' "${MAC_GUEST_PROBE_LIMIT:-30}" tart exec "$vm" bash -c 'screencapture -x /tmp/ready.png && rm -f /tmp/ready.png' >/dev/null 2>&1; do
+  until perl -e 'alarm shift; exec @ARGV' "${MAC_GUEST_PROBE_LIMIT:-30}" tart exec "$vm" bash -c 'screencapture -x /tmp/ready.png && rm -f /tmp/ready.png' >/dev/null 2>&1 9>&-; do
     if ! kill -0 "$run_pid" 2>/dev/null; then
       if grep -qE 'SecKeyCreateRandomKey|Interaction is not allowed|HostKey' "$log"; then
         say "Virtualization needs an unlocked login keychain: run this from a desktop session, or: security unlock-keychain login.keychain"
@@ -159,6 +208,7 @@ image() {
   case "$sub" in build | update) ;; -h | --help | help) usage; exit 0 ;; *) bad "image takes build or update" ;; esac
   [ $# = 1 ] || bad "image $sub takes no argument"
   mkdir -p "$state"
+  one_guest
   vm="$golden"; run_pid="" made=0
   trap image_cleanup EXIT
   trap 'exit 143' TERM
@@ -203,12 +253,18 @@ cleanup() {
     if drop "$name"; then say "delete_s=$(since "$t")"; else rc=125; fi
   fi
   [ ! -e "$state/$name.timeout" ] || { rm -f "$state/$name.timeout"; rc=124; say "timed out after ${limit}s"; }
+  if [ -e "$state/$name.owner" ]; then
+    say "the guest was ended: $(cat "$state/$name.owner")"
+    rm -f "$state/$name.owner"
+    [ $rc = 125 ] || rc=75
+  fi
   rm -f "$state/$name.log"
   exit $rc
 }
 
 run_guest() {
-  local out="" limit=1800 tag p
+  local out="" limit=1800 tag p named=0 busy
+  local -a argv=("$@")
   local -a copies=() grants=() shares=()
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -222,6 +278,7 @@ run_guest() {
           --timeout) [[ "$2" =~ ^[0-9]+$ ]] || bad "--timeout takes seconds"; limit="$2" ;;
         esac
         shift 2 ;;
+      --macbook) named=1; shift ;;
       -h | --help) usage; exit 0 ;;
       -*) bad "unknown flag $1" ;;
       *) break ;;
@@ -232,6 +289,16 @@ run_guest() {
   [[ "$tag" =~ ^[A-Za-z0-9._-]+$ ]] || bad "a tag is letters, digits, . _ -"
   [ "$1" != -- ] || shift
   [ $# -ge 1 ] || bad "run takes a command"
+  [ $named = 0 ] || [ $machine = macbook ] || bad "--macbook: this is not the MacBook"
+  [ $named = 1 ] || [ $machine = mini ] || later "this is the owner's MacBook: run it on the mini, or name it with --macbook"
+  # The mini runs one Apple job at a time (docs/apple-signing.md §The Apple slot): run again inside that slot. A caller
+  # that holds it says so, and asking again would make the two wait for each other. The slot's own limits leave room for
+  # this run's timeout and for the delete.
+  if [ $machine = mini ] && [ -z "${BASALT_APPLE_SLOT:-}" ] && command -v factory >/dev/null 2>&1; then
+    exec env -u FACTORY_SLOT_ACTIVE -u FACTORY_SLOT_OPEN BASALT_APPLE_SLOT=1 \
+      FACTORY_SLOT_RUN_MS=$(((limit + 900) * 1000)) FACTORY_SLOT_KILL_GRACE_MS=60000 \
+      factory slot run --again --name mac-guest-apple -- /bin/bash "$0" run "${argv[@]}"
+  fi
   [ -z "$out" ] || mkdir -p "$out" || die "cannot make $out"
 
   mkdir -p "$state"
@@ -241,16 +308,34 @@ run_guest() {
   trap 'exit 130' INT
   trap 'exit 129' HUP
 
+  one_guest
   sweep
+  if [ $machine = macbook ]; then
+    busy="$(owner_busy)"
+    [ -z "$busy" ] || later "the MacBook is not free: $busy"
+  fi
+  room
   has_vm "$golden" || die "no $golden here: mac-guest image build"
   ! running "$golden" || die "$golden is running (an image update?): try again when it is off"
 
   set -m # each background job gets its own process group, so it can be ended with all it started
   # It watches its owner too: after a kill -9 it must not signal a process id that something else may have by then.
-  ( end=$((SECONDS + limit)); while [ $SECONDS -lt $end ]; do kill -0 $$ || exit; sleep 1; done; touch "$state/$name.timeout"; kill -TERM $$ ) >/dev/null 2>&1 &
+  (
+    end=$((SECONDS + limit)) look=$SECONDS
+    while [ $SECONDS -lt $end ]; do
+      kill -0 $$ || exit
+      if [ $machine = macbook ] && [ $SECONDS -ge $look ]; then
+        busy="$(owner_busy)"
+        [ -z "$busy" ] || { echo "$busy" >"$state/$name.owner"; kill -TERM $$; exit; }
+        look=$((SECONDS + ${MAC_GUEST_OWNER_POLL:-10}))
+      fi
+      sleep 1
+    done
+    touch "$state/$name.timeout"; kill -TERM $$
+  ) >/dev/null 2>&1 9>&- &
   dog=$!
   # A MacBook that goes to sleep mid-run would hold the clone and the timeout.
-  ! command -v caffeinate >/dev/null 2>&1 || { caffeinate -i -w $$ >/dev/null 2>&1 & }
+  ! command -v caffeinate >/dev/null 2>&1 || { caffeinate -i -w $$ >/dev/null 2>&1 9>&- & }
 
   local t; t=$(now)
   made=1
@@ -281,7 +366,7 @@ run_guest() {
       gexec bash -c 'tar -C "$HOME/work/out" -cf - .' | tar -C "$out" -xf - || { say "could not copy the frames back"; [ $rc != 0 ] || rc=125; }
     fi
     exit $rc
-  ) <&0 &
+  ) <&0 9>&- &
   child=$!
   wait $child
   local rc=$?

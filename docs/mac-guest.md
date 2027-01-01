@@ -1,12 +1,25 @@
 # mac-guest: GUI checks of native apps in a throwaway macOS guest
 
-A native app is checked in a fresh macOS VM, not on the host's screen: the guest has its own desktop session, so the host's console can be locked, and no lock setting or permission of the host changes. It works the same on the mini and the MacBook. `mac-guest --help` lists the verbs.
+A native app is checked in a fresh macOS VM, not on the host's screen: the guest has its own desktop session, so the host's console can be locked, and no lock setting or permission of the host changes. It runs on the mini and on the MacBook. `mac-guest --help` lists the verbs.
 
 ```sh
 mac-guest run --copy build/My.app --copy scripts/ui.sh --grant com.example.myapp-driver --out .frames myapp -- bash ui.sh
 ```
 
 Every `--copy` lands in the guest's `~/work`, the command runs there in the desktop session, and what it leaves in `$GUEST_OUT` comes back into `--out`, also when it fails. In the guest, `screencapture -x` and `osascript` (clicks and keys) already have Screen Recording and Accessibility; `--grant` gives the same to the app's own driver (bundle id or path), in that clone only. For every copied `.app` and every granted path, macOS's "bypass the private window picker" alert is answered in advance; an app installed some other way still raises it.
+
+## When to use it
+
+Use `mac-guest` only for the few checks that need their own desktop: focus, keys, drag and first-start prompts. A guest takes 4 GB and four cores, so never start a run from `make check`, CI or a timer, and never use one for a timing.
+
+## When a run starts
+
+A run starts only when the machine has room, and one that cannot start now exits 75 and leaves nothing behind, so try later.
+
+- Each Mac runs one guest at a time, held by a lock (`~/.cache/mac-guest.lock`) that `image build` and `image update` take too.
+- Before the clone, the Mac needs normal memory pressure and at least 6 GiB of free, speculative, purgeable and file-backed memory (`vm_stat`).
+- On the mini, a run puts itself into the Apple slot (`factory slot run --again --name mac-guest-apple`, `docs/apple-signing.md`). A caller that holds the slot sets `BASALT_APPLE_SLOT` and is not asked again. Without a slot in time, the run exits 75.
+- On the MacBook, a run needs `run --macbook`, mains power and 10 minutes without input (`runner-mode status --json`; unreadable counts as no). A running steps VM alone is no refusal. Input or battery power during the run ends the guest and deletes it.
 
 ## The golden image
 
@@ -16,7 +29,7 @@ One stopped VM per Mac, `mac-golden` (4 cores, 4 GB, 1920x1080, about 31 GB), fr
 
 - No timing figure comes from a guest: a virtual GPU at 60 Hz, and a host that may be busy.
 - A locked console works, a locked login keychain does not: Virtualization.framework refuses to start a macOS guest without it. A desktop session has it unlocked; an ssh session may need `security unlock-keychain login.keychain`.
-- macOS allows two macOS guests at a time on one Mac. Each takes 4 GB.
+- macOS allows two macOS guests at a time on one Mac; `mac-guest` starts one.
 - Copy files in, do not share them: virtiofs (`--share`) shows an atomically replaced file as missing, so it is for data that does not change.
 - Tart is source-available (FSL-1.1), tapped from `openai/tools` (the Brewfile; `make setup` trusts the tap).
 

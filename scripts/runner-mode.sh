@@ -11,7 +11,7 @@
 #   runner-mode status [--json] [--probe]
 #   runner-mode watch                   the agent's loop
 #
-# `status --json` is a contract (schema 2) read by software-factory and tinycast-extensions: adding a key is
+# `status --json` is a contract (schema 2) read by software-factory, tinycast-extensions and mac-guest: adding a key is
 # compatible, renaming or removing one bumps the schema.
 #
 # The agent's tick posts its gauges to host-agent's loopback receiver every REPORT_EVERY s (service.name=runner-mode,

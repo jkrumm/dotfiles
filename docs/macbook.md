@@ -147,8 +147,9 @@ Issue 4595. The steps VM mounts `~/.factory-steps` (bare repos, slot copies, bun
 
 ### Status contract (schema 2)
 
-`runner-mode status --json` is read by software-factory (the step host probe, with `--probe`, which records `factoryLastSeen`)
-and tinycast-extensions. Adding a key is compatible; renaming or removing one bumps `schema`.
+`runner-mode status --json` is read by software-factory (the step host probe, with `--probe`, which records `factoryLastSeen`),
+tinycast-extensions and `mac-guest`
+(`power`, `idleSeconds`). Adding a key is compatible; renaming or removing one bumps `schema`.
 
 ```json
 {"schema":2,"at":"<ISO time>","mode":"on|off|auto","state":"serving|blocked|off","eligible":true,"reasons":["<word>"],
