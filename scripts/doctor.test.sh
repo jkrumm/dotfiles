@@ -244,9 +244,10 @@ host_agent() { doctor host_agent HOME="$TMP/ha" LAUNCHAGENTS_DIR="$TMP/ha/agents
 row() { printf '%s\n' "$1" | grep "$2 "; }
 
 line 72000 'Exporting failed. Dropping data.' "$gone" 11 > "$errlog"
+first=$(cut -c1-16 "$errlog") # read back: a second clock read can land in the next minute
 out=$(host_agent)
 assert_eq "host-agent: a drop 20 h ago warns with the count, status and first time" 1 \
-  "$(row "$out" 'host-agent drops' | grep -c "11 items in 1 batches .*HTTP status 404), first $(ago 72000 | cut -c1-16)")"
+  "$(row "$out" 'host-agent drops' | grep -c "11 items in 1 batches .*HTTP status 404), first $first")"
 
 mv "$errlog" "$errlog.1"
 line 3600 'Exporting failed. Dropping data.' 'responded with HTTP Status Code 400' 5 > "$errlog"
