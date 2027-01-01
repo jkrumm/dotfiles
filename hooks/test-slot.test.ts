@@ -558,6 +558,28 @@ describe("a chain wraps only its test segment", () => {
     expect(parts("cd apps && cd web && cd .. && bun test", { cwd: root })).toContain("--name 'apps bun test'");
   });
 
+  test("a chain taken whole is judged in the directory of the cds it starts with", () => {
+    const root = mkdtempSync(`${tmpdir()}/slot-`);
+    mkdirSync(`${root}/apps`);
+    writeFileSync(`${root}/Makefile`, "check:\n\tfactory slot run --name x -- make all\n");
+    expect(run(`cd ${root}/apps && cd ${root}; make check > .check.log 2>&1; echo rc=$? || true`)).toBeNull();
+    expect(run(`cd ${root}/apps && cd ..; make check || true`)).toBeNull();
+    expect(run(`cd ..\ncd apps && cd ..; make check || true`, { cwd: `${root}/apps` })).toBeNull();
+    // A cd that stays in its own shell, or may not run, moves nothing.
+    for (const kept of [
+      `(cd ${root}); make check`,
+      `true || cd ${root}; make check`,
+      `cd ${root} | cat; make check`,
+      `cd ${root}; cd apps && make check || true`,
+      `cd ${root}; pushd apps; make check || true`,
+      `cd ${root} & make check`,
+      `cd ${root} &\n(make check)`,
+      `cd ${root} && sleep 1 & make check`.replace("cd", "echo a; cd"),
+    ]) {
+      expect(run(kept, { cwd: `${root}/apps` })!.command).toContain("factory slot run --name 'apps make check'");
+    }
+  });
+
   test.each([
     "vite build || echo fail && bun test",
     "a && b || bun test",

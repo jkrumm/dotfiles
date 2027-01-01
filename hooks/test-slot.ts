@@ -591,6 +591,22 @@ export function readBoxProjects(env: Record<string, string | undefined>): Readon
 /** `cd <dir> && rest` with a plain directory word: the part that must stay outside the wrapper. */
 const LEADING_CD = /^cd\s+((?:"[^"$`\\]+"|'[^']+'|[\w@%+=:,./~-]+))\s*&&\s*([\s\S]+)$/;
 
+/** A list of plain `cd`s that `;` or a newline closes: only such a list surely moves the shell for what follows. */
+const CLOSED_CD_LIST = /^cd[ \t]+(?:"[^"$`\\]+"|'[^']+'|[\w@%+=:,./~-]+)(?:\s*&&\s*cd[ \t]+(?:"[^"$`\\]+"|'[^']+'|[\w@%+=:,./~-]+))*[ \t]*[;\n]\s*/;
+const CD_WORD = /cd[ \t]+("[^"]+"|'[^']+'|[^\s;&]+)/g;
+
+/** The directory the closed `cd` lists that open `body` lead to from `dir`; `dir` when a later command moves again. */
+function afterLeadingCds(body: string, dir: string, env: Record<string, string | undefined>): string {
+  let rest = body;
+  let moved = dir;
+  for (let list = CLOSED_CD_LIST.exec(rest); list; list = CLOSED_CD_LIST.exec(rest)) {
+    for (const [, word] of list[0].matchAll(CD_WORD)) moved = resolveDir(word, moved, env);
+    rest = rest.slice(list[0].length);
+  }
+  const movesAgain = splitIntoCommands(rest).some((tokens) => ["cd", "pushd", "popd"].includes(unwrapWrappers(tokens)[0]));
+  return movesAgain ? dir : moved;
+}
+
 function shQuote(text: string): string {
   return `'${text.replace(/'/g, `'\\''`)}'`;
 }
@@ -649,7 +665,7 @@ export function rewrite(
     body = cd[2];
     dir = resolveDir(cd[1], opts.cwd, opts.env);
   }
-  const run = needsSlot(body, dir, opts.env);
+  const run = needsSlot(body, afterLeadingCds(body, dir, opts.env), opts.env);
   if (!run) return null;
   const quick = isQuick(body);
   return { command: prefix + slotWrap(body, { ...run, quick, cores: opts.cores }), runner: run.runner, quick };
