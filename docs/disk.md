@@ -30,7 +30,7 @@ Caps are ceilings set above what each path measures today. `system_gib` (34) is 
 | `~/.software-factory` | software-factory | 5 | build | deploy.sh keeps 3 releases (~1.1 GiB); the hygiene loop removes its throwaway checkouts under data/hygiene after a pass and at boot (they make the peak) |
 | `~/.iris` | iris | 6 | build | the owner: release-hooks worktrees under release-src (one per hook); no sweep step yet |
 | `~/.colima` | dotfiles | 45 | cache | sweep: docker, colima-trim; named volumes are data |
-| `~/Library` | dotfiles | 82 | cache | sweep: sim-runtimes, simulators, lima-cache, bun-transpiler-cache, scratch (sccache over 17 GiB, its server caps itself at 15); app state |
+| `~/Library` | dotfiles | 82 | cache | sweep: apple-container, sim-runtimes, simulators, lima-cache, bun-transpiler-cache, scratch (sccache over 17 GiB, its server caps itself at 15); app state |
 | `~/.cache` | dotfiles | 11 | cache | sweep: pkg-caches (gh run logs over 2 days), scratch |
 | `~/.claude` | dotfiles | 8 | history | Claude Code: cleanupPeriodDays 7; sweep: claude-spills |
 | `~/.hermes` | hermes-agent | 10 | data | the app |
@@ -97,6 +97,7 @@ So `du -sh` on a build or private row reads higher than the budget does. A clone
 | `idle-worktrees` | `node_modules/` and `.venv/` of a `~/IuRoot/worktrees/*` worktree where nothing changed in 14 days, no process holds a file and no LaunchAgent or LaunchDaemon plist names it (source stays; reinstall with the repo's install command) |
 | `incremental` | cargo's `incremental` caches under a main checkout's `target/` under `~/SourceRoot` (any `incremental` dir up to three levels deep: `debug/`, `release/`, `<triple>/debug/`), when nothing in one changed in 2 h; deps and check output stay |
 | `seeds`, `scratch` | cargo seeds a day old except the current key's and the newest; `~/cache` dirs of closed Issues, idle ones over 14 days, sccache over 17 GB (the server caps itself at 15 GB, so a full cache is kept) |
+| `apple-container` | Apple `container`: images no tag names and the blobs nothing references (`container image prune`, never `--all`; an image pulled by digest alone has no tag and goes too), and a stopped builder with its build cache. Volumes stay. A service that is not running is logged as `could not look` |
 | `docker` | build cache over 5 GB, stopped containers named `word_word` idle over 7 days (they pin their images; one with a restart policy or an anonymous volume stays, compose containers have a dash; a `--name a_b` one without either goes too, its writable layer with it), dangling and unused images over 48 h, anonymous volumes. Named volumes are only listed |
 | `colima-trim` | `fstrim` returns pruned blocks to the host (20+ GiB regrow within hours) |
 

@@ -797,4 +797,34 @@ check "docker: a stopped VM over the cap is named on one line, exit 0" sh -c '[ 
 out_vm2=$(PATH="$TMP/stopped:$PATH" bash "$HERE/disk-sweep.sh" docker 2>&1); rc_vm2=$?
 check "docker: a stopped VM under the cap is only skipped, exit 0" sh -c '[ "$1" -eq 0 ] && printf "%s" "$2" | grep -qx "docker: skipped: daemon not reachable"' _ "$rc_vm2" "$out_vm2"
 
+# (n) apple-container: a stopped builder goes, then untagged images; a running builder stays; a stopped service is said, not "nothing to do".
+AC="$TMP/apple"; mkdir -p "$AC"
+cat > "$AC/container" <<'CONTAINER'
+#!/bin/sh
+echo "$*" >> "$FAKE_AC_LOG"
+case "$*" in
+  "system status") case "$FAKE_AC_STATUS" in
+      down) echo "apiserver is not running and not registered with launchd"; exit 1 ;;
+      broken) echo "boom"; exit 70 ;;
+    esac ;;
+  "list --all --format json") printf '[{"configuration":{"id":"buildkit"},"status":{"state":"%s"}},{"configuration":{"id":"vpn"},"status":{"state":"running"}}]\n' "$FAKE_AC_BUILDER" ;;
+  "image prune") [ -z "$FAKE_AC_PRUNE_FAIL" ] || echo "Error: failed to prune image ref=x" >&2; echo "Reclaimed 15 GB in disk space" >&2 ;;
+esac
+CONTAINER
+chmod +x "$AC/container"
+export FAKE_AC_LOG="$TMP/apple.log"
+acsweep() { : > "$FAKE_AC_LOG"; DISK_SWEEP_CONTAINER="$AC/container" FAKE_AC_STATUS="${1:-}" FAKE_AC_BUILDER="${2:-stopped}" FAKE_AC_PRUNE_FAIL="${3:-}" bash "$HERE/disk-sweep.sh" apple-container 2>&1; }
+out_ac=$(acsweep); rc_ac=$?
+printf '%s\n' "$out_ac" | sed 's/^/    | /'
+check "apple-container: exit 0, says what it freed" sh -c '[ "$1" -eq 0 ] && printf "%s" "$2" | grep -q "^apple-container: untagged images pruned (reclaimed 15 GB), stopped builder deleted, free space"' _ "$rc_ac" "$out_ac"
+check "apple-container: never --all, no volume command" sh -c 'grep -qx "builder delete" "$1" && grep -qx "image prune" "$1" && ! grep -qE "^image prune .|volume" "$1"' _ "$FAKE_AC_LOG"
+out_ac=$(acsweep "" running); rc_ac=$?
+check "apple-container: a running builder stays" sh -c '[ "$1" -eq 0 ] && ! grep -q "builder delete" "$2" && printf "%s" "$3" | grep -q "builder running, left alone"' _ "$rc_ac" "$FAKE_AC_LOG" "$out_ac"
+out_ac=$(acsweep down); rc_ac=$?
+check "apple-container: a stopped service is said, nothing is run" sh -c '[ "$1" -eq 0 ] && ! grep -q prune "$2" && printf "%s" "$3" | grep -q "could not look, the container service is not running"' _ "$rc_ac" "$FAKE_AC_LOG" "$out_ac"
+out_ac=$(acsweep broken); rc_ac=$?
+check "apple-container: a status that fails otherwise fails the step" sh -c '[ "$1" -ne 0 ] && printf "%s" "$2" | grep -q "FAILED: could not look.*boom"' _ "$rc_ac" "$out_ac"
+out_ac=$(acsweep "" stopped 1); rc_ac=$?
+check "apple-container: an image that cannot be pruned fails the step" sh -c '[ "$1" -ne 0 ] && printf "%s" "$2" | grep -q "1 image(s) could not be pruned"' _ "$rc_ac" "$out_ac"
+
 exit "$fail"

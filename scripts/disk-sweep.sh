@@ -30,7 +30,7 @@
 # what is safe to remove (tmpdir with no lsof answer removes nothing). Every external tool runs
 # under with_timeout. Overrides (also what the test suite uses): DISK_SWEEP_TMPDIR,
 # DISK_SWEEP_LSOF, DISK_SWEEP_PGREP, DISK_SWEEP_BUILDCACHE_MAX, DISK_SWEEP_NPM_MAX_GB, DISK_SWEEP_GO_MAX_MB, DISK_SWEEP_GOMODCACHE,
-# DISK_SWEEP_BUN_GRACE_MIN, DISK_SWEEP_FALLOW_TIMEOUT, DISK_SWEEP_UV_LOCK_TIMEOUT, DISK_SWEEP_BUN_CACHE, DISK_SWEEP_FACTORY, DISK_SWEEP_SCCACHE_MAX_GB, DISK_SWEEP_SCCACHE_DIR, DISK_SWEEP_SHARED_TMP, DISK_SWEEP_IMAGE_MAX_AGE, DISK_SWEEP_SEED_BIN, DISK_SWEEP_CLAUDE_DIR. `make disk-sweep-run` runs every step once, docker included.
+# DISK_SWEEP_BUN_GRACE_MIN, DISK_SWEEP_FALLOW_TIMEOUT, DISK_SWEEP_UV_LOCK_TIMEOUT, DISK_SWEEP_BUN_CACHE, DISK_SWEEP_FACTORY, DISK_SWEEP_SCCACHE_MAX_GB, DISK_SWEEP_SCCACHE_DIR, DISK_SWEEP_SHARED_TMP, DISK_SWEEP_IMAGE_MAX_AGE, DISK_SWEEP_SEED_BIN, DISK_SWEEP_CLAUDE_DIR, DISK_SWEEP_CONTAINER. `make disk-sweep-run` runs every step once, docker included.
 
 set -euo pipefail
 
@@ -55,7 +55,7 @@ FALLOW_TIMEOUT="${DISK_SWEEP_FALLOW_TIMEOUT:-1200}"
 UV_LOCK_WAIT="${DISK_SWEEP_UV_LOCK_TIMEOUT:-20}"
 
 # Cheap independent steps first, so a wedged Docker daemon cannot starve them of the job timeout.
-STEPS=(tmpdir git-lock bun-tmp ktrace node-cache fallow-cache bun-transpiler-cache claude-spills pkg-caches lima-cache sim-runtimes simulators worktrees idle-worktrees incremental seeds scratch docker colima-trim)
+STEPS=(tmpdir git-lock bun-tmp ktrace node-cache fallow-cache bun-transpiler-cache claude-spills pkg-caches lima-cache sim-runtimes simulators worktrees idle-worktrees incremental seeds scratch apple-container docker colima-trim)
 
 # Free KB on the volume holding $1; 0 when df cannot say, so the arithmetic below never breaks.
 free_kb() {
@@ -219,6 +219,52 @@ step_docker() {
   # The VM keeps the blocks until colima-trim, so the host figure is expected to read ~0 here.
   echo "docker: build cache capped at $BUILDCACHE_MAX (reclaimed $(docker_total "$cache")), dangling images removed (reclaimed $(docker_total "$dangling")), $CTR_SUMMARY, unused images older than $IMAGE_MAX_AGE removed (reclaimed $(docker_total "$images")), $VOL_SUMMARY, $(delta "$before" "$after")"
   return "$vrc"
+}
+
+# Apple's `container` (the VPN's VM and the nightly data build). A rebuilt tag leaves the image it replaced behind, and nothing else
+# removes it (2026-12-31: one manual prune freed 15 GB). `image prune` without --all takes what no tag names and the blobs nothing
+# references, so tagged images stay; volumes are data and are never touched. A stopped builder goes with its build cache, and the next
+# build creates it again; a running one is a build in flight. A service that is not running is said as such: nothing was looked at.
+step_apple-container() {
+  local ctl=${DISK_SWEEP_CONTAINER:-container}
+  command -v "$ctl" >/dev/null 2>&1 || { skip apple-container "container not installed"; return 0; }
+  local out src=0
+  out=$(with_timeout 60 "$ctl" system status 2>&1) || src=$?
+  if [ "$src" -ne 0 ]; then
+    if grep -q 'apiserver is not running' <<<"$out"; then
+      skip apple-container "could not look, the container service is not running"
+      return 0
+    fi
+    echo "apple-container: FAILED: could not look, container system status exit $src: $(tail -n 1 <<<"$out")"
+    return 1
+  fi
+  local before after list state builder rc=0
+  before=$(free_kb "$HOME")
+  if ! command -v jq >/dev/null 2>&1; then
+    builder="builder not checked (jq not installed)"
+  elif ! list=$(with_timeout 60 "$ctl" list --all --format json 2>&1) \
+    || ! state=$(jq -r '[.[] | select(.configuration.id == "buildkit") | .status.state] | first // "absent"' <<<"$list" 2>&1); then
+    builder="builder check FAILED: $(tail -n 1 <<<"${state:-$list}")"; rc=1
+  elif [ "$state" != stopped ]; then
+    builder="builder $state, left alone"
+  elif out=$(with_timeout "$TOOL_TIMEOUT" "$ctl" builder delete 2>&1); then
+    builder="stopped builder deleted"
+  else
+    builder="builder delete FAILED: $(tail -n 1 <<<"$out")"; rc=1
+  fi
+  out=$(with_timeout "$TOOL_TIMEOUT" "$ctl" image prune 2>&1) \
+    || { echo "apple-container: FAILED: image prune: $(tail -n 1 <<<"$out"), $builder"; return 1; }
+  # An image that cannot be deleted is only logged, with exit 0.
+  local failed reclaimed
+  failed=$(grep -c 'failed to prune image' <<<"$out" || true)
+  [ "$failed" -eq 0 ] || rc=1
+  reclaimed=$(sed -n 's/.*Reclaimed \(.*\) in disk space.*/\1/p' <<<"$out" | tail -n 1)
+  after=$(free_kb "$HOME")
+  local head="apple-container:"
+  [ "$rc" -eq 0 ] || head="apple-container: FAILED:"
+  [ "$failed" -eq 0 ] || builder="$builder, $failed image(s) could not be pruned"
+  echo "$head untagged images pruned (reclaimed ${reclaimed:-an unreported amount}), $builder, $(delta "$before" "$after")"
+  return "$rc"
 }
 
 step_colima-trim() {
