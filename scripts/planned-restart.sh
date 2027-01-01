@@ -28,10 +28,14 @@
 # unfinished marker, or a session that may not read the queue (a factory lead's token). A failure before the reboot puts
 # the queue back to the state found.
 #
-# A failure before step 4 starts puts the queue back to run (nothing happened). From step 4 on it never silently
-# undrains: a half-restarted host with leads running into it is worse than a drained queue.
+# Every drain this sets ends by itself after PLANNED_RESTART_DRAIN_S, so no failure leaves the queue held for good. A
+# drain somebody else set is left as it is, never given an end and never released.
+# A failure before step 4 starts puts the queue back to run (nothing happened). In step 4 the queue is put back only
+# when the applier failed and nothing happened: no restart can still come (rc 75 or a signal says one can), the boot
+# time is the same and factory health is ok. Anything else, an unreadable host included, stays drained: a half-restarted
+# host with leads running into it is worse than a drained queue.
 #
-# Overrides (tests): SSH_BIN, MACOS_UPDATE_BIN, MINI_REBOOT_BIN, MINI_HOST, PLANNED_RESTART_{GRACE,LOCK_WAIT,RECOVER_WAIT,POLL}, BACKEND_FILE.
+# Overrides (tests): SSH_BIN, MACOS_UPDATE_BIN, MINI_REBOOT_BIN, MINI_HOST, PLANNED_RESTART_{GRACE,LOCK_WAIT,RECOVER_WAIT,POLL,DRAIN_S}, BACKEND_FILE.
 # On the mini: LOCAL_SH_BIN, SUDO_BIN, LAUNCHCTL_BIN, PLANNED_RESTART_MARKER, SYSCTL_BIN.
 # bash 3.2 (the MacBook's /bin/bash).
 set -euo pipefail
@@ -47,6 +51,8 @@ GRACE="${PLANNED_RESTART_GRACE:-300}"                 # s the leads get to wrap 
 LOCK_WAIT="${PLANNED_RESTART_LOCK_WAIT:-5400}"        # s per lock, the merge lock's own cap
 RECOVER_WAIT="${PLANNED_RESTART_RECOVER_WAIT:-2700}"  # s for hc-resume to bring every terminal back
 POLL="${PLANNED_RESTART_POLL:-30}"
+DRAIN_S="${PLANNED_RESTART_DRAIN_S:-21600}"            # s until the drain ends by itself: the safety net
+DRAIN_REASON="planned restart"                        # also how a later run knows its own drain
 BACKEND_FILE="${BACKEND_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/secrets/backend}"
 SU_DOMAIN=/Library/Preferences/com.apple.SoftwareUpdate
 # Expands on the mini: a non-interactive ssh has neither ~/.local/bin (factory) nor brew on its PATH.
@@ -85,7 +91,7 @@ mini() { "$SSH_BIN" -o ConnectTimeout=6 -o BatchMode=yes "$HOST" "$MINI_PATH; $*
 
 NOTE_TEXT="Planned restart of the mini ($WHAT) in about $((GRACE / 60)) min. The queue is draining: start no merge window and no deploy. Commit and push your branch and report or ship what is done; whatever is not done waits. Your terminal is resumed by hc-resume afterwards: re-read git, the pull request and production before you repeat anything."
 
-STEP_DRAIN='factory queue set drain'
+STEP_DRAIN="factory queue set drain --until <now + $((DRAIN_S / 3600))h> --reason '$DRAIN_REASON'"
 STEP_LIST='factory read sessions --live --format json    (told: every lead not idle)'
 STEP_NOTE='factory session note <lead> "<restart notice>"   (each non-idle lead)'
 STEP_LOCKS='factory merge-lock --project <p> -- true ; factory deploy-lock --project <p> -- true   (every project of the queue)'
@@ -124,12 +130,15 @@ if [ "$DRY_RUN" = 1 ]; then
   fi
   say "5 recover     on $HOST: $STEP_RECOVER   (up to ${RECOVER_WAIT}s, every ${POLL}s)"
   say "6 resume      on $HOST: $STEP_RUN   (only after step 5 read 0 waiting)"
-  say "failure before step 4: the queue is set back to run; from step 4 on it stays drained and the output says so"
+  say "failure before step 4: the queue is set back to run; in step 4 only when the host did not restart and none can still come; else it stays drained until its end time"
   exit 0
 fi
 
 DRAINED=0
 RESTARTING=0
+UNTIL=""
+# The boot time of the host, empty or rc != 0 when it cannot be read. /usr/sbin is not on MINI_PATH.
+host_boot() { mini "/usr/sbin/sysctl -n kern.boottime" 2>/dev/null | sed -n 's/^{ *sec *= *\([0-9][0-9]*\).*/\1/p'; }
 undrain() {
   local cmd="factory queue set $RESTORE_STATE"
   mini "$cmd" >/dev/null 2>&1 || { echo "✗ could not set the queue back to $RESTORE_STATE: run '$cmd' on $HOST" >&2; return 1; }
@@ -148,7 +157,7 @@ on_exit() {
     say "failed before the restart started: putting the queue back"
     undrain || true
   elif [ "$DRAINED" = 1 ]; then
-    echo "✗ the queue stays DRAINED (the restart started, so the host is not known to be healthy)." >&2
+    echo "✗ the queue stays DRAINED until $UNTIL, then it runs by itself (the restart started, so $HOST is not known to be healthy)." >&2
     echo "  Read: make recovery-check (on $HOST). When the leads are back: $STEP_RUN (on $HOST)" >&2
   fi
   # Last: a second run that takes the lock before the queue is settled would record the drain as the state found.
@@ -169,16 +178,20 @@ if [ "$ON_MINI" = 1 ]; then
   [ ! -e "$RESTART_MARKER" ] || die "an earlier restart is not finished ($RESTART_MARKER): read make recovery-check and ~/Library/Logs/restart-resume.log. Nothing changed"
   "${LAUNCHCTL_BIN:-/bin/launchctl}" print "gui/$(id -u)/$RESUME_LABEL" >/dev/null 2>&1 \
     || die "$RESUME_LABEL is not loaded, so nothing would resume the queue after the boot: make restart-resume-setup. Nothing changed"
-  RESTORE_STATE="$(mini "factory queue get --format json" 2>/dev/null | jq -r '.global // empty' 2>/dev/null || true)"
-  case "$RESTORE_STATE" in
-    run|pace|drain) ;;
-    *) die "cannot read the queue state: a factory lead's token may not, so start this from a session that may set the queue. Nothing changed" ;;
-  esac
 else
   [ "$backend" = "op" ] || die "backend is '$backend': run this from the MacBook (the applier needs biometric 1Password)"
   [ -f "$APPLIER" ] || die "applier not found: $APPLIER"
   mini true >/dev/null 2>&1 || die "$HOST is not reachable over ssh"
 fi
+# A drain that ran out, or one an earlier run of this left behind, counts as run.
+RESTORE_STATE="$(mini "factory queue get --format json" 2>/dev/null | jq -r --arg ours "$DRAIN_REASON" '
+  if .switches.queue.lapsed == true then "run"
+  elif .global == "drain" and .switches.queue.reason == $ours then "run"
+  else .global // empty end' 2>/dev/null)" || RESTORE_STATE=""
+case "$RESTORE_STATE" in
+  run|pace|drain) ;;
+  *) die "cannot read the queue state of $HOST (a factory lead's token may not; start this from a session that may set the queue). Nothing changed" ;;
+esac
 if [ "$REASON" = maintenance ]; then
   # A pending update is fine (it stays pending); a BUSY prepare is not: a forced reboot aborts it and boots the old OS.
   # Busy means CPU use or a young process (lib/update-prepare.sh). Only "idle" passes: an ssh failure is not evidence of idle.
@@ -201,17 +214,23 @@ fi
 
 # --- 1 drain -----------------------------------------------------------------
 say "1 drain the queue"
-# Set before the call: a signal or a lost connection can end it after the factory took the drain.
-DRAINED=1
-rc=0
-mini "$STEP_DRAIN" >/dev/null 2>&1 || rc=$?
-if [ "$rc" -ne 0 ]; then
-  # 7: no answer to the factory CLI. Above 128: the call was killed by a signal. 255: ssh lost the connection.
-  if [ "$rc" -eq 7 ] || [ "$rc" -gt 128 ]; then
-    die "the connection was lost during '$STEP_DRAIN' (rc=$rc): the drain may have been applied"
+if [ "$RESTORE_STATE" = drain ]; then
+  say "· already drained by somebody else: left as it is, and not released afterwards"
+else
+  UNTIL="$(jq -nr --argjson s "$DRAIN_S" 'now + $s | floor | todate')" || die "cannot compute the end of the drain. Nothing changed"
+  # Set before the call: a signal or a lost connection can end it after the factory took the drain.
+  DRAINED=1
+  rc=0
+  mini "factory queue set drain --until $UNTIL --reason '$DRAIN_REASON'" >/dev/null 2>&1 || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    # 7: no answer to the factory CLI. Above 128: the call was killed by a signal. 255: ssh lost the connection.
+    if [ "$rc" -eq 7 ] || [ "$rc" -gt 128 ]; then
+      die "the connection was lost during '$STEP_DRAIN' (rc=$rc): the drain may have been applied"
+    fi
+    DRAINED=0
+    die "the factory refused '$STEP_DRAIN': an unannounced restart is the incident this exists to prevent"
   fi
-  DRAINED=0
-  die "the factory refused '$STEP_DRAIN': an unannounced restart is the incident this exists to prevent"
+  say "· drained until $UNTIL"
 fi
 
 # --- 2 tell the leads --------------------------------------------------------
@@ -261,8 +280,26 @@ if [ "$ON_MINI" = 1 ]; then
   exit 0
 fi
 say "4 restart $HOST ($(basename "$APPLIER" .sh))"
+boot_before="$(host_boot)" || boot_before=""
 RESTARTING=1
-YES=1 bash "$APPLIER"
+rc=0
+YES=1 bash "$APPLIER" || rc=$?
+if [ "$rc" -ne 0 ]; then
+  boot_now="$(host_boot)" || boot_now=""
+  if [ "$rc" -eq 75 ] || [ "$rc" -gt 128 ]; then
+    why="a restart of $HOST may still come"
+  elif [ -z "$boot_before" ] || [ -z "$boot_now" ]; then
+    why="the boot time of $HOST cannot be read"
+  elif [ "$boot_before" != "$boot_now" ]; then
+    why="$HOST did restart"
+  elif ! mini "factory health get --format json" 2>/dev/null | jq -e '.status == "ok"' >/dev/null 2>&1; then
+    why="$HOST did not restart, but factory health is not ok"
+  else
+    why="$HOST did not restart and factory health is ok"
+    RESTARTING=0 # so on_exit puts the queue back
+  fi
+  die "the applier failed (rc=$rc): $why"
+fi
 
 # --- 5 recover ---------------------------------------------------------------
 say "5 wait for the terminals to come back"
@@ -279,6 +316,10 @@ while :; do
 done
 
 # --- 6 resume ----------------------------------------------------------------
-say "6 queue back to run"
-undrain || die "recovered, but the queue is still drained"
+if [ "$DRAINED" = 1 ]; then
+  say "6 queue back to run"
+  undrain || die "recovered, but the queue is still drained until $UNTIL"
+else
+  say "6 the queue was drained before this run: left drained"
+fi
 echo "  ✓ planned restart done"

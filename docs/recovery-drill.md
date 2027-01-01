@@ -235,15 +235,15 @@ REASON=maintenance make planned-restart   # a plain reboot with no macOS update 
 | Step | What it does | If it fails |
 |-|-|-|
 | 0 | MacBook only (backend `op`), mini reachable, an update actually pending (else exit 0, nothing drained). `REASON=maintenance`: no update needed, but a busy macOS update prepare refuses (a forced reboot aborts it). Busy means a matching process (UpdateBrainService, SoftwareUpdateLauncher) used CPU across a 10 s sample or started under 10 min ago; an idle resident one passes, and an ssh or ps failure refuses (`scripts/lib/update-prepare.sh`) | stops, nothing changed |
-| 1 | `factory queue set drain`: no Issue is admitted | refused = stop; an unannounced restart is the incident. A lost connection (ssh, or no answer to the factory CLI) may have drained it, so the queue is put back |
+| 1 | `factory queue set drain --until <now + 6 h> --reason 'planned restart'` (`PLANNED_RESTART_DRAIN_S`): no Issue is admitted, and the drain ends by itself whatever happens to the run. A queue somebody else had already drained is left as it is and not released at the end; a queue state that cannot be read stops the run at step 0 | refused = stop; an unannounced restart is the incident. A lost connection (ssh, or no answer to the factory CLI) may have drained it, so the queue is put back |
 | 2 | `factory session note` to every non-idle lead: the time, "commit and push, start no merge or deploy, you are resumed afterwards"; then 5 min (`PLANNED_RESTART_GRACE`) | a failed note is named, the run goes on. A session list that cannot be read stops the run and puts the queue back |
 | 3 | for every project of the queue, `factory merge-lock` then `factory deploy-lock` with `-- true`: returns when the running window has ended (up to 90 min each) | a lock that does not free stops the run and puts the queue back to run |
-| 4 | `scripts/mini-macos-update.sh` (YES=1): snapshot of the resume labels, installs, waits down and up, asserts the version moved. `REASON=maintenance`: `scripts/mini-reboot.sh` (YES=1): the same snapshot (`scripts/lib/resume-snapshot.sh`), an op-fed `sudo -S shutdown -r +0`, waits down and up, asserts the boot time moved | the queue **stays drained** and the output says so; the applier's header owns the "never force a reboot" rule |
-| 5 | polls `make recovery-check ARGS=--json` on the mini until `waiting` is 0 (hc-resume is paced; up to 45 min) | the queue stays drained; read §1 |
+| 4 | `scripts/mini-macos-update.sh` (YES=1): snapshot of the resume labels, installs, waits down and up, asserts the version moved. `REASON=maintenance`: `scripts/mini-reboot.sh` (YES=1): the same snapshot (`scripts/lib/resume-snapshot.sh`), an op-fed `sudo -S shutdown -r +0`, waits down and up, asserts the boot time moved | the queue goes back to run only when no restart can still come, `kern.boottime` has not moved and `factory health get` is ok. Else (the host restarted, is unreadable, or the applier exits 75 or dies on a signal: a restart may still come) it **stays drained** until its end time and the output says why. The applier's header owns the "never force a reboot" rule |
+| 5 | polls `make recovery-check ARGS=--json` on the mini until `waiting` is 0 (hc-resume is paced; up to 45 min) | the queue stays drained until its end time; read §1 |
 | 6 | `factory queue set run` | the line to run by hand is printed |
 
-A failure or a HUP, INT or TERM before step 4 undrains the queue (nothing happened); from step 4 on it never does, because a half-restarted host with
-leads running into it is worse than a held queue. From the MacBook it is the owner's. A pending update past 14 days stays a `waiting for a restart window` line in the drift report: no signal, no page, never a nightly install.
+A failure or a HUP, INT or TERM before step 4 undrains the queue (nothing happened). In step 4 only the case above does, and after it nothing does: a half-restarted host with
+leads running into it is worse than a held queue, which ends by itself after 6 h. From the MacBook it is the owner's. A pending update past 14 days stays a `waiting for a restart window` line in the drift report: no signal, no page, never a nightly install.
 
 ### On the mini: a maintenance restart without the MacBook
 
@@ -267,7 +267,7 @@ hc-resume. A macOS update stays the MacBook's path (the mini refuses `REASON=upd
 
 A failure before the reboot sets the queue back to the state found. A recovery that is not clean exits 1 naming the waiting
 terminals and leaves the queue drained and the marker in place; the next run tries again, and jobrun records each one, so
-three in a row grade `failing`. A queue somebody set by hand since the restart is left alone and the marker dropped. A reboot
+three in a row grade `failing`. A queue somebody set by hand since the restart, or whose drain ran out, is left alone and the marker dropped. A reboot
 that was asked for and never happened (same boot after 30 min) puts the queue back and exits 1. Log:
 `~/Library/Logs/restart-resume.log`.
 

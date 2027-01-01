@@ -54,6 +54,8 @@ SSH_OPTS=(-o ConnectTimeout=6 -o BatchMode=yes)
 . "$HERE/lib/update-prepare.sh"
 
 die() { echo "✗ $*" >&2; exit 1; }
+# rc 75: the installer may still restart the host. planned-restart.sh then keeps the queue drained.
+die_pending() { echo "✗ $*" >&2; exit 75; }
 say() { echo "  $*"; }
 
 # --- guards ------------------------------------------------------------------
@@ -142,7 +144,7 @@ install_gave_up() {
   # shellcheck disable=SC2029  # $log expands remotely
   text="$(ssh "${SSH_OPTS[@]}" "$HOST" "cat $log" 2>&1)" || rc=$?
   [ "$rc" -ne 255 ] || return 0
-  [ "$rc" -eq 0 ] || die "cannot read the installer's log on $HOST: $text"
+  [ "$rc" -eq 0 ] || die_pending "cannot read the installer's log on $HOST: $text"
   why="$(printf '%s\n' "$text" | macos_install_failure)" || return 0
   die "the installer on $HOST gave up, nothing was restarted: $why"
 }
@@ -173,7 +175,7 @@ while [ "$waited" -lt "$PREPARE_WAIT" ]; do
     # is not enough either: the host must stay gone for two checks in a row.
     case "$err" in
       *"Connection refused"*|*"Connection timed out"*|*"Operation timed out"*|*"Connection closed"*|*"Connection reset"*|*"No route to host"*|*"kex_exchange_identification"*|*"Broken pipe"*) ;;
-      *) die "cannot tell whether the prepare started: ssh to $HOST failed, not as a host-down error: $err" ;;
+      *) die_pending "cannot tell whether the prepare started: ssh to $HOST failed, not as a host-down error: $err" ;;
     esac
     gone=$(( gone + 1 ))
     if [ "$gone" -ge 2 ]; then prepared=1; break; fi
@@ -185,7 +187,7 @@ while [ "$waited" -lt "$PREPARE_WAIT" ]; do
 done
 
 if [ "$prepared" != "1" ] && [ "$rc" -ne 1 ]; then
-  die "cannot tell whether a prepare runs on $HOST (rc=$rc): $err. Do not reboot it; read $log there first"
+  die_pending "cannot tell whether a prepare runs on $HOST (rc=$rc): $err. Do not reboot it; read $log there first"
 fi
 if [ "$prepared" != "1" ]; then
   echo "" >&2
@@ -228,7 +230,7 @@ while answers || { sleep 10; answers; }; do
   if restart_is_queued; then queued_for=$(( queued_for + 15 )); fi
   # A healthy logout is down within a minute; a repeat every 5 min covers a blocker that came back.
   if [ "$queued_for" -ge 90 ]; then ask_restart; queued_for=-210; fi
-  [ "$waited" -lt "$DOWN_WAIT" ] || die "$HOST never went down after ${DOWN_WAIT}s — check it by hand"
+  [ "$waited" -lt "$DOWN_WAIT" ] || die_pending "$HOST never went down after ${DOWN_WAIT}s — check it by hand"
   sleep 15
   waited=$(( waited + 15 ))
 done

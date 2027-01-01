@@ -2,7 +2,7 @@
 # restart-resume — steps 5 and 6 of a planned restart started on the mini: the script that starts it dies with the host.
 # com.jkrumm.restart-resume runs this under jobrun at login and every 15 min; without a marker it does nothing.
 #
-#   queue no longer drain     somebody released it by hand since the restart: drop the marker, touch nothing.
+#   queue no longer drain     released by hand or the drain ran out since the restart: drop the marker, touch nothing.
 #   marker of this boot       the reboot has not happened yet. After NEVER_AFTER it never will: put the queue back to
 #                             the state the restart found, drop the marker, exit 1.
 #   marker of an earlier boot wait until recovery-check reads 0 waiting, twice in a row and with the host up MIN_UP
@@ -38,9 +38,10 @@ case "$found" in run|pace|drain) ;; *) die "unreadable marker $RESTART_MARKER (q
 now_boot="$(boot_id)" && [ -n "$now_boot" ] || die "cannot read the boot id"
 
 queue_state() { "$FACTORY" queue get --format json 2>/dev/null | jq -r '.global // empty' 2>/dev/null; }
-released_by_hand() { rm -f "$RESTART_MARKER"; echo "queue is $1, changed by hand since the restart of $at: marker removed"; exit 0; }
+released_by_hand() { rm -f "$RESTART_MARKER"; echo "queue is $1 (set by hand, or the drain ran out) since the restart of $at: marker removed"; exit 0; }
 release() {
-  "$FACTORY" queue set "$found" >/dev/null 2>&1 || return 1
+  # A drain found at the start is somebody else's: setting it again would take away its end time and reason.
+  [ "$found" = drain ] || "$FACTORY" queue set "$found" >/dev/null 2>&1 || return 1
   rm -f "$RESTART_MARKER"
 }
 

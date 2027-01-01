@@ -4,8 +4,8 @@
 # ssh is a stub that records every remote command and answers the factory/jq/recovery-check calls from files; the
 # applier (mini-macos-update.sh) is a stub that records that it ran. Nothing touches a host.
 # Asserted: DRY_RUN prints every step and runs nothing; the order drain -> notes -> locks -> restart -> recover -> run;
-# a refused drain stops before anything else; a failure before the restart puts the queue back; a failure after the
-# restart leaves it drained; "0 waiting" is awaited, not assumed; nothing pending exits 0 without draining.
+# a refused drain stops before anything else; a failure before the restart puts the queue back; a failed applier puts it
+# back only when the host did not restart and none can come, else it stays drained with an end time; "0 waiting" is awaited, not assumed; nothing pending exits 0 without draining.
 # REASON=maintenance: the plain-reboot mode runs the same steps with no update pending and the reboot applier in step 4.
 # mini-reboot.sh (that applier) runs against the same stubs: snapshot, then the op-fed shutdown, then down, up, boot time moved.
 # On the mini (backend cache, REASON=maintenance): the same script with a stubbed local shell, sudo, launchctl and sysctl,
@@ -41,12 +41,14 @@ case "$last" in
     if [ -f "$ST/prepare_busy" ]; then echo "busy: UpdateBrainService used CPU in the last 10 s"; exit 0; fi
     echo idle; exit 1 ;;
   *"kern.boottime"*)
-    if [ -f "$ST/shutdown_sent" ] && [ ! -f "$ST/same_boot" ]; then echo "{ sec = 200 }"; else echo "{ sec = 100 }"; fi ;;
+    [ -f "$ST/boot_unreadable" ] && exit 255
+    if [ -f "$ST/rebooted" ] || { [ -f "$ST/shutdown_sent" ] && [ ! -f "$ST/same_boot" ]; }; then echo "{ sec = 200 }"; else echo "{ sec = 100 }"; fi ;;
   *"nohup sudo -S shutdown -r +0"*) cat > "$ST/stdin"; touch "$ST/shutdown_sent" ;;
   *"python3 -"*) cat > /dev/null; echo 2 ;;
   *"RecommendedUpdates"*)
     [ -f "$ST/nopending" ] || printf '    "Display Name" = "macOS Tahoe 26.7.3";\n' ;;
-  *"queue get"*) [ -f "$ST/queue_forbidden" ] && exit 3; printf '{"global":"%s"}\n' "$(cat "$ST/queue_global" 2>/dev/null || echo run)" ;;
+  *"health get"*) [ -f "$ST/unhealthy" ] && { echo '{"status":"degraded"}'; exit 0; }; echo '{"status":"ok"}' ;;
+  *"queue get"*) [ -f "$ST/queue_forbidden" ] && exit 3; [ -f "$ST/queue_json" ] && { cat "$ST/queue_json"; exit 0; }; printf '{"global":"%s"}\n' "$(cat "$ST/queue_global" 2>/dev/null || echo run)" ;;
   *"queue set drain"*) [ -f "$ST/drain_sleep" ] && sleep 60
     [ -f "$ST/drain_rc" ] && exit "$(cat "$ST/drain_rc")"
     [ -f "$ST/drain_fail" ] && exit 1 ;;
@@ -70,12 +72,16 @@ EOF
 cat > "$BIN/updater" <<'EOF'
 #!/bin/bash
 echo "updater YES=${YES:-}" >> "$ST/ssh.log"
+[ -f "$ST/updater_reboots" ] && touch "$ST/rebooted"
+[ -f "$ST/updater_blinds" ] && touch "$ST/boot_unreadable"
+[ -f "$ST/updater_rc" ] && exit "$(cat "$ST/updater_rc")"
 [ -f "$ST/updater_fail" ] && exit 1
 exit 0
 EOF
 cat > "$BIN/rebooter" <<'EOF'
 #!/bin/bash
 echo "rebooter YES=${YES:-}" >> "$ST/ssh.log"
+[ -f "$ST/updater_rc" ] && exit "$(cat "$ST/updater_rc")"
 [ -f "$ST/updater_fail" ] && exit 1
 exit 0
 EOF
@@ -261,8 +267,9 @@ assert_not_contains "fails closed: no drain" "$(log)" "queue set drain"
 assert_not_contains "fails closed: no drain" "$(log)" "queue set drain"
 reset; touch "$ST/updater_fail"; REASON=maintenance run
 assert_eq "reboot applier failed: exit 1" "$RC" 1
-assert_not_contains "after the reboot started the queue is not released" "$(log)" "queue set run"
-assert_contains "and says it stays drained" "$OUT" "stays DRAINED"
+assert_contains "no reboot happened: the queue goes back" "$(log)" "queue set run"
+reset; echo 75 > "$ST/updater_rc"; REASON=maintenance run
+assert_not_contains "a shutdown that may still come keeps the drain" "$(log)" "queue set run"
 reset; touch "$ST/lock_fail"; REASON=maintenance run
 assert_eq "a lock that does not free: exit 1" "$RC" 1
 assert_not_contains "no reboot with a window running" "$(log)" "rebooter"
@@ -285,7 +292,7 @@ assert_not_contains "the password is never an argument" "$(log)" "the-password"
 s=$(line_of "resume-pre-reboot"); d=$(line_of "shutdown -r +0")
 if [ -n "$s" ] && [ -n "$d" ] && [ "$s" -lt "$d" ]; then ok "order: snapshot, then shutdown"; else bad "order wrong: $s $d"; fi
 reset; touch "$ST/nodown" "$ST/same_boot"; REBOOT_DOWN_WAIT=1 REBOOT_POLL=1 run_reboot
-assert_eq "a host that never goes down: exit 1" "$RC" 1
+assert_eq "a host that never goes down: exit 75, the shutdown may still come" "$RC" 75
 assert_contains "says so" "$OUT" "never went down"
 reset; touch "$ST/same_boot"; run_reboot
 assert_eq "boot time unchanged: exit 1" "$RC" 1
@@ -317,7 +324,8 @@ reset; echo 99 > "$ST/rc_waiting_calls"; PLANNED_RESTART_POLL=1 PLANNED_RESTART_
 assert_eq "waiting never reaches 0: exit 1" "$RC" 1
 assert_contains "says why" "$OUT" "still does not read 0 waiting"
 assert_not_contains "the queue is NOT set back to run" "$(log)" "queue set run"
-assert_contains "and the output says it stays drained" "$OUT" "stays DRAINED"
+assert_contains "and the output says it stays drained" "$OUT" "stays DRAINED until 20"
+assert_contains "the drain ends by itself" "$(log)" "queue set drain --until 20"
 
 echo "refusals and failures"
 reset; touch "$ST/nopending"; run
@@ -338,10 +346,40 @@ assert_contains "failure before the restart puts the queue back" "$(log)" "queue
 reset; touch "$ST/nocapacity"; run
 assert_eq "no project list: exit 1, no guess" "$RC" 1
 assert_not_contains "no restart without the project list" "$(log)" "updater"
+
+echo "the applier fails"
 reset; touch "$ST/updater_fail"; run
-assert_eq "applier failed: exit 1" "$RC" 1
-assert_not_contains "after the restart started the queue is not released" "$(log)" "queue set run"
-assert_contains "and says it stays drained" "$OUT" "stays DRAINED"
+assert_eq "installer failure, no reboot: exit 1" "$RC" 1
+assert_contains "says nothing restarted" "$OUT" "did not restart and factory health is ok"
+assert_contains "installer failure without a reboot undrains" "$(log)" "queue set run"
+assert_not_contains "and does not claim a drain" "$OUT" "stays DRAINED"
+kept() { # <label> <reason in the output>
+  assert_eq "$1: exit 1" "$RC" 1
+  assert_not_contains "$1: stays drained" "$(log)" "queue set run"
+  assert_contains "$1: says why" "$OUT" "$2"
+  assert_contains "$1: says until when" "$OUT" "stays DRAINED until 20"
+  assert_contains "$1: the drain has an end" "$(log)" "queue set drain --until 20"
+}
+reset; touch "$ST/updater_fail" "$ST/updater_reboots"; run
+kept "rebooted" "mini did restart"
+reset; touch "$ST/updater_fail" "$ST/updater_blinds"; run
+kept "unreadable host" "the boot time of mini cannot be read"
+reset; touch "$ST/updater_fail" "$ST/unhealthy"; run
+kept "factory not healthy" "factory health is not ok"
+for code in 75 143; do
+  reset; echo "$code" > "$ST/updater_rc"; run
+  kept "applier rc $code" "a restart of mini may still come"
+done
+reset; touch "$ST/updater_fail"; echo '{"global":"drain","switches":{"queue":{"reason":"owner","until":null,"lapsed":false}}}' > "$ST/queue_json"; run
+assert_not_contains "somebody else's drain is not set again" "$(log)" "queue set"
+reset; echo '{"global":"drain","switches":{"queue":{"reason":"owner","until":null,"lapsed":false}}}' > "$ST/queue_json"; run
+assert_eq "restart under somebody else's drain: exit 0" "$RC" 0
+assert_not_contains "and it is left drained, untouched" "$(log)" "queue set"
+reset; touch "$ST/updater_fail"; echo '{"global":"drain","switches":{"queue":{"reason":"planned restart","lapsed":false}}}' > "$ST/queue_json"; run
+assert_contains "a drain left by an earlier run is taken over and released" "$(log)" "queue set run"
+reset; touch "$ST/queue_forbidden"; run
+assert_eq "unreadable queue state: exit 1" "$RC" 1
+assert_not_contains "unreadable queue state: nothing drained" "$(log)" "queue set"
 reset; echo cache > "$BACKEND_FILE"; run
 assert_eq "not the MacBook: exit 1" "$RC" 1
 assert_eq "not the MacBook: no ssh at all" "$(wc -l < "$ST/ssh.log" | tr -d ' ')" 0
@@ -449,6 +487,9 @@ assert_eq "clean is read twice" "$(cat "$ST/rc_calls")" 2
 booted pace; echo 2 > "$ST/rc_waiting_calls"; RESTART_RESUME_WAIT=60 job
 assert_eq "waiting, then clean: exit 0" "$RC" 0
 assert_contains "back to the state found" "$(log)" "factory queue set pace"
+booted drain; job
+assert_not_contains "a drain found at the start is not set again" "$(log)" "queue set"
+absent "and the marker goes" "$ST/marker"
 booted; echo 999999 > "$ST/rc_waiting_calls"; job
 assert_eq "unclean: exit 1" "$RC" 1
 assert_contains "names what waits" "$OUT" "lead-7-1"

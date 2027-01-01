@@ -38,6 +38,8 @@ SSH_OPTS=(-o ConnectTimeout=6 -o BatchMode=yes)
 . "$HERE/lib/update-prepare.sh"
 
 die() { echo "✗ $*" >&2; exit 1; }
+# rc 75: the shutdown may still happen. planned-restart.sh then keeps the queue drained.
+die_pending() { echo "✗ $*" >&2; exit 75; }
 say() { echo "  $*"; }
 remote() { "$SSH_BIN" "${SSH_OPTS[@]}" "$HOST" "$@"; }
 
@@ -72,14 +74,14 @@ log="\$HOME/Library/Logs/mini-reboot-$stamp.log"
 # shellcheck disable=SC2029
 printf '%s\n' "$PW" | remote "read -r pw
   printf '%s\n' \"\$pw\" | nohup sudo -S shutdown -r +0 > $log 2>&1 &
-  echo ok" >/dev/null || die "could not launch the shutdown on $HOST"
+  echo ok" >/dev/null || die_pending "could not launch the shutdown on $HOST"
 unset PW
 say "· shutdown requested, logging to $log"
 
 # --- down, then up -----------------------------------------------------------
 waited=0
 while remote true 2>/dev/null; do
-  [ "$waited" -lt "$DOWN_WAIT" ] || die "$HOST never went down after ${DOWN_WAIT}s: read $log on it, the sudo password may have been refused"
+  [ "$waited" -lt "$DOWN_WAIT" ] || die_pending "$HOST never went down after ${DOWN_WAIT}s: read $log on it, the sudo password may have been refused"
   sleep "$POLL"
   waited=$((waited + POLL))
 done
