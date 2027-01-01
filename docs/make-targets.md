@@ -60,4 +60,5 @@ logs, missing programs and plaintext credentials.
 |-|-|
 | `make libreget-settings` | MacBook only: merge the LibreGet download settings from `dotfiles-private/libreget/download.json` into the app; `docs/macbook.md` §LibreGet |
 | `make ardia-settings` | MacBook only: set the Ardia settings from `dotfiles-private/ardia/settings.json` through `ardia call settings.set` (Ardia has to be open); `docs/macbook.md` §Ardia settings |
+| `make ardia-sidebar` | MacBook only: bring Ardia's tiles and folders to `dotfiles-private/ardia/sidebar.json` (Ardia has to be open); never removes a pin; `docs/macbook.md` §Ardia sidebar |
 | `make runner-mode-setup` / `-teardown` / `-test` | MacBook only: runner mode, the agent that keeps it awake and offers factory step slots; the suite is hermetic and in `make check`; `docs/macbook.md` §Runner mode |

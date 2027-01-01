@@ -859,7 +859,7 @@ _setup-git-headless:
 # runs every selected suite and lists all the failures. A suite joins CHECK_SLOW when it runs past ~30 s; every one is hermetic
 # (its own mktemp dir), which is what makes the parallel lane and the early stop safe. A later section adds its suite
 # with `CHECK_SERIAL += <target>`.
-CHECK_SERIAL := mini-registry-lint cli-refs-check architecture-check-test colima-mounts-test colima-dns-test colima-ondemand-test colima-mounts-check-test secrets-lint opbackup-seed-test brain-backup-test pg-process-type-test agent-refresh-test caddy-tailnet-test tailscale-serve-test rd-test log-rotate-test doctor-test fseventsd-watch-test sudoers-test spotlight-test disk-sweep-test disk-budget-test ui-sdk-watch-test presence-sync-test doctor-signals-test browser-reap-test opencode-agents-test herdr-glance-sync-test claude-account-sync-test herdr-app-keys-test lenses-test archify-test tcc-check-test bun-bin-test bun-move-test planned-restart-test mini-macos-update-test host-waste-test host-churn-test steps-host-check-test github-config-test secrets-rotate-test secrets-seed-test secrets-reseal-request-test op-service-account-test opbackup-auto-test agent-note-test rollhook-test paper-link-test macbook-sync-test authorized-keys-sync-test deploy-guard-test colima-socket-test volume-gate-test cargo-target-seed-test check-run-test check-linux-test
+CHECK_SERIAL := mini-registry-lint cli-refs-check architecture-check-test colima-mounts-test colima-dns-test colima-ondemand-test colima-mounts-check-test secrets-lint opbackup-seed-test brain-backup-test pg-process-type-test agent-refresh-test caddy-tailnet-test tailscale-serve-test rd-test log-rotate-test doctor-test fseventsd-watch-test sudoers-test spotlight-test disk-sweep-test disk-budget-test ui-sdk-watch-test ardia-sidebar-test presence-sync-test doctor-signals-test browser-reap-test opencode-agents-test herdr-glance-sync-test claude-account-sync-test herdr-app-keys-test lenses-test archify-test tcc-check-test bun-bin-test bun-move-test planned-restart-test mini-macos-update-test host-waste-test host-churn-test steps-host-check-test github-config-test secrets-rotate-test secrets-seed-test secrets-reseal-request-test op-service-account-test opbackup-auto-test agent-note-test rollhook-test paper-link-test macbook-sync-test authorized-keys-sync-test deploy-guard-test colima-socket-test volume-gate-test cargo-target-seed-test check-run-test check-linux-test
 CHECK_ALONE :=
 CHECK_SLOW := devhost-heartbeat-test claude-launcher-test ext-mirror-test smb-keepalive-test jobs-test iumac-gate-test brew-upgrade-test storage-status-test human-queue-test drift-check-test
 # GNU make's idiom for "was -k given": the single-letter flags are the first word of MAKEFLAGS.
@@ -1165,10 +1165,20 @@ libreget-settings: ## MacBook only: merge the LibreGet download settings from do
 # sets those keys in the running app through `ardia call settings.set`. Standalone on purpose: not in setup, because a
 # checkout without dotfiles-private would fail it. docs/macbook.md §Ardia settings.
 .PHONY: ardia-settings
-ardia-settings: ## MacBook only: set the Ardia settings from dotfiles-private (the new-tab page); the script's --check reads only
+ardia-settings: ## MacBook only: set the Ardia settings from dotfiles-private (new tabs, command bar); the script's --check reads only
 	@if [ "$$(tr -d '[:space:]' < "$(HOME)/.config/secrets/backend" 2>/dev/null || true)" = "cache" ]; then \
 		echo "  ✗ ardia-settings refused: Ardia is MacBook-only (this is the mini)"; exit 1; fi
 	@SECRETS_PRIVATE_REPO="$(SECRETS_PRIVATE_REPO)" bash $(DOTFILES_DIR)/scripts/ardia-settings.sh
+
+# The pinned part of Ardia's sidebar (tiles and folders), from dotfiles-private/ardia/sidebar.json. It never removes a pin.
+.PHONY: ardia-sidebar ardia-sidebar-test
+ardia-sidebar: ## MacBook only: bring Ardia's tiles and folders to dotfiles-private/ardia/sidebar.json; the script's --check reads only
+	@if [ "$$(tr -d '[:space:]' < "$(HOME)/.config/secrets/backend" 2>/dev/null || true)" = "cache" ]; then \
+		echo "  ✗ ardia-sidebar refused: Ardia is MacBook-only (this is the mini)"; exit 1; fi
+	@SECRETS_PRIVATE_REPO="$(SECRETS_PRIVATE_REPO)" bun $(DOTFILES_DIR)/scripts/ardia-sidebar.ts
+
+ardia-sidebar-test:
+	@bun test $(DOTFILES_DIR)/scripts/ardia-sidebar.test.ts
 
 # Runner mode (MacBook): stays awake and offers factory step slots when switched on or at home on mains power.
 # docs/macbook.md §Runner mode.
@@ -4757,7 +4767,8 @@ help:
 	@echo "                        Add DAYS=N to also pause the daily 80% auto-reset for N days"
 	@echo "  make batt-status      Show the battery charge-limiter status"
 	@echo "  make libreget-settings  MacBook-only: merge the LibreGet download settings from dotfiles-private (quits and relaunches the app)"
-	@echo "  make ardia-settings     MacBook-only: set the Ardia settings from dotfiles-private (the new-tab page)"
+	@echo "  make ardia-settings     MacBook-only: set the Ardia settings from dotfiles-private (new tabs, command bar)"
+	@echo "  make ardia-sidebar      MacBook-only: bring Ardia's tiles and folders to the layout in dotfiles-private"
 	@echo "  make runner-mode-setup        MacBook-only: runner mode (stay awake, offer factory step slots)"
 	@echo "  make runner-mode-teardown     MacBook-only: unload runner mode and stop its steps VM"
 	@echo "  make runner-mode-test         Hermetic suite for scripts/runner-mode.sh"
@@ -4836,6 +4847,7 @@ help:
 	@echo "  make disk-budget-docs           Re-render the budget table into docs/disk.md"
 	@echo "  make disk-budget-teardown       Unload + remove the disk-budget agent"
 	@echo "  make ui-sdk-watch-setup         Load the Monday 06:30 UI SDK watch (npm latest + shadcn default base; one basalt-ui signal per trigger; -run, -teardown)"
+	@echo "  make ardia-sidebar-test         Hermetic suite for ardia-sidebar.ts (the plan from a layout and the pins)"
 	@echo "  make ui-sdk-watch-test          Hermetic suite for ui-sdk-watch.ts (fake registry, shadcn and factory)"
 	@echo "  make check-record-setup         Load the nightly 02:30 full check that records what each suite reads (-teardown; make check-record runs it now)"
 	@echo "  make presence-sync-setup        Load the daily 05:50 presence sync (factory's project list → jkrumm.com and GitHub About; -run, -teardown)"

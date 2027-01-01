@@ -27,8 +27,8 @@ esac
 
 command -v ardia >/dev/null || die "the ardia CLI is not on PATH: the Ardia cask (Brewfile) is not installed"
 [[ -f "$DATA" ]] || die "managed settings missing: $DATA (is dotfiles-private checked out?)"
-jq -e 'type == "object" and all(.[]; type == "string")' "$DATA" >/dev/null \
-  || die "$DATA must be a JSON object of string values; nothing touched"
+jq -e 'type == "object"' "$DATA" >/dev/null \
+  || die "$DATA must be a JSON object; nothing touched"
 
 # Managed keys whose value in the running app differs.
 drifted_keys() {

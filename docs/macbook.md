@@ -55,9 +55,15 @@ The managed keys are data in `dotfiles-private/libreget/download.json`; `scripts
 
 ## Ardia settings — `make ardia-settings`
 
-The managed keys are data in `dotfiles-private/ardia/settings.json`; `scripts/ardia-settings.sh` sets them in the running app through `ardia call settings.set` (Ardia has to be open), not in `~/.config/ardia/config.json`, which Ardia's source leaves `newTabUrl` out of. The new-tab page (`newTabUrl`) is the start page's tailnet door, the name listed in the private data. `--check` reads only. Standalone, never in `make setup`, and refused on the mini.
+The managed keys are data in `dotfiles-private/ardia/settings.json`; `scripts/ardia-settings.sh` sets them in the running app through `ardia call settings.set` (Ardia has to be open), not in `~/.config/ardia/config.json`, which Ardia's source leaves `newTabUrl` out of. ⌘T opens the command bar over the current page (`newTabOpens` `commandBar`): open tabs before typing, history and bookmarks while typing. The start page is the first tile. `newTabUrl`, its tailnet door, counts again once `newTabOpens` is `page`. `--check` reads only. Standalone, never in `make setup`, and refused on the mini.
 
 Do not test the new-tab page with `ardia run newTab`: the CLI command opens a blank tab with the command bar, another code path than ⌘T and the menu item, which open the address.
+
+## Ardia sidebar — `make ardia-sidebar`
+
+Tiles and folders are data in `dotfiles-private/ardia/sidebar.json`, in sidebar order; `scripts/ardia-sidebar.ts` adds, names, files and orders them in the focused window's profile. It never removes a pin: one the file does not know is named in the output and stays. An entry is found by its name, so renaming one in the file while its address changes too adds a second pin. `--check` reads only. Standalone, and refused on the mini.
+
+Ardia Sync stays off: one Mac runs Ardia, and the two files restore it. History, logins and extensions are not in them.
 
 ## Basalt Lab delivery — `make basalt-lab-setup`
 
