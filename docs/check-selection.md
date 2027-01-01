@@ -36,8 +36,8 @@ run stops early and reads less, so its own record is never stored). An input the
 run that reaches it, red or green. A red run stops early and may not reach it, so such an input waits for a green night. A red suite loses every green stamp, so the next check of any content runs
 it and stamps it when green. With no previous record it runs in every check until a green nightly run. A record that stays
 red for 14 days ages out the same way.
-It is a **selection fault** when `make check` skipped that suite in the last 24 hours or its old record would skip it
-on this content: add the missing input to the digest or put the suite in `CHECK_ALWAYS`.
+It is a **selection fault** when `make check` skipped that suite in the last 24 hours on the content its red run failed on, or its old record would skip it
+on this content (a skip of older content, green then, is no fault): add the missing input to the digest or put the suite in `CHECK_ALWAYS`.
 A suite that is green when rerun alone in the same clone points at a wall-time limit too tight for the niced run on a
 shared host; a limit only has to tell a hang from a slow run. Green only in the main checkout can still be a missing
 input.

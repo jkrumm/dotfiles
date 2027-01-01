@@ -349,26 +349,27 @@ def select(args):
             continue
         digest = tree.digest(suite, record)
         if not args.all and suite not in force and fresh(green_path(store, suite, digest), now):
-            skipped.append(suite)
+            skipped.append((suite, digest))
             print("skip", suite, digest)
         else:
             print("run", suite, digest)
     if skipped:
         with open(os.path.join(store, "skips.log"), "a") as handle:
-            handle.write("".join(f"{int(now)} {suite}\n" for suite in skipped))
+            handle.write("".join(f"{int(now)} {suite} {digest}\n" for suite, digest in skipped))
 
 
 def skipped_since(store, since):
+    """The digest each skip since the time was taken with, per suite. Rows from before digests were logged are dropped."""
     try:
         with open(os.path.join(store, "skips.log")) as handle:
             rows = [line.split() for line in handle]
     except OSError:
         return {}
-    count = {}
+    digests = {}
     for row in rows:
-        if len(row) == 2 and row[0].isdigit() and int(row[0]) >= since:
-            count[row[1]] = count.get(row[1], 0) + 1
-    return count
+        if len(row) == 3 and row[0].isdigit() and int(row[0]) >= since:
+            digests.setdefault(row[1], []).append(row[2])
+    return digests
 
 
 def prune(store, now):
@@ -486,8 +487,11 @@ def record(args):
             continue
         # Red: a selection fault when this day's checks skipped it, or the record would skip it here.
         red.append(suite)
-        skips = skipped_since(store, time.time() - 86400).get(suite, 0)
-        would = old is not None and fresh(green_path(store, suite, tree.digest(suite, old)), time.time())
+        # A skip is a fault only when it took the content this red run failed on. A skip of older content, which was
+        # green then, is no fault: the red run is on content edited since.
+        red_digest = None if old is None else tree.digest(suite, old)
+        skips = skipped_since(store, time.time() - 86400).get(suite, []).count(red_digest)
+        would = old is not None and fresh(green_path(store, suite, red_digest), time.time())
         if skips or would:
             faults[suite] = f"skipped {skips} times in 24 h" + (", its record would skip it here" if would else "")
         # A red run stops early and reads less than a green one, so its own record is never stored. The old one stays,

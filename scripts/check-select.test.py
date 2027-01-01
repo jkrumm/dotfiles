@@ -288,6 +288,26 @@ class CheckSelect(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(self.store, "a-test.json")))
         self.assertNotIn("selection fault (", out.stdout)
 
+    def test_a_skip_of_content_that_was_green_is_no_fault_for_a_later_red_run(self):
+        # Skipped while its content was green. The red run is on content edited since, so the skip did not hide it.
+        self.assertEqual(self.picked(), [])
+        self.write("scripts/a.sh", "exit 1\n")
+        self.commit()
+        out = self.record("a-test")
+        self.assertEqual(out.returncode, 1)
+        self.assertNotIn("selection fault (", out.stdout)
+
+    def test_a_skip_of_content_that_is_red_on_the_same_inputs_is_a_fault(self):
+        # The suite reads $HOME/broken, which no digest holds: skipped green, then red on the same inputs.
+        self.write("Makefile", MAKEFILE.replace("@/bin/bash scripts/a.sh", "@test ! -e $(HOME)/broken && /bin/bash scripts/a.sh"))
+        self.commit()
+        self.record()
+        self.assertEqual(self.picked(), [])
+        open(os.path.join(self.tmp, "broken"), "w").close()
+        out = self.record("a-test")
+        self.assertEqual(out.returncode, 1)
+        self.assertIn("a-test: selection fault (skipped 1 times in 24 h", out.stdout)
+
     def test_a_red_suite_with_no_record_runs(self):
         os.unlink(os.path.join(self.store, "a-test.json"))
         self.write("scripts/a.sh", "exit 1\n")
