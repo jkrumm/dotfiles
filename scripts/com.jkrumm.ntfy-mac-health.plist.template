@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.jkrumm.ntfy-mac-health</string>
+  <!-- Daily read of `ntfy-mac doctor` on the MacBook. A new fault fails the run, and jobs-grade files it as an Issue on
+       dotfiles. See scripts/ntfy-mac-health.ts. -->
+  <key>ProgramArguments</key>
+  <array>
+    <string>__HOME__/.local/bin/jobrun</string>
+    <string>com.jkrumm.ntfy-mac-health</string>
+    <string>--owner</string><string>dotfiles</string>
+    <string>--every</string><string>86400</string>
+    <string>--timeout</string><string>600</string>
+    <string>--</string>
+    <string>__DOTFILES_DIR__/scripts/ntfy-mac-health.ts</string>
+  </array>
+  <!-- jobrun and the script are bun scripts and launchd hands agents a minimal PATH: bun's dir must be on it. -->
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>__HOME__/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <!-- 09:30, when the MacBook is likely awake. -->
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key><integer>9</integer>
+    <key>Minute</key><integer>30</integer>
+  </dict>
+  <key>RunAtLoad</key><false/>
+  <key>StandardOutPath</key><string>__HOME__/Library/Logs/ntfy-mac-health.log</string>
+  <key>StandardErrorPath</key><string>__HOME__/Library/Logs/ntfy-mac-health.log</string>
+</dict>
+</plist>

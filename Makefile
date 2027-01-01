@@ -139,6 +139,7 @@ setup:
 	@$(MAKE) --no-print-directory ui-sdk-watch-setup
 	@$(MAKE) --no-print-directory presence-sync-setup
 	@$(MAKE) --no-print-directory door-check-setup
+	@$(MAKE) --no-print-directory ntfy-mac-health-setup
 	@$(MAKE) --no-print-directory doctor-signals-setup
 	@$(MAKE) --no-print-directory check-record-setup
 	@$(MAKE) --no-print-directory browser-reap-setup
@@ -3481,6 +3482,23 @@ door-check-run:
 door-check-test: ## Hermetic suite for scripts/door-check.ts (stub doors)
 	@bun test $(DOTFILES_DIR)/scripts/door-check.test.ts
 CHECK_SERIAL += door-check-test
+
+# The daily read of `ntfy-mac doctor` on the MacBook (scripts/ntfy-mac-health.ts): a new fault fails the jobrun run. Dev host
+# only: it reaches the MacBook over the mini's iumac key. The suite runs in jobs-test.
+.PHONY: ntfy-mac-health-setup ntfy-mac-health-teardown
+ntfy-mac-health-setup:
+	@BACKEND=$$(tr -d '[:space:]' < "$(HOME)/.config/secrets/backend" 2>/dev/null || echo ""); \
+	if [ "$$BACKEND" != "cache" ]; then \
+		echo "    · not the dev host (backend=$${BACKEND:-unset}) — ntfy-mac-health skipped"; exit 0; fi; \
+	chmod +x "$(DOTFILES_DIR)/scripts/ntfy-mac-health.ts"; \
+	mkdir -p "$(LAUNCHAGENTS)" "$(HOME)/Library/Logs"; \
+	$(MAKE) --no-print-directory _render-plists PLISTS="com.jkrumm.ntfy-mac-health" PLIST_DIR="$(DOTFILES_DIR)/scripts" || exit 1; \
+	echo "    ↳ daily at 09:30 → ntfy-mac doctor on the MacBook; log: ~/Library/Logs/ntfy-mac-health.log"
+ntfy-mac-health-teardown:
+	@PLIST="$(LAUNCHAGENTS)/com.jkrumm.ntfy-mac-health.plist"; \
+	launchctl unload "$$PLIST" 2>/dev/null || true; \
+	rm -f "$$PLIST" "$(JOBRUN_STATE_DIR)/com.jkrumm.ntfy-mac-health.json"; \
+	echo "  ✓ ntfy-mac-health torn down (unloaded, plist and jobrun state removed)"
 
 # The 4-hourly sweep (docs/disk.md): the bun-tmp, ktrace, node-cache and colima-trim steps, between the daily 04:40 runs.
 disk-sweep-fstrim-setup:

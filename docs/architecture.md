@@ -124,6 +124,7 @@ row and `scripts/lib/brew-service.sh` resolves whichever exists.
 | `com.jkrumm.ui-sdk-watch` | Mon 06:30 weekly | watches `@ui-sdk/react` and shadcn's default base, one factory signal on `basalt-ui` per trigger (`scripts/ui-sdk-watch.ts`) |
 | `com.jkrumm.presence-sync` | 05:50 daily | publishes factory figures into jkrumm.com (commit and push deploys; a registry the site's test refuses is not pushed and files a signal for jkrumm.com) and syncs GitHub repo metadata (`scripts/presence-sync`, `make presence-sync-run`) |
 | `com.jkrumm.door-check` | 06:30 daily | runs the status command of every agent door in `config/doors.yaml`; a door red twice fails the run (`make door-check-run`) |
+| `com.jkrumm.ntfy-mac-health` | 09:30 daily | reads `ntfy-mac doctor` on the MacBook (`ssh iumac report ntfy-mac-doctor`); a new fault fails the run, a MacBook that does not answer does not |
 | `com.jkrumm.doctor` | 06:45 daily | one factory signal per `make doctor` FAIL (`scripts/doctor-signals.ts`, `docs/ops-signals.md`) |
 | `com.jkrumm.disk-sweep-fstrim` | every 4 h at :15 | the sweep's trim and temp-cache steps between the daily runs (`docs/disk.md`) |
 | `com.jkrumm.external-volume-unlock` | 120s + on mount | unlocks the external volume when present but locked (`docs/external-ssd.md`) |

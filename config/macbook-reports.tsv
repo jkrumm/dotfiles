@@ -5,5 +5,6 @@
 # (MACBOOK_REPORTS) for the reports an Errand's check names: add such a row in both. A row reaches the MacBook with the next `dotfiles-sync`.
 smb-mounts	mount | grep smbfs
 ntfy-mac-update-check	ntfy-mac update --check
+ntfy-mac-doctor	ntfy-mac doctor --json
 iumac-gate-log	tail -n 50 ~/Library/Logs/iumac-gate.log
 macwhisper-schema	d=$(mktemp -d) && trap 'rm -rf "$d"' EXIT && sqlite3 -readonly "$HOME/Library/Application Support/MacWhisper/Database/main.sqlite" ".backup '$d/main.sqlite'" && sqlite3 "$d/main.sqlite" .schema | head -c 60000
