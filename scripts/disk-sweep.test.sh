@@ -469,7 +469,7 @@ find "$IW" -depth -exec touch -h -t "$(date -v-20d +%Y%m%d%H%M)" {} +
 DISK_SWEEP_LSOF="$FAKE/lsof-dead" bash "$HERE/disk-sweep.sh" idle-worktrees >/dev/null 2>&1; rc_iw2=$?
 check "idle-worktrees: no open set: step fails, nothing removed" sh -c '[ "$1" -ne 0 ] && [ -d "$2/held/node_modules" ]' _ "$rc_iw2" "$IW"
 
-# (g2) incremental: a main checkout's idle cargo incremental cache goes, one changed within 2 hours stays, deps/ stays,
+# (g2) incremental: a main checkout's or a worktree's idle cargo incremental cache goes, one changed within 2 hours stays, deps/ stays,
 # and a target/ beside no Cargo.toml is not a checkout and stays.
 IR="$HOME/SourceRoot/mainapp"; NC="$HOME/SourceRoot/nocargo"
 mkdir -p "$IR/target/debug/incremental/old" "$IR/target/debug/deps" "$IR/target/aarch/debug/incremental/busy" \
@@ -480,6 +480,11 @@ echo x > "$NC/target/debug/incremental/old/f"
 old 5 "$IR/target/debug/incremental/old/f" "$IR/target/debug/incremental/old" "$IR/target/debug/incremental"
 old 5 "$IR/target/x86/debug/incremental/idle/f" "$IR/target/x86/debug/incremental/idle" "$IR/target/x86/debug/incremental"
 old 5 "$NC/target/debug/incremental/old/f" "$NC/target/debug/incremental/old" "$NC/target/debug/incremental"
+WT="$IR/.claude/worktrees/factory-1-1"; WB="$IR/.claude/worktrees/factory-2-1"
+mkdir -p "$WT/target/debug/incremental/old" "$WT/target/debug/deps" "$WB/target/debug/incremental/busy"
+echo x > "$WT/Cargo.toml"; echo x > "$WB/Cargo.toml"; echo x > "$WT/target/debug/incremental/old/f"
+echo x > "$WT/target/debug/deps/keep"; echo x > "$WB/target/debug/incremental/busy/f"
+old 5 "$WT/target/debug/incremental/old/f" "$WT/target/debug/incremental/old" "$WT/target/debug/incremental"
 out23=$(bash "$HERE/disk-sweep.sh" incremental 2>&1); rc23=$?
 check "incremental: exit 0" test "$rc23" -eq 0
 check "incremental: idle debug/ cache removed" test ! -e "$IR/target/debug/incremental"
@@ -487,7 +492,10 @@ check "incremental: idle cache under a triple removed" test ! -e "$IR/target/x86
 check "incremental: cache changed in the last 2 hours kept" test -f "$IR/target/aarch/debug/incremental/busy/f"
 check "incremental: deps/ kept" test -f "$IR/target/debug/deps/keep"
 check "incremental: target/ beside no Cargo.toml kept" test -f "$NC/target/debug/incremental/old/f"
-check "incremental: the line counts what went and what stayed" sh -c 'printf "%s" "$1" | grep -q "2 cargo incremental cache dir(s) of 1 main checkout(s) removed (1 in use kept)"' _ "$out23"
+check "incremental: idle cache of a worktree removed" test ! -e "$WT/target/debug/incremental"
+check "incremental: worktree deps/ kept" test -f "$WT/target/debug/deps/keep"
+check "incremental: worktree cache in use kept" test -f "$WB/target/debug/incremental/busy/f"
+check "incremental: the line counts what went and what stayed" sh -c 'printf "%s" "$1" | grep -q "3 cargo incremental cache dir(s) of 3 checkout(s) removed (2 in use kept)"' _ "$out23"
 
 # (h) scratch: a closed Issue's ~/cache/<repo>/<id> goes; open, unknown, non-numeric and seed dirs stay. A cloud-wave
 # clone untouched 14 days goes; a fresh clone, a loose file and a ~/.cache dir outside cloud-wave stay. An sccache dir

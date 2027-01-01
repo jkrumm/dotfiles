@@ -4795,7 +4795,7 @@ help:
 	@echo "  make log-rotate-setup           Load the 15-min copytruncate rotation for this repo's LaunchAgent logs"
 	@echo "  make log-rotate-check           Run the rotation once on demand (for testing)"
 	@echo "  make log-rotate-teardown        Unload + remove the rotation agent"
-	@echo "  make disk-sweep-setup           Load the daily 04:40 disk sweep (docker, colima fstrim, tmp, abandoned bun extractions, package caches, Lima IPSWs, simulator runtimes, closed worktrees' build dirs, main checkouts' idle cargo incremental cache, cargo seeds, ~/cache scratch, sccache cap)"
+	@echo "  make disk-sweep-setup           Load the daily 04:40 disk sweep (docker, colima fstrim, tmp, abandoned bun extractions, package caches, Lima IPSWs, simulator runtimes, closed worktrees' build dirs, checkouts' and worktrees' idle cargo incremental cache, cargo seeds, ~/cache scratch, sccache cap)"
 	@echo "  make sccache-setup              Load sccache as one launchd service (Interactive, KeepAlive, 127.0.0.1:4226, 15 GiB cap); replaces a server a build started"
 	@echo "  make disk-sweep-fstrim-setup    Load the 4-hourly sweep (bun-tmp, ktrace, node-cache, and fstrim of the Colima data disk)"
 	@echo "  make claude-accounts-verify     Read-only proof every launcher/spawner lands on the intended Claude account"

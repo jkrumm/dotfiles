@@ -905,15 +905,17 @@ step_idle-worktrees() {
   echo "idle-worktrees: $total node_modules/.venv dir(s) of $idle IuRoot worktree(s) untouched 14 days removed, $(delta "$before" "$after")"
 }
 
-# A main checkout's target/ regrows past its disk-budget cap (2026-11-28: shutterflow's, 10 GiB of incremental cache beside 18 GiB of
-# deps) and no other step reaches it: worktrees touches only closed Issues' worktrees, and reap-targets refuses the main checkout. Only
-# cargo's incremental cache goes: it is regenerable, and cargo rebuilds it on the next build. A cache with anything changed in the last
-# 2 hours is a build in flight: kept. deps/, cross-target check output and the rest stay, so the next build starts from its artifacts.
+# A target/ regrows past its repo's disk-budget cap (2026-11-28: shutterflow's, 10 GiB of incremental cache beside 18 GiB of
+# deps) and no other step reaches it: worktrees touches only closed Issues' worktrees, and reap-targets refuses the main checkout. So
+# both the main checkout and the worktrees under .claude/worktrees lose their idle incremental cache, a live lead's too (2026-12-31:
+# three of them held shutterflow over its cap). Only cargo's incremental cache goes: it is regenerable, and cargo rebuilds it on the
+# next build. A cache with anything changed in the last 2 hours is a build in flight: kept. deps/, cross-target check output and the
+# rest stay, so the next build starts from its artifacts.
 step_incremental() {
   local before after target dir total=0 removed=0 left=0 kept=0 checkouts=0 list
   before=$(free_kb "$HOME")
   list=$(mktemp) || { echo "incremental: FAILED: mktemp"; return 1; }
-  for target in "$HOME"/SourceRoot/*/target; do
+  for target in "$HOME"/SourceRoot/*/target "$HOME"/SourceRoot/*/.claude/worktrees/*/target; do
     [ -d "$target" ] && [ -f "${target%/target}/Cargo.toml" ] || continue
     checkouts=$((checkouts + 1))
     while IFS= read -r -d '' dir; do
@@ -923,7 +925,7 @@ step_incremental() {
   done
   if [ "$checkouts" -eq 0 ]; then
     rm -f "$list"
-    skip incremental "no ~/SourceRoot/<repo>/target beside a Cargo.toml"
+    skip incremental "no target/ beside a Cargo.toml in a ~/SourceRoot checkout or its worktrees"
     return 0
   fi
   drop_unterminated "$list" || { echo "incremental: FAILED: could not trim the list — nothing removed"; return 1; }
@@ -937,7 +939,7 @@ step_incremental() {
     echo "incremental: FAILED: $removed of $total incremental cache dir(s) removed ($left could not be), $(delta "$before" "$after")"
     return 1
   fi
-  echo "incremental: $total cargo incremental cache dir(s) of $checkouts main checkout(s) removed ($kept in use kept), $(delta "$before" "$after")"
+  echo "incremental: $total cargo incremental cache dir(s) of $checkouts checkout(s) removed ($kept in use kept), $(delta "$before" "$after")"
 }
 
 # The cargo seeds (cargo-target-seed) outlive their keys: the tool prunes only at the end of one of its own builds, so a repo nobody

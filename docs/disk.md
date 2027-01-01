@@ -95,7 +95,7 @@ So `du -sh` on a build or private row reads higher than the budget does. A clone
 | `lima-cache`, `sim-runtimes`, `simulators` | Lima IPSWs a day old; all but the newest simulator runtime per platform, except one a simulator device is on (a repo's pinned simulator); then the devices without a runtime |
 | `worktrees` | `target/`, `node_modules/`, `.venv/` and SwiftPM `.build/` (beside a `Package.swift`) of a closed Issue's factory worktree (source stays) |
 | `idle-worktrees` | `node_modules/` and `.venv/` of a `~/IuRoot/worktrees/*` worktree where nothing changed in 14 days, no process holds a file and no LaunchAgent or LaunchDaemon plist names it (source stays; reinstall with the repo's install command) |
-| `incremental` | cargo's `incremental` caches under a main checkout's `target/` under `~/SourceRoot` (any `incremental` dir up to three levels deep: `debug/`, `release/`, `<triple>/debug/`), when nothing in one changed in 2 h; deps and check output stay |
+| `incremental` | cargo's `incremental` caches under the `target/` of a checkout under `~/SourceRoot` or of one of its `.claude/worktrees/*`, a live lead's too (any `incremental` dir up to three levels deep: `debug/`, `release/`, `<triple>/debug/`), when nothing in one changed in 2 h; deps and check output stay |
 | `seeds`, `scratch` | cargo seeds a day old except the current key's and the newest; `~/cache` dirs of closed Issues, idle ones over 14 days, sccache over 17 GB (the server caps itself at 15 GB, so a full cache is kept) |
 | `apple-container` | Apple `container`: images no tag names and the blobs nothing references (`container image prune`, never `--all`; an image pulled by digest alone has no tag and goes too), and a stopped builder with its build cache. Volumes stay. A service that is not running is logged as `could not look` |
 | `docker` | build cache over 5 GB, stopped containers named `word_word` idle over 7 days (they pin their images; one with a restart policy or an anonymous volume stays, compose containers have a dash; a `--name a_b` one without either goes too, its writable layer with it), dangling and unused images over 48 h, anonymous volumes. Named volumes are only listed |
@@ -120,7 +120,7 @@ The alert is ClickStack's `Infra mini filesystem >= 90% (30m)` (vps, the mini di
 1. `jq '.rows[] | select(.over)' ~/.local/state/disk-budget/status.json`, or `make disk-budget-run` for a fresh read. An over-cap row has an owner and a signal; the owner trims it.
 2. No row over: a live build is the transient (a lead's `target/`). Read `unknown` and the rows with `measured_gib: null` in the same file.
 3. Regenerable levers, in order: `make disk-sweep-run` (its `docker` and `colima-trim` steps skip while the Docker VM is stopped, the normal state); `du -xsh ~/cache/*/seed/*` for a seed no `lsof` line names; `du -xsh ~/.software-factory/data/hygiene/*` for dirs `ps` does not name; `target/` of a closed Issue's worktree (`factory issue show`).
-4. Never remove a live lead's `target/`, a named Docker volume, or anything on EXT.
+4. Never remove a live lead's `target/` (the `incremental` step takes only its idle incremental cache), a named Docker volume, or anything on EXT.
 5. A page that repeats means a cap is wrong or an enforcer is missing. Fix the row or its owner's rule, not the pager.
 
 ## Where things live
