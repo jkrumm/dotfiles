@@ -22,6 +22,10 @@ A run starts only when the machine has room, and one that cannot start now exits
 - On the mini a second run waits for the first (`MAC_GUEST_WAIT` seconds, default 2700, then exit 75), before it asks for its slot, so it holds no place while it waits. On the MacBook it exits 75 at once.
 - On the MacBook, a run needs `run --macbook`, mains power and 10 minutes without input (`runner-mode status --json`; unreadable counts as no). A running steps VM alone is no refusal. Input or battery power during the run ends the guest and deletes it.
 
+## When the display cannot be captured
+
+A guest's `screencapture` can now and then fail with `could not create image from display` although it worked at boot (issue 13920). It was seen twice in about 15 MacBook runs and not reproduced in 11 instrumented ones, so the cause is unknown. A run looks again just before the command, and after it. Before the command it waits up to 60 s for the display to come back, then stops with exit 125 and runs nothing. One lost by the end is reported and the command's status is kept. Both print the guest's power assertions and recent capture log: keep those lines, they are the way to the cause. A failure that passes while the command runs shows only in the command's own output.
+
 ## The golden image
 
 One stopped VM per Mac, `mac-golden` (4 cores, 4 GB, 1920x1080, about 31 GB), from `ghcr.io/cirruslabs/macos-tahoe-base` (System Integrity Protection off, passwordless sudo, automatic login). Make it once with `mac-guest image build` (about 25 GB to pull; the pulled base is pruned). `image update` applies the settings again: no notification banners, no sleep, ssh and screen sharing off. The base image's default password stays, unreachable: the only way in is the guest agent (`tart exec`).

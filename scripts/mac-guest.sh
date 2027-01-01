@@ -45,7 +45,8 @@ or a timer, and never for a timing.
 
 A run needs a factory test slot (the mini), no other guest, 6 GiB of free memory and normal memory pressure. On the
 mini it waits for another guest to end (MAC_GUEST_WAIT seconds, default 2700), on the MacBook it does not.
-Exit: run exits with the command's status, 124 timeout, 125 the guest could not be made, filled or removed, 2 usage,
+Exit: run exits with the command's status, 124 timeout, 125 the guest could not be made, filled or removed, or its
+display could not be captured before the command, 2 usage,
 75 not now (no slot, another guest, too little memory, the MacBook not free): nothing was left behind, try later.
 EOF
 }
@@ -128,6 +129,35 @@ owner_busy() {
     echo "runner-mode status --json is unreadable"
 }
 
+# capture <vm>: one try with its own limit, for a capture can block. The braces keep the shell's "Alarm clock" line about
+# a try ended by that limit out of the caller's output.
+capture() {
+  { perl -e 'alarm shift; exec @ARGV' "${MAC_GUEST_PROBE_LIMIT:-30}" tart exec "$1" bash -c 'screencapture -x /tmp/ready.png && rm -f /tmp/ready.png' 9>&-; } >/dev/null 2>&1
+}
+
+# display_lost <when>: a desktop that could be captured at boot has stopped being so, now and then, for a reason not yet
+# known (issue 13920). Say it, with what the guest knows, before the clone is gone.
+display_lost() {
+  say "the guest's display cannot be captured $1; what the guest says:"
+  { perl -e 'alarm shift; exec @ARGV' "${MAC_GUEST_PROBE_LIMIT:-30}" tart exec "$vm" bash -c 'pmset -g assertions | head -12
+    pmset -g log | grep "Display is" | tail -3
+    log show --last 2m --style compact --predicate "process == \"screencapture\" OR process == \"replayd\"" | tail -15' 2>&1 9>&-; } >&2 2>/dev/null ||
+    say "the guest's state could not be read in full"
+}
+
+# The copies and grants lie between the boot's capture and the command, so look again before handing over. Nothing has run
+# yet, so waiting a while is safe here; after the command it is not, and the loss is only reported.
+ready() {
+  capture "$vm" && return
+  say "the guest's display cannot be captured before the command: trying for ${MAC_GUEST_READY_LIMIT:-60}s"
+  local end=$((SECONDS + ${MAC_GUEST_READY_LIMIT:-60}))
+  until capture "$vm"; do
+    [ $SECONDS -lt $end ] || { display_lost "before the command, which did not run"; return 1; }
+    sleep 2 & wait $!
+  done
+  say "the guest's display can be captured again"
+}
+
 # boot <vm> [tart run flags...]: start it and wait until its desktop can be captured. The guest agent answers before
 # that, and a command started too early fails its first screenshot.
 boot() {
@@ -135,8 +165,7 @@ boot() {
   tart run "$vm" --no-graphics --no-audio --no-clipboard "$@" >"$log" 2>&1 9>&- &
   run_pid=$!
   end=$((SECONDS + ${MAC_GUEST_BOOT_LIMIT:-600}))
-  # Each try has its own limit: a capture that blocks would otherwise hold the boot past its deadline.
-  until perl -e 'alarm shift; exec @ARGV' "${MAC_GUEST_PROBE_LIMIT:-30}" tart exec "$vm" bash -c 'screencapture -x /tmp/ready.png && rm -f /tmp/ready.png' >/dev/null 2>&1 9>&-; do
+  until capture "$vm"; do
     if ! kill -0 "$run_pid" 2>/dev/null; then
       if grep -qE 'SecKeyCreateRandomKey|Interaction is not allowed|HostKey' "$log"; then
         say "Virtualization needs an unlocked login keychain: run this from a desktop session, or: security unlock-keychain login.keychain"
@@ -405,8 +434,11 @@ run_guest() {
       case "$p" in *.app | *.app/) preanswer "work/$(basename "$p")" ;; esac
     done
     for p in ${grants[@]+"${grants[@]}"}; do grant "$p"; [[ "$p" != /* ]] || preanswer "$p"; done
+    ready || exit 125
     rc=0
     gexec bash -c 'cd "$HOME/work" || exit 125; export GUEST_OUT="$HOME/work/out"; exec "$@"' mac-guest "$@" || rc=$?
+    # Twice: a single try can hang by itself.
+    capture "$vm" || capture "$vm" || display_lost "after the command, so its captures may have failed"
     # The frames come back also from a failed check: they show why.
     if [ -n "$out" ]; then
       gexec bash -c 'tar -C "$HOME/work/out" -cf - .' | tar -C "$out" -xf - || { say "could not copy the frames back"; [ $rc != 0 ] || rc=125; }

@@ -43,7 +43,9 @@ printf '#!/bin/bash\necho "$*" >>"$T/sudo"\n' >"$T/bin/sudo"
 printf '#!/bin/bash\necho /cellar/tart-guest-agent\n' >"$T/bin/realpath"
 printf '#!/bin/bash\n' >"$T/bin/launchctl"
 printf '#!/bin/bash\necho "$*" >>"$T/defaults"\n' >"$T/bin/defaults"
-printf '#!/bin/bash\n' >"$T/bin/killall"
+printf '#!/bin/bash\n[ ! -e "$T/blindapp" ] || touch "$T/nodisplay"\n' >"$T/bin/killall" # the guest's last step before the command
+printf '#!/bin/bash\n[ ! -e "$T/hangstate" ] || exec sleep 8\necho assertions\n' >"$T/bin/pmset"
+printf '#!/bin/bash\necho replayd-line\n' >"$T/bin/log"
 printf '#!/bin/bash\n[ ! -e "$T/hang" ] || exec sleep 60\n[ ! -e "$T/nodisplay" ]\n' >"$T/bin/screencapture"
 printf '#!/bin/bash\necho "file://${@: -1}"\n' >"$T/bin/osascript"
 printf '#!/bin/bash\n[ ! -e "$T/notar" ] || case "$*" in *"-cf - ."*) exit 1 ;; esac\nexec /usr/bin/tar "$@"\n' >"$T/bin/tar"
@@ -144,6 +146,19 @@ touch "$T/nodisplay"; rc=0; MAC_GUEST_BOOT_LIMIT=3 "$g" run blind true 2>"$T/err
 
 touch "$T/hang"; rc=0; start=$SECONDS; MAC_GUEST_BOOT_LIMIT=3 MAC_GUEST_PROBE_LIMIT=1 "$g" run hung true 2>"$T/err" || rc=$?; rm "$T/hang"
 [ $rc = 125 ] && [ $((SECONDS - start)) -lt 30 ] && only_golden || fail "a capture that blocks does not hold the boot ($rc)"
+grep -q 'Alarm clock' "$T/err" && fail "a probe ended by its limit prints no shell job line"
+
+touch "$T/blindapp"; rc=0; MAC_GUEST_READY_LIMIT=2 "$g" run --copy "$T/src/My.app" blind2 touch "$T/ran" 2>"$T/err" || rc=$?; rm "$T/blindapp" "$T/nodisplay"
+[ $rc = 125 ] && [ ! -e "$T/ran" ] && grep -q 'before the command, which did not run' "$T/err" && grep -q replayd-line "$T/err" && only_golden ||
+  fail "a display lost before the command is named and the command does not run ($rc)"
+
+rc=0; "$g" run lostafter sh -c 'touch "$T/nodisplay"; exit 7' 2>"$T/err" || rc=$?; rm "$T/nodisplay"
+[ $rc = 7 ] && grep -q 'cannot be captured after the command' "$T/err" && only_golden ||
+  fail "a display lost during the command is named, the command's exit kept ($rc)"
+
+touch "$T/hangstate"; rc=0; MAC_GUEST_PROBE_LIMIT=2 "$g" run stuck sh -c 'touch "$T/nodisplay"' 2>"$T/err" || rc=$?; rm "$T/hangstate" "$T/nodisplay"
+[ $rc = 0 ] && grep -q 'could not be read in full' "$T/err" && ! grep -q 'Alarm clock' "$T/err" && only_golden ||
+  fail "a guest that does not answer for its state is named, with no shell job line ($rc)"
 
 touch "$T/noclone"; rc=0; "$g" run nc true 2>"$T/err" || rc=$?; rm "$T/noclone"
 [ $rc = 125 ] && only_golden || fail "a failed clone exits 125 ($rc)"
