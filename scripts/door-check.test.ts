@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test, setDefaultTimeout } from "bun:test"
 setDefaultTimeout(30_000)
 import { spawnSync } from "node:child_process"
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -45,6 +45,32 @@ describe("door-check", () => {
     expect(r.code).toBe(0)
     expect(r.out).toContain("FAIL flaky (flaky-repo) 1 scanner busy")
     expect(r.out).toMatch(/^ok flaky \d+ retried$/m)
+  })
+
+  test("the scanner door names its red check on stderr and prints ok when green", () => {
+    const stubHome = (name: string, body: string[]) => {
+      const home = join(dir, name)
+      mkdirSync(join(home, ".local", "bin"), { recursive: true })
+      const stub = join(home, ".local", "bin", "paper")
+      writeFileSync(stub, ["#!/bin/sh", ...body, ""].join("\n"))
+      chmodSync(stub, 0o755)
+      return home
+    }
+    const red = stubHome("scanner-red", [
+      "printf '%s\\n' '{\"ok\":false,\"checks\":[{\"name\":\"share\",\"ok\":true,\"message\":\"reachable\"},{\"name\":\"scanner\",\"ok\":false,\"message\":\"no answer from the device\"}]}'",
+      "exit 1",
+    ])
+    const bad = run(["--only", "scanner"], { HOME: red })
+    expect(bad.code).toBe(1)
+    expect(bad.out).toMatch(/^FAIL scanner \(paper\) 1 scanner: no answer from the device$/m)
+    expect(bad.out).not.toContain("share")
+    const green = stubHome("scanner-green", [
+      "printf '%s\\n' '{\"ok\":true,\"checks\":[{\"name\":\"scanner\",\"ok\":true,\"message\":\"reachable\"}]}'",
+      "exit 0",
+    ])
+    const ok = run(["--only", "scanner"], { HOME: green })
+    expect(ok.code).toBe(0)
+    expect(ok.out).toMatch(/^ok scanner \d+$/m)
   })
 
   test("--only runs one door and exits 0 when it works", () => {
