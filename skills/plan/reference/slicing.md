@@ -75,6 +75,9 @@ Size is no reason for opus: sharpen or split first. **At most one row in ten on 
 ## 8. Order for throughput
 
 - **`after` only where a row uses another's output;** `needs` where a dropped blocker must hold the dependent.
+- **Rows run side by side, and each leaves the product working.** Rows that touch different parts have no `after` edge between
+  them. In a plan that releases together, any row may be the one an urgent fix releases with, so each row must work when it
+  lands: a part the owner cannot use yet stays hidden (a switch off, no link to it) until the plan's last row.
 - **A page waits for the part's first use, never for its spread.** A row that waits for a spread row is moved to the
   first use.
 - **Width at landing.** Aim for at least one per repo

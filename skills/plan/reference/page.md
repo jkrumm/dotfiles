@@ -40,13 +40,29 @@ after), then the decisions, pre-answers, appetite, the count of his questions, t
 He confirms the outcome line, then answers "land" or corrects.
 
 **In a chat** the read-back is one such question, ending with the word Asked: the plan in at most eight lines with a link to more, options "Land it" and "Change it". Land it, or any words of agreement, is land. In place of steps 1 to 4 below:
-write `plan.md` (`name`, `about`, `outcome`) and the rows into `$FACTORY_THREAD_DIR/<slug>/`, check them with
+write `plan.md` (`name`, `about`, `outcome`, and `release: together` on a feature plan of one product) and the rows into `$FACTORY_THREAD_DIR/<slug>/`, check them with
 `factory plan put <project>/<plan> --folder <dir> --dry-run`, then land with
 `FACTORY_MESSAGE=<n> factory plan put <project>/<plan> --folder <dir>`, `<n>` the message in which he agreed. It commits,
 pushes, syncs and prints what started. Step 6 is not yours there: `factory gate answer` and `factory artifact verdict` are
 refused to a chat's agent, so give him the link and list the verdict as still open.
 
-1. **Write the plan.** `factory plan new <repo>/<slug> --name "<one to three words>" --outcome "<one sentence: what is true when it is done>" [--about <project> ...] [--later [--window <months>] [--when <words>] [--after <project>/<plan> ...]]` writes docs/plan/<slug>/plan.md with `name`, `about` (each project the plan builds rows in; default the project the plan lives in) and `outcome`; a hand-written plan.md carries the same three keys, and `factory plan check` warns on a plan with open rows that lacks one. Rows are one file each in the folder `docs/plan/<slug>/` (`plan.md` frontmatter, one file per row).
+1. **Write the plan.** `factory plan new <repo>/<slug> --name "<one to three words>" --outcome "<one sentence: what is true when it is done>" [--about <project> ...] [--later [--window <months>] [--when <words>] [--after <project>/<plan> ...]]` writes docs/plan/<slug>/plan.md with `name`, `about` (each project the plan builds rows in; default the project the plan lives in) and `outcome`; a hand-written plan.md carries the same three keys, and `factory plan check` warns on a plan with open rows that lacks one. A plan that builds features of one product (up to about 15 rows) also gets `release: together` by hand: `plan new` does not write it (SKILL.md §One release for a feature plan). A plan.md from this example passes `factory plan check`:
+
+```markdown
+---
+product: <project>
+name: <one to three words>
+about:
+  - <project>
+outcome: <one sentence: what is true when it is done>
+title: <the plan's title>
+release: together
+---
+
+<Why this plan, in the owner's words, and what is out of scope.>
+```
+
+Rows are one file each in the folder `docs/plan/<slug>/` (`plan.md` frontmatter, one file per row).
 2. `factory plan check docs/plan` exits 0.
 3. **Commit and push,** or open the home repo's pull request. A change that is plan files and Markdown only goes straight
    to master after the check, also where the repo requires pull requests (the owner's, 2026-12-06).
@@ -57,7 +73,7 @@ refused to a chat's agent, so give him the link and list the verdict as still op
    `factory artifact verdict <artifact> --verdict <looks_good|with_notes|changes> --note "<his words>"` on his word. A row written from his notes
    does not end the wait: the Issue behind it stays held. Then close each referral to planning from the same read: `factory team take --referral <key> --member planning` when a row of this plan carries it, else `factory team decline --referral <key> --member planning --reason "<why>"`.
 
-Done when the plan reads back as written and you print:
+For a plan with `release: together`, the read-back also says in one line that it ships once, after its last row: "Ships once: one full test run and one release after row <last>." Done when the plan reads back as written and you print:
 
 `Landed: N rows in R repos, K start light, O on opus, W filable now, horizon H days`
 

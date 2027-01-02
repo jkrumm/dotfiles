@@ -52,6 +52,10 @@ Gathering per level, and which model: [reference/steps.md](reference/steps.md#0-
 
 A plan can land later: as a stub (`plan.md` with `name`, `about`, `outcome` and a body of Ground and Open questions) or with rows, by what the sitting knows. `factory plan new --later [--window] [--when] [--after]` files none of its rows until the plan is promoted. Several plans toward one outcome get an initiative file, `docs/roadmap/<slug>.md`. Promoting is a Quick sitting that re-checks the rows on master: [steps.md](reference/steps.md#promoting-a-later-plan).
 
+## One release for a feature plan
+
+A Feature-level plan of one product, up to about 15 rows, writes `release: together` in `plan.md` by default: one full test run and one release after its last row (`factory plan schema`, §A plan released together). Leave it out only when he asks for per-row releases, and say so in the read-back. A longer plan is cut into plans of that size. Repairs, upkeep and multi-repo plans take no key. Each row leaves the product working when it lands ([slicing step 8](reference/slicing.md#8-order-for-throughput)).
+
 ## The twelve steps
 
 Steps 0 to 5 are in [reference/steps.md](reference/steps.md), 6 to 8 in [reference/slicing.md](reference/slicing.md), 9 to 11 in [reference/page.md](reference/page.md); read the one you are on.
