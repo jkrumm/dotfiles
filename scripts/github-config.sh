@@ -14,6 +14,10 @@
 #     A normal push violates no rule, so there is NO admin-bypass warning — clean
 #     direct pushes, and the GitHub layer agrees with the hook.
 #
+# Both tiers cover main, master and `green`, the branch a repo's full test run
+# moves to the last state that passed (software-factory's server pushes it with
+# the owner's admin credential, never forced). A repo without it loses nothing.
+#
 # Both tiers share the ruleset name "protect-default-branch", so flipping a repo
 # full<->lite updates it in place.
 #

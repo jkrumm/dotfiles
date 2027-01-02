@@ -172,7 +172,7 @@ echo "ruleset tiers (real config)"
 for t in full lite; do
   f="$CONF/github-ruleset-$t.json"
   assert_eq "$t: admin bypass kept (actor 5, always)" "$(jq -c '.bypass_actors' "$f")" '[{"actor_id":5,"actor_type":"RepositoryRole","bypass_mode":"always"}]'
-  assert_eq "$t: protects master and main" "$(jq -c '.conditions.ref_name.include' "$f")" '["refs/heads/main","refs/heads/master"]'
+  assert_eq "$t: protects green, master and main" "$(jq -c '.conditions.ref_name.include' "$f")" '["refs/heads/green","refs/heads/main","refs/heads/master"]'
   for r in non_fast_forward deletion required_linear_history; do
     assert_eq "$t: $r rule" "$(jq --arg r "$r" '[.rules[].type] | index($r) != null' "$f")" true
   done
@@ -286,6 +286,8 @@ reset; jq '.enforcement = "evaluate"' "$FULL" > "$TMP/eval.json"; live solo "$FU
 assert_contains "enforcement active -> evaluate -> loosen" "$(tighten_verdict solo "$TMP/eval.json")" "loosen|enforcement active -> evaluate"
 reset; live solo "$FULL" '.rules += [{"type":"required_signatures"}]'
 assert_contains "a live rule the file lacks -> loosen" "$(tighten_verdict solo "$FULL")" "rule required_signatures removed"
+reset; live solo "$FULL" '.conditions.ref_name.include -= ["refs/heads/green"]'
+assert_eq "a ref the file adds (green) -> tighten" "$(tighten_verdict solo "$FULL")" "tighten|adds or strengthens protection"
 reset; live solo "$FULL" '.conditions.ref_name.include += ["refs/heads/dev"]'
 assert_contains "a live ref the file stops protecting -> loosen" "$(tighten_verdict solo "$FULL")" "stops protecting refs/heads/dev"
 reset; jq '.bypass_actors += [{"actor_id":7,"actor_type":"Team","bypass_mode":"always"}]' "$FULL" > "$TMP/bypass.json"; live solo "$FULL"
