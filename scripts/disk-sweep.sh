@@ -976,6 +976,7 @@ step_derived-data() {
   for entry in "$root"/*; do
     [ -d "$entry" ] && [ ! -L "$entry" ] || continue
     name=${entry##*/}
+    [ "$name" != SourcePackages ] || continue # shared package checkouts, no workspace's own
     case $'\n'"$open"$'\n' in *$'\n'"$name"$'\n'*) continue ;; esac
     recent_in "$entry" 2880 && continue
     printf '%s\0' "$entry"
