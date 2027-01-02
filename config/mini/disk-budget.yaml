@@ -46,7 +46,7 @@ rows:
   - { path: ~/.software-factory, owner: software-factory, cap_gib: 5, class: build, enforced_by: "deploy.sh keeps 3 releases (~1.1 GiB); the hygiene loop removes its throwaway checkouts under data/hygiene after a pass and at boot (they make the peak)" }
   - { path: ~/.iris, owner: iris, cap_gib: 6, class: build, enforced_by: "the owner: release-hooks worktrees under release-src (one per hook); no sweep step yet" }
   - { path: ~/.colima, owner: dotfiles, cap_gib: 45, class: cache, enforced_by: "sweep: docker, colima-trim; named volumes are data" }
-  - { path: ~/Library, owner: dotfiles, cap_gib: 78, class: cache, enforced_by: "sweep: apple-container, sim-runtimes, simulators, lima-cache, bun-transpiler-cache, scratch (sccache over 17 GiB, its server caps itself at 15); app state" }
+  - { path: ~/Library, owner: dotfiles, cap_gib: 82, class: cache, enforced_by: "sweep: apple-container, sim-runtimes, simulators, derived-data, lima-cache, bun-transpiler-cache, scratch (sccache over 17 GiB, its server caps itself at 15); app state" }
   - { path: ~/.cache, owner: dotfiles, cap_gib: 11, class: cache, enforced_by: "sweep: pkg-caches (gh run logs over 2 days), scratch" }
   - { path: ~/.claude, owner: dotfiles, cap_gib: 8, class: history, enforced_by: "Claude Code: cleanupPeriodDays 7; sweep: claude-spills" }
   - { path: ~/.hermes, owner: hermes-agent, cap_gib: 10, class: data, enforced_by: "the app" }
@@ -63,7 +63,7 @@ rows:
   - { path: ~/tmp, owner: dotfiles, cap_gib: 6, class: cache, enforced_by: "the owner's scratch" }
   - { path: ~/IuRoot, owner: dotfiles, cap_gib: 46, class: build, enforced_by: "sweep: idle-worktrees (node_modules, .venv under worktrees/ untouched 14 days); the owner: .archive, clones. Build for the measure: the worktrees' node_modules are APFS clones, which du counts in full" }
   - { path: /opt/homebrew, owner: dotfiles, cap_gib: 50, class: data, enforced_by: "sweep: pkg-caches; Postgres data ~31.5 (postgresql@18 under /opt/homebrew/var: databases shared, mostly the factory's test_results, weatherorb and mail), the rest is Homebrew's own" }
-  - { path: /private/var, owner: dotfiles, cap_gib: 42, class: cache, measure: private, enforced_by: "sweep: tmpdir, bun-tmp, ktrace, node-cache, fallow-cache (audit snapshots unused for a day); log-rotate; the user TMPDIR inside it has its own line (tmpdir_cap_gib)" }
+  - { path: /private/var, owner: dotfiles, cap_gib: 38, class: cache, measure: private, enforced_by: "sweep: tmpdir, bun-tmp, ktrace, node-cache, fallow-cache (audit snapshots unused for a day); log-rotate; the user TMPDIR inside it has its own line (tmpdir_cap_gib)" }
   - { path: /private/tmp, owner: dotfiles, cap_gib: 18, class: cache, enforced_by: "sweep: tmpdir (entries over 3 days); leads and runs write ~4 GiB a day of scratch trees, so 3 days of churn peaks near 16 GiB" }
   - { path: /Applications, owner: dotfiles, cap_gib: 16, class: data, enforced_by: "the owner" }
   - { path: /Library, owner: dotfiles, cap_gib: 10, class: data, enforced_by: "macOS" }

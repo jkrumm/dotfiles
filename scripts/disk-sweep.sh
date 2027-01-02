@@ -29,7 +29,7 @@
 # run. A step also reports FAILED when it removes less than it set out to, or when it cannot tell
 # what is safe to remove (tmpdir with no lsof answer removes nothing). Every external tool runs
 # under with_timeout. Overrides (also what the test suite uses): DISK_SWEEP_TMPDIR,
-# DISK_SWEEP_LSOF, DISK_SWEEP_PGREP, DISK_SWEEP_BUILDCACHE_MAX, DISK_SWEEP_NPM_MAX_GB, DISK_SWEEP_GO_MAX_MB, DISK_SWEEP_GOMODCACHE,
+# DISK_SWEEP_LSOF, DISK_SWEEP_PGREP, DISK_SWEEP_DERIVED_DATA, DISK_SWEEP_BUILDCACHE_MAX, DISK_SWEEP_NPM_MAX_GB, DISK_SWEEP_GO_MAX_MB, DISK_SWEEP_GOMODCACHE,
 # DISK_SWEEP_BUN_GRACE_MIN, DISK_SWEEP_FALLOW_TIMEOUT, DISK_SWEEP_UV_LOCK_TIMEOUT, DISK_SWEEP_BUN_CACHE, DISK_SWEEP_FACTORY, DISK_SWEEP_SCCACHE_MAX_GB, DISK_SWEEP_SCCACHE_DIR, DISK_SWEEP_SHARED_TMP, DISK_SWEEP_IMAGE_MAX_AGE, DISK_SWEEP_SEED_BIN, DISK_SWEEP_CLAUDE_DIR, DISK_SWEEP_CONTAINER. `make disk-sweep-run` runs every step once, docker included.
 
 set -euo pipefail
@@ -55,7 +55,7 @@ FALLOW_TIMEOUT="${DISK_SWEEP_FALLOW_TIMEOUT:-1200}"
 UV_LOCK_WAIT="${DISK_SWEEP_UV_LOCK_TIMEOUT:-20}"
 
 # Cheap independent steps first, so a wedged Docker daemon cannot starve them of the job timeout.
-STEPS=(tmpdir git-lock bun-tmp ktrace node-cache fallow-cache bun-transpiler-cache claude-spills pkg-caches node-versions rust-toolchains lima-cache sim-runtimes simulators worktrees idle-worktrees incremental seeds scratch apple-container docker colima-trim)
+STEPS=(tmpdir git-lock bun-tmp ktrace node-cache fallow-cache bun-transpiler-cache claude-spills pkg-caches node-versions rust-toolchains lima-cache sim-runtimes simulators derived-data worktrees idle-worktrees incremental seeds scratch apple-container docker colima-trim)
 
 # Free KB on the volume holding $1; 0 when df cannot say, so the arithmetic below never breaks.
 free_kb() {
@@ -664,10 +664,11 @@ step_pkg-caches() {
   fi
 
   if command -v brew >/dev/null 2>&1; then
+    # --prune=3: -s alone keeps the latest download of every installed formula (3.2 GiB, 2027-01-02); a bottle downloads again.
     # Best effort: brew exits 1 on any file it cannot remove, and the old caddy kegs hold root-owned
     # binaries from `make caddy-dns-build`, so a non-zero exit is reported, not graded. A timeout still fails.
     local brc=0
-    with_timeout "$TOOL_TIMEOUT" env HOMEBREW_NO_AUTO_UPDATE=1 brew cleanup -s >/dev/null 2>&1 || brc=$?
+    with_timeout "$TOOL_TIMEOUT" env HOMEBREW_NO_AUTO_UPDATE=1 brew cleanup -s --prune=3 >/dev/null 2>&1 || brc=$?
     case "$brc" in
       0) parts+="brew cleaned, " ;;
       124) parts+="brew cleanup FAILED (timeout), "; rc=1 ;;
@@ -957,6 +958,40 @@ step_simulators() {
     || { echo "simulators: simctl delete unavailable failed: $(tail -n 1 <<<"$out")"; return 1; }
   after=$(free_kb "$HOME")
   echo "simulators: unavailable simulators deleted, $(delta "$before" "$after")"
+}
+
+# Xcode writes a DerivedData entry per workspace path, so every worktree that builds leaves one (730 entries, 3.5 GiB on
+# 2027-01-02) and Xcode removes none. An entry nothing changed in for 2 days and nothing holds open goes; the next build
+# of that workspace writes it again. DISK_SWEEP_DERIVED_DATA overrides the root.
+step_derived-data() {
+  local root=${DISK_SWEEP_DERIVED_DATA:-$HOME/Library/Developer/Xcode/DerivedData}
+  [ -d "$root" ] || { skip derived-data "no DerivedData at $root"; return 0; }
+  [ -x "$LSOF" ] || { skip derived-data "$LSOF missing — cannot tell which entries are open"; return 0; }
+  root=$(cd "$root" && pwd -P) || { echo "derived-data: FAILED: cannot resolve $root"; return 1; }
+  local before after raw open list entry name total removed
+  raw=$(open_files) || { echo "derived-data: FAILED: lsof gave no open-file set — nothing removed"; return 1; }
+  open=$(open_names "$root" "$raw") || { echo "derived-data: FAILED: could not reduce the open-file set — nothing removed"; return 1; }
+  before=$(free_kb "$HOME")
+  list=$(mktemp) || { echo "derived-data: FAILED: mktemp"; return 1; }
+  for entry in "$root"/*; do
+    [ -d "$entry" ] && [ ! -L "$entry" ] || continue
+    name=${entry##*/}
+    case $'\n'"$open"$'\n' in *$'\n'"$name"$'\n'*) continue ;; esac
+    recent_in "$entry" 2880 && continue
+    printf '%s\0' "$entry"
+  done > "$list"
+  drop_unterminated "$list" || { rm -f "$list"; echo "derived-data: FAILED: could not trim the list — nothing removed"; return 1; }
+  total=$(count_listed "$list")
+  xargs -0 chmod -R u+w -- < "$list" 2>/dev/null || true # package checkouts are read-only
+  xargs -0 rm -rf -- < "$list" || true # judged by the re-test below, not by rm's exit
+  removed=$(count_gone "$list")
+  rm -f "$list"
+  after=$(free_kb "$HOME")
+  if [ "$removed" -lt "$total" ]; then
+    echo "derived-data: FAILED: $removed of $total entries idle over 2 days removed ($((total - removed)) could not be), $(delta "$before" "$after")"
+    return 1
+  fi
+  echo "derived-data: $removed entries idle over 2 days removed, $(delta "$before" "$after")"
 }
 
 # A factory worktree outlives its Issue (the factory reaps processes, not directories), and its build dirs

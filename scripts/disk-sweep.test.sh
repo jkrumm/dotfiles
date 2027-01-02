@@ -898,4 +898,15 @@ check "apple-container: a status that fails otherwise fails the step" sh -c '[ "
 out_ac=$(acsweep "" stopped 1); rc_ac=$?
 check "apple-container: an image that cannot be pruned fails the step" sh -c '[ "$1" -ne 0 ] && printf "%s" "$2" | grep -q "1 image(s) could not be pruned"' _ "$rc_ac" "$out_ac"
 
+# (o) derived-data: an idle entry goes, a fresh one and an idle one held open stay.
+DD="$TMP/dd"; mkdir -p "$DD/idle-aaa/Logs" "$DD/fresh-bbb/Logs" "$DD/held-ccc"
+echo x > "$DD/idle-aaa/Logs/f"; echo x > "$DD/fresh-bbb/Logs/f"; echo x > "$DD/held-ccc/f"
+old 5 "$DD/idle-aaa/Logs/f" "$DD/idle-aaa/Logs" "$DD/idle-aaa" "$DD/fresh-bbb" "$DD/held-ccc/f" "$DD/held-ccc"
+printf '#!/bin/sh\necho p1; echo "n%s"\n' "$(cd "$DD" && pwd -P)/held-ccc/f" > "$FAKE/lsof-dd"; chmod +x "$FAKE/lsof-dd"
+out_dd=$(DISK_SWEEP_DERIVED_DATA="$DD" DISK_SWEEP_LSOF="$FAKE/lsof-dd" bash "$HERE/disk-sweep.sh" derived-data 2>&1); rc_dd=$?
+check "derived-data: exit 0, one removed" sh -c '[ "$1" -eq 0 ] && printf "%s" "$2" | grep -q "^derived-data: 1 entries"' _ "$rc_dd" "$out_dd"
+check "derived-data: the idle entry is gone, the fresh and the held one stay" sh -c '[ ! -e "$1/idle-aaa" ] && [ -e "$1/fresh-bbb/Logs/f" ] && [ -e "$1/held-ccc/f" ]' _ "$DD"
+out_dd=$(DISK_SWEEP_DERIVED_DATA="$DD" DISK_SWEEP_LSOF="$FAKE/lsof-dead" bash "$HERE/disk-sweep.sh" derived-data 2>&1); rc_dd=$?
+check "derived-data: dead lsof fails the step" sh -c '[ "$1" -ne 0 ] && printf "%s" "$2" | grep -q "nothing removed"' _ "$rc_dd" "$out_dd"
+
 exit "$fail"
