@@ -446,6 +446,80 @@ describe("whole-project static checks", () => {
   });
 });
 
+describe("whole-tree eslint takes the static slot", () => {
+  const packageWith = (scripts: Record<string, string>) => {
+    const root = mkdtempSync(`${tmpdir()}/slot-eslint-`);
+    writeFileSync(`${root}/package.json`, JSON.stringify({ scripts }));
+    return root;
+  };
+  const dir = packageWith({
+    lint: "eslint .",
+    "lint:src": "eslint '{src,test}/**/*.ts'",
+    "lint:one": "eslint src/a.ts",
+    "lint:format": "prettier --check .",
+    "lint:chain": "tsc --noEmit && eslint . --cache",
+  });
+  const name = `--name '${dir.split("/").pop()} static'`;
+
+  test.each([
+    "eslint .",
+    "eslint --max-warnings 0 .",
+    "eslint -c eslint.config.js .",
+    "eslint '{src,test}/**/*.ts'",
+    "eslint --format stylish src test",
+    "npx eslint .",
+    "bunx eslint .",
+    "pnpm exec eslint .",
+    "./node_modules/.bin/eslint .",
+    "pnpm eslint .",
+    "yarn eslint .",
+    "bun eslint .",
+    "npm run lint",
+    "npm run lint -- --fix",
+    "bun run lint",
+    "pnpm lint",
+    "npm run lint:src",
+    "bun run lint:chain",
+  ])("%s takes the static slot", (command) => {
+    const out = run(command, { cwd: dir })!;
+    expect(out.command).toContain(name);
+    expect(out.quick).toBe(false);
+  });
+
+  test.each([
+    "eslint src/a.ts",
+    "npx eslint src/a.ts test/b.test.ts",
+    "eslint --fix src/a.ts",
+    "eslint --format stylish src/a.ts",
+    "eslint -c eslint.config.js src/a.ts",
+    "eslint --cache --cache-strategy content src/a.ts",
+    "npx eslint --version",
+    "npx eslint --inspect-config",
+    "npx eslint --print-config src/a.ts",
+    "npm run lint:one",
+    "npm run lint:format",
+    "bun lint --no-script",
+    "bun lint",
+  ])("%s is left as written", (command) => left(command, { cwd: dir }));
+
+  test("a command already in a slot, or one that takes its own, is not wrapped again", () => {
+    left("npx eslint .", { cwd: dir, env: { FACTORY_SLOT_ACTIVE: "1" } });
+    left("FACTORY_SLOT_ACTIVE=1 npx eslint .", { cwd: dir });
+    left("factory slot run -- npx eslint .", { cwd: dir });
+  });
+
+  test("a lint script that runs no eslint keeps --quick for the test run beside it; a whole-tree one takes the line", () => {
+    expect(run("set -o pipefail; bun test a.test.ts; npm run lint:format", { cwd: dir })!.quick).toBe(true);
+    expect(run("set -o pipefail; bun test a.test.ts; npm run lint", { cwd: dir })!.quick).toBe(false);
+  });
+
+  test("only the whole-tree segment of a chain is wrapped", () => {
+    const out = run("npx eslint src/a.ts && npx eslint .", { cwd: dir })!;
+    expect(out.command).toStartWith("npx eslint src/a.ts && factory slot run --name '");
+    expect(out.command).toEndWith("-c 'npx eslint .'");
+  });
+});
+
 describe("make -C names the directory the run is booked to", () => {
   const tree = () => {
     const root = mkdtempSync(`${tmpdir()}/slot-`);
@@ -726,8 +800,8 @@ describe("the quick lane", () => {
 
   test("a whole-wrapped command is quick only when every test run in it is, a few files in all", () => {
     expect(run("bun test a.test.ts || bun test b.test.ts")!.command).toStartWith("factory slot run --quick ");
-    expect(isQuick("bun test 1.test.ts 2.test.ts 3.test.ts || bun test 4.test.ts 5.test.ts 6.test.ts")).toBe(false);
-    expect(isQuick("echo a.test.ts")).toBe(false);
+    expect(isQuick("bun test 1.test.ts 2.test.ts 3.test.ts || bun test 4.test.ts 5.test.ts 6.test.ts", "/", {})).toBe(false);
+    expect(isQuick("echo a.test.ts", "/", {})).toBe(false);
   });
 
   test("the retry without --quick is left alone", () => left("factory slot run -- sh -c 'cd x && bun test a.test.ts'"));

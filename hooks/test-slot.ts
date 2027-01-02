@@ -13,7 +13,7 @@
  * docker-makefile.ts) is rewritten, not denied. So is a whole-project static check (2026-12-03: load
  * 50 to 296 from typechecks beside the slots): `tsc`/`tsgo` and a `typecheck`, `type-check`, `tsc`,
  * `check-*`, `pre`, `pre:static` or `lint-everything` package script, none of them naming a source file or watching,
- * and `make typecheck`/`static`. A package script whose body is only Bun's own static commands (`bun check --no-script`, `bun lint`, `bun fmt`, joined by `&&` or `;`) is left alone; a workspace run and any other body still queue. They book as "<repo> static". The rewrite:
+ * and `make typecheck`/`static`. Whole-tree `eslint`, typed or through a `lint` or `lint:*` package script whose body runs it over the tree, takes that slot too; eslint on named source files does not. A package script whose body is only Bun's own static commands (`bun check --no-script`, `bun lint`, `bun fmt`, joined by `&&` or `;`) is left alone; a workspace run and any other body still queue. They book as "<repo> static". The rewrite:
  *
  *     factory slot run [--quick] --name <repo> -- env FACTORY_SLOT_ACTIVE=1 VITEST_MAX_WORKERS=<n> … sh -c '<command>'
  *
@@ -85,6 +85,8 @@ const MAKE_TARGET = /^([a-z0-9]+[-_])?(check|test|tests|e2e)([-:_].+)?$/;
 const STATIC_TARGET = /^(([a-z0-9]+[-_])?type-?check([-_].+)?|static)$/;
 /** A package script that typechecks or checks the whole project (`check` alone is a test script). */
 const STATIC_SCRIPT = /^(type-?check([-:_].+)?|check[-:_].+|tsc|pre|pre:static|lint-everything)$/;
+/** A package script that lints: judged by its body (`lintScriptIsWholeTree`). */
+const LINT_SCRIPT = /^lint([-:_].+)?$/;
 /** `bun test` flags that take a required value as the next word (`--shard 1/3`), from `bun test --help`. Optional-value ones (`--bail`, `--changed`, `--parallel`, `--isolate`) are left out: the word after them is still read as a word of the run. */
 const BUN_TEST_VALUE_FLAGS = ["--timeout", "--rerun-each", "--retry", "--seed", "--coverage-reporter", "--coverage-dir", "--test-name-pattern", "--reporter", "--reporter-outfile", "--reporter-junit-suites", "--max-concurrency", "--path-ignore-patterns", "--parallel-delay", "--files-from", "--shard", "--timings", "--environment", "--globals", "-t", "--test-name-pattern"];
 const COMMON_VALUE_FLAGS = ["--cwd", "--dir", "-C", "--prefix", "--filter", "-F", "--workspace", "--env-file", "--loglevel", "--registry", "--userconfig"];
@@ -110,6 +112,10 @@ export interface TestRun {
   raw?: true;
   /** The words a typed `bun test` names that no flag claims, judged where it runs (`isLargeBunTest`). */
   words?: string[];
+  /** eslint over the whole tree, typed: a static run. */
+  eslint?: true;
+  /** A `lint` or `lint:*` package script run: whole-tree only when its body runs eslint over the tree. */
+  lintScript?: true;
 }
 
 /** `args` from the first word that is no flag: the command a package runner runs, with that command's own flags. */
@@ -194,6 +200,10 @@ function managerRun(call: ManagerCall): TestRun | null {
     const watches = script.includes("watch") || rest.includes("--watch") || (manager !== "npm" && rest.includes("-w"));
     return watches ? null : staticRun(rest);
   }
+  if ((ran || (bare && manager !== "bun")) && LINT_SCRIPT.test(script) && !script.includes("watch")) {
+    return { runner: "static", args: null, raw: true, lintScript: true };
+  }
+  if (bare && script === "eslint") return testRun(["eslint", ...rest]);
   if (ran && TEST_SCRIPT.test(script)) return scriptRun(`${manager} run ${script}`, call);
   if (manager === "bun") {
     if (ran) return testRun([script, ...rest]);
@@ -230,6 +240,31 @@ function staticRun(words: string[]): TestRun | null {
   return namesSourceFile(words) ? null : { runner: "static", args: null, raw: true };
 }
 
+/** eslint's flags that take the next word as their value. */
+const ESLINT_VALUE_FLAGS = new Set(["-c", "--config", "--ext", "-f", "--format", "-o", "--output-file", "--max-warnings", "--cache-location", "--rulesdir", "--plugin", "--parser", "--parser-options", "--resolve-plugins-relative-to", "--ignore-pattern", "--rule", "--env", "--global", "--report-unused-disable-directives-severity", "--cache-strategy", "--fix-type", "--concurrency", "--suppressions-location", "--suppress-rule", "--stdin-filename", "--ignore-path"]);
+/** eslint calls that lint nothing or never end, as TSC_NO_CHECK does for tsc. */
+const ESLINT_NO_CHECK = new Set(["--version", "-v", "--help", "-h", "--init", "--env-info", "--print-config", "--inspect-config"]);
+
+/** Does eslint name only single source files, none by a glob or a directory? Then it is a small run and stays outside the slot. */
+function eslintNamesOnlyFiles(args: string[]): boolean {
+  let files = 0;
+  for (let i = 0; i < args.length; i++) {
+    const word = args[i];
+    if (word === "#") break;
+    if (word.startsWith("-")) {
+      if (ESLINT_VALUE_FLAGS.has(word)) i++;
+    } else if (SOURCE_FILE.test(word) && !/[*?[\]{}]/.test(word)) files++;
+    else return false;
+  }
+  return files > 0;
+}
+
+/** A whole-tree eslint run (no path, a directory or a glob): a static run. */
+function eslintRun(args: string[]): TestRun | null {
+  if (args.some((a) => ESLINT_NO_CHECK.has(a))) return null;
+  return eslintNamesOnlyFiles(args) ? null : { runner: "static", args: null, raw: true, eslint: true };
+}
+
 /** The test run or static check this simple command is, else null. */
 function testRun(simple: string[]): TestRun | null {
   const { prefix, command: tokens } = splitWrappers(simple);
@@ -245,6 +280,7 @@ function testRun(simple: string[]): TestRun | null {
   if (JS_TEST_BINARIES.has(name)) return { runner: name, args: name === "vitest" && args[0] === "run" ? args.slice(1) : args };
   if (RUNNERS.has(name)) return testRun(fromProgram(args));
   if (name === "tsc" || name === "tsgo") return args.some((a) => TSC_NO_CHECK.has(a)) ? null : staticRun(args);
+  if (name === "eslint") return eslintRun(args);
   const call = managerCall(tokens);
   if (call) return managerRun(call);
 
@@ -327,10 +363,12 @@ function namedFiles(args: string[]): number | null {
 }
 
 /** Does every test run in `body` name its test files, a few in all? Then it takes the quick lane, not the line. */
-export function isQuick(body: string): boolean {
+export function isQuick(body: string, dir: string, env: Record<string, string | undefined>): boolean {
   let total = 0;
   for (const simple of splitIntoCommands(body)) {
     const run = testRun(simple);
+    // A lint script that runs no eslint over the tree is no test run: it does not take the quick lane away.
+    if (run?.lintScript && !lintScriptIsWholeTree(simple, dir, env)) continue;
     if (!run) {
       // A runner further in (`then make check`, `caffeinate bun test`) is one nobody judged: keep the line.
       if (simple.some((_, at) => at > 0 && testRun(simple.slice(at)) !== null)) return false;
@@ -742,7 +780,7 @@ export function rewrite(
   if (!run) return null;
   // A chain that cannot be split and holds an Apple-slot run stays whole: a slot around it would be held while that run waits for the Apple slot.
   if (splitIntoCommands(body).some((simple) => appleSlotRun(simple, runDir(simple, inDir, opts.env)))) return null;
-  const quick = isQuick(body);
+  const quick = isQuick(body, inDir, opts.env);
   return { command: prefix + slotWrap(body, { ...run, quick, cores: opts.cores }), runner: run.runner, quick };
 }
 
@@ -801,6 +839,7 @@ function needsSlot(body: string, dir: string, env: Record<string, string | undef
   for (const simple of splitIntoCommands(body)) {
     const run = testRun(simple);
     if (!run) continue;
+    if (run.lintScript && !lintScriptIsWholeTree(simple, dir, env)) continue;
     if (run.raw && isBunStaticScript(simple, dir, env)) continue;
     const target = runDir(simple, dir, env);
     if (appleSlotRun(simple, target)) continue;
@@ -870,6 +909,22 @@ function isBunStaticScript(simple: string[], dir: string, env: Record<string, st
   if (packageDir === null) return false;
   const body = packageScriptBody(packageDir, call.script);
   return body !== null && onlyBunStaticCommands(body);
+}
+
+/**
+ * Does the package script a lead runs to lint (`npm run lint`, `bun run lint:src`) run eslint over the whole tree?
+ * Its body is read: one part that is a whole-tree eslint run is enough. A workspace run, or a `--cwd` this hook cannot
+ * read, keeps the queue; a script the package does not declare runs nothing and stays outside.
+ */
+function lintScriptIsWholeTree(simple: string[], dir: string, env: Record<string, string | undefined>): boolean {
+  const call = managerCall(unwrapWrappers(simple));
+  if (!call) return true;
+  const words = [...call.flags, ...call.rest];
+  if (words.some((a) => WORKSPACE_FLAGS.has(flagName(a)) || (call.manager === "npm" && a === "-w"))) return true;
+  const packageDir = packageDirOf(call, dir, env);
+  if (packageDir === null) return true;
+  const body = packageScriptBody(packageDir, call.script);
+  return body !== null && splitIntoCommands(body).some((part) => testRun(part)?.eslint === true);
 }
 
 function slotWrap(body: string, { dir, runner, quick, cores }: { dir: string; runner: string; quick: boolean; cores: number }): string {
@@ -1025,7 +1080,7 @@ function rewriteSegments(segments: Segment[], cwd: string, opts: BoxOpts): Rewri
       continue;
     }
     first ??= run.runner;
-    const quick = isQuick(body);
+    const quick = isQuick(body, dir, opts.env);
     anyQuick ||= quick;
     parts.push(lead + slotWrap(body, { ...run, quick, cores: opts.cores }) + trail + sep);
   }
