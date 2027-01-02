@@ -62,7 +62,10 @@ OWN_ROOT="${ARCH_OWN_ROOT:-$(dirname "$(git -C "$DOTFILES" rev-parse --path-form
 # Labels that are not ours to map. application.* are GUI apps launched by
 # LaunchServices (1Password, Obsidian…); the rest are vendor updaters that
 # ship their own plists and are not managed by any repo here.
-allowlist_regex='^(com\.apple\.|application\.|com\.google\.GoogleUpdater|com\.jetbrains\.toolbox|com\.riot\.riotclient|com\.microsoft\.|org\.pqrs\.|com\.amazonaws\.|com\.logi\.|com\.macromates\.|us\.zoom\.|2BUA8C4S2C\.|com\.openssh\.ssh-agent|com\.google\.keystone|net\.imput\.helium-sparkle)'
+# Hermes's per-run gateway jobs (com.nousresearch.hermes.runtime.<hash>, hermes_cli/gateway_launchd_runtime.py)
+# are exempt: each run registers a new hash and Hermes removes the finished ones at its next start, so a row
+# could only name a label that is already gone. The map's hermes-agent section says so.
+allowlist_regex='^(com\.apple\.|application\.|com\.google\.GoogleUpdater|com\.jetbrains\.toolbox|com\.riot\.riotclient|com\.microsoft\.|org\.pqrs\.|com\.amazonaws\.|com\.logi\.|com\.macromates\.|us\.zoom\.|2BUA8C4S2C\.|com\.openssh\.ssh-agent|com\.google\.keystone|net\.imput\.helium-sparkle|com\.nousresearch\.hermes\.runtime\.)'
 
 # The MacBook is MDM-managed: Jamf, Okta, Adobe and the cancom hardening daemons
 # ship dozens of plists nobody here owns, so on the `op` backend only the prefixes

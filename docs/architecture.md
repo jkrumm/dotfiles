@@ -161,6 +161,8 @@ row and `scripts/lib/brew-service.sh` resolves whichever exists.
 runs an in-process cron layer, invisible to launchd and to `architecture-check.sh`.
 Registry: `hermes-agent/docs/scheduled-jobs.md`; model: [[agent-platform]].
 
+Hermes also registers one transient launchd job per gateway run, `com.nousresearch.hermes.runtime.<hash>` (`hermes_cli/gateway_launchd_runtime.py`). Hermes removes the finished ones at its next start, so no row names one; `architecture-check.sh` exempts that prefix.
+
 ### modelpick
 
 | Label | Schedule | What |
@@ -213,6 +215,8 @@ Registry: `hermes-agent/docs/scheduled-jobs.md`; model: [[agent-platform]].
 | `com.jkrumm.software-factory` | software-factory | KeepAlive (:7793; Console :7795, marks listener :7796, all loopback) — factory server from `~/.software-factory/releases/<sha>`; door `factory.test` (`config/Caddyfile`) |
 | `com.jkrumm.homebridge` | home | KeepAlive — Homebridge for Apple Home, installed by `make homebridge` in the home repo |
 | `com.jkrumm.factory-door` | software-factory | KeepAlive (:8796, loopback, tailscale serve in front) — the alert door, same release dir as the factory server; files Issues over the socket, holds no token of the factory |
+| `com.jkrumm.startpage-paint` | basalt-ui-startpage | 04:40 daily — `jobrun` runs `scripts/paint-nightly.sh` of the live release (named by `~/.startpage/deployed-sha`), log `~/Library/Logs/startpage-paint.log`; registered in the repo's `mini-services.yaml` |
+| `com.jkrumm.shutterflow-release-due` | shutterflow | hourly — `jobrun` runs `make release-on-ship` in the shutterflow checkout: starts the daily release that waited for its day (`make release-job-setup`); registered in the repo's `mini-services.yaml` |
 | `com.jkrumm.software-factory-drill` | software-factory | Sunday 04:30 — `make drill`, which kills and rolls back the live factory server (`software-factory/docs/operations.md` §The weekly drill) |
 | `com.jkrumm.vps-pg-backup` | vps | 03:15 daily — mini Postgres to the HomeLab, ends with a restore drill (`vps/docs/mini-postgres.md`) |
 | `com.jkrumm.vps-factory-dump` | vps | 07:15, 11:15, 15:15, 19:15, 23:15 (4 h by day) — `jobrun` runs `vps/scripts/backup-factory-schema.sh`, the factory schema to the HomeLab; log `~/Library/Logs/vps-factory-dump.log` |

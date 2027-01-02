@@ -137,6 +137,19 @@ write_map "" ""
 sed -i '' 's/^## LaunchAgents — mini/## Agents — mini/' "$TMP/docs/architecture.md"
 out=$(run cache --soft); rc=$?; expect "soft: a renamed heading still fails closed" 1 "heading renamed?" "$rc" "$out"
 
+# Hermes's per-run gateway jobs are exempt: each run registers a new hash and Hermes removes the finished ones.
+write_map "" ""
+cat > "$TMP/launchctl-hermes" <<'EOS'
+#!/bin/sh
+printf 'PID\tStatus\tLabel\n'
+printf -- '-\t0\tcom.jkrumm.alpha\n'
+printf -- '-\t0\tcom.nousresearch.hermes.runtime.8902c3a86c2e\n'
+EOS
+chmod +x "$TMP/launchctl-hermes"
+out=$(FAKE_LAUNCHCTL="$TMP/launchctl-hermes" run cache); expect "hermes per-run runtime label is exempt" 0 "mapped mini labels exist" $? "$out"
+sed -i '' 's/hermes.runtime.8902c3a86c2e/hermes.gateway/' "$TMP/launchctl-hermes"
+out=$(FAKE_LAUNCHCTL="$TMP/launchctl-hermes" run cache); expect "other com.nousresearch labels still fail" 1 "loaded-but-unmapped: com.nousresearch.hermes.gateway" $? "$out"
+
 # launchctl with no output (no GUI session) fails closed.
 printf '#!/bin/sh\nexit 1\n' > "$TMP/launchctl"
 out=$(run cache); rc=$?; expect "empty launchctl fails closed" 1 "no GUI session" "$rc" "$out"
