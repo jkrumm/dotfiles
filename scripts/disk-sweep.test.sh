@@ -399,6 +399,25 @@ for v in v20.1.0:alias v20.2.0:nvmrc v20.3.0:worktree-pin v20.4.0:global v20.5.0
 done
 rm -rf "$NV" "$HOME/SourceRoot/nvpin" "$HOME/Library/LaunchAgents/nv.plist"
 
+# (e3) rust-toolchains: a numbered release goes only when no settings entry, pin, open file, plist or 14-day rule holds it.
+RH="$HOME/.rustup"
+for v in 1.80.0 1.81.0 1.82.0 1.83 1.84.0 1.85.0 1.86.0 1.87.0; do mkdir -p "$RH/toolchains/$v-aarch64-apple-darwin"; done
+mkdir -p "$RH/toolchains/stable-aarch64-apple-darwin" "$HOME/SourceRoot/rspin/.claude/worktrees/w" "$HOME/SourceRoot/rspin-legacy"
+printf 'default_toolchain = "stable-aarch64-apple-darwin"\n[overrides]\n"/x" = "1.81.0-aarch64-apple-darwin"\n' >"$RH/settings.toml"
+printf '[toolchain]\nchannel = "1.82.0"\n' >"$HOME/SourceRoot/rspin/.claude/worktrees/w/rust-toolchain.toml"
+echo "1.83" >"$HOME/SourceRoot/rspin-legacy/rust-toolchain"
+echo "<string>$RH/toolchains/1.84.0-aarch64-apple-darwin/bin/cargo</string>" >"$HOME/Library/LaunchAgents/rs.plist"
+for v in "$RH"/toolchains/*; do case $v in *1.86.0*) ;; *) old 30 "$v" ;; esac; done
+printf '#!/bin/sh\necho "n%s"\n' "$(cd "$RH/toolchains" && pwd -P)/1.85.0-aarch64-apple-darwin/bin/rustc" >"$FAKE/lsof-rust"
+printf '#!/bin/sh\nrm -rf "${RUSTUP_HOME:?}/toolchains/$3"\n' >"$FAKE/rustup"
+chmod +x "$FAKE/lsof-rust" "$FAKE/rustup"
+DISK_SWEEP_RUSTUP="$FAKE/rustup" DISK_SWEEP_LSOF="$FAKE/lsof-dead" bash "$HERE/disk-sweep.sh" rust-toolchains >/dev/null 2>&1; rc_rs0=$?
+check "rust-toolchains: no open set: step fails, nothing removed" sh -c '[ "$1" -ne 0 ] && [ -d "$2/1.80.0-aarch64-apple-darwin" ]' _ "$rc_rs0" "$RH/toolchains"
+out_rs=$(DISK_SWEEP_RUSTUP="$FAKE/rustup" DISK_SWEEP_LSOF="$FAKE/lsof-rust" bash "$HERE/disk-sweep.sh" rust-toolchains 2>&1); rc_rs=$?
+check "rust-toolchains: exit 0, names what went" sh -c '[ "$1" -eq 0 ] && printf "%s" "$2" | grep -qF "2 unused Rust toolchain(s) removed (1.80.0-aarch64-apple-darwin 1.87.0-aarch64-apple-darwin)"' _ "$rc_rs" "$out_rs"
+for v in 1.81.0 1.82.0 1.83 1.84.0 1.85.0 1.86.0; do check "rust-toolchains: $v is held" test -d "$RH/toolchains/$v-aarch64-apple-darwin"; done
+check "rust-toolchains: stable stays" test -d "$RH/toolchains/stable-aarch64-apple-darwin"
+
 # (f) lima-cache: an image untouched for 2 days goes, a fresh one stays.
 L="$HOME/Library/Caches/lima/download/by-url-sha256"; mkdir -p "$L/stale" "$L/fresh"
 echo x > "$L/stale/data"; echo x > "$L/fresh/data"

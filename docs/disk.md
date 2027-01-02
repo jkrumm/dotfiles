@@ -36,6 +36,7 @@ Caps are ceilings set above what each path measures today. `system_gib` (29) is 
 | `~/.claude` | dotfiles | 8 | history | Claude Code: cleanupPeriodDays 7; sweep: claude-spills |
 | `~/.hermes` | hermes-agent | 10 | data | the app |
 | `~/.local/share/fnm` | dotfiles | 5 | cache | sweep: node-versions (a version no alias, .nvmrc, global package, process or plist holds, not the newest of its major and over 14 days old; ~3.5 GiB stays) |
+| `~/.rustup` | dotfiles | 8 | cache | sweep: rust-toolchains (a numbered release no default, override, rust-toolchain file, process or plist holds and over 14 days old; ~5.3 GiB stays) |
 | `~/.local/share/factory` | software-factory | 7 | history | the factory (archive, spikes) |
 | `~/.local/share/teamchat` | dotfiles | 9 | history | the owner: retired Teamchat backups (2026-11-24), delete when nothing needs them |
 | `~/.local/share/opencode` | dotfiles | 8 | history | the owner: OpenCode's session store (opencode.db, 3.3 GiB, with snapshot/ and log/); no sweep step |
@@ -47,7 +48,7 @@ Caps are ceilings set above what each path measures today. `system_gib` (29) is 
 | `~/tmp` | dotfiles | 6 | cache | the owner's scratch |
 | `~/IuRoot` | dotfiles | 46 | build | sweep: idle-worktrees (node_modules, .venv under worktrees/ untouched 14 days); the owner: .archive, clones. Build for the measure: the worktrees' node_modules are APFS clones, which du counts in full |
 | `/opt/homebrew` | dotfiles | 50 | data | sweep: pkg-caches; Postgres data ~31.5 (postgresql@18 under /opt/homebrew/var: databases shared, mostly the factory's test_results, weatherorb and mail), the rest is Homebrew's own |
-| `/private/var` | dotfiles | 50 | cache | sweep: tmpdir, bun-tmp, ktrace, node-cache, fallow-cache (audit snapshots unused for a day); log-rotate; the user TMPDIR inside it has its own line (tmpdir_cap_gib) |
+| `/private/var` | dotfiles | 42 | cache | sweep: tmpdir, bun-tmp, ktrace, node-cache, fallow-cache (audit snapshots unused for a day); log-rotate; the user TMPDIR inside it has its own line (tmpdir_cap_gib) |
 | `/private/tmp` | dotfiles | 18 | cache | sweep: tmpdir (entries over 3 days); leads and runs write ~4 GiB a day of scratch trees, so 3 days of churn peaks near 16 GiB |
 | `/Applications` | dotfiles | 16 | data | the owner |
 | `/Library` | dotfiles | 10 | data | macOS |
@@ -95,6 +96,7 @@ So `du -sh` on a build or private row reads higher than the budget does. A clone
 | `fallow-cache` | `fallow audit` base snapshots in `$TMPDIR` unused for a day (`fallow audit-cache prune --max-age-days 1`; its own default is 30 days, and 20 GiB sat there on 2026-12-29). The next audit of that root rebuilds its snapshot |
 | `bun-transpiler-cache` | Bun's transpiler cache (`~/Library/Caches/bun`, `.pile` files) not written for a day; 262k files and 16.5 GiB on 2026-12-21, with no step before; a 3-day cut still held 7.6 GiB on 2026-12-23 |
 | `pkg-caches` | uv prune (forced when a `uv run` holds the lock), `brew cleanup -s`, npm (`_cacache`) over 2 GiB, npx installs (`~/.npm/_npx`) over 7 days old, gh's run logs (`~/.cache/gh/run-log-*.zip`) over 2 days old, the Go module cache (`~/go/pkg/mod`) over 512 MB, bun cache entries no tree clones (§The bun cache) |
+| `rust-toolchains` | numbered rustup releases that nothing holds (`stable`, `nightly` and linked toolchains stay): not the default or a directory override, no `rust-toolchain(.toml)` within six directory levels of `~/SourceRoot` or `~/IuRoot` (worktrees count), no process with a file of it open, no launchd plist naming it, unchanged for 14 days (rustup installs a pinned one again on its next use) |
 | `node-versions` | fnm Node versions that nothing holds: no alias, no numeric `.nvmrc`/`.node-version` pin (`20`, `20.11.0`; not `lts/*` or `20.x`) within six directory levels of `~/SourceRoot` or `~/IuRoot`, no global package besides npm and corepack, no process with a file of it open (a shell's selected version is none) and no launchd plist naming it, not the newest of its major, installed over 14 days ago (`fnm install` brings one back) |
 | `lima-cache`, `sim-runtimes`, `simulators` | Lima IPSWs a day old; all but the newest simulator runtime per platform, except one a simulator device is on (a repo's pinned simulator); then the devices without a runtime |
 | `worktrees` | `target/`, `node_modules/`, `.venv/` and SwiftPM `.build/` (beside a `Package.swift`) of a closed Issue's factory worktree (source stays) |

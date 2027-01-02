@@ -55,7 +55,7 @@ FALLOW_TIMEOUT="${DISK_SWEEP_FALLOW_TIMEOUT:-1200}"
 UV_LOCK_WAIT="${DISK_SWEEP_UV_LOCK_TIMEOUT:-20}"
 
 # Cheap independent steps first, so a wedged Docker daemon cannot starve them of the job timeout.
-STEPS=(tmpdir git-lock bun-tmp ktrace node-cache fallow-cache bun-transpiler-cache claude-spills pkg-caches node-versions lima-cache sim-runtimes simulators worktrees idle-worktrees incremental seeds scratch apple-container docker colima-trim)
+STEPS=(tmpdir git-lock bun-tmp ktrace node-cache fallow-cache bun-transpiler-cache claude-spills pkg-caches node-versions rust-toolchains lima-cache sim-runtimes simulators worktrees idle-worktrees incremental seeds scratch apple-container docker colima-trim)
 
 # Free KB on the volume holding $1; 0 when df cannot say, so the arithmetic below never breaks.
 free_kb() {
@@ -821,6 +821,74 @@ step_node-versions() {
     return 1
   fi
   echo "node-versions: $removed unused Node version(s) removed (${doomed[*]-}), $(delta "$before" "$after")"
+}
+
+# rustup keeps every release a rust-toolchain file ever asked for, ~0.5-1 GiB each, and one arrives with each pin bump. Only a
+# numbered release goes (stable, nightly and linked toolchains stay), and only when none of these holds it: settings.toml names
+# it (the default, a directory override); a rust-toolchain(.toml) under ~/SourceRoot or ~/IuRoot (worktrees too) pins it; a
+# process holds a file in it; a LaunchAgent or LaunchDaemon plist names it; it changed in the last 14 days. rustup installs a
+# pinned one again on its next use. An unreadable input removes nothing.
+step_rust-toolchains() {
+  local home="${RUSTUP_HOME:-$HOME/.rustup}" rustup="${DISK_SWEEP_RUSTUP:-$HOME/.cargo/bin/rustup}" agents="$HOME/Library/LaunchAgents"
+  [ -d "$home/toolchains" ] || { skip rust-toolchains "no rustup toolchains"; return 0; }
+  [ -x "$rustup" ] || { skip rust-toolchains "$rustup missing"; return 0; }
+  [ -x "$LSOF" ] || { skip rust-toolchains "$LSOF missing — cannot tell which toolchains are in use"; return 0; }
+  local root names raw held settings="" named="" line dir t files file pins="" pin recent doomed=() removed=0 left=0 before after
+  root=$(cd "$home/toolchains" && pwd -P) || { echo "rust-toolchains: FAILED: cannot resolve $home/toolchains"; return 1; }
+  names=$(cd "$root" && ls) || { echo "rust-toolchains: FAILED: cannot list $root"; return 1; }
+  raw=$(open_files) || { echo "rust-toolchains: FAILED: lsof gave no open-file set — nothing removed"; return 1; }
+  held=$(open_names "$root" "$raw") || { echo "rust-toolchains: FAILED: could not reduce the open-file set — nothing removed"; return 1; }
+  if [ -e "$home/settings.toml" ]; then
+    settings=$(cat "$home/settings.toml") || { echo "rust-toolchains: FAILED: cannot read settings.toml — nothing removed"; return 1; }
+  fi
+  for dir in "$agents" /Library/LaunchDaemons; do
+    [ -d "$dir" ] || continue
+    line=$(find "$dir" -maxdepth 1 -name '*.plist' -exec cat {} +) || { echo "rust-toolchains: FAILED: cannot read the plists in $dir — nothing removed"; return 1; }
+    named+="$line"$'\n'
+  done
+
+  local roots=()
+  for dir in "$HOME/SourceRoot" "$HOME/IuRoot"; do [ -d "$dir" ] && roots+=("$dir"); done
+  files=""
+  if [ "${#roots[@]}" -gt 0 ]; then
+    files=$(with_timeout "$TOOL_TIMEOUT" find "${roots[@]}" -maxdepth 6 \( -name node_modules -o -name .git -o -name target -o -name .build \) -prune -o -type f \( -name rust-toolchain -o -name rust-toolchain.toml \) -print) \
+      || { echo "rust-toolchains: FAILED: could not search for toolchain pins — nothing removed"; return 1; }
+  fi
+  while IFS= read -r file; do
+    [ -n "$file" ] || continue
+    line=$(cat "$file") || { echo "rust-toolchains: FAILED: cannot read $file — nothing removed"; return 1; }
+    pin=$(sed -n "s/^[[:space:]]*channel[[:space:]]*=[[:space:]]*[\"']\([^\"']*\)[\"'].*/\1/p" <<<"$line")
+    # The legacy rust-toolchain file is the bare name.
+    [ -n "$pin" ] || read -r pin <<<"$line" || true
+    pins+="$pin"$'\n'
+  done <<<"$files"
+
+  before=$(free_kb "$HOME")
+  while IFS= read -r t; do
+    [[ $t =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?- ]] || continue
+    dir="$root/$t"
+    [ -d "$dir" ] && [ ! -L "$dir" ] || continue
+    case $'\n'"$held"$'\n' in *$'\n'"$t"$'\n'*) continue ;; esac
+    if grep -qF -e "\"$t\"" <<<"$settings"; then continue; fi
+    if grep -qF -e "toolchains/$t/" -e "<string>${t%%-*}</string>" -e "<string>$t</string>" <<<"$named"; then continue; fi
+    while IFS= read -r pin; do
+      [ -n "$pin" ] || continue
+      case "$t" in "$pin" | "$pin"-*) continue 2 ;; esac
+    done <<<"$pins"
+    recent=$(find "$dir" -maxdepth 0 -mtime -14) && [ -z "$recent" ] || continue
+    doomed+=("$t")
+  done <<<"$names"
+
+  for t in ${doomed[@]+"${doomed[@]}"}; do
+    RUSTUP_HOME="$home" with_timeout "$TOOL_TIMEOUT" "$rustup" toolchain uninstall "$t" >/dev/null 2>&1 || true # judged by the re-test below
+    if [ -e "$root/$t" ]; then left=$((left + 1)); else removed=$((removed + 1)); fi
+  done
+  after=$(free_kb "$HOME")
+  if [ "$left" -gt 0 ]; then
+    echo "rust-toolchains: FAILED: $removed toolchain(s) removed, $left could not be, $(delta "$before" "$after")"
+    return 1
+  fi
+  echo "rust-toolchains: $removed unused Rust toolchain(s) removed (${doomed[*]-}), $(delta "$before" "$after")"
 }
 
 # Lima's download cache holds every macOS IPSW a `limactl create` fetched, 16-20 GB each, and keeps it
