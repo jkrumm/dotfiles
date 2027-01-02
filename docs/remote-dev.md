@@ -432,8 +432,9 @@ Tailscale SSH server.
   PAM runs only under `UsePAM yes`, so `dotfiles/tailnet-sshd/`
   (`make tailnet-sshd-setup`, MacBook-only) runs Apple's `/usr/sbin/sshd` with
   `UsePAM no`, pubkey-only, on the same `authorized_keys`, bound to
-  `127.0.0.1:2222` behind a `tailscale serve --tcp 2222` forwarder (self-healing
-  across tailscaled restarts and IP changes) under `com.jkrumm.tailnet-sshd` (a
+  `127.0.0.1:2222` behind a `tailscale serve --tcp 2222` forwarder (kept
+  by tailscaled across restarts and IP changes; a Tailscale logout deletes it with the login profile, and
+  `tailnet-sshd.sh` re-asserts it within a minute of the next login, also after a `serve --tcp 2222 off`: `make tailnet-sshd-teardown` closes the door) under `com.jkrumm.tailnet-sshd` (a
   GUI-session Agent, not a root daemon). Only tailscaled listens externally, so a
   corp LAN portscan finds nothing on 2222. ACL `tcp:2222` on `tag:mac → tag:mac`;
   `make tailnet-sshd-status` asserts both halves.

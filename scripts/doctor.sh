@@ -503,6 +503,18 @@ section_remote_path() {
     info "tailscale reachable" "Tailscale.app not found"
   fi
 
+  # The reverse reach (docs/remote-dev.md): a Tailscale logout deletes this door, tailnet-sshd.sh puts it back within a minute.
+  if [ -f "${LAUNCHAGENTS_DIR:-$HOME/Library/LaunchAgents}/com.jkrumm.tailnet-sshd.plist" ]; then
+    local serve_conf
+    if ! serve_conf=$(ts_run serve status --json 2>&1); then
+      warn "door :2222 (mini → here)" "serve config unreadable: $serve_conf"
+    elif grep -q '"127.0.0.1:2222"' <<<"$serve_conf"; then
+      ok "door :2222 (mini → here)" "tailscale serve forwards it"
+    else
+      host_bad "door :2222 (mini → here)" "no serve forward: ssh iumac times out — see ~/Library/Logs/tailnet-sshd.err"
+    fi
+  fi
+
   if ssh -o ConnectTimeout=10 -o BatchMode=yes "$HOST" true 2>/dev/null; then
     ok "ssh $HOST" "$(ssh "$HOST" 'echo $USER@$(hostname -s)' 2>/dev/null)"
   else
@@ -749,7 +761,13 @@ section_agent_notes() {
            warn "mini → MacBook" "term-ls answered with something that is not a list"
          fi ;;
       126 | 127) warn "mini → MacBook" "the MacBook gate has no term-ls yet — ssh iumac dotfiles-sync" ;;
-      *) warn "mini → MacBook" "ssh iumac term-ls failed (rc=$rc): the MacBook is off, asleep or off the tailnet, or has no core up" ;;
+      *) # shellcheck source=lib/tailscale-cli.sh
+         source "$DOTFILES_DIR/scripts/lib/tailscale-cli.sh"
+         if [ "$rc" -eq 255 ] && ts_run ping --c=1 --until-direct=false --timeout=5s iumac >/dev/null 2>&1; then
+           warn "mini → MacBook" "the MacBook is on the tailnet but ssh iumac fails: its :2222 door is down — on the MacBook: make tailnet-sshd-status"
+         else
+           warn "mini → MacBook" "ssh iumac term-ls failed (rc=$rc): the MacBook is off, asleep or off the tailnet, or has no core up"
+         fi ;;
     esac
   else
     if hc machine ls --json 2>/dev/null | jq -e '.machines | tostring | test("\"mini\"")' >/dev/null 2>&1; then

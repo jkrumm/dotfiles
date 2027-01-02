@@ -141,7 +141,9 @@ printf '#!/bin/sh\ncase "$*" in *term-ls*) [ -n "$SSH_RC" ] && exit "$SSH_RC"; e
 printf 'cache' > "$TMP/cfg/secrets/backend"
 out=$(doctor agent_notes SSH_OUT='[{"id":"t7"}]'); rc=$?
 assert_eq "agent notes: term-ls answers" "2 passed, 0 info — clean." "$(last "$out")"
-out=$(doctor agent_notes SSH_RC=255); rc=$?
+out=$(doctor agent_notes SSH_RC=255 TAILSCALE_BIN=/usr/bin/true)
+assert_eq "agent notes: on the tailnet with ssh dead names the :2222 door" 1 "$(printf '%s\n' "$out" | grep -c 'make tailnet-sshd-status')"
+out=$(doctor agent_notes SSH_RC=255 TAILSCALE_BIN=/usr/bin/false); rc=$?
 assert_eq "agent notes: MacBook unreachable is a warning" "1 passed, 1 warnings, 0 info." "$(last "$out")"
 assert_eq "agent notes: …and does not fail the run" 0 "$rc"
 out=$(doctor agent_notes SSH_RC=126)

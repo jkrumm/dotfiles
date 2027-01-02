@@ -769,6 +769,12 @@ tailnet-sshd-teardown:
 		&& echo "  ✓ serve door tcp:2222 removed" || echo "  · no serve door to remove"
 	@echo "  · host key + rendered config kept in ~/.config/tailnet-sshd (rm -rf to purge)"
 
+CHECK_SERIAL += tailnet-sshd-test
+.PHONY: tailnet-sshd-test
+tailnet-sshd-test: ## Hermetic suite for tailnet-sshd/tailnet-sshd.sh (stub Tailscale CLI, stub sshd)
+	@shellcheck -S warning $(DOTFILES_DIR)/tailnet-sshd/tailnet-sshd.sh $(DOTFILES_DIR)/tailnet-sshd/tailnet-sshd.test.sh
+	@/bin/bash $(DOTFILES_DIR)/tailnet-sshd/tailnet-sshd.test.sh
+
 .PHONY: git-headless _setup-git-headless
 # Headless GitHub *and GitLab* pushes for the Mac mini — opt-in, NOT in the
 # default `setup` chain (mirrors remote-access/batt-setup: a deliberate per-host
