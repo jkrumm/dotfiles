@@ -507,8 +507,10 @@ sec_keys() {
     # Expiry: --expires 1s and a hand-edited past date.
     # e1 is enqueued last: any later `ask` would reap it quietly before `reap` runs.
     e2="$(bash "$AH" ask "hand edited")"
+    before="$(date +%s)"
     e1="$(bash "$AH" ask "short lived" --expires 1s --key exp:k --cmd "touch $TMP/expired-ran")"
-    assert_eq "expiry: --expires 1s is stamped about a second ahead" "true" "$(jq --argjson now "$(date +%s)" '(.expires | strptime("%Y-%m-%dT%H:%M:%SZ") | mktime) as $e | ($e - $now) | (. >= -1 and . <= 2)' "$QDIR/$e1.req")"
+    # Bounded by the clock on both sides of the ask, however long it takes on a loaded host.
+    assert_eq "expiry: --expires 1s is stamped a second ahead" "true" "$(jq --argjson before "$before" --argjson after "$(date +%s)" '(.expires | strptime("%Y-%m-%dT%H:%M:%SZ") | mktime) as $e | $e >= $before + 1 and $e <= $after + 1' "$QDIR/$e1.req")"
     # Age both into the past instead of sleeping past the 1 s ttl.
     expire_now() { sed -i '' 's/"expires":"[^"]*"/"expires":"2020-01-01T00:00:00Z"/' "$QDIR/$1.req"; }
     expire_now "$e2"; expire_now "$e1"

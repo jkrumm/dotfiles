@@ -212,6 +212,9 @@ test("a rejected events.subscribe response is recognised", () => {
   expect(isSubscribeError("junk")).toBe(false)
 })
 
+// For a send that must finish: the deadline only has to tell a hang from a slow spawn (the nightly run is niced on a loaded host).
+const PATIENT_MS = 60_000
+
 // A fake `hc connect`: answers terminal.get from FAKE_TERMINAL, records every request, FAKE_HANG never answers.
 function fakeHc(dir: string) {
   const bin = join(dir, "hc")
@@ -241,7 +244,7 @@ async function withFake(env: Record<string, string>, fn: (log: () => string[]) =
 
 test("sendHc revalidates: still a login shell with the same session -> sends", async () => {
   await withFake({ FAKE_TERMINAL: JSON.stringify(fg(term())) }, async (log) => {
-    await sendHc("t1", "line", ID, 5000, () => true)
+    await sendHc("t1", "line", ID, PATIENT_MS, () => true)
     expect(log()).toEqual(["terminal.get", "terminal.send"])
   })
 })
@@ -250,25 +253,25 @@ test("sendHc revalidates: still a login shell with the same session -> sends", a
 test("sendHc: unknown foreground is typed into only for a restarted trigger with the foreground key ABSENT", async () => {
   // restarted + absent foreground -> the terminal's own login-shell argv stands in: types
   await withFake({ FAKE_TERMINAL: JSON.stringify(term()) }, async (log) => {
-    await sendHc("t1", "line", ID, 60_000, () => true, true)
+    await sendHc("t1", "line", ID, PATIENT_MS, () => true, true)
     expect(log()).toEqual(["terminal.get", "terminal.send"])
   })
   // snapshot-triggered + absent foreground -> RetryLater, nothing typed
   await withFake({ FAKE_TERMINAL: JSON.stringify(term()) }, async (log) => {
-    await expect(sendHc("t1", "line", ID, 60_000, () => true, false)).rejects.toBeInstanceOf(RetryLater)
+    await expect(sendHc("t1", "line", ID, PATIENT_MS, () => true, false)).rejects.toBeInstanceOf(RetryLater)
     expect(log()).toEqual(["terminal.get"])
   })
   // foreground: null is unknown for every trigger, the fallback included
   for (const fallback of [false, true]) {
     await withFake({ FAKE_TERMINAL: JSON.stringify({ ...term(), foreground: null }) }, async (log) => {
-      await expect(sendHc("t1", "line", ID, 60_000, () => true, fallback)).rejects.toBeInstanceOf(RetryLater)
+      await expect(sendHc("t1", "line", ID, PATIENT_MS, () => true, fallback)).rejects.toBeInstanceOf(RetryLater)
       expect(log()).toEqual(["terminal.get"])
     })
   }
   // a claude foreground is skipped for every trigger, even with a login-shell argv
   for (const fallback of [false, true]) {
     await withFake({ FAKE_TERMINAL: JSON.stringify({ ...term(), foreground: { argv: ["claude"] } }) }, async (log) => {
-      await expect(sendHc("t1", "line", ID, 60_000, () => true, fallback)).rejects.toThrow("no longer at a login shell")
+      await expect(sendHc("t1", "line", ID, PATIENT_MS, () => true, fallback)).rejects.toThrow("no longer at a login shell")
       expect(log()).toEqual(["terminal.get"])
     })
   }
@@ -292,11 +295,11 @@ test("a live agent (status.app from its own hook) is never typed into, whatever 
   expect(c.sent).toHaveLength(1)
   // sendHc re-read: same rule per trigger
   await withFake({ FAKE_TERMINAL: JSON.stringify({ ...term(), foreground: { argv: shell }, status: live }) }, async (log) => {
-    await expect(sendHc("t1", "line", ID, 5000, () => true, false)).rejects.toThrow("live claude-code session")
+    await expect(sendHc("t1", "line", ID, PATIENT_MS, () => true, false)).rejects.toThrow("live claude-code session")
     expect(log()).toEqual(["terminal.get"])
   })
   await withFake({ FAKE_TERMINAL: JSON.stringify({ ...term(), foreground: { argv: shell }, status: live }) }, async (log) => {
-    await sendHc("t1", "line", ID, 5000, () => true, true)
+    await sendHc("t1", "line", ID, PATIENT_MS, () => true, true)
     expect(log()).toEqual(["terminal.get", "terminal.send"])
   })
 })
@@ -313,11 +316,11 @@ test("createResumer passes argvFallback only for a restarted trigger", async () 
 
 test("sendHc skips when the session label changed or the shell is gone", async () => {
   await withFake({ FAKE_TERMINAL: JSON.stringify(fg(term({ labels: { "jk.claude.session": ID2 } }))) }, async (log) => {
-    await expect(sendHc("t1", "line", ID, 5000, () => true)).rejects.toThrow("no longer carries session")
+    await expect(sendHc("t1", "line", ID, PATIENT_MS, () => true)).rejects.toThrow("no longer carries session")
     expect(log()).toEqual(["terminal.get"])
   })
   await withFake({ FAKE_TERMINAL: JSON.stringify({ ...term(), foreground: { argv: ["claude"] } }) }, async (log) => {
-    await expect(sendHc("t1", "line", ID, 5000, () => true)).rejects.toThrow("no longer at a login shell")
+    await expect(sendHc("t1", "line", ID, PATIENT_MS, () => true)).rejects.toThrow("no longer at a login shell")
     expect(log()).toEqual(["terminal.get"])
   })
 })
@@ -706,11 +709,11 @@ test("jk.resume.cmd: typed once at a login shell, never into a running program, 
 test("sendHc accepts a jk.resume.cmd terminal and refuses one whose label changed", async () => {
   const t = atShell(named("t1", "a / b", { "jk.resume.cmd": "make dev" }))
   await withFake({ FAKE_TERMINAL: JSON.stringify(t) }, async (log) => {
-    await sendHc("t1", "make dev", "make dev", 5000, () => true)
+    await sendHc("t1", "make dev", "make dev", PATIENT_MS, () => true)
     expect(log()).toEqual(["terminal.get", "terminal.send"])
   })
   await withFake({ FAKE_TERMINAL: JSON.stringify(t) }, async (log) => {
-    await expect(sendHc("t1", "make other", "make other", 5000, () => true)).rejects.toThrow("no longer carries")
+    await expect(sendHc("t1", "make other", "make other", PATIENT_MS, () => true)).rejects.toThrow("no longer carries")
     expect(log()).toEqual(["terminal.get"])
   })
 })
@@ -873,7 +876,7 @@ test("the hold runs out while the resume script still waits: the attempt is kept
 test("sendHc: a core-resumed terminal that runs something is retried later, not given up", async () => {
   const busy = core({ foreground: { argv: ["/bin/bash", "/repo/scripts/hc-core-resume.sh"] } })
   await withFake({ FAKE_TERMINAL: JSON.stringify(busy) }, async (log) => {
-    await expect(sendHc("t1", "line", ID, 5000, () => true)).rejects.toBeInstanceOf(RetryLater)
+    await expect(sendHc("t1", "line", ID, PATIENT_MS, () => true)).rejects.toBeInstanceOf(RetryLater)
     expect(log()).toEqual(["terminal.get"])
   })
 })
