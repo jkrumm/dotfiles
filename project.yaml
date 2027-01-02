@@ -12,10 +12,12 @@ deploy:
 doctor: make host-ready
 ship:
   - { via: push }
-# The weekly hygiene probe: the one drift class a lead applies unattended, brew-upgrade; the rest stay report-only.
+# The weekly hygiene probes. mini-drift: the one drift class a lead applies unattended, brew-upgrade; the rest stay
+# report-only. github-drift: a GitHub repo setting that left the config, report-only.
 hygiene:
   probes:
     - { name: mini-drift, target: drift-findings }
+    - { name: github-drift, target: github-config-findings }
 # Not a throttle: the host's memory and load and the `after` edges decide how many run. Rows that restart a shared host
 # service (Postgres, the VM, the work stack) take the `host` lane. Two at a time: a lane holds an Issue for its whole
 # build, not only for its restart, and at one a row waited hours behind another service's drained restart. Rows that

@@ -44,7 +44,8 @@ scanning and push protection on for public repos, and a read-only default workfl
 token without PR approval on every repo that is not a fork. In a factory session it runs
 tighten-only (`make github-config-tighten`): it writes what adds or strengthens
 protection and skips, with exit 3, any repo it would loosen — that one is the owner's
-by hand, so a lead raises an Errand for it.
+by hand, so a lead raises an Errand for it. The factory's weekly `github-drift` probe
+(`make github-config-findings`, reads only) reports any repo that left these files.
 
 **GitHub Actions on private repos run on the VPS, never `ubuntu-latest`.**
 New private repo with workflows: `make -C ~/SourceRoot/vps gh-runner-sync` (`DRY_RUN=1` lists each repo's runners and what

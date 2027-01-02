@@ -2490,6 +2490,12 @@ github-config-tighten:
 	@chmod +x $(DOTFILES_DIR)/scripts/github-config.sh
 	@$(DOTFILES_DIR)/scripts/github-config.sh --tighten-only
 
+# The factory's weekly github-drift probe (project.yaml hygiene.probes): reads only, one FACTORY-FINDING line
+# when any repo differs from config/github-ruleset-*.json or config/pr-required-repos.json.
+.PHONY: github-config-findings
+github-config-findings:
+	@/bin/bash $(DOTFILES_DIR)/scripts/github-config.sh --findings
+
 .PHONY: github-config-dry
 github-config-dry:
 	@chmod +x $(DOTFILES_DIR)/scripts/github-config.sh
@@ -4720,6 +4726,7 @@ help:
 	@echo "  make github-config      Apply branch protection, merge + security settings to all repos"
 	@echo "  make github-config-tighten  Same, writing only what tightens protection (a factory session's mode)"
 	@echo "  make github-config-dry  Preview without applying"
+	@echo "  make github-config-findings  The factory's github-drift probe: one FACTORY-FINDING line when a repo left the config"
 	@echo ""
 	@echo "  make brew-check         Verify the machine matches the Brewfile (read-only)"
 	@echo "  make brew-diff          List installed packages not declared in the Brewfile (dry-run)"

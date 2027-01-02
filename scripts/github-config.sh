@@ -77,10 +77,18 @@
 #   not skipped, as do the security settings (they only tighten). A ruleset already
 #   as wanted is not written.
 #
+# FINDINGS MODE (--findings; the factory's weekly github-drift probe): reads only.
+#   Any repo that differs from the files gives one FACTORY-FINDING line in all, and
+#   one stderr line per repo with the whole difference (the factory cuts the
+#   evidence at 240 characters). A repo that cannot be read is named on stderr and
+#   counts for nothing. Exits non-zero, printing no finding, when the repo list or
+#   every repo is unreadable.
+#
 # Usage:
 #   ./scripts/github-config.sh              # all repos for jkrumm
 #   GITHUB_OWNER=other ./scripts/github-config.sh
 #   DRY_RUN=1 ./scripts/github-config.sh    # preview tiers without applying
+#   ./scripts/github-config.sh --findings   # `make github-config-findings`, see below
 #   ./scripts/github-config.sh --tighten-only   # `make github-config-tighten`
 #   DRY_RUN=1 ./scripts/github-config.sh --tighten-only   # the verdict per repo, no writes
 #
@@ -95,8 +103,10 @@ PR_REQUIRED_FILE="$SCRIPT_DIR/../config/pr-required-repos.json"
 OWNER="${GITHUB_OWNER:-jkrumm}"
 DRY_RUN="${DRY_RUN:-0}"
 TIGHTEN_ONLY="${TIGHTEN_ONLY:-0}"
+FINDINGS=0
 for arg in "$@"; do
   [ "$arg" = --tighten-only ] && TIGHTEN_ONLY=1
+  [ "$arg" = --findings ] && FINDINGS=1
 done
 # A factory session never runs the loosening sync: no flag turns this off.
 [ -n "${FACTORY_SESSION:-}" ] && TIGHTEN_ONLY=1
@@ -131,11 +141,16 @@ merge_method() {
   [ "$m" = squash ] && echo squash || echo rebase
 }
 
+# Collaborators other than the owner; non-zero when they cannot be read.
+collaborator_count() {
+  gh api "repos/$OWNER/$1/collaborators" \
+    --jq "[.[] | select(.login != \"$OWNER\")] | length" 2>/dev/null
+}
+
 # Repo has at least one collaborator other than the owner.
 has_collaborator() {
   local count
-  count=$(gh api "repos/$OWNER/$1/collaborators" \
-    --jq "[.[] | select(.login != \"$OWNER\")] | length" 2>/dev/null || echo 0)
+  count=$(collaborator_count "$1" || echo 0)
   [ "${count:-0}" -gt 0 ]
 }
 
@@ -145,6 +160,16 @@ choose_tier() {
   if is_pr_required "$1"; then echo "full|PR-required (denylist)"; return; fi
   if has_collaborator "$1"; then echo "full|has collaborator"; return; fi
   echo "lite|direct-to-master"
+}
+
+# The ruleset file of a tier.
+tier_file() {
+  [ "$1" = full ] && echo "$RULESET_FULL" || echo "$RULESET_LITE"
+}
+
+# The merge settings a repo is to hold: "merge_commit squash rebase delete_branch".
+wanted_merge() {
+  if [ "$(merge_method "$1")" = squash ]; then echo "false true false true"; else echo "false false true true"; fi
 }
 
 # Apply a ruleset file to a repo, creating or updating the "protect-default-branch"
@@ -240,6 +265,8 @@ secret_scanning() {
       --jq '"\(.security_and_analysis.secret_scanning.status) \(.security_and_analysis.secret_scanning_push_protection.status)"' 2>/dev/null); then
     echo "    ✗ secret scanning: read failed" >&2; return 1
   fi
+  # A reply without the field was not read: findings mode calls it no difference.
+  [ "$FINDINGS" = 1 ] && [[ "$state" == *null* ]] && return 1
   [ "$state" = "enabled enabled" ] && return 0
   if [ "$DRY_RUN" = "1" ]; then echo "         would enable secret scanning + push protection"; return 0; fi
   if ! printf '%s' '{"security_and_analysis":{"secret_scanning":{"status":"enabled"},"secret_scanning_push_protection":{"status":"enabled"}}}' \
@@ -256,6 +283,7 @@ workflow_token() {
       --jq '"\(.default_workflow_permissions) \(.can_approve_pull_request_reviews)"' 2>/dev/null); then
     echo "    ✗ workflow token: read failed" >&2; return 1
   fi
+  [ "$FINDINGS" = 1 ] && [[ "$state" == *null* ]] && return 1
   [ "$state" = "read false" ] && return 0
   if [ "$DRY_RUN" = "1" ]; then echo "         would set the workflow token to read, without approval"; return 0; fi
   if ! printf '%s' '{"default_workflow_permissions":"read","can_approve_pull_request_reviews":false}' \
@@ -271,6 +299,90 @@ security_settings() {
   if [ "$is_private" != "true" ]; then secret_scanning "$repo" || { ((failed++)) || true; }; fi
   if [ "$is_fork" != "true" ]; then workflow_token "$repo" || { ((failed++)) || true; }; fi
 }
+
+# What one repo holds that differs from the files. Reads only. Sets REPO_DIFF and
+# REPO_UNREAD, each "; "-joined and empty when there is nothing to say.
+repo_differences() {
+  local repo="$1" is_private="$2" is_fork="$3"
+  local sel tier file verdict_line held wanted out
+  REPO_DIFF=""; REPO_UNREAD=""
+  add_diff() { REPO_DIFF="${REPO_DIFF:+$REPO_DIFF; }$1"; }
+  add_unread() { REPO_UNREAD="${REPO_UNREAD:+$REPO_UNREAD; }$1"; }
+
+  if [ "$is_private" != "true" ]; then
+    # choose_tier reads a failed collaborator call as none, which would invent a difference.
+    if ! is_pr_required "$repo" && ! collaborator_count "$repo" >/dev/null; then
+      add_unread "collaborators"
+    else
+      sel=$(choose_tier "$repo"); tier="${sel%%|*}"
+      file=$(tier_file "$tier")
+      verdict_line=$(classify_ruleset "$repo" "$file")
+      case "${verdict_line%%|*}" in
+        same) ;;
+        tighten)
+          if [ "${verdict_line#*|}" = "create the ruleset" ]; then add_diff "no ruleset"
+          else add_diff "ruleset weaker than $tier"; fi ;;
+        loosen) add_diff "ruleset ($tier would loosen: ${verdict_line#*|})" ;;
+        *) add_unread "ruleset" ;;
+      esac
+    fi
+  fi
+
+  wanted=$(wanted_merge "$repo")
+  if ! held=$(gh api "repos/$OWNER/$repo" \
+      --jq '"\(.allow_merge_commit) \(.allow_squash_merge) \(.allow_rebase_merge) \(.delete_branch_on_merge)"' 2>/dev/null) \
+      || [[ "$held" == *null* ]]; then
+    add_unread "merge settings"
+  elif [ "$held" != "$wanted" ]; then
+    [ "${held% *}" = "${wanted% *}" ] || add_diff "merge method not $(merge_method "$repo")-only"
+    [ "${held##* }" = "${wanted##* }" ] || add_diff "branches kept after merge"
+  fi
+
+  if [ "$is_private" != "true" ]; then
+    if ! out=$(DRY_RUN=1 secret_scanning "$repo" 2>/dev/null); then add_unread "secret scanning"
+    elif [ -n "$out" ]; then add_diff "secret scanning off"; fi
+  fi
+  if [ "$is_fork" != "true" ]; then
+    if ! out=$(DRY_RUN=1 workflow_token "$repo" 2>/dev/null); then add_unread "workflow token"
+    elif [ -n "$out" ]; then add_diff "workflow token not read-only"; fi
+  fi
+}
+
+report_findings() {
+  local repos repo is_private is_fork total=0 unread=0 count=0 names=""
+  # A failed list ends the run here (set -e): no verdict.
+  repos=$(gh repo list "$OWNER" --limit 200 --no-archived --json name,isPrivate,isFork \
+    --jq '.[] | "\(.name) \(.isPrivate) \(.isFork)"')
+  if [ -z "$repos" ]; then echo "github-config-findings: no repos listed" >&2; return 1; fi
+
+  while IFS=" " read -r repo is_private is_fork; do
+    ((total++)) || true
+    repo_differences "$repo" "$is_private" "$is_fork"
+    if [ -n "$REPO_UNREAD" ]; then
+      echo "github-config-findings: $repo: cannot read $REPO_UNREAD" >&2
+      ((unread++)) || true
+    fi
+    [ -n "$REPO_DIFF" ] || continue
+    echo "github-config-findings: $repo: $REPO_DIFF" >&2
+    ((count++)) || true
+    names="${names:+$names, }$repo ($REPO_DIFF)"
+  done <<< "$repos"
+
+  if [ "$count" -eq 0 ]; then
+    [ "$unread" -lt "$total" ] || return 1
+    return 0
+  fi
+  # What to do comes first: it must survive the factory's cut.
+  jq -cn --argjson n "$count" \
+    --arg e "make github-config applies what tightens; what would loosen is one Errand to the owner. All: make github-config-findings. $names" \
+    '{key:"github-settings",repo:"dotfiles",figure:{value:$n,unit:"repos"},fixed:{op:"<=",value:0},evidence:$e}' \
+    | sed 's/^/FACTORY-FINDING /'
+}
+
+if [ "$FINDINGS" = "1" ]; then
+  report_findings
+  exit
+fi
 
 echo ""
 echo "  GitHub Config — $OWNER"
@@ -301,7 +413,7 @@ while IFS=" " read -r repo is_private is_fork; do
       sel=$(choose_tier "$repo"); tier="${sel%%|*}"; reason="${sel#*|}"
       echo "  [dry] $OWNER/$repo — $(printf '%s' "$tier" | tr '[:lower:]' '[:upper:]') ($reason)"
       if [ "$TIGHTEN_ONLY" = "1" ]; then
-        file="$RULESET_LITE"; [ "$tier" = "full" ] && file="$RULESET_FULL"
+        file=$(tier_file "$tier")
         verdict_line=$(classify_ruleset "$repo" "$file")
         echo "         ${verdict_line%%|*}: ${verdict_line#*|}"
         case "${verdict_line%%|*}" in same|tighten) ;; *) ((skipped++)) || true; continue ;; esac
@@ -319,8 +431,7 @@ while IFS=" " read -r repo is_private is_fork; do
     ((ok++)) || true
   else
     sel=$(choose_tier "$repo"); tier="${sel%%|*}"; reason="${sel#*|}"
-    file="$RULESET_LITE"
-    [ "$tier" = "full" ] && file="$RULESET_FULL"
+    file=$(tier_file "$tier")
     verdict="tighten"; verdict_reasons=""
     if [ "$TIGHTEN_ONLY" = "1" ]; then
       verdict_line=$(classify_ruleset "$repo" "$file")
@@ -344,13 +455,12 @@ while IFS=" " read -r repo is_private is_fork; do
 
   # Apply merge strategy regardless of protection method
   method=$(merge_method "$repo")
-  allow_squash=false; allow_rebase=true
-  [ "$method" = squash ] && { allow_squash=true; allow_rebase=false; }
+  read -r allow_merge allow_squash allow_rebase delete_branch <<< "$(wanted_merge "$repo")"
   if gh api "repos/$OWNER/$repo" -X PATCH \
-      --field allow_merge_commit=false \
+      --field allow_merge_commit="$allow_merge" \
       --field allow_squash_merge="$allow_squash" \
       --field allow_rebase_merge="$allow_rebase" \
-      --field delete_branch_on_merge=true \
+      --field delete_branch_on_merge="$delete_branch" \
       --silent 2>/dev/null; then
     echo "    ✓ ${method}-only merge, auto-delete branches"
   else

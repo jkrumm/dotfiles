@@ -20,6 +20,9 @@
 # and every loosening (repo leaves the list, approvals lowered, rule or ref dropped,
 # enforcement lowered, bypass actor added) or unreadable state is skipped with exit 3
 # and a message naming the Errand, writing nothing for that repo.
+#
+# Findings mode (--findings): nothing when all match, one FACTORY-FINDING line naming
+# every differing repo, no write call, and an unreadable repo is no difference.
 set -u
 # This suite may itself run in a factory session; the plain-mode tests need it off.
 unset FACTORY_SESSION TIGHTEN_ONLY
@@ -127,7 +130,7 @@ run() { RC=0; OUT=$(/bin/bash "$SB/scripts/github-config.sh" 2>&1) || RC=$?; }
 
 echo "unit: is_pr_required / has_collaborator / choose_tier (extracted verbatim)"
 OWNER=jkrumm; PR_REQUIRED_FILE="$SB/config/pr-required-repos.json"; export OWNER PR_REQUIRED_FILE   # read by the extracted functions
-for fn in is_pr_required merge_method has_collaborator choose_tier apply_ruleset; do
+for fn in is_pr_required merge_method tier_file wanted_merge collaborator_count has_collaborator choose_tier apply_ruleset; do
   eval "$(awk -v f="$fn() {" 'index($0, f) == 1 { p = 1 } p { print } p && /^}/ { exit }' "$SRC")"
 done
 reset
@@ -368,6 +371,77 @@ reset; live basalt-ui "$FULL" '.rules[0].parameters.required_approving_review_co
 assert_eq "plain mode is the owner's full sync: applies the loosening" "$(grep -c 'PUT repos/jkrumm/basalt-ui/rulesets/9' "$ST/writes.log")" 1
 reset; live basalt-ui "$FULL" '.rules[0].parameters.required_approving_review_count = 3'; RC=0; OUT=$(/bin/bash "$SB/scripts/github-config.sh" --tighten-only 2>&1) || RC=$?
 assert_eq "--tighten-only gives the same mode without a factory session" "$RC" 3
+
+echo "findings"
+# matching: every fixture repo holds what the files want.
+matching() {
+  live basalt-ui "$FULL"; live shared "$FULL"; live squashy "$FULL"; live solo "$LITE"
+  for r in basalt-ui shared solo hidden; do merged "$r" false true; done
+  merged squashy true false
+}
+# merged <repo> <squash> <rebase> [delete branch]: the repo's merge settings and scanning state.
+merged() {
+  jq --argjson s "$2" --argjson r "$3" --argjson d "${4:-true}" \
+    '. + {allow_merge_commit:false, allow_squash_merge:$s, allow_rebase_merge:$r, delete_branch_on_merge:$d}' \
+    "$ST/repo.default" > "$ST/repo/$1"
+}
+ERR=""
+findings() {
+  RC=0; OUT=$(/bin/bash "$SB/scripts/github-config.sh" --findings 2>"$TMP/err") || RC=$?
+  ERR=$(cat "$TMP/err")
+}
+evidence() { printf '%s' "${OUT#FACTORY-FINDING }" | jq -r .evidence; }
+
+reset; matching; findings
+assert_eq "all same: exit 0" "$RC" 0
+assert_eq "all same: prints nothing" "$OUT$ERR" ""
+
+reset; matching
+live basalt-ui "$FULL" '.rules |= map(select(.type != "deletion"))'
+rm "$ST/rulesets/solo"; merged squashy false true; findings
+assert_eq "differences: exit 0" "$RC" 0
+assert_eq "one finding line in all" "$(printf '%s\n' "$OUT" | grep -c .)" 1
+assert_eq "it is a finding line with the repo count" "$(printf '%s' "${OUT#FACTORY-FINDING }" | jq -c '[.key,.repo,.figure,.fixed]')" \
+  '["github-settings","dotfiles",{"value":3,"unit":"repos"},{"op":"<=","value":0}]'
+assert_contains "says what the lead does" "$(evidence)" "make github-config applies what tightens; what would loosen is one Errand"
+assert_contains "names a changed rule" "$(evidence)" "basalt-ui (ruleset weaker than full)"
+assert_contains "names a repo without a ruleset" "$(evidence)" "solo (no ruleset)"
+assert_contains "names a wrong merge method" "$(evidence)" "squashy (merge method not squash-only)"
+assert_contains "stderr names each repo too" "$ERR" "solo: no ruleset"
+assert_eq "no write call in this mode" "$(cat "$ST/writes.log")" ""
+assert_not_contains "no write method is sent" "$(cat "$ST/gh.log")" " -X "
+
+reset; matching; live basalt-ui "$FULL" '.rules[0].parameters.required_approving_review_count = 2'
+merged solo false true false; echo '{"default_workflow_permissions":"write","can_approve_pull_request_reviews":false}' > "$ST/token/hidden"; findings
+assert_contains "names what would loosen" "$(evidence)" "basalt-ui (ruleset (full would loosen: required approvals drop))"
+assert_contains "names kept branches" "$(evidence)" "solo (branches kept after merge)"
+assert_contains "names a private repo's token" "$(evidence)" "hidden (workflow token not read-only)"
+reset; matching; jq '.security_and_analysis.secret_scanning.status = "disabled"' "$ST/repo/solo" > "$TMP/r" && mv "$TMP/r" "$ST/repo/solo"; findings
+assert_contains "names scanning off" "$(evidence)" "solo (secret scanning off)"
+assert_eq "a differing security setting is not written" "$(cat "$ST/writes.log")" ""
+assert_not_contains "nor sent" "$(cat "$ST/gh.log")" " -X "
+reset; matching; echo '{"default_workflow_permissions":"write","can_approve_pull_request_reviews":true}' > "$ST/token/solo"; findings
+assert_eq "a write token is not written either" "$(cat "$ST/writes.log")" ""
+reset; matching; jq 'del(.security_and_analysis)' "$ST/repo/solo" > "$TMP/r" && mv "$TMP/r" "$ST/repo/solo"; echo '{}' > "$ST/token/shared"; findings
+assert_eq "absent security fields are no difference" "$OUT" ""
+assert_contains "absent scanning is unreadable" "$ERR" "solo: cannot read secret scanning"
+assert_contains "absent token setting is unreadable" "$ERR" "shared: cannot read workflow token"
+
+reset; matching; touch "$ST/list_fail_solo"; findings
+assert_eq "an unreadable repo: exit 0" "$RC" 0
+assert_eq "and no finding" "$OUT" ""
+assert_contains "named on stderr" "$ERR" "solo: cannot read ruleset"
+reset; matching; touch "$ST/collab_fail"; findings
+assert_eq "unreadable collaborators never read as the lite tier" "$OUT" ""
+assert_contains "named as unreadable" "$ERR" "shared: cannot read collaborators"
+reset; matching; rm "$ST/repo/solo"; findings
+assert_eq "absent merge fields are no difference" "$OUT" ""
+assert_contains "they are unreadable" "$ERR" "solo: cannot read merge settings"
+reset; matching; for r in basalt-ui solo shared squashy hidden; do rm "$ST/repo/$r"; echo x > "$ST/read_fail_token_$r"; echo x > "$ST/read_fail_scan_$r"; touch "$ST/list_fail_$r"; done; findings
+assert_eq "nothing readable: non-zero" "$RC" 1
+assert_eq "and no finding" "$OUT" ""
+reset; echo '[]' > "$ST/repos.json"; findings
+assert_eq "no repos listed: non-zero" "$RC" 1
 
 echo
 if [ "$fails" -eq 0 ]; then echo "github-config: all passed"; else echo "github-config: $fails failed"; exit 1; fi
