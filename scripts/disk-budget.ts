@@ -57,6 +57,8 @@ export interface Row {
   enforced_by: string
   // private: count only the bytes no other file shares, what removing the path would free. clones: count each APFS clone family once.
   measure?: "private" | "clones"
+  // Relative path prefix of throwaway clones in the row: counted by their unshared bytes only (a clone walk only).
+  private_prefix?: string
 }
 export interface Budget {
   volume: string
@@ -116,7 +118,11 @@ export function parseBudget(text: string): { budget: Budget | null; errors: stri
     if (!CLASSES.includes(r.class)) errors.push(`${at}: class must be one of ${CLASSES.join(", ")}`)
     if (typeof r.enforced_by !== "string" || r.enforced_by.trim() === "") errors.push(`${at}: enforced_by must say what holds the cap`)
     if (r.measure !== undefined && r.measure !== "private" && r.measure !== "clones") errors.push(`${at}: measure, when set, must be private or clones`)
-    budget.rows.push({ path: r.path, owner: String(r.owner), cap_gib: Number(r.cap_gib), class: r.class, enforced_by: String(r.enforced_by), measure: r.measure })
+    if (r.private_prefix !== undefined) {
+      if (typeof r.private_prefix !== "string" || r.private_prefix === "" || r.private_prefix.startsWith("/")) errors.push(`${at}: private_prefix must be a path prefix relative to the row`)
+      else if (r.measure !== "clones" && !(r.class === "build" && r.measure === undefined)) errors.push(`${at}: private_prefix needs a clone-counting row (class build or measure: clones)`)
+    }
+    budget.rows.push({ path: r.path, owner: String(r.owner), cap_gib: Number(r.cap_gib), class: r.class, enforced_by: String(r.enforced_by), measure: r.measure, private_prefix: r.private_prefix })
   }
   // A row inside another row would be counted twice, in the sum and in the measurement.
   for (const a of budget.rows) for (const b of budget.rows) if (a !== b && b.path.startsWith(a.path + "/")) errors.push(`${b.path} is inside ${a.path}: a path belongs to one row`)
@@ -231,15 +237,15 @@ export function findUnknown(sizes: Map<string, number>, rows: Row[], minKib: num
 // A stalled du is transient (a healthy ~/Library takes under a minute), so a row gets a second attempt before it counts as unmeasured.
 // A walked row that holds the user TMPDIR (/private/var) skips it and takes its du figure: the TMPDIR is hundreds of
 // thousands of files, and walking it took 383 s, past a row's limit (2026-12-28). du counts clones in full, so it errs high.
-function measureRow({ path, clones, privateOnly, runDeadline, tmp }: { path: string; clones: boolean; privateOnly: boolean; runDeadline: number; tmp: Tmp }): number | undefined {
+function measureRow({ path, clones, privateOnly, privatePrefix, runDeadline, tmp }: { path: string; clones: boolean; privateOnly: boolean; privatePrefix?: string; runDeadline: number; tmp: Tmp }): number | undefined {
   if (clones) {
     const deadline = Math.min(Date.now() + WALK_TIMEOUT_MS, runDeadline)
     // Resolved, because getconf names it under /var and the row names /private/var.
     const root = realpathSync(path)
     const inner = tmp.path && existsSync(tmp.path) ? realpathSync(tmp.path) : null
-    if (!inner?.startsWith(root + "/")) return cloneAwareKib({ root: path, deadline, privateOnly })
+    if (!inner?.startsWith(root + "/")) return cloneAwareKib({ root: path, deadline, privateOnly, privatePrefix: privatePrefix && join(path, privatePrefix) })
     if (tmp.kib === undefined) return undefined
-    const rest = cloneAwareKib({ root, deadline, privateOnly, exclude: inner })
+    const rest = cloneAwareKib({ root, deadline, privateOnly, privatePrefix: privatePrefix && join(root, privatePrefix), exclude: inner })
     return rest === undefined ? undefined : rest + tmp.kib
   }
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -372,7 +378,7 @@ async function check(file: string): Promise<number> {
     let kib = clones ? undefined : sizes.get(path)
     let present = existsSync(path)
     if (kib === undefined && present) {
-      kib = measureRow({ path, clones, privateOnly, runDeadline, tmp: { path: tmpPath, kib: tmpKib } })
+      kib = measureRow({ path, clones, privateOnly, privatePrefix: row.private_prefix, runDeadline, tmp: { path: tmpPath, kib: tmpKib } })
       if (kib === undefined) {
         console.error(`disk-budget: could not measure ${row.path} (du or the clone walk stalled, or the run budget is spent); no value this run, not a failure`)
         keep(row.path)

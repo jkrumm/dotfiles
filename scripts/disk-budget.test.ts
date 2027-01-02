@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test, setDefaultTimeout } from "bun:test"
 setDefaultTimeout(30_000)
-import { chmodSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { chmodSync, closeSync, linkSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, symlinkSync, writeFileSync, writeSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { commit, findUnknown, lint, parseBudget, renderTable } from "./disk-budget.ts"
@@ -225,6 +225,26 @@ describe("the check", () => {
     expect(parseBudget(yaml(`  - { path: ~/clones, owner: x, cap_gib: 1, class: data, measure: shared, enforced_by: x }`)).errors.join()).toContain("must be private or clones")
     // a, b and hard are one family nothing else holds a copy of; only the rewritten c is unshared.
     expect(measure("cache, measure: private")).toBeCloseTo(4, 0)
+  })
+
+  test.skipIf(process.platform !== "darwin")("private_prefix counts a written clone by its unshared bytes only", () => {
+    resetState()
+    const dir = join(home, "guests")
+    bytes(join(dir, "vms", "golden", "disk"), 4 * 1024 * 1024)
+    mkdirSync(join(dir, "vms", "guestrun-1"))
+    const clone = join(dir, "vms", "guestrun-1", "disk")
+    expect(Bun.spawnSync(["cp", "-c", join(dir, "vms", "golden", "disk"), clone]).exitCode).toBe(0)
+    // one written block gives the clone its own clone id while it still shares the rest
+    const fd = openSync(clone, "r+")
+    writeSync(fd, Buffer.alloc(4096, 2), 0, 4096, 0)
+    closeSync(fd)
+    const measure = (extra: string) => {
+      run(yaml(`  - { path: ~/guests, owner: x, cap_gib: 1, class: build${extra}, enforced_by: x }`))
+      return status().rows[0].measured_gib * 1024 // MiB
+    }
+    expect(measure("")).toBeCloseTo(8, 0)
+    expect(measure(", private_prefix: vms/guestrun-")).toBeCloseTo(4, 0)
+    expect(parseBudget(yaml(`  - { path: ~/guests, owner: x, cap_gib: 1, class: data, private_prefix: vms/, enforced_by: x }`)).errors.join()).toContain("clone-counting")
   })
 
   test("a table that over-commits the volume fails the run", () => {

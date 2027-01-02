@@ -68,7 +68,7 @@ Every size is allocated blocks in GiB, on one volume. The rows differ by class a
 - **`measure: clones`** (`~/ShutterflowLab`, a data tree): the `build` measure on a row of any class. The seed's clones in its `e2e/` count once, where `du` counts each in full.
 - **A walked row that holds the user TMPDIR** (`/private/var`) skips it and adds the TMPDIR's `du -xk` figure. The walk of the TMPDIR alone took 383 s, against a `du` of 157 s (2026-12-28).
 
-So `du -sh` on a build or private row reads higher than the budget does. A clone that was written to gets a new id, and the blocks it still shares count twice: the figure errs high. Clones made from different copies of one package are different families, so a package keeps one copy only while bun's cache keeps it (§The bun cache).
+So `du -sh` on a build or private row reads higher than the budget does. A clone that was written to gets a new id, and the blocks it still shares count twice: the figure errs high. Where that hides the truth, a row names its throwaway clones in `private_prefix`, and they count by their unshared bytes only: `~/.tart` read 58.9 GiB while one guest ran (2027-01-02), 29 GiB of it shared with `mac-golden`. Clones made from different copies of one package are different families, so a package keeps one copy only while bun's cache keeps it (§The bun cache).
 
 ## The check
 

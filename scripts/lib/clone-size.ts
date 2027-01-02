@@ -4,7 +4,8 @@
 // Per file: the private bytes (ATTR_CMNEXT_PRIVATESIZE, what deleting it would free) in full, plus its shared bytes once per
 // clone id (ATTR_CMNEXT_CLONEID). A clone that was written to gets its own clone id, so blocks it still shares with the
 // original are counted twice: the figure errs high, never low. Hardlinks count once, other volumes are skipped (du -x).
-// With privateOnly the shared bytes are left out: what removing the tree would free.
+// With privateOnly the shared bytes are left out: what removing the tree would free. privatePrefix does that for the paths
+// that start with it: throwaway clones of an original counted elsewhere in the same tree.
 // Without getattrlist (not macOS) every file counts in full, as du does.
 import { dlopen, FFIType } from "bun:ffi"
 import { lstatSync, readdirSync, type Dirent, type Stats } from "node:fs"
@@ -47,7 +48,7 @@ let cloneInfo: CloneInfo | undefined
 
 // KiB the tree at root keeps, or undefined when the deadline passes or root cannot be read. `exclude` is a directory below root
 // that the caller measured itself: neither it nor anything in it is counted.
-export function cloneAwareKib({ root, deadline, privateOnly = false, exclude }: { root: string; deadline: number; privateOnly?: boolean; exclude?: string }): number | undefined {
+export function cloneAwareKib({ root, deadline, privateOnly = false, privatePrefix, exclude }: { root: string; deadline: number; privateOnly?: boolean; privatePrefix?: string; exclude?: string }): number | undefined {
   cloneInfo ??= openCloneInfo()
   const shared = new Map<bigint, number>() // clone id -> shared bytes already counted
   const links = new Set<number>()
@@ -65,7 +66,7 @@ export function cloneAwareKib({ root, deadline, privateOnly = false, exclude }: 
       return
     }
     const own = Math.min(info.private, allocated)
-    if (privateOnly) {
+    if (privateOnly || (privatePrefix !== undefined && path.startsWith(privatePrefix))) {
       bytes += own
       return
     }

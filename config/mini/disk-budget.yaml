@@ -6,6 +6,8 @@
 #              (du -xk; class build counts each APFS clone family once, docs/disk.md §The measure)
 # measure      optional. `private`: count the bytes no other file shares (what removing the path would free). `clones`: each
 #              APFS clone family counted once, as a build row is (a data tree that holds clones of a seed, ~/ShutterflowLab)
+# private_prefix  optional, on a clone-counting row. A path prefix in the row whose files count by their unshared bytes
+#              only: throwaway clones of an original the row holds (~/.tart's running guests)
 # owner        the repo that answers for the row (a factory signal goes there)
 # class        data (state to keep) | cache (regenerable) | build (build output, worktrees) | history (logs, backups, transcripts)
 # enforced_by  what holds the cap: a sweep step (scripts/disk-sweep.sh), the factory, or the app itself
@@ -38,7 +40,7 @@ rows:
   - { path: ~/SourceRoot/basalt-native-lab, owner: basalt-native-lab, cap_gib: 38, class: build, enforced_by: "sweep: worktrees (build dirs of a closed Issue; its source stays); each live lead holds ~5 GiB (core and Tauri target/, .build) beside the main checkout's ~11 GiB; a live lead's build dirs are the owner repo's to prune" }
   - { path: ~/BasaltLab, owner: basalt-native-lab, cap_gib: 14, class: data, enforced_by: "the owner: scripts/prune-build.sh (idle Exact target/); a live Exact build is a transient of about 25 GiB on top of ~8 GiB; dataset/ (~3.7 GiB, fetched once per manifest), lead proof output under proof/ and vm/ (with a ~3 GiB copy of the dataset in vm/stage), nsh releases; no sweep step here" }
   - { path: ~/SourceRoot/basalt-ui-startpage, owner: basalt-ui-startpage, cap_gib: 3, class: build, enforced_by: "sweep: worktrees (node_modules of a closed Issue's worktree; source stays); worktree node_modules are APFS clones, which du reads at ~1.3 GiB each (~7 GiB with six) and the budget counts once (~1.7 GiB)" }
-  - { path: ~/.tart, owner: dotfiles, cap_gib: 34, class: build, enforced_by: "mac-guest (docs/mac-guest.md): every run deletes its clone of the stopped golden image mac-golden (~31 GiB), image build prunes the pulled base; no sweep step" }
+  - { path: ~/.tart, owner: dotfiles, cap_gib: 34, class: build, private_prefix: vms/guestrun-, enforced_by: "mac-guest (docs/mac-guest.md): every run deletes its clone of the stopped golden image mac-golden (~31 GiB), image build prunes the pulled base; no sweep step" }
   - { path: ~/SourceRoot/rollhook, owner: rollhook, cap_gib: 6, class: build, enforced_by: "sweep: worktrees (node_modules of a closed Issue's worktree; source stays); clones make du read ~8 GiB where the budget measures ~3" }
   - { path: ~/SourceRoot/basalt-ui-draw, owner: basalt-ui-draw, cap_gib: 6, class: build, enforced_by: "sweep: worktrees (node_modules and target of a closed Issue's worktree; source stays); each live lead holds ~1.4 GiB of node_modules beside the main checkout's ~1.5 GiB" }
   - { path: ~/SourceRoot/ntfy-mac, owner: ntfy-mac, cap_gib: 28, class: build, enforced_by: "sweep: worktrees (.build beside a Package.swift, node_modules, target and .venv of a closed Issue's worktree; source stays); a live lead keeps its .build, ~1.2 GiB after check-fast and ~3 GiB with app or snapshot builds (16 worktrees measured 24 GiB on 2027-01-01)" }
