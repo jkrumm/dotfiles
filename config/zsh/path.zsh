@@ -14,6 +14,8 @@ export PATH="$PATH:$HOME/.local/bin"                     # pipx
 export PATH="$PATH:$HOME/.npm-global/bin"                # npm globals
 
 eval "$(fnm env --use-on-cd --shell zsh)"                # fnm — node version manager
+# Every npm, one fnm installs later too, reads the managed global config (config/npmrc).
+export NPM_CONFIG_GLOBALCONFIG="${${(%):-%x}:A:h:h}/npmrc"
 
 export PNPM_HOME="$HOME/Library/pnpm"                   # pnpm
 case ":$PATH:" in

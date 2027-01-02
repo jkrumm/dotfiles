@@ -10,6 +10,8 @@ $(error $(if $(filter 1,$(_HOST_WRITE_RC)),make $(_HOST_WRITE_GOAL) refused: run
 endif
 endif
 CLAUDE_DIR   := $(HOME)/.claude
+# Every npm install on this machine: Homebrew's and each fnm Node version (config/npmrc).
+NPM_PREFIXES = /opt/homebrew "$${FNM_DIR:-$(HOME)/.local/share/fnm}"/node-versions/*/installation
 SOURCEROOT   := $(HOME)/SourceRoot
 # The software-factory checkout: source of the Claude Code hooks (_render-settings) and the Herdr glance mod.
 FACTORY_DIR  ?= $(HOME)/SourceRoot/software-factory
@@ -286,6 +288,14 @@ _setup-config:
 	@$(MAKE) --no-print-directory _link \
 		SRC="$(DOTFILES_DIR)/config/bunfig.toml" \
 		DST="$(HOME)/.bunfig.toml"
+	@# npm's GLOBAL config, never ~/.npmrc, which Bun reads too (config/npmrc). Each Node
+	@# install has its own, so link it into every one; config/zsh/path.zsh covers later ones.
+	@for p in $(NPM_PREFIXES); do \
+		[ -x "$$p/bin/npm" ] || continue; \
+		mkdir -p "$$p/etc"; \
+		$(MAKE) --no-print-directory _link SRC="$(DOTFILES_DIR)/config/npmrc" DST="$$p/etc/npmrc" | grep -v '(ok)' || true; \
+		[ "$$(readlink "$$p/etc/npmrc")" = "$(DOTFILES_DIR)/config/npmrc" ] || { echo "    ✗ npmrc not linked in $$p"; exit 1; }; \
+	done
 	@mkdir -p $(HOME)/.config
 	@$(MAKE) --no-print-directory _link \
 		SRC="$(DOTFILES_DIR)/config/starship.toml" \
@@ -2285,6 +2295,11 @@ status:
 	@$(MAKE) --no-print-directory _check DST="$(HOME)/.gitconfig-personal"
 	@$(MAKE) --no-print-directory _check DST="$(HOME)/.gitconfig-work"
 	@$(MAKE) --no-print-directory _check DST="$(HOME)/.config/starship.toml"
+	@_missing=""; for p in $(NPM_PREFIXES); do \
+		[ -x "$$p/bin/npm" ] || continue; \
+		[ "$$(readlink "$$p/etc/npmrc")" = "$(DOTFILES_DIR)/config/npmrc" ] || _missing="$$_missing $$p"; \
+	done; \
+	[ -z "$$_missing" ] && echo "    ✓ npmrc (every npm install)" || echo "    ✗ npmrc not linked in:$$_missing [run make setup]"
 	@$(MAKE) --no-print-directory _check DST="$(HOME)/.config/opencode/opencode.json"
 	@$(MAKE) --no-print-directory _check DST="$(HOME)/.config/opencode/tui.json"
 	@$(MAKE) --no-print-directory _check DST="$(HOME)/.config/opencode/themes"

@@ -28,8 +28,9 @@ every repo regardless of package manager.
 ## Release-age cooldown
 
 A global cooldown is configured (`~/.bunfig.toml` → `minimumReleaseAge`) so
-freshly-published versions aren't installed instantly. Do **not** bypass it
-casually — only for a vetted, security-urgent fix. `bunx`/`npx` ignore the
+freshly-published versions aren't installed instantly. npm has the same 3 days
+(`min-release-age`, `config/npmrc`, npm 11.10 and later), `npx` included. Do **not** bypass it
+casually — only for a vetted, security-urgent fix. `bunx` ignores the
 cooldown, so treat one-off `bunx <pkg>` runs of untrusted packages with the same
 caution as a fresh install.
 
@@ -39,6 +40,16 @@ Bun and pnpm block dependency lifecycle (postinstall) scripts by default — thi
 is the single most common malware vector. Only re-enable a script for a package
 you've vetted (`trustedDependencies` in package.json for bun; `pnpm
 approve-builds` for pnpm). Never blanket-allow build scripts.
+
+npm on the owner's Macs runs **no** script on its own (`ignore-scripts=true`,
+`config/npmrc`), a project's own included. By hand, when needed:
+
+- A dependency that needs its script: `npm rebuild <package> --ignore-scripts=false`.
+- Git hooks set by `prepare` (husky, `vp config`): `npm run prepare`, once per
+  clone and per new worktree.
+- `npm run x` skips `prex` and `postx` (a `prebuild` that cleans or generates):
+  `npm run x --ignore-scripts=false`. The same before `npm publish` of a package
+  that builds in `prepublishOnly`.
 
 ## Updating
 

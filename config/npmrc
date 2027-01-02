@@ -1,0 +1,20 @@
+# npm's global config — managed in dotfiles: `make setup` links it into every Node
+# install's etc/npmrc, and zsh exports NPM_CONFIG_GLOBALCONFIG to it for later ones.
+#
+# Global, never ~/.npmrc: Bun reads ignore-scripts from ~/.npmrc too and would then skip
+# every project's prepare, postinstall and trustedDependencies scripts. ~/.npmrc also
+# holds registry tokens, so it stays unmanaged.
+#
+# No install or lifecycle script runs, a project's own included, and `npm run x` runs x
+# without prex/postx. What to run by hand: rules/dependency-hygiene.md.
+ignore-scripts=true
+
+# npm 11.10 and later only: an older npm (Node 20, 22) runs without the cooldown.
+# Refuse versions published less than this many DAYS ago (bunfig.toml: seconds, same 3 days).
+min-release-age=3
+# First-party only, the same list as bunfig.toml's minimumReleaseAgeExcludes.
+min-release-age-exclude[]=basalt-ui
+min-release-age-exclude[]=basalt-config
+min-release-age-exclude[]=basalt-server
+min-release-age-exclude[]=basalt-ui-draw
+min-release-age-exclude[]=basalt-ui-mail
